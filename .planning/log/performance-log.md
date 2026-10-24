@@ -8533,3 +8533,49 @@ counts above, passes after). Not measured live; no wall times were taken.
 
 **Validation.** Shell suite, serial: 1000 passed / 35 ignored; serial with
 `MESH_VERIFY_RETAINED=1`: 1003 passed / 35 ignored.
+
+## 2026-10-24 — render sweep: empty-damage renders; closing popovers end with their exit
+
+`ff51a5ce` + working tree · area: child-surface reconciliation, frame audit
+
+**Probe.** New ignored `render_sweep` (see "Render sweep" in
+`docs/performance-profiling.md`): the real glass bar, dock, dashboard and
+wallpaper picker in one `Shell` on the testing backend, stepped at 60 Hz through
+boot, idle, five service updates (changed, then repeated identically), dock
+hover, each bar popover opened and closed, and dashboard hide/show. Debug build.
+The testing backend now answers spanned layer axes with an output size
+(`testing_set_output_size`); without it the glass bar collapsed to 1 px after
+its first configure and every later bar frame painted nothing.
+
+**What it found.** No surface painted twice in one frame outside the first
+configure's corrective pass, no present was `NotReady`, and identical service
+repeats rendered nothing. The waste is renders whose paint changed no pixels:
+120 of 285 renders, 1.25 s of 5.7 s of render time (bar median 8.0 ms empty vs
+14.7 ms with damage). Sources, all left as backlog items except the first:
+- a closing popover kept its parent rendering for its whole hide window even
+  when nothing animated (fixed below);
+- a tooltip fading in on its child popup repaints the parent every frame
+  (8–10 empty bar/dock renders per tooltip);
+- a promoted popover's entrance restyles and paints the bar ~21 empty frames
+  per calendar/controls open;
+- the dashboard meters' 360 ms `height` transition gives ~22 restyle+layout
+  frames, 21 empty, for a one-point CPU change.
+The bar clock's 1 Hz full restyle is expected (it shows seconds).
+
+**Change.** The hide window is the popover's longest opacity transition, which
+the profile menu inherits from the theme (240 ms) without any exit rule. Once
+the exiting styles have painted, the shell now unmaps a closing popover whose
+subtree has no running transition and no keyframe animation is active
+(`ShellComponent::closing_child_animating`).
+
+**Measured** (debug, 16 ms pacing, `closing_popovers_unmap_when_their_exit_stops_animating`
+timing variant, 3 runs each): profile menu mapped after its close click
+256–273 ms → 28–40 ms; in the sweep its close went from 13 bar renders and 7
+child presents to 4 and 1. Calendar and controls (150 ms windows, exits animate
+until ~110–120 ms) are unchanged within run-to-run noise. Regression:
+`closing_popovers_unmap_when_their_exit_stops_animating` (profile menu ≤ 2
+frames; 5 frames before). Not measured live.
+
+**Validation.** `cargo test -p mesh-core-shell --lib`: 1000 passed, 1 failed
+(`geometry_patch_frames_scale_with_the_change`, timing-sensitive; passes alone).
+`cargo test -p mesh-core-presentation`: passed.

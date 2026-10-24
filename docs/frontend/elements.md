@@ -182,6 +182,12 @@ Popovers retain the shell cross-surface focus system.
 
 Inline `<popover>` nodes, including roots of local `require("./panel.mesh")` components, are promoted to compositor popups when open, which lets a short parent surface such as a panel host content that paints outside its own buffer. Author placement with `anchor-ref`, `anchor`, `gravity`, `offset-x`, `offset-y`, and `constrain`; avoid manifest surface geometry for embeddable popovers.
 
+When a promoted popover closes, its subtree receives `mesh-surface-exiting` and
+the popup stays mapped while that exit animates: at most its longest `opacity`
+(or `all`) transition, and no longer than something in the subtree is still
+transitioning or a keyframe animation runs. A popover with no exit rule unmaps
+on the next frame, even when it inherits transitions from the theme.
+
 Anchors, offsets and screen-edge constraints use the popup's laid-out content
 box. Shadow/filter reserves paint outside that geometry, so large shadows do
 not add an invisible gap between the popup and its trigger or the screen edge.

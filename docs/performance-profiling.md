@@ -205,6 +205,23 @@ patching/selective template builds in the spectrum profile for comparison.
 Use profiling-disabled runs for timing claims about
 instrumentation overhead.
 
+## Render sweep
+
+```bash
+nix develop -c cargo test -p mesh-core-shell --lib render_sweep -- --ignored --nocapture
+```
+
+An offline audit for surfaces that render more often than their changes need.
+The ignored `render_sweep` mounts the real glass bar, dock, dashboard and
+wallpaper picker in one `Shell` on the testing backend (configured sizes
+reported, spanned axes answered with a 1920x1080 output) and steps the run
+loop at 60 Hz through boot, idle, changed and repeated service updates, dock
+hover, each bar popover opened and closed, and dashboard hide/show. Per
+scenario and surface it prints renders, paints, frames that painted more than
+once, presents, empty-damage presents, and tree-build/layout/paint triggers.
+A render that does not present painted no changed pixels. Visit counts and
+render counts do not depend on the build profile; wall times do.
+
 ## Live glass replay
 
 ```bash

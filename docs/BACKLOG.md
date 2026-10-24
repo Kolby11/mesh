@@ -279,6 +279,21 @@ The items below are local fixes. The large wins are the
 [change-proportional frame pipeline](#change-proportional-frame-pipeline--next-implementation-priority)
 at the top of this file; prefer it over further single-pass scoping.
 
+### Empty-damage renders
+
+Found by the `render_sweep` probe on 2026-10-24 ([performance log](../.planning/log/performance-log.md));
+each is a render whose paint changed no pixels.
+
+- [ ] A tooltip fading in on its child popup invalidates the parent's paint every frame
+      (`tick`), giving 8–10 empty-damage bar or dock renders per tooltip; sample it on a child-only frame.
+- [ ] A promoted popover's entrance runs through its parent: the glass bar restyles and paints
+      ~21 empty-damage frames per calendar/controls open. Skip the parent display-list update
+      when every animated node lies inside a promoted subtree.
+- [ ] While a child key is entering or closing, template patches and selective service builds
+      are disabled, so a timer tick during a popover exit rebuilds the whole tree.
+- [ ] Glass dashboard meters transition `height` for 360 ms: one 1-point CPU change restyles
+      and lays out ~22 frames, 21 with no damage. Animate a transform instead.
+
 ### Render sweep findings
 
 From a read-only code sweep on 2026-10-19; nothing below is measured yet.

@@ -61,9 +61,22 @@ impl Shell {
             let closing_until = self.components[index].children[child_index].closing_until;
             match closing_until {
                 Some(until) if until > now => {
-                    // Still playing its exit transition; keep the surface
-                    // alive and let the closing-repaint pass below animate it.
-                    child_index += 1;
+                    // The parent has painted the exiting styles by now. The
+                    // window is the longest opacity transition the popover
+                    // declares, which may be inherited without any exit rule
+                    // changing a property, or outlast the exit itself; keep
+                    // the surface only while something is still animating.
+                    let node_key = self.components[index].children[child_index]
+                        .node_key
+                        .as_str();
+                    if self.components[index]
+                        .component
+                        .closing_child_animating(node_key)
+                    {
+                        child_index += 1;
+                    } else {
+                        self.destroy_child_surface_at(index, child_index);
+                    }
                 }
                 Some(_) => {
                     // Grace period elapsed.

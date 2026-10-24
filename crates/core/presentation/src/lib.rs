@@ -396,6 +396,9 @@ struct TestingBackend {
     text_input_surface: Option<String>,
     text_input_pending: TestingPendingTextInput,
     report_configured_sizes: bool,
+    /// The output a spanned layer axis is answered with; without one the
+    /// configured placeholder size is reported back.
+    output_size: Option<(u32, u32)>,
 }
 
 impl TestingBackend {
@@ -403,7 +406,25 @@ impl TestingBackend {
         (self.report_configured_sizes && !self.unconfigured_surfaces.contains(surface_id))
             .then(|| self.surface_configs.get(surface_id))
             .flatten()
-            .map(SurfaceConfig::surface_size)
+            .map(|config| {
+                let (width, height) = config.surface_size();
+                let Some((output_width, output_height)) = self.output_size else {
+                    return (width, height);
+                };
+                let span = |extent: LayerWireExtent| extent == LayerWireExtent::Span;
+                (
+                    if span(config.wire_size.width) {
+                        output_width
+                    } else {
+                        width
+                    },
+                    if span(config.wire_size.height) {
+                        output_height
+                    } else {
+                        height
+                    },
+                )
+            })
     }
 }
 
@@ -550,6 +571,15 @@ impl PresentationEngine {
     pub fn testing_report_configured_sizes(&mut self) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.report_configured_sizes = true;
+        }
+    }
+
+    /// Answer spanned layer-surface axes with this output size, as a
+    /// compositor does, when configured sizes are reported.
+    #[doc(hidden)]
+    pub fn testing_set_output_size(&mut self, width: u32, height: u32) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.output_size = Some((width, height));
         }
     }
 

@@ -1913,6 +1913,12 @@ pub trait ShellComponent: Send {
     fn child_hide_transition_ms(&self, _node_key: &str) -> u64 {
         0
     }
+    /// Whether the closing child popover at `node_key` still has an exit
+    /// transition or animation running. Asked once its exiting styles have
+    /// painted; `false` lets the shell end the hide window early.
+    fn closing_child_animating(&self, _node_key: &str) -> bool {
+        true
+    }
     /// Tell the component which in-tree child popovers (by `_mesh_key`) are
     /// currently playing their exit transition. The component scopes
     /// `mesh-surface-exiting` to just these subtrees on its next tree build,

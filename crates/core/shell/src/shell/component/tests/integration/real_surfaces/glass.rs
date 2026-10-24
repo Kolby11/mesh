@@ -3,6 +3,7 @@ use crate::shell::ComponentContext;
 use crate::shell::component::catalog::FrontendCatalog;
 mod cpu_timing;
 mod live_replay;
+mod render_sweep;
 use mesh_core_diagnostics::Diagnostics;
 use mesh_core_frontend::compile_frontend_module;
 use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
