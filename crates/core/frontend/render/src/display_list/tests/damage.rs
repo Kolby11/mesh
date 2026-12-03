@@ -874,10 +874,10 @@ fn transformed_backdrop_regions_follow_cumulative_geometry() {
     assert_eq!(
         list.blur_regions(),
         &[DamageRect {
-            x: 29,
-            y: 9,
-            width: 21,
-            height: 41,
+            x: 30,
+            y: 10,
+            width: 20,
+            height: 40,
         }]
     );
 }
@@ -1437,7 +1437,7 @@ fn compositor_blur_bands_leave_scooped_corners_out() {
         top_left: 10.0,
         ..Corners::zero()
     };
-    let bands = rounded_region_bands(
+    let bands = crate::shape_geometry::rounded_region_bands(
         DeviceRect::from_damage_rect(bounds),
         radii,
         CornerShapes::from_css("scoop round round round"),
@@ -1514,5 +1514,83 @@ fn clipped_compositor_blur_band_cost() {
             ));
         }
         eprintln!("100 clipped compositor regions: {:?}", start.elapsed());
+    }
+}
+
+#[test]
+fn compositor_blur_obeys_rounded_ancestors_and_transformed_glass() {
+    use mesh_core_elements::style::{CornerShapes, Corners, Position};
+    let mut root = node(1, "box", 0.0, 0.0, 80.0, 80.0);
+    let mut clip = node(2, "box", 12.0, 12.0, 44.0, 44.0);
+    clip.computed_style.overflow_x = Overflow::Hidden;
+    clip.computed_style.border_radius = Corners::all(18.0);
+    clip.computed_style.corner_shape = CornerShapes::from_css("scoop");
+    let mut pane = frosted_node(3, -12.0, -12.0, 80.0, 80.0);
+    pane.computed_style.border_radius = Corners::all(10.0);
+    clip.children.push(pane);
+    root.children.push(clip);
+    let covers = |regions: &[DamageRect], x, y| {
+        regions
+            .iter()
+            .any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y))
+    };
+    let regions = |root: &WidgetNode| {
+        let mut list = RetainedDisplayList::default();
+        list.update(root, 80, 80, true, true);
+        let bands = list.blur_regions().to_vec();
+        assert_eq!(bands, backdrop_blur_regions(list.paint_commands()));
+        bands
+    };
+    let clipped = regions(&root);
+    assert!(!covers(&clipped, 13, 13));
+    assert!(covers(&clipped, 35, 18));
+    root.children[0].children[0].computed_style.position = Position::Fixed;
+    assert!(covers(&regions(&root), 13, 13));
+
+    root.children[0].children[0].computed_style.position = Position::Relative;
+    root.children[0].computed_style.transform.rotation = 0.4;
+    let group = &root.children[0];
+    let group_transform =
+        mesh_core_elements::node_transform(mesh_core_elements::root_transform(0.0, 0.0), group);
+    let ancestor = mesh_core_elements::node_clip(group, group_transform);
+    let transformed_parent = regions(&root);
+    for y in 0..80 {
+        for x in 0..80 {
+            if covers(&transformed_parent, x, y) {
+                let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                assert!(
+                    [
+                        (0.0, 0.0),
+                        (-0.75, 0.0),
+                        (0.75, 0.0),
+                        (0.0, -0.75),
+                        (0.0, 0.75)
+                    ]
+                    .iter()
+                    .any(|&(dx, dy)| ancestor.contains(x + dx, y + dy))
+                );
+            }
+        }
+    }
+
+    let mut rotated = frosted_node(4, 20.0, 25.0, 38.0, 24.0);
+    rotated.computed_style.transform.rotation = 35.0_f32.to_radians();
+    rotated.computed_style.border_radius = Corners::all(7.0);
+    let transform =
+        mesh_core_elements::node_transform(mesh_core_elements::root_transform(0.0, 0.0), &rotated);
+    let outline = mesh_core_elements::node_clip(&rotated, transform);
+    root.children = vec![rotated].into();
+    let bands = regions(&root);
+    for y in 0..80 {
+        for x in 0..80 {
+            let at = |dx, dy| outline.contains(x as f32 + 0.5 + dx, y as f32 + 0.5 + dy);
+            let center = at(0.0, 0.0);
+            if [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)]
+                .iter()
+                .all(|&(dx, dy)| at(dx, dy) == center)
+            {
+                assert_eq!(covers(&bands, x, y), center, "at ({x},{y})");
+            }
+        }
     }
 }

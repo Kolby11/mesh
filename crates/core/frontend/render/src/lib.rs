@@ -11,6 +11,7 @@ mod paint_input;
 pub use paint_context::PaintContext;
 pub mod prepared_scene;
 pub mod scene_thread;
+mod shape_geometry;
 
 #[cfg(feature = "renderer-parley")]
 mod parley_adapter;

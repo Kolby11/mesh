@@ -25,6 +25,7 @@
 //! complete shape as a picture shader and keep its evaluation on the runtime
 //! pipeline, independently of the destination damage rectangle.
 
+use crate::shape_geometry::{normalize_corners, scooped_path};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -32,8 +33,8 @@ use mesh_core_elements::lru::ByteLruCache;
 use mesh_core_elements::style::{Color, CornerShape, CornerShapes, Corners, Edges};
 use skia_safe::{
     AlphaType, BlendMode, Canvas, ClipOp, ColorType, Data, FilterMode, IRect, ImageInfo, Matrix,
-    MipmapMode, Paint, PaintStyle, Path, PathBuilder, PictureRecorder, Point, RRect, RSXform,
-    Rect, Region, SamplingOptions, Shader, TileMode, Vector, images, region::RegionOp, surfaces,
+    MipmapMode, Paint, PaintStyle, PictureRecorder, RRect, RSXform, Rect, Region, SamplingOptions,
+    Shader, TileMode, Vector, images, region::RegionOp, surfaces,
 };
 
 use super::geometry::{ClipRect, intersect_clip};
@@ -64,7 +65,7 @@ thread_local! {
 pub(super) fn clip_recorded_gradient(canvas: &Canvas, rect: ClipRect, radii: Corners) {
     let shape = RoundedShape {
         rect,
-        outer: super::backend::normalize_corners(rect.width as f32, rect.height as f32, radii),
+        outer: normalize_corners(rect.width as f32, rect.height as f32, radii),
         ring: None,
     };
     let bounds = Rect::from_wh(rect.width as f32, rect.height as f32);
@@ -122,7 +123,7 @@ pub(super) fn clip_recorded_gradient(canvas: &Canvas, rect: ClipRect, radii: Cor
 pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: CornerShapes) {
     let shape = RoundedShape {
         rect,
-        outer: super::backend::normalize_corners(rect.width as f32, rect.height as f32, radii),
+        outer: normalize_corners(rect.width as f32, rect.height as f32, radii),
         ring: None,
     };
     let scooped = shapes.scoops(shape.outer).then(|| {
@@ -214,7 +215,7 @@ pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: Corn
 /// leaving the rest of the canvas, including outside `rect`, unclipped.
 /// Outer shadows of a scooped box use this so they do not fill the scoops.
 pub(super) fn clip_out_scoops(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: CornerShapes) {
-    let radii = super::backend::normalize_corners(rect.width as f32, rect.height as f32, radii);
+    let radii = normalize_corners(rect.width as f32, rect.height as f32, radii);
     let bounds = Rect::from_xywh(
         rect.x as f32,
         rect.y as f32,
@@ -233,35 +234,6 @@ pub(super) fn clip_out_scoops(canvas: &Canvas, rect: ClipRect, radii: Corners, s
             canvas.clip_rrect(RRect::new_oval(disc), ClipOp::Difference, true);
         }
     }
-}
-
-/// The outline of `rect` with normalized `radii`, each corner curving outward
-/// (`round`) or inward (`scoop`). A scoop's quarter arc is centred on the
-/// corner point; a round one on the point `radius` inside it.
-pub(super) fn scooped_path(rect: Rect, radii: Corners, shapes: CornerShapes) -> Path {
-    let (l, t, r, b) = (rect.left, rect.top, rect.right, rect.bottom);
-    let mut builder = PathBuilder::new();
-    builder.move_to((l + radii.top_left, t));
-    let corners = [
-        ((r, t), radii.top_right, shapes.top_right, (-1.0, 0.0), (0.0, 1.0)),
-        ((r, b), radii.bottom_right, shapes.bottom_right, (0.0, -1.0), (-1.0, 0.0)),
-        ((l, b), radii.bottom_left, shapes.bottom_left, (1.0, 0.0), (0.0, -1.0)),
-        ((l, t), radii.top_left, shapes.top_left, (0.0, 1.0), (1.0, 0.0)),
-    ];
-    for ((cx, cy), radius, shape, into, out) in corners {
-        let start = Point::new(cx + into.0 * radius, cy + into.1 * radius);
-        builder.line_to(start);
-        if radius > 0.0 {
-            let end = Point::new(cx + out.0 * radius, cy + out.1 * radius);
-            let control = match shape {
-                CornerShape::Round => Point::new(cx, cy),
-                CornerShape::Scoop => Point::new(start.x + end.x - cx, start.y + end.y - cy),
-            };
-            builder.conic_to(control, end, std::f32::consts::FRAC_1_SQRT_2);
-        }
-    }
-    builder.close();
-    builder.detach()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

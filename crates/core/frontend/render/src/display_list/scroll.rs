@@ -1,3 +1,4 @@
+use crate::shape_geometry::is_translation;
 use mesh_core_elements::style::{BlendMode, Position};
 use mesh_core_elements::{AffineTransform, WidgetNode};
 
@@ -12,10 +13,6 @@ pub(super) fn can_retain_scroll_content(node: &WidgetNode, world: AffineTransfor
             || node.computed_style.overflow_y.clips_contents())
         && is_translation(world)
         && plain_content(node)
-}
-
-fn is_translation(transform: AffineTransform) -> bool {
-    transform.m11 == 1.0 && transform.m22 == 1.0 && transform.m12 == 0.0 && transform.m21 == 0.0
 }
 
 fn plain_content(node: &WidgetNode) -> bool {

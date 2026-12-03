@@ -1657,7 +1657,8 @@ fn push_scoop_border_commands(
     if style.border_color.a == 0 {
         return;
     }
-    let radii = super::backend::normalize_corners(bounds.width as f32, bounds.height as f32, radii);
+    let radii =
+        crate::shape_geometry::normalize_corners(bounds.width as f32, bounds.height as f32, radii);
     let widths = &style.border_width;
     let (left, top) = (bounds.x as f32, bounds.y as f32);
     let (right, bottom) = (left + bounds.width as f32, top + bounds.height as f32);

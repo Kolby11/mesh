@@ -1,4 +1,5 @@
 use super::*;
+use crate::shape_geometry::{normalize_corners, skia_matrix};
 use crate::surface::icon;
 use mesh_core_elements::style::{
     Color, CornerShapes, Corners, Edges, GradientGeometry, RadialExtent, RadialShape,
@@ -2603,29 +2604,6 @@ fn inset_corners(corners: Corners, inset: f32) -> Corners {
     }
 }
 
-pub(super) fn normalize_corners(width: f32, height: f32, corners: Corners) -> Corners {
-    let mut corners = Corners {
-        top_left: corners.top_left.max(0.0),
-        top_right: corners.top_right.max(0.0),
-        bottom_right: corners.bottom_right.max(0.0),
-        bottom_left: corners.bottom_left.max(0.0),
-    };
-    let scale = [
-        width / (corners.top_left + corners.top_right).max(1.0),
-        width / (corners.bottom_left + corners.bottom_right).max(1.0),
-        height / (corners.top_left + corners.bottom_left).max(1.0),
-        height / (corners.top_right + corners.bottom_right).max(1.0),
-    ]
-    .into_iter()
-    .fold(1.0, f32::min)
-    .min(1.0);
-    corners.top_left *= scale;
-    corners.top_right *= scale;
-    corners.bottom_right *= scale;
-    corners.bottom_left *= scale;
-    corners
-}
-
 fn rrect_from_corners(rect: Rect, corners: Corners) -> RRect {
     let corners = normalize_corners(rect.width(), rect.height(), corners);
     RRect::new_rect_radii(
@@ -2645,21 +2623,6 @@ fn effective_clip(clip: ClipRect, clip_stack: &[ClipRect]) -> ClipRect {
         .copied()
         .map(|current| intersect_clip(clip, current))
         .unwrap_or(clip)
-}
-
-fn skia_matrix(transform: AffineTransform, scale: f32) -> Matrix {
-    let transform = AffineTransform::scale(scale, scale).then(transform);
-    Matrix::new_all(
-        transform.m11,
-        transform.m21,
-        transform.tx,
-        transform.m12,
-        transform.m22,
-        transform.ty,
-        0.0,
-        0.0,
-        1.0,
-    )
 }
 
 fn affine_clip_path(clip: &AffineClip, scale: f32) -> SkiaPath {

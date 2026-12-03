@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Large bitmap backgrounds retain their mipmaps across paints on CPU and GPU. Wallpaper previews refresh on source replacement and retry temporary failures. Rounded compositor blur regions preserve offscreen corners. Checking overflow clips and transformed glass outlines.
+- Large bitmap backgrounds retain their mipmaps across paints on CPU and GPU. Wallpaper previews refresh on source replacement and retry temporary failures. Rounded compositor blur regions preserve offscreen corners. Compositor glass follows transformed outlines and overflow clips. Checking the corresponding client pixels at fractional scale.
 
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 

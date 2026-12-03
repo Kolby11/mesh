@@ -1,14 +1,15 @@
 use super::sequence::PaintSequence;
-use mesh_core_elements::style::{BackgroundPaint, CornerShape, CornerShapes, Corners};
+use mesh_core_elements::style::{BackgroundPaint, Corners};
 use mesh_core_elements::{
-    AffineTransform, LayoutRect, WidgetNode, child_transform, node_layout_bounds, node_transform,
-    root_transform,
+    AffineClip, AffineTransform, LayoutRect, WidgetNode, child_transform, node_layout_bounds,
+    node_transform, root_transform,
 };
 
 use super::build::*;
 use super::paint_node::intersect_display_clip;
 use super::signature::*;
 use super::types::*;
+use crate::shape_geometry::{clipped_outline_bands, is_translation, normalize_corners};
 use crate::{DeviceRect, FractionalScale, RenderObjectDirtySummary};
 
 /// Compositor blur regions read off the widget tree, not `paint_commands`: a
@@ -33,6 +34,7 @@ pub fn backdrop_blur_regions_from_tree(
         viewport,
         viewport,
         refraction_source,
+        &[],
         false,
         &mut regions,
     );
@@ -45,6 +47,7 @@ fn collect_backdrop_blur_regions_with_transform(
     clip: DisplayListClip,
     viewport: DisplayListClip,
     refraction_source: bool,
+    ancestors: &[AffineClip],
     masked: bool,
     regions: &mut Vec<DamageRect>,
 ) {
@@ -63,10 +66,9 @@ fn collect_backdrop_blur_regions_with_transform(
         && clip.width > 0
         && clip.height > 0
     {
-        for rect in rounded_region_bands(
-            FractionalScale::identity().device_layout_rect(layout),
-            node.computed_style.border_radius,
-            node.computed_style.corner_shape,
+        for rect in clipped_outline_bands(
+            &mesh_core_elements::node_clip(node, world_transform),
+            ancestors,
             DeviceRect::new(clip.x, clip.y, clip.width, clip.height),
         ) {
             if !regions.contains(&rect) {
@@ -75,7 +77,8 @@ fn collect_backdrop_blur_regions_with_transform(
         }
     }
 
-    let child_clip = if node_clips_contents(node) {
+    let clips_contents = node_clips_contents(node);
+    let child_clip = if clips_contents {
         intersect_display_clip(clip, layout_to_display_clip(layout))
     } else {
         clip
@@ -83,9 +86,25 @@ fn collect_backdrop_blur_regions_with_transform(
     let scroll = node.resolved_scroll_metrics();
     let child_transform = child_transform(world_transform, node, scroll.x, scroll.y);
     let masks_children = masked || mesh_core_elements::ShapeGeometry::clips_children(node);
+    let mut extended;
+    let ancestors = if !masks_children
+        && !node.children.is_empty()
+        && clips_contents
+        && (node.computed_style.border_radius != Corners::zero()
+            || !is_translation(world_transform))
+    {
+        extended = ancestors.to_vec();
+        extended.push(mesh_core_elements::node_clip(node, world_transform));
+        extended.as_slice()
+    } else {
+        ancestors
+    };
     for child in &node.children {
-        let (transform, (clip, masked)) = child_paint_space(
-            child, child_transform, (child_clip, masks_children), (viewport, false),
+        let (transform, (clip, ancestors, masked)) = child_paint_space(
+            child,
+            child_transform,
+            (child_clip, ancestors, masks_children),
+            (viewport, &[][..], false),
         );
         collect_backdrop_blur_regions_with_transform(
             child,
@@ -93,6 +112,7 @@ fn collect_backdrop_blur_regions_with_transform(
             clip,
             viewport,
             refraction_source,
+            ancestors,
             masked,
             regions,
         );
@@ -129,133 +149,19 @@ pub fn backdrop_blur_regions(commands: &[DisplayPaintCommand]) -> Vec<DamageRect
 /// Approximate a rounded painted shape with `wl_region` rectangles, so a fully
 /// rounded 36×36 node masks as a circle. Rectangular nodes stay one rect.
 pub(super) fn rounded_blur_regions(command: &DisplayPaintCommand) -> Vec<DamageRect> {
-    let layout = command
-        .node
-        .transform
-        .transform_rect(command.node.local_layout);
     let clip = command.clip;
-    rounded_region_bands(
-        FractionalScale::identity().device_layout_rect(layout),
-        command.node.style.border_radius,
-        command.node.style.corner_shape,
+    let node = &command.node;
+    clipped_outline_bands(
+        &AffineClip {
+            transform: node.transform,
+            rect: node.local_layout,
+            radii: node.style.border_radius,
+            shapes: node.style.corner_shape,
+            mask: None,
+        },
+        &node.ancestor_clips,
         DeviceRect::new(clip.x, clip.y, clip.width, clip.height),
     )
-}
-
-/// Decompose a rounded rectangle into `clip`-bounded horizontal bands.
-pub(super) fn rounded_region_bands(
-    bounds: DeviceRect,
-    corners: Corners,
-    shapes: CornerShapes,
-    clip: DeviceRect,
-) -> Vec<DamageRect> {
-    let Some(visible) = bounds
-        .intersect(clip)
-        .and_then(DeviceRect::to_nonnegative_damage_rect)
-    else {
-        return Vec::new();
-    };
-    let corners = normalize_corners(bounds.width as f32, bounds.height as f32, corners);
-    if corners == Corners::zero() {
-        return vec![visible];
-    }
-
-    let flat_start = corners.top_left.max(corners.top_right).ceil() as i32;
-    let flat_end = bounds.height - corners.bottom_left.max(corners.bottom_right).ceil() as i32;
-    let mut bands: Vec<DamageRect> = Vec::new();
-    let mut row = visible.y as i32 - bounds.y;
-    let end = row + visible.height as i32;
-    while row < end {
-        let start = row;
-        let height = if row >= flat_start && row < flat_end {
-            flat_end.min(end) - row
-        } else {
-            1
-        };
-        row += height;
-        let center_y = start as f32 + 0.5;
-        let top_distance = center_y;
-        let bottom_distance = bounds.height as f32 - center_y;
-        let left_radius = if top_distance < corners.top_left {
-            corner_inset(corners.top_left, shapes.top_left, top_distance)
-        } else if bottom_distance < corners.bottom_left {
-            corner_inset(corners.bottom_left, shapes.bottom_left, bottom_distance)
-        } else {
-            0.0
-        };
-        let right_radius = if top_distance < corners.top_right {
-            corner_inset(corners.top_right, shapes.top_right, top_distance)
-        } else if bottom_distance < corners.bottom_right {
-            corner_inset(corners.bottom_right, shapes.bottom_right, bottom_distance)
-        } else {
-            0.0
-        };
-        let left = bounds
-            .x
-            .saturating_add(left_radius.ceil() as i32)
-            .max(visible.x as i32);
-        let right = bounds
-            .right()
-            .saturating_sub(right_radius.ceil() as i32)
-            .min((visible.x + visible.width) as i32);
-        if left >= right {
-            continue;
-        }
-        let row_rect = DamageRect {
-            x: left as u32,
-            y: (bounds.y + start) as u32,
-            width: (right - left) as u32,
-            height: height as u32,
-        };
-        if let Some(previous) = bands.last_mut()
-            && previous.x == row_rect.x
-            && previous.width == row_rect.width
-            && previous.y + previous.height == row_rect.y
-        {
-            previous.height += row_rect.height;
-        } else {
-            bands.push(row_rect);
-        }
-    }
-    bands
-}
-
-fn corner_inset(radius: f32, shape: CornerShape, distance: f32) -> f32 {
-    let radius = radius.max(0.0);
-    if radius <= 0.0 || distance >= radius {
-        return 0.0;
-    }
-    match shape {
-        CornerShape::Round => {
-            let offset = radius - distance;
-            radius - (radius * radius - offset * offset).max(0.0).sqrt()
-        }
-        // The scoop's arc is centred on the corner point itself.
-        CornerShape::Scoop => (radius * radius - distance * distance).max(0.0).sqrt(),
-    }
-}
-
-fn normalize_corners(width: f32, height: f32, corners: Corners) -> Corners {
-    let mut corners = Corners {
-        top_left: corners.top_left.max(0.0),
-        top_right: corners.top_right.max(0.0),
-        bottom_right: corners.bottom_right.max(0.0),
-        bottom_left: corners.bottom_left.max(0.0),
-    };
-    let scale = [
-        width / (corners.top_left + corners.top_right).max(1.0),
-        width / (corners.bottom_left + corners.bottom_right).max(1.0),
-        height / (corners.top_left + corners.bottom_left).max(1.0),
-        height / (corners.top_right + corners.bottom_right).max(1.0),
-    ]
-    .into_iter()
-    .fold(1.0, f32::min)
-    .min(1.0);
-    corners.top_left *= scale;
-    corners.top_right *= scale;
-    corners.bottom_right *= scale;
-    corners.bottom_left *= scale;
-    corners
 }
 
 pub(super) fn intersect_damage_rect(left: DamageRect, right: DamageRect) -> Option<DamageRect> {
