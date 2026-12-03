@@ -4,6 +4,86 @@ use mesh_core_render::{FractionalScale, PixelBuffer};
 use mesh_core_theme::Theme;
 
 #[test]
+fn retained_scroll_repaints_displaced_overlay_pixels() {
+    let source = r#"
+<template><box class="host"><scroll class="viewport"><box class="content" /></scroll><box class="overlay" /></box></template>
+<style>
+.host { width: 200px; height: 140px; background-color: #222222; }
+.viewport { width: 160px; height: 120px; overflow-x: auto; }
+.content { width: 400px; height: 400px; flex-shrink: 0; background-color: #334455; }
+.overlay { position: absolute; left: 44px; top: 50px; width: 34px; height: 12px; background-color: #cc0000; }
+</style>"#;
+    let glass = source.replace("width: 200px; height: 140px; background-color: #222222;", "width: 160px; height: 120px; backdrop-filter: refract(5px 80px); background-color: #22222222;")
+        .replace("background-color: #334455;", "background-color: #33445533;");
+    for (source, scale) in [
+        (source, 1.0),
+        (source, 1.25),
+        (glass.as_str(), 0.5),
+        (glass.as_str(), 1.25),
+    ] {
+        let theme = Theme::new("empty", "Empty");
+        let mut component = test_frontend_component(source);
+        Arc::make_mut(&mut component.settings)
+            .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
+        let extent = SurfaceExtent::unpadded(200, 140);
+        let scaling = FractionalScale::new(scale);
+        let mut pixels =
+            PixelBuffer::new(scaling.physical_extent(200), scaling.physical_extent(140));
+        component
+            .paint_raster(&theme, extent, &mut pixels, scale)
+            .unwrap();
+        if source == glass {
+            assert!(component.retained_display_list.paint_commands().iter().any(|c| c.kind == mesh_core_render::display_list::DisplayPaintCommandKind::ApplyBackdropRim));
+        }
+        for (dx, dy) in [(0.0, -8.0), (-8.0, -16.0), (4.0, 12.0)] {
+            component
+                .handle_input(
+                    &theme,
+                    200,
+                    140,
+                    ComponentInput::TwoFingerScroll {
+                        x: 25.0,
+                        y: 30.0,
+                        dx,
+                        dy,
+                    },
+                )
+                .unwrap();
+            component
+                .paint_raster(&theme, extent, &mut pixels, scale)
+                .unwrap();
+            let selected = component.retained_display_list.select_paint_commands(
+                Some(DamageRect {
+                    x: 0,
+                    y: 0,
+                    width: 200,
+                    height: 140,
+                }),
+                mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+            );
+            let mut reference = PixelBuffer::new(pixels.width(), pixels.height());
+            mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics(
+                &selected,
+                &mut reference,
+                scale,
+                None,
+                None,
+                None,
+                None,
+            );
+            let bad = reference
+                .data()
+                .chunks_exact(4)
+                .zip(pixels.data().chunks_exact(4))
+                .filter(|(a, b)| a != b)
+                .count();
+            assert_eq!(bad, 0, "scale {scale}, dy {dy}");
+        }
+        assert!(component.scroll_shifted_frames > 0);
+    }
+}
+
+#[test]
 fn scroll_contract_handles_repeated_input_without_script_or_theme_rules() {
     let theme = Theme::new("empty", "Empty");
     for tag in ["scroll-area", "scroll", "scroll-view"] {

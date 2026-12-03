@@ -827,8 +827,9 @@ clips before measuring descendant effects, so offscreen scroll rows do not
 resize or reposition the popup buffer. Background images and gradients follow
 normalized corner radii. Partial damage repaints reproduce full-paint edge
 coverage, including content at a fractional scroll offset, whose pixels also
-survive whole-pixel scroll shifts; pixels outside the damage rectangle remain
-untouched.
+survive whole-pixel scroll shifts. After a shift, the renderer repaints stationary
+overlays and glass rims at their anchored positions and wherever their pixels
+were copied. Pixels outside the damage region remain untouched.
 
 Transitions between pixel, percentage and intrinsic lengths use the layout
 measurements of their source and target styles; between two percentages they

@@ -9,8 +9,9 @@
 
 use smallvec::SmallVec;
 
-use mesh_core_elements::NodeId;
-use mesh_core_elements::style::BackgroundPaint;
+use crate::{DeviceRect, FractionalScale};
+use mesh_core_elements::style::{BackgroundPaint, CornerShapes, Corners};
+use mesh_core_elements::{LayoutRect, NodeId};
 
 use super::build::command_bounds;
 use super::sequence::PaintSequence;
@@ -29,6 +30,7 @@ pub struct ScrollShift {
     /// Logical rects inside the viewport that stay put while content moves
     /// and must be replayed after the shift, in addition to exposed strips.
     pub anchored: SmallVec<[DamageRect; 8]>,
+    rims: Vec<ScrollRim>,
     /// Logical surface rows (`[start, end)`) holding rounded-corner arcs of
     /// content at the new offset. Rounded fills and borders paint the same
     /// under any clip, but Skia's anti-aliasing of rounded gradients, images,
@@ -38,6 +40,92 @@ pub struct ScrollShift {
     pub arc_rows: Vec<(f32, f32)>,
     /// Logical surface columns holding rounded-corner arcs; see `arc_rows`.
     pub arc_columns: Vec<(f32, f32)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct ScrollRim {
+    layout: LayoutRect,
+    radii: Corners,
+    shapes: CornerShapes,
+    edge: f32,
+    visible: DamageRect,
+}
+
+impl ScrollShift {
+    /// Append the fixed paint and the destinations that received copies of it.
+    pub fn append_anchor_damage(&self, scale: f32, paint: &mut Vec<DamageRect>) {
+        let start = paint.len();
+        paint.extend_from_slice(&self.anchored);
+        for rim in &self.rims {
+            rim.append_bands(scale, paint);
+        }
+        let count = paint.len();
+        for index in start..count {
+            let anchor = paint[index];
+            let moved = FractionalScale::identity().device_layout_rect(LayoutRect {
+                x: anchor.x as f32 - self.scroll_delta.0,
+                y: anchor.y as f32 - self.scroll_delta.1,
+                width: anchor.width as f32,
+                height: anchor.height as f32,
+            });
+            if let Some(copy) = moved
+                .to_nonnegative_damage_rect()
+                .and_then(|r| clip_rect(r, self.viewport))
+                && !(anchor.x <= copy.x
+                    && anchor.y <= copy.y
+                    && anchor.right() >= copy.right()
+                    && anchor.bottom() >= copy.bottom())
+            {
+                paint.push(copy);
+            }
+        }
+    }
+}
+
+impl ScrollRim {
+    fn append_bands(&self, scale: f32, paint: &mut Vec<DamageRect>) {
+        let device = FractionalScale::new(scale).device_layout_rect(self.layout);
+        let rim = crate::surface::backdrop::rim_width_for_edge(self.edge * scale);
+        let radius = max_radius(self.radii) * scale;
+        let inset = if self.shapes.scoops(self.radii) {
+            radius + rim
+        } else {
+            radius.max(rim)
+        };
+        let band = (inset.ceil() as i32).saturating_add(2);
+        let w = band.min(device.width);
+        let h = band.min(device.height);
+        let inverse = FractionalScale::new(1.0 / scale);
+        for strip in [
+            DeviceRect {
+                height: h,
+                ..device
+            },
+            DeviceRect {
+                y: device.bottom().saturating_sub(h),
+                height: h,
+                ..device
+            },
+            DeviceRect { width: w, ..device },
+            DeviceRect {
+                x: device.right().saturating_sub(w),
+                width: w,
+                ..device
+            },
+        ] {
+            let logical = inverse.device_layout_rect(LayoutRect {
+                x: strip.x as f32,
+                y: strip.y as f32,
+                width: strip.width as f32,
+                height: strip.height as f32,
+            });
+            paint.extend(
+                logical
+                    .to_nonnegative_damage_rect()
+                    .and_then(|r| clip_rect(r, self.visible)),
+            );
+        }
+    }
 }
 
 pub(super) fn plan_scroll_shift(
@@ -60,6 +148,7 @@ pub(super) fn plan_scroll_shift(
     };
     let mut layer_depth = 0u32;
     let mut push_index = None;
+    let mut rims = Vec::new();
     let mut anchored = SmallVec::<[DamageRect; 8]>::new();
     for (index, command) in commands.iter().enumerate() {
         match command.kind {
@@ -89,7 +178,21 @@ pub(super) fn plan_scroll_shift(
                 if command.node.style.backdrop_filter.grain > 0.0 {
                     return None;
                 }
-                anchored.extend(rim_bands(command, viewport)?);
+                if command.node.requires_affine_paint() {
+                    return None;
+                }
+                let node = &command.node;
+                rims.push(ScrollRim {
+                    layout: node.layout,
+                    radii: crate::shape_geometry::normalize_corners(
+                        node.layout.width,
+                        node.layout.height,
+                        node.style.border_radius,
+                    ),
+                    shapes: node.style.corner_shape,
+                    edge: node.style.backdrop_filter.refract_edge,
+                    visible: clip_rect(command_bounds(command), viewport)?,
+                });
             } else {
                 anchored.extend(beneath_varying_parts(command, owner, viewport, axes)?);
             }
@@ -135,7 +238,11 @@ pub(super) fn plan_scroll_shift(
             continue;
         }
         let layout = command.node.layout;
-        let corners = used_radii(style.border_radius, layout.width, layout.height);
+        let corners = crate::shape_geometry::normalize_corners(
+            layout.width,
+            layout.height,
+            style.border_radius,
+        );
         let (x, y) = (layout.x - scroll_x, layout.y - scroll_y);
         let top = corners.top_left.max(corners.top_right);
         let bottom = corners.bottom_left.max(corners.bottom_right);
@@ -186,76 +293,13 @@ pub(super) fn plan_scroll_shift(
         viewport,
         scroll_delta,
         anchored,
+        rims,
         arc_rows,
         arc_columns,
     })
 }
 
-/// The viewport parts where `command`, painted before the scope, does not
-/// contribute one colour: its border bands and rounded corners. `None` when
-/// it varies anywhere else (partial cover, gradients, images, shadows,
-/// transforms, content). The owner's own border and corners are covered by
-/// [`owner_edge_bands`].
-/// Corner radii as painted: CSS Backgrounds §5.5 scales all radii by one
-/// factor so adjacent radii fit their side, so a `9999px` pill's arcs span
-/// half its height rather than thousands of rows.
-fn used_radii(
-    corners: mesh_core_elements::style::Corners,
-    width: f32,
-    height: f32,
-) -> mesh_core_elements::style::Corners {
-    let fit = |side: f32, a: f32, b: f32| if a + b > side { side / (a + b) } else { 1.0 };
-    let factor = fit(width, corners.top_left, corners.top_right)
-        .min(fit(width, corners.bottom_left, corners.bottom_right))
-        .min(fit(height, corners.top_left, corners.bottom_left))
-        .min(fit(height, corners.top_right, corners.bottom_right))
-        .max(0.0);
-    mesh_core_elements::style::Corners {
-        top_left: corners.top_left * factor,
-        top_right: corners.top_right * factor,
-        bottom_right: corners.bottom_right * factor,
-        bottom_left: corners.bottom_left * factor,
-    }
-}
 
-/// The parts of a glass rim beneath the viewport, which stay in place while
-/// the content moves. The rim shader paints at most 3 device pixels inside the
-/// edge and the corner arcs, plus a pixel of anti-aliasing outside.
-fn rim_bands(
-    command: &DisplayPaintCommand,
-    viewport: DamageRect,
-) -> Option<SmallVec<[DamageRect; 8]>> {
-    if command.node.requires_affine_paint() {
-        return None;
-    }
-    let bounds = command_bounds(command);
-    let layout = command.node.layout;
-    let corners = used_radii(command.node.style.border_radius, layout.width, layout.height);
-    let radius = corners
-        .top_left
-        .max(corners.top_right)
-        .max(corners.bottom_left)
-        .max(corners.bottom_right);
-    let band = radius.max(3.0).ceil() as u32 + 2;
-    let mut parts = SmallVec::new();
-    for rect in [
-        DamageRect { height: band, ..bounds },
-        DamageRect {
-            y: bounds.bottom().saturating_sub(band),
-            height: band,
-            ..bounds
-        },
-        DamageRect { width: band, ..bounds },
-        DamageRect {
-            x: bounds.right().saturating_sub(band),
-            width: band,
-            ..bounds
-        },
-    ] {
-        parts.extend(clip_rect(rect, viewport));
-    }
-    Some(parts)
-}
 
 fn has_uniform_background(paint: &BackgroundPaint) -> bool {
     match paint {
@@ -271,6 +315,11 @@ fn has_uniform_background(paint: &BackgroundPaint) -> bool {
     }
 }
 
+/// The viewport parts where `command`, painted before the scope, does not
+/// contribute one colour: its border bands and rounded corners. `None` when
+/// it varies anywhere else (partial cover, gradients, images, shadows,
+/// transforms, content). The owner's own border and corners are covered by
+/// [`owner_edge_bands`].
 fn beneath_varying_parts(
     command: &DisplayPaintCommand,
     owner: NodeId,

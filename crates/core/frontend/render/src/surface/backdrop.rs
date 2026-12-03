@@ -392,7 +392,7 @@ pub(crate) fn draw_refraction(
 /// `rect`, `radii` and `filter` are device-scaled. Returns false when both
 /// effects are disabled.
 pub(crate) fn draw_rim(canvas: &Canvas, rect: Rect, radii: Corners, filter: VisualFilter) -> bool {
-    let rim = rim_width(filter);
+    let rim = rim_width_for_edge(filter.refract_edge);
     if (rim <= 0.0 && filter.grain <= 0.0) || rect.is_empty() {
         return false;
     }
@@ -550,9 +550,9 @@ fn has_scoop(radii: Corners) -> bool {
         || radii.bottom_right < 0.0
 }
 
-fn rim_width(filter: VisualFilter) -> f32 {
-    if filter.refract_edge > 0.0 {
-        (filter.refract_edge * 0.15).clamp(1.5, 5.0)
+pub(crate) fn rim_width_for_edge(edge: f32) -> f32 {
+    if edge > 0.0 {
+        (edge * 0.15).clamp(1.5, 5.0)
     } else {
         0.0
     }
@@ -728,7 +728,7 @@ fn lens_shader(
     filter: VisualFilter,
     backdrop: Shader,
 ) -> Option<Shader> {
-    let rim = rim_width(filter);
+    let rim = rim_width_for_edge(filter.refract_edge);
     let radii = fitted_glass_radii(rect, radii);
     let uniforms: [f32; 13] = [
         rect.left,

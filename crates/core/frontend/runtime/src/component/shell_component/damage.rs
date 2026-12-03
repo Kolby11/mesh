@@ -519,7 +519,7 @@ impl FrontendSurfaceComponent {
                     shift.viewport,
                 ));
             }
-            paint.extend(shift.anchored.iter().copied());
+            shift.append_anchor_damage(scale, &mut paint);
         }
         for shift in shifts {
             for rect in paint.iter_mut() {

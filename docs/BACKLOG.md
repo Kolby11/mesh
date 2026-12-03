@@ -371,7 +371,6 @@ From the 2026-09-30 Settings scroll session profile; evidence and A/B numbers
 in the [performance log](../.planning/log/performance-log.md). Roughly in order
 of payoff.
 
-- [ ] Repair stale overlay and glass pixels copied away from their anchored positions during retained scroll shifts. Verify the replay bands against full paint at fractional scale.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).

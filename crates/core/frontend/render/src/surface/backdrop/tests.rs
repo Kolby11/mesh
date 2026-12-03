@@ -23,7 +23,7 @@ fn reference_lens_shader(
         filter.refract_depth,
         filter.refract_edge,
         filter.dispersion,
-        rim_width(filter),
+        rim_width_for_edge(filter.refract_edge),
     ];
     let bytes: Vec<u8> = uniforms
         .iter()
@@ -1008,8 +1008,14 @@ fn rim_band_clip_matches_shading_the_whole_rect() {
             assert!(draw_rim(banded.canvas(), rect, radii, filter));
             let mut whole = surfaces::raster_n32_premul((180, 116)).unwrap();
             whole.canvas().clear(gray);
-            let paint =
-                rim_paint(whole.canvas(), rect, radii, rim_width(filter), filter.grain).unwrap();
+            let paint = rim_paint(
+                whole.canvas(),
+                rect,
+                radii,
+                rim_width_for_edge(filter.refract_edge),
+                filter.grain,
+            )
+            .unwrap();
             whole
                 .canvas()
                 .draw_rect(rect.with_outset((1.0, 1.0)), &paint);
@@ -1391,7 +1397,7 @@ fn glass_rim_mask_cost() {
                             canvas,
                             rect,
                             radii,
-                            rim_width(filter),
+                            rim_width_for_edge(filter.refract_edge),
                             0.0
                         ));
                     }
@@ -1454,13 +1460,18 @@ fn reusable_rim_matches_direct_shader_across_sizes_clips_and_colors() {
                 if cached {
                     let mut warm = surfaces::raster_n32_premul((170, 110)).unwrap();
                     draw_rim(warm.canvas(), rect, radii, filter);
-                    assert!(rim_cache::draw(canvas, rect, radii, rim_width(filter)));
+                    assert!(rim_cache::draw(
+                        canvas,
+                        rect,
+                        radii,
+                        rim_width_for_edge(filter.refract_edge)
+                    ));
                 } else {
                     assert!(draw_uncached_rim(
                         canvas,
                         rect,
                         radii,
-                        rim_width(filter),
+                        rim_width_for_edge(filter.refract_edge),
                         0.0
                     ));
                 }
