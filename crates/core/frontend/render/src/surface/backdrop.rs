@@ -194,6 +194,7 @@ impl BackdropSource {
             cache.push(entry);
             return Some(image);
         }
+        let blur = key.blur_tenths as f32 / 10.0;
         let factor = prepared_downsample(blur);
         let (copy_w, copy_h) = (
             (width + factor - 1) / factor,
@@ -296,11 +297,13 @@ half4 main(float2 p) {
     half4 color;
     if (dispersion > 0.0) {
         float spread = 0.03 * dispersion;
+        half4 center_sample = backdrop.eval(p + lateral);
         color = half4(
             backdrop.eval(p + lateral * (1.0 + spread)).r,
-            backdrop.eval(p + lateral).g,
+            center_sample.g,
             backdrop.eval(p + lateral * (1.0 - spread)).b,
-            1.0);
+            center_sample.a);
+        color.rgb = min(color.rgb, half3(color.a));
     } else {
         color = backdrop.eval(p + lateral);
     }
@@ -311,7 +314,7 @@ half4 main(float2 p) {
         float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
         float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
         float bevel = tilt * tilt * (0.10 + 0.70 * key + 0.30 * bounce) * (1.0 - u);
-        color.rgb += half3(bevel * 0.5 + line * (0.14 + 0.28 * key));
+        color.rgb = min(half3(color.a), color.rgb + half3(bevel * 0.5 + line * (0.14 + 0.28 * key)) * color.a);
     }
     if (grain > 0.0) {
         float n = noise(p);
@@ -521,7 +524,7 @@ fn rim_width(filter: VisualFilter) -> f32 {
 }
 
 fn is_unrefracted(filter: VisualFilter) -> bool {
-    filter.refract_edge <= 0.0 && filter.dispersion <= 0.0 && filter.grain <= 0.0
+    filter.refract_edge <= 0.0 && filter.grain <= 0.0
 }
 
 fn draw_backdrop(
@@ -531,17 +534,66 @@ fn draw_backdrop(
     filter: VisualFilter,
     backdrop: Shader,
 ) -> bool {
-    // With no rim or dispersion the lens evaluates to the input shader,
-    // including its alpha. Wallpaper must not pay for an SDF per output pixel.
-    let shader = if is_unrefracted(filter) {
-        backdrop
+    if is_unrefracted(filter) {
+        draw_shader(canvas, rect, radii, backdrop);
+        return true;
+    }
+    let interior = flat_lens_interior(canvas, rect, radii, filter);
+    #[cfg(feature = "renderer-gpu")]
+    let interior = interior.filter(|interior| {
+        // Small Ganesh draws cost more to split than they save in fragment work.
+        let visible = canvas
+            .local_clip_bounds()
+            .and_then(|mut clip| clip.intersect(*interior).then_some(clip));
+        visible.is_some_and(|r| r.width() * r.height() >= 512.0 * 1024.0)
+            || !(crate::prepared_scene::recording_images() || canvas.recording_context().is_some())
+    });
+    draw_lens(canvas, rect, radii, filter, backdrop, interior)
+}
+
+fn flat_lens_interior(
+    canvas: &Canvas,
+    rect: Rect,
+    radii: Corners,
+    filter: VisualFilter,
+) -> Option<Rect> {
+    if filter.grain > 0.0 || !canvas.local_to_device_as_3x3().is_translate() {
+        return None;
+    }
+    let [horizontal, vertical] = band_interior(rect, radii, filter.refract_edge.max(1.0));
+    let area = |r: Rect| r.width().max(0.0) * r.height().max(0.0);
+    let interior = if area(horizontal) >= area(vertical) {
+        horizontal
     } else {
-        let Some(shader) = lens_shader(rect, radii, filter, backdrop) else {
-            return false;
-        };
-        shader
+        vertical
     };
-    draw_shader(canvas, rect, radii, shader);
+    (!interior.is_empty()).then_some(interior)
+}
+
+fn draw_lens(
+    canvas: &Canvas,
+    rect: Rect,
+    radii: Corners,
+    filter: VisualFilter,
+    backdrop: Shader,
+    interior: Option<Rect>,
+) -> bool {
+    let Some(lens) = lens_shader(rect, radii, filter, backdrop.clone()) else {
+        return false;
+    };
+    if let Some(interior) = interior {
+        // Complementary hard clips composite each translucent pixel exactly once.
+        let saved = canvas.save();
+        canvas.clip_rect(interior, ClipOp::Intersect, false);
+        draw_shader(canvas, rect, radii, backdrop);
+        canvas.restore_to_count(saved);
+        let saved = canvas.save();
+        canvas.clip_rect(interior, ClipOp::Difference, false);
+        draw_shader(canvas, rect, radii, lens);
+        canvas.restore_to_count(saved);
+    } else {
+        draw_shader(canvas, rect, radii, lens);
+    }
     true
 }
 

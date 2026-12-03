@@ -42,11 +42,13 @@ half4 main(float2 p) {
     half4 color;
     if (dispersion > 0.0) {
         float spread = 0.03 * dispersion;
+        half4 center_sample = backdrop.eval(p + lateral);
         color = half4(
             backdrop.eval(p + lateral * (1.0 + spread)).r,
-            backdrop.eval(p + lateral).g,
+            center_sample.g,
             backdrop.eval(p + lateral * (1.0 - spread)).b,
-            1.0);
+            center_sample.a);
+        color.rgb = min(color.rgb, half3(color.a));
     } else {
         color = backdrop.eval(p + lateral);
     }
@@ -57,7 +59,7 @@ half4 main(float2 p) {
         float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
         float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
         float bevel = tilt * tilt * (0.10 + 0.70 * key + 0.30 * bounce) * (1.0 - u);
-        color.rgb += half3(bevel * 0.5 + line * (0.14 + 0.28 * key));
+        color.rgb = min(half3(color.a), color.rgb + half3(bevel * 0.5 + line * (0.14 + 0.28 * key)) * color.a);
     }
     return color;
 }

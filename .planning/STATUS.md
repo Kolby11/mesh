@@ -1,10 +1,12 @@
 # Status
 
-**Updated:** 2026-11-27
+**Updated:** 2026-12-03
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
+
+- Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 
 - Parent and promoted surfaces now admit scene recordings based on their own
   pending resources. The dock reused recordings during Settings wallpaper
@@ -87,7 +89,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 ## Blocked / known baselines
 
 - D1 compound-table write tracking remains deferred pending supported runtime observation.
-- GPU panel recorded-scene parity exceeds its pixel budget on the baseline; NVIDIA and other compositor imports remain unchecked live.
+- NVIDIA and other compositor imports remain unchecked live.
 - Default-parallel shell checks have intermittent fractional-layout and debug Surfaces assertions; isolated reruns and the complete two-thread run have passed.
 - The Settings debug integration test fails its expected audio volume request
   on clean `e399e827` and the programmable rendering changes.

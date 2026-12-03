@@ -10695,3 +10695,76 @@ measured 1.10–1.56 ms without pending counts and 1.05–1.12 ms with counts.
 Each mode produced exactly 2,000 repaints. This is subscription and
 completion overhead during loading. Unchanged idle-frame overhead remains
 open.
+
+## 2026-12-03 — Shade the bezel of image-backed glass
+
+Release CPU raster on AMD Ryzen 7 7840HS, thin LTO, one codegen unit.
+`glass_raster_profile` compared the corrected full reference lens with
+a direct source draw in the flat interior and a complementary clipped lens
+draw at the bezel. Three alternating-order pairs of ten warm frames, rounded
+glass with dispersion, prepared blur and no grain, measured:
+
+| Surface | Full lens, ms/frame | Split draw, ms/frame |
+| --- | ---: | ---: |
+| 180×40 pill | 1.377–1.396 | 1.085–1.110 |
+| 360×240 card | 15.567–16.463 | 6.735–7.107 |
+| 1920×1080 | 366.396–378.581 | 40.978–41.784 |
+
+The unrefracted wallpaper gate passed at 1080p and 4K. The reference pixel
+comparison passed. These timings cover warm CPU raster. GPU frame cost and
+compositor presentation latency remain unmeasured.
+
+## 2026-12-03 — Route glass draws by visible GPU interior
+
+Release `gpu_glass_raster_profile`, headless EGL on NVIDIA GeForce RTX 4060
+Laptop GPU, prepared 1920×1080 backdrop at 6px blur, rounded lens with
+dispersion and no grain. Five alternating pairs of 50 warm draws per size,
+flush after each frame and synchronise before and after each batch.
+Ranges are elapsed milliseconds per 50 frames, including submission.
+
+| Lens box | Full lens | Split interior |
+| --- | ---: | ---: |
+| 180×40 | 0.598–0.642 | 0.884–1.685 |
+| 360×240 | 0.635–0.740 | 0.916–1.054 |
+| 640×480 | 0.869–0.950 | 0.968–1.565 |
+| 960×720 | 1.573–1.681 | 1.051–1.181 |
+| 1280×720 | 2.024–2.195 | 1.154–1.812 |
+| 1920×1080 | 4.375–4.527 | 1.782–1.876 |
+
+The GPU and scene-recording paths use the full lens for small draws.
+Splitting requires at least 524,288 visible flat-interior pixels on those
+paths. This threshold lies between the measured 640×480 and 960×720
+interiors. CPU raster keeps the split at small sizes. Fractional-origin
+GPU readbacks matched the reference within one channel level. Threshold
+portability and end-to-end compositor timing remain unmeasured.
+
+## 2026-12-03 — Validate glass routing on Radeon and the production GPU workload
+
+Same release glass harness and five pairs of 50 frames, headless Mesa EGL
+on Radeon 780M. Full lens versus split interior, milliseconds per batch:
+
+| Lens box | Full lens | Split interior |
+| --- | ---: | ---: |
+| 180×40 | 0.803–0.912 | 0.913–1.341 |
+| 360×240 | 1.750–4.323 | 1.478–1.736 |
+| 640×480 | 4.441–6.596 | 2.676–3.407 |
+| 960×720 | 5.839–11.669 | 3.751–5.955 |
+| 1280×720 | 5.836–7.646 | 3.719–5.047 |
+| 1920×1080 | 8.710–11.263 | 5.690–7.098 |
+
+The portable threshold favors the single pass on intermediate boxes where
+the two devices disagree. The release production visual and frame-cost gates
+passed on both DRM devices. At 1840×1800 with 840×260 logical damage, the
+frosted-panel gate measured 1.795–1.965 ms/frame on RTX 4060 and 2.664–2.856
+ms/frame on Radeon 780M against its 12 ms budget, with zero warm GLES bitmap
+transfers. These are offscreen worker/presentation workloads.
+
+## 2026-12-03 — Bypass zero-displacement dispersion
+
+Release CPU raster on Ryzen 7 7840HS, 360×240 rounded rectangle, prepared
+blurred wallpaper, 20px depth, zero edge, 4px dispersion, no grain. Three
+alternating pairs of 20 warm draws in `zero_displacement_dispersion_profile`
+took 40.168–40.361 ms with the split lens and 4.500–4.581 ms using the source
+shader. Output matches a plain source draw exactly. Native sampling rounds
+within one channel level of the runtime lens, as for unrefracted wallpaper.
+The GPU-feature debug suite passed 420 tests, 28 ignored.

@@ -1846,7 +1846,7 @@ impl SkiaPaintBackend {
                 blur_radius_to_sigma(filter.blur_radius),
                 blur_radius_to_sigma(filter.blur_radius),
             ),
-            Some(TileMode::Decal),
+            Some(TileMode::Clamp),
             None,
             None,
         ) else {
@@ -1894,10 +1894,15 @@ impl SkiaPaintBackend {
             clipped.width as f32,
             clipped.height as f32,
         );
+        // The filtered backdrop replaces the original samples within the clip.
+        // SrcOver would composite a translucent backdrop over itself.
+        let mut replacement = skia_safe::Paint::default();
+        replacement.set_blend_mode(skia_safe::BlendMode::Src);
         let rec = SaveLayerRec::default()
             .bounds(&layer_bounds)
+            .paint(&replacement)
             .backdrop(&backdrop)
-            .backdrop_tile_mode(TileMode::Decal);
+            .backdrop_tile_mode(TileMode::Clamp);
         let layer_count = canvas.save_layer(&rec);
         canvas.restore_to_count(layer_count);
         canvas.restore_to_count(save_count);
@@ -2110,16 +2115,8 @@ impl SkiaPaintBackend {
             rect.height,
         );
         if corners_have_radius(radii) && crate::prepared_scene::recording_images() {
-            // GPU scenes clip the gradient with an anti-aliased rounded rect;
-            // the image cache below exists for CPU damage-clip determinism.
             let save = canvas.save();
-            let bounds = Rect::from_xywh(
-                rect.x as f32,
-                rect.y as f32,
-                rect.width as f32,
-                rect.height as f32,
-            );
-            canvas.clip_rrect(rrect_from_corners(bounds, radii), None, true);
+            rounded::clip_recorded_gradient(canvas, rect, radii);
             self.draw_linear_gradient_command(canvas, gradient, rect, Corners::zero(), clip);
             canvas.restore_to_count(save);
             return;
@@ -2280,13 +2277,7 @@ impl SkiaPaintBackend {
         let cache_key = gradient_shader_cache_key(&gradient, rect.width, rect.height);
         if corners_have_radius(radii) && crate::prepared_scene::recording_images() {
             let save = canvas.save();
-            let bounds = Rect::from_xywh(
-                rect.x as f32,
-                rect.y as f32,
-                rect.width as f32,
-                rect.height as f32,
-            );
-            canvas.clip_rrect(rrect_from_corners(bounds, radii), None, true);
+            rounded::clip_recorded_gradient(canvas, rect, radii);
             self.draw_gradient_command(canvas, gradient, rect, Corners::zero(), clip);
             canvas.restore_to_count(save);
             return;

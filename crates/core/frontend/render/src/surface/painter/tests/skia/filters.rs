@@ -90,6 +90,44 @@ fn compositor_policy_blurs_only_in_surface_content() {
 }
 
 #[test]
+fn in_surface_blur_preserves_uniform_backdrop_alpha() {
+    let mut root = backdrop_blur_scene(Color {
+        r: 255,
+        g: 0,
+        b: 0,
+        a: 128,
+    });
+    root.children[1].computed_style.background_color.a = 128;
+    root.children[2].layout = root.layout;
+    root.children[2].computed_style.border_radius = Corners::all(5.0);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 32, 32, true, true);
+    let selected = list.select_paint_commands(
+        Some(DamageRect {
+            x: 0,
+            y: 0,
+            width: 32,
+            height: 32,
+        }),
+        DisplayListRepaintPolicy::FullSurface,
+    );
+    let engine = FrontendRenderEngine::new();
+    let mut buffer = PixelBuffer::new(32, 32);
+    engine.render_selected_display_list_for_module(&selected, &mut buffer, 1.0, None, None, None);
+    let center = pixel(&buffer, 15, 16);
+    assert!(center.r > 0 && center.b > 0, "{center:?}");
+    for y in 0..32 {
+        for x in 0..32 {
+            assert!(
+                pixel(&buffer, x, y).a.abs_diff(128) <= 1,
+                "coverage at ({x}, {y}): {:?}",
+                pixel(&buffer, x, y)
+            );
+        }
+    }
+}
+
+#[test]
 fn in_surface_backdrop_filter_uses_the_validated_renderer_fallback() {
     let red = Color {
         r: 255,

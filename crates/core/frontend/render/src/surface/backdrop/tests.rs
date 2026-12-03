@@ -162,6 +162,40 @@ fn unrefracted_backdrop_matches_lens_pixels() {
 }
 
 #[test]
+fn dispersion_preserves_translucent_lens_coverage() {
+    let source = source();
+    let rect = Rect::from_wh(128.0, 64.0);
+    let render = |dispersion| {
+        let mut target = surfaces::raster_n32_premul((128, 64)).unwrap();
+        target.canvas().clear(skia_safe::Color::TRANSPARENT);
+        let filter = VisualFilter {
+            refract: true,
+            refract_edge: 8.0,
+            refract_depth: 12.0,
+            dispersion,
+            ..VisualFilter::NONE
+        };
+        assert!(draw_backdrop(
+            target.canvas(),
+            rect,
+            Corners::all(8.0),
+            filter,
+            backdrop(&source.image, (0.0, 0.0))
+        ));
+        pixels(&mut target)
+    };
+    let center = (32 * 128 + 64) * 4;
+    let plain = render(0.0);
+    assert_eq!(plain[center + 3], 164);
+    let dispersed = render(4.0);
+    assert_eq!(dispersed[center..center + 4], plain[center..center + 4]);
+    for (before, after) in plain.chunks_exact(4).zip(dispersed.chunks_exact(4)) {
+        assert_eq!(before[3], after[3]);
+        assert!(after[..3].iter().all(|&channel| channel <= after[3]));
+    }
+}
+
+#[test]
 fn lens_effects_keep_the_reference_pixels() {
     let source = source();
     let image = source.prepared(160, 90, 6.0).unwrap();
@@ -197,7 +231,196 @@ fn lens_effects_keep_the_reference_pixels() {
             filter,
             backdrop(&image, (0.0, 0.0))
         ));
-        assert_eq!(pixels(&mut reference), pixels(&mut optimized));
+        let actual = pixels(&mut optimized);
+        let reference_pixels = pixels(&mut reference);
+        if edge > 0.0 {
+            assert_eq!(reference_pixels, actual);
+        } else {
+            let mut plain = surfaces::raster_n32_premul((96, 64)).unwrap();
+            plain.canvas().clear(skia_safe::Color::TRANSPARENT);
+            draw_shader(plain.canvas(), rect, radii, backdrop(&image, (0.0, 0.0)));
+            assert_eq!(pixels(&mut plain), actual);
+            // The native image shader and runtime lens differ by one rounding level.
+            assert!(reference_pixels.iter().zip(actual).all(|(a, b)| a.abs_diff(b) <= 1));
+        }
+    }
+}
+
+#[test]
+#[ignore = "release zero-displacement dispersion profile"]
+fn zero_displacement_dispersion_profile() {
+    assert!(!cfg!(debug_assertions));
+    let image = source().prepared(1920, 1080, 6.0).unwrap();
+    let filter = VisualFilter {
+        refract: true,
+        refract_depth: 20.0,
+        dispersion: 4.0,
+        ..VisualFilter::NONE
+    };
+    let size = (360, 240);
+    let rect = Rect::from_wh(size.0 as f32, size.1 as f32);
+    let radii = Corners::all(12.0);
+    let mut surface = surfaces::raster_n32_premul(size).unwrap();
+    let mut time = |optimized, frames| {
+        let start = Instant::now();
+        for _ in 0..frames {
+            let canvas = surface.canvas();
+            let shader = backdrop(&image, (0.0, 0.0));
+            if optimized {
+                assert!(draw_backdrop(canvas, rect, radii, filter, shader));
+            } else {
+                assert!(draw_lens(
+                    canvas,
+                    rect,
+                    radii,
+                    filter,
+                    shader,
+                    flat_lens_interior(canvas, rect, radii, filter)
+                ));
+            }
+        }
+        start.elapsed()
+    };
+    time(false, 2);
+    time(true, 2);
+    for run in 0..3 {
+        for optimized in [run % 2 == 0, run % 2 != 0] {
+            eprintln!(
+                "zero displacement 360x240 frames=20 run={run} direct={optimized} elapsed={:?}",
+                time(optimized, 20)
+            );
+        }
+    }
+}
+
+#[cfg(feature = "renderer-gpu")]
+fn gpu_context() -> Option<crate::gpu::GpuContext> {
+    match crate::gpu::GpuContext::headless() {
+        Ok(context) => Some(context),
+        Err(error) if std::env::var_os("MESH_REQUIRE_GPU").is_none() => {
+            eprintln!("skipping GPU test: {error}");
+            None
+        }
+        Err(error) => panic!("GPU required but unavailable: {error}"),
+    }
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+#[ignore = "release GPU glass raster profile"]
+fn gpu_glass_raster_profile() {
+    assert!(!cfg!(debug_assertions));
+    let mut context = gpu_context().expect("GPU profile requires a GPU");
+    eprintln!("GPU glass renderer {}", context.renderer());
+    let source = source();
+    let image = source.prepared(1920, 1080, 6.0).unwrap();
+    for (width, height, edge) in [
+        (180, 40, 11.0),
+        (360, 240, 30.0),
+        (640, 480, 30.0),
+        (960, 720, 30.0),
+        (1280, 720, 30.0),
+        (1920, 1080, 30.0),
+    ] {
+        let rect = Rect::from_wh(width as f32, height as f32);
+        let radii = Corners::all(25.0_f32.min(height as f32 / 2.0));
+        let filter = VisualFilter {
+            refract: true,
+            refract_depth: 40.0,
+            refract_edge: edge,
+            dispersion: 4.0,
+            ..VisualFilter::NONE
+        };
+        let mut target = context.offscreen_target(width, height).unwrap();
+        let mut time = |split: bool, frames| {
+            context.finish();
+            let start = Instant::now();
+            for _ in 0..frames {
+                let shader = backdrop(&image, (0.0, 0.0));
+                if split {
+                    let canvas = target.canvas();
+                    assert!(draw_lens(
+                        canvas,
+                        rect,
+                        radii,
+                        filter,
+                        shader,
+                        flat_lens_interior(canvas, rect, radii, filter)
+                    ));
+                } else {
+                    draw_shader(
+                        target.canvas(),
+                        rect,
+                        radii,
+                        lens_shader(rect, radii, filter, shader).unwrap(),
+                    );
+                }
+                context.flush();
+            }
+            context.finish();
+            start.elapsed()
+        };
+        time(false, 8);
+        time(true, 8);
+        for run in 0..5 {
+            for split in [run % 2 == 0, run % 2 != 0] {
+                let elapsed = time(split, 50);
+                eprintln!(
+                    "GPU glass {width}x{height} run={run} split={split} frames=50 total={elapsed:?}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+fn gpu_glass_interior_matches_full_lens_at_fractional_origins() {
+    let Some(mut context) = gpu_context() else {
+        return;
+    };
+    let source = source();
+    let filter = VisualFilter {
+        refract: true,
+        refract_depth: 12.0,
+        refract_edge: 8.0,
+        dispersion: 3.0,
+        ..VisualFilter::NONE
+    };
+    let rect = Rect::from_xywh(4.0, 3.0, 118.0, 56.0);
+    let radii = Corners::all(13.0);
+    for offset in [0.0, 0.25, 0.5, 0.75] {
+        let mut render = |reference| {
+            let mut target = context.offscreen_target(128, 64).unwrap();
+            let canvas = target.canvas();
+            canvas.clear(skia_safe::Color::TRANSPARENT);
+            canvas.translate((offset, offset));
+            let shader = backdrop(&source.image, (2.5, 1.25));
+            if reference {
+                let lens = reference_lens_shader(rect, radii, filter, shader).unwrap();
+                draw_shader(canvas, rect, radii, lens);
+            } else {
+                assert!(draw_lens(
+                    canvas,
+                    rect,
+                    radii,
+                    filter,
+                    shader,
+                    flat_lens_interior(canvas, rect, radii, filter)
+                ));
+            }
+            target.read_back(&mut context).unwrap()
+        };
+        let reference = render(true);
+        let optimized = render(false);
+        let worst = reference
+            .data()
+            .iter()
+            .zip(optimized.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(worst <= 1, "offset {offset}: worst channel delta {worst}");
     }
 }
 
@@ -295,9 +518,17 @@ fn glass_raster_profile() {
         let _ = timed_draws(&image, size, glass, true, 2);
         let _ = timed_draws(&image, size, glass, false, 2);
         for run in 0..3 {
-            let elapsed = timed_draws(&image, size, glass, false, 10);
+            let (before, elapsed) = if run % 2 == 0 {
+                (
+                    timed_draws(&image, size, glass, true, 10),
+                    timed_draws(&image, size, glass, false, 10),
+                )
+            } else {
+                let elapsed = timed_draws(&image, size, glass, false, 10);
+                (timed_draws(&image, size, glass, true, 10), elapsed)
+            };
             eprintln!(
-                "glass {size:?} run={run} frames=10 total={elapsed:?} per_frame={:?}",
+                "glass {size:?} run={run} frames=10 reference={before:?} total={elapsed:?} per_frame={:?}",
                 elapsed / 10
             );
         }
@@ -426,6 +657,17 @@ fn unblurred_and_light_blur_copies_keep_output_resolution() {
     for blur in [0.0, 5.0, 7.5] {
         let image = source.prepared(160, 90, blur).unwrap();
         assert_eq!((image.width(), image.height()), (160, 90), "blur {blur}");
+    }
+}
+
+#[test]
+fn same_blur_cache_key_always_prepares_the_same_resolution() {
+    for radii in [[7.99, 8.0], [8.0, 7.99]] {
+        let source = source();
+        for radius in radii {
+            let image = source.prepared(160, 90, radius).unwrap();
+            assert_eq!((image.width(), image.height()), (80, 45));
+        }
     }
 }
 

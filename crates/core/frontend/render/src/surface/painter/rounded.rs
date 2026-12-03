@@ -49,6 +49,8 @@ const MAX_WHOLE_SHAPE_PIXELS: i64 = 256 * 256;
 thread_local! {
     static COVERAGE: RefCell<ByteLruCache<ShapeKey, ShapeCoverage>> =
         RefCell::new(ByteLruCache::new(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES));
+    static GRADIENT_MASKS: RefCell<ByteLruCache<ShapeKey, skia_safe::Image>> =
+        RefCell::new(ByteLruCache::new(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES));
     static CLIP_SHADERS: RefCell<ByteLruCache<ClipKey, Shader>> =
         RefCell::new(ByteLruCache::new(CLIP_CACHE_ENTRIES, CLIP_CACHE_BYTES));
     // Runtime evaluation keeps mask composition on Skia's high-precision
@@ -56,6 +58,63 @@ thread_local! {
     static MASK_EFFECT: skia_safe::RuntimeEffect = skia_safe::RuntimeEffect::make_for_shader(
         "uniform shader mask; half4 main(float2 p) { return half4(mask.eval(p).a); }", None
     ).expect("valid rounded coverage shader");
+}
+
+/// Keep small rounded gradients on the GPU with the raster painter's edge coverage.
+pub(super) fn clip_recorded_gradient(canvas: &Canvas, rect: ClipRect, radii: Corners) {
+    let shape = RoundedShape {
+        rect,
+        outer: super::backend::normalize_corners(rect.width as f32, rect.height as f32, radii),
+        ring: None,
+    };
+    let bounds = Rect::from_wh(rect.width as f32, rect.height as f32);
+    let pixels = i64::from(rect.width) * i64::from(rect.height);
+    let matrix = canvas.local_to_device_as_3x3();
+    if pixels <= MAX_WHOLE_SHAPE_PIXELS
+        && matrix.is_translate()
+        && matrix.translate_x().fract() == 0.0
+        && matrix.translate_y().fract() == 0.0
+    {
+        let mask = GRADIENT_MASKS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            let key = shape.key(Phase::ZERO);
+            if let Some(image) = cache.get(&key) {
+                return Some(image.clone());
+            }
+            let info = ImageInfo::new(
+                (rect.width, rect.height),
+                ColorType::Alpha8,
+                AlphaType::Premul,
+                None,
+            );
+            let mut surface = surfaces::raster(&info, None, None)?;
+            let mut paint = Paint::default();
+            paint.set_anti_alias(true);
+            draw_shape(surface.canvas(), bounds, shape.outer, None, &paint);
+            let image = surface.image_snapshot();
+            cache.insert(key, image.clone(), pixels as usize);
+            Some(image)
+        });
+        if let Some(image) = mask
+            && let Some(shader) = image.to_shader(
+                (TileMode::Decal, TileMode::Decal),
+                SamplingOptions::new(FilterMode::Nearest, MipmapMode::None),
+                &Matrix::translate((rect.x as f32, rect.y as f32)),
+            )
+        {
+            crate::prepared_scene::retain_image(&image);
+            canvas.clip_shader(shader, None);
+            return;
+        }
+    }
+    canvas.clip_rrect(
+        rrect(
+            bounds.with_offset((rect.x as f32, rect.y as f32)),
+            shape.outer,
+        ),
+        None,
+        true,
+    );
 }
 
 /// Intersect with coverage rasterized independently of the damage clip.

@@ -716,7 +716,7 @@ modal backdrop) over permanently blurred chrome, and see
 ## 10. Compositor background blur
 
 **Status: shipped (`ext-background-effect-v1`, `org_kde_kwin_blur`, namespace
-opt-in, per-element in-surface blur); backdrop root, edge clamping and the
+opt-in, per-element in-surface blur with surface-edge clamping); backdrop root and the
 blurred-backdrop cache are targets.**
 
 Background ("frosted glass") blur behind a shell surface is a **compositor**
@@ -761,7 +761,9 @@ fill will hide it.
 
 **In-surface content.** *Shipped.* A compositor never sees MESH's own pixels,
 so whatever MESH painted beneath a frosted element in the same surface is
-blurred by MESH. The choice is made per element:
+blurred by MESH. The filtered pixels replace the original backdrop within the
+frosted shape, preserving uniform translucent coverage. At the surface edge
+the kernel extends the nearest backdrop pixel. The choice is made per element:
 
 | Beneath the element | Pixel work |
 | --- | --- |
@@ -783,9 +785,8 @@ a large frosted panel costs a repaint of the panel. Frosted roots over an empty
 buffer have no read region and keep small repaints small.
 
 *Target:* the backdrop is bounded by a backdrop root (the nearest ancestor that
-paints through an offscreen); edges clamp to that root instead of fading to
-transparency at the surface edge; and a cached blurred backdrop makes a change
-above an unchanged backdrop a blit instead of a region repaint. These follow the
+paints through an offscreen), with clamping to its logical bounds. A cached
+blurred backdrop makes a change above an unchanged backdrop a blit instead of a region repaint. These follow the
 [in-surface blur engine](../../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md)
 plan, phases 3–5.
 
@@ -885,7 +886,7 @@ repaints every surface; `mesh.theme` state publishes it as `backdrop_image`.
 | --- | --- |
 | `blur(<px>)` | Blur of the sampled source. |
 | `refract(<depth> [<edge>])` | A convex glass slab `depth` pixels thick with an `edge`-wide bezel (default `depth`). Inside the bezel the sample point is where a vertical ray, refracted at index 1.5 by the bezel's squircle slope, reaches the back face, so content bends strongly at the rim and the centre stays undistorted. `refract(0px 0px)` paints the source unrefracted. |
-| `dispersion(<px>)` | Red/blue channel separation proportional to the refraction displacement (about 3% per pixel), so fringing is strongest at the bezel and absent in the centre. |
+| `dispersion(<px>)` | Red/blue channel separation proportional to the refraction displacement (about 3% per pixel), so fringing is strongest at the bezel and absent in the centre. The image-backed lens preserves alpha from the central refracted sample. |
 | `grain(<opacity>)` | Procedural, stable device-pixel noise over the backdrop, clamped to 0–1. Zero disables it. |
 
 On a source-sampling surface, an element with `refract()` is painted
