@@ -604,10 +604,15 @@ impl GpuContext {
 
 impl Drop for GpuContext {
     fn drop(&mut self) {
-        // Abandoning first stops Skia from issuing GL calls once the EGL
-        // context is gone; destroying the context frees its GL objects.
-        self.skia.abandon();
-        let _ = self.egl.make_current(self.display, None, None, None);
+        if self.egl.get_current_context() == Some(self.context)
+            && self.egl.get_current_display() == Some(self.display)
+        {
+            self.skia.release_resources_and_abandon();
+            let _ = self.egl.make_current(self.display, None, None, None);
+        } else {
+            // GL calls here would target the other current context.
+            self.skia.abandon();
+        }
         let _ = self.egl.destroy_context(self.display, self.context);
     }
 }

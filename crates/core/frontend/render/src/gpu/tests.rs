@@ -83,6 +83,22 @@ fn headless_context_reports_a_renderer() {
 }
 
 #[test]
+fn dropping_an_inactive_context_preserves_the_current_target() {
+    let Some(inactive) = context_or_skip() else {
+        return;
+    };
+    let mut current = context_or_skip().unwrap();
+    let mut target = current.offscreen_target(8, 8).unwrap();
+    drop(inactive);
+    assert_eq!(current.egl.get_current_context(), Some(current.context));
+    target.canvas().clear(Color::RED);
+    assert_eq!(
+        target.read_back(&mut current).unwrap().get_pixel(3, 3).r,
+        255
+    );
+}
+
+#[test]
 fn gpu_raster_matches_software_raster_within_antialiasing_tolerance() {
     let Some(mut context) = context_or_skip() else {
         return;
