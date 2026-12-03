@@ -273,6 +273,11 @@ Resolver caches: resolution per `(module, name, chain)`; decoded raster per
 file path; glyph raster per `(font, codepoint, size, color, axes)`. Flushed
 on pack load/reload/remove, icon settings change, and theme change.
 
+File-backed SVG rasters share the bounded icon cache. A paint checks the
+metadata of the local images resolved by the SVG decoder before reusing its
+pixels. Replacing a linked image refreshes the raster on the next paint.
+Translucent multicolor SVG pixels retain their source color and coverage.
+
 ## 9. Tooling
 
 ```

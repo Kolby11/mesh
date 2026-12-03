@@ -6,6 +6,8 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
+- Verifying nested backdrop blur bounds. Linked SVG rasters now reuse unchanged images across independent paints and preserve translucent color.
+
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 
 - Parent and promoted surfaces now admit scene recordings based on their own

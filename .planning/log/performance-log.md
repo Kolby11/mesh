@@ -10768,3 +10768,15 @@ took 40.168–40.361 ms with the split lens and 4.500–4.581 ms using the sourc
 shader. Output matches a plain source draw exactly. Native sampling rounds
 within one channel level of the runtime lens, as for unrefracted wallpaper.
 The GPU-feature debug suite passed 420 tests, 28 ignored.
+
+## 2026-12-03 — Reuse linked SVG rasters across independent paints
+
+Release, Ryzen 7 7840HS, production icon entry point, one 16×16 SVG referencing
+a 16×16 PNG by an XML-escaped name. After warming the first icon, 32 independent
+paints with completion draining scheduled 16–16 extra raster jobs on the
+one-shot handoff and 0–0 with dependency-aware cache admission, across three
+processes each. The fixture then atomically replaces the PNG and checks the new
+pixels. Gate: `linked_svg_reuses_ready_pixels_until_the_image_changes`.
+
+The worker records the local paths requested by usvg, including missing images.
+Dependency metadata and pixels share the existing entry and byte limits.

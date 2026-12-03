@@ -444,3 +444,58 @@ fn named_and_source_icons_preserve_colour_while_symbolic_files_inherit_tint() {
         }
     }
 }
+
+#[test]
+fn linked_svg_reuses_ready_pixels_until_the_image_changes() {
+    let _guard = test_guard();
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("art&work.png");
+    let svg = dir.path().join("tile.svg");
+    let write_image = |rgb| {
+        let next = dir.path().join("next.png");
+        image::RgbaImage::from_pixel(16, 16, image::Rgba(rgb))
+            .save(&next)
+            .unwrap();
+        std::fs::rename(next, &linked).unwrap();
+    };
+    write_image([255, 0, 0, 255]);
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image href="art&amp;work.png" width="16" height="16"/></svg>"#).unwrap();
+    let mut icon = named_icon("");
+    icon.attributes.remove(Prop::Name);
+    icon.attributes
+        .insert(Prop::Src, svg.to_str().unwrap().into());
+    let consumer = mesh_core_render::ResourcePaintConsumer::default();
+    let settle = |expected| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            mesh_core_render::poll_icon_raster_jobs();
+            mesh_core_render::poll_icon_resolution_jobs();
+            if has_colour(&paint_icon(&icon, &consumer), expected) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "linked pixels did not update"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    };
+    settle([0, 0, 255, 255]);
+    mesh_core_render::poll_icon_raster_jobs();
+    let mut submitted = 0;
+    for _ in 0..32 {
+        consumer.take_ready();
+        assert!(has_colour(&paint_icon(&icon, &consumer), [0, 0, 255, 255]));
+        if mesh_core_render::icon_raster_jobs_pending() {
+            submitted += 1;
+            wait_for_icon(&consumer);
+            mesh_core_render::poll_icon_raster_jobs();
+        }
+    }
+    assert_eq!(
+        submitted, 0,
+        "unchanged independent paints queued raster work"
+    );
+    write_image([0, 0, 255, 128]);
+    settle([128, 0, 0, 128]);
+}

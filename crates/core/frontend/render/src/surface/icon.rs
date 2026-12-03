@@ -42,14 +42,9 @@ static IMAGE_CACHE: OnceLock<Mutex<ByteLruCache<Arc<Path>, CachedImage>>> = Once
 static RASTER_CACHE: OnceLock<Mutex<ByteLruCache<RasterCacheKey, RasterVariant>>> = OnceLock::new();
 static SOURCE_IDENTITY_CACHE: OnceLock<Mutex<ByteLruCache<Arc<Path>, CachedSourceIdentity>>> =
     OnceLock::new();
-#[cfg(test)]
-static SVG_CACHEABILITY_CACHE: OnceLock<Mutex<ByteLruCache<Arc<Path>, CachedSvgCacheability>>> =
-    OnceLock::new();
 const RASTER_CACHE_CAPACITY: usize = 256;
 const IMAGE_CACHE_CAPACITY: usize = 256;
 const SOURCE_IDENTITY_CACHE_CAPACITY: usize = 1024;
-#[cfg(test)]
-const SVG_CACHEABILITY_CACHE_CAPACITY: usize = 1024;
 const RASTER_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
 const IMAGE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
 const METADATA_CACHE_MAX_BYTES: usize = 256 * 1024;
@@ -119,18 +114,6 @@ struct CachedSourceIdentity {
     identity: Arc<Path>,
 }
 
-#[cfg(test)]
-#[derive(Debug, Clone)]
-struct CachedSvgCacheability {
-    resource_revision: u64,
-    freshness: FileFreshness,
-    cacheable: bool,
-}
-
-/// A file raster depends only on the file's fingerprint, carried in the key as
-/// `freshness`, so its key omits the resource revision. Keying by revision made
-/// every icon-pack publish discard every file icon and repaint them all blank
-/// until workers rasterized them again.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct RasterCacheKey {
     resource_revision: u64,
@@ -154,9 +137,11 @@ impl RasterCacheKey {
 struct RasterVariant {
     width: u32,
     height: u32,
+    alpha_type: AlphaType,
     /// BGRA pixels matching `PixelBuffer` memory order.
     pixels: Arc<[u8]>,
     fully_opaque: bool,
+    linked_resources: Option<Arc<[LinkedResourceFingerprint]>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,8 +153,6 @@ struct LinkedResourceFingerprint {
 struct RasterJobResult {
     key: RasterCacheKey,
     variant: Option<RasterVariant>,
-    cacheable: bool,
-    linked_resources: Vec<LinkedResourceFingerprint>,
     cancelled: bool,
     elapsed: std::time::Duration,
     _budget: ResourceByteReservation,
@@ -179,14 +162,7 @@ struct IconRasterQueue {
     result_sender: Sender<RasterJobResult>,
     receiver: Receiver<RasterJobResult>,
     pending: PendingResourceConsumers<RasterCacheKey>,
-    ready: HashMap<
-        RasterCacheKey,
-        (
-            RasterVariant,
-            Vec<LinkedResourceFingerprint>,
-            ResourceByteReservation,
-        ),
-    >,
+    ready: HashMap<RasterCacheKey, (RasterVariant, ResourceByteReservation)>,
 }
 
 static ICON_RASTER_QUEUE: OnceLock<Mutex<IconRasterQueue>> = OnceLock::new();
@@ -611,9 +587,9 @@ fn drain_icon_raster_jobs() -> bool {
             return false;
         };
         let current_generation = mesh_core_resources::resource_revision();
-        queue.ready.retain(|key, (_, linked_resources, _)| {
+        queue.ready.retain(|key, (variant, _)| {
             (key.source_kind == RasterSourceKind::File || key.resource_revision == current_generation)
-                && linked_resources_are_current(linked_resources)
+                && variant.links_are_current()
         });
         let mut results = Vec::new();
         while let Ok(result) = queue.receiver.try_recv() {
@@ -623,46 +599,29 @@ fn drain_icon_raster_jobs() -> bool {
         results
     };
 
-    let mut cached_results = Vec::new();
-    let mut ready_results = Vec::new();
+    let mut completed = false;
     for (result, waiters) in results {
         if result.cancelled || !result.key.is_current() {
-            tracing::debug!(target: "mesh_icon_trace", icon = %result.key.source_identity.display(), width = result.key.width, height = result.key.height, cancelled = result.cancelled, "raster result dropped");
             continue;
         }
-        if result.variant.is_none() {
-            tracing::debug!(target: "mesh_icon_trace", icon = %result.key.source_identity.display(), width = result.key.width, height = result.key.height, "raster job produced no pixels");
-        }
         profiling::record_icon_image_raster(result.elapsed);
-        if result.cacheable {
+        let Some(variant) = result.variant else {
+            tracing::debug!(target: "mesh_icon_trace", icon = %result.key.source_identity.display(), width = result.key.width, height = result.key.height, "raster job produced no pixels");
+            continue;
+        };
+        waiters.notify();
+        completed = true;
+        if !variant.links_are_current() {
+            continue;
+        }
+        if store_variant(result.key.clone(), variant.clone()) {
             profiling::record_raster_cache_miss();
         } else {
             profiling::record_raster_cache_bypass();
-        }
-        if let Some(variant) = result.variant {
-            waiters.notify();
-            if result.cacheable {
-                cached_results.push((result.key, variant, result._budget));
-            } else {
-                ready_results.push((result.key, variant, result.linked_resources, result._budget));
+            if let Ok(mut queue) = icon_raster_queue().lock() {
+                queue.ready.insert(result.key, (variant, result._budget));
             }
         }
-    }
-
-    let cached_completed = !cached_results.is_empty();
-    for (key, variant, budget) in cached_results {
-        store_variant(key, variant);
-        drop(budget);
-    }
-    let mut completed = cached_completed;
-    if !ready_results.is_empty()
-        && let Some(queue) = ICON_RASTER_QUEUE.get()
-        && let Ok(mut queue) = queue.lock()
-    {
-        for (key, variant, linked_resources, budget) in ready_results {
-            queue.ready.insert(key, (variant, linked_resources, budget));
-        }
-        completed = true;
     }
     if completed {
         ICON_RASTER_RESULTS_READY.store(true, Ordering::Release);
@@ -671,15 +630,11 @@ fn drain_icon_raster_jobs() -> bool {
 }
 
 fn take_ready_variant(key: &RasterCacheKey) -> Option<RasterVariant> {
-    let queue = ICON_RASTER_QUEUE.get()?;
-    queue
-        .lock()
-        .ok()?
-        .ready
-        .remove(key)
-        .and_then(|(variant, linked_resources, _budget)| {
-            linked_resources_are_current(&linked_resources).then_some(variant)
-        })
+    let (variant, _budget) = ICON_RASTER_QUEUE.get()?.lock().ok()?.ready.remove(key)?;
+    if !variant.links_are_current() {
+        return None;
+    }
+    Some(variant)
 }
 
 pub fn poll_icon_raster_jobs() -> bool {
@@ -734,50 +689,23 @@ fn schedule_icon_raster_job(
         work_bytes,
         move |context: ResourceBrokerContext| {
             let started = std::time::Instant::now();
-            let (variant, cacheable, linked_resources) = if !context.is_current() {
-                (None, false, Vec::new())
+            let variant = if !context.is_current() {
+                None
             } else {
                 match source {
-                    RasterSource::Blob(blob) => (
-                        raster_blob_variant(&blob, width, height, tint, multicolor),
-                        true,
-                        Vec::new(),
-                    ),
-                    RasterSource::File {
-                        path: job_path,
-                        kind: IconFileKind::Bitmap,
-                    } => (
-                        raster_bitmap_variant(&job_path, width, height, tint, multicolor),
-                        true,
-                        Vec::new(),
-                    ),
-                    RasterSource::File {
-                        path: job_path,
-                        kind: IconFileKind::Svg,
-                    } => match std::fs::read_to_string(&job_path) {
-                        Ok(svg_data) => {
-                            let linked_resources =
-                                linked_resource_fingerprints(&job_path, &svg_data);
-                            (
-                                raster_svg_variant_from_data(
-                                    &job_path, &svg_data, width, height, tint, multicolor,
-                                ),
-                                !svg_has_external_resource_reference(&svg_data),
-                                linked_resources,
-                            )
-                        }
-                        Err(_) => (None, false, Vec::new()),
-                    },
+                    RasterSource::Blob(blob) => {
+                        raster_blob_variant(&blob, width, height, tint, multicolor)
+                    }
+                    RasterSource::File { path, kind } => {
+                        raster_file_variant(&path, kind, width, height, tint, multicolor)
+                    }
                 }
             };
-            let cancelled =
-                !context.is_current() || !linked_resources_are_current(&linked_resources);
+            let cancelled = !context.is_current();
             let reservation = context.into_reservation();
             let _ = result_sender.send(RasterJobResult {
                 key: result_key,
                 variant: if cancelled { None } else { variant },
-                cacheable: if cancelled { false } else { cacheable },
-                linked_resources,
                 cancelled,
                 elapsed: started.elapsed(),
                 _budget: reservation,
@@ -787,8 +715,6 @@ fn schedule_icon_raster_job(
             let _ = cancellation_sender.send(RasterJobResult {
                 key: cancellation_key,
                 variant: None,
-                cacheable: false,
-                linked_resources: Vec::new(),
                 cancelled: true,
                 elapsed: std::time::Duration::ZERO,
                 _budget: reservation,
@@ -830,16 +756,6 @@ fn source_identity_cache() -> &'static Mutex<ByteLruCache<Arc<Path>, CachedSourc
     SOURCE_IDENTITY_CACHE.get_or_init(|| {
         Mutex::new(ByteLruCache::new(
             SOURCE_IDENTITY_CACHE_CAPACITY,
-            METADATA_CACHE_MAX_BYTES,
-        ))
-    })
-}
-
-#[cfg(test)]
-fn svg_cacheability_cache() -> &'static Mutex<ByteLruCache<Arc<Path>, CachedSvgCacheability>> {
-    SVG_CACHEABILITY_CACHE.get_or_init(|| {
-        Mutex::new(ByteLruCache::new(
-            SVG_CACHEABILITY_CACHE_CAPACITY,
             METADATA_CACHE_MAX_BYTES,
         ))
     })
@@ -939,7 +855,13 @@ fn source_identity(path: &Path, freshness: Option<FileFreshness>) -> Arc<Path> {
         return Arc::clone(&cached.identity);
     }
 
-    let identity: Arc<Path> = match std::fs::canonicalize(path) {
+    // Relative image hrefs resolve beside the requested SVG, even when the SVG is a symlink.
+    let identity = if matches!(icon_file_kind(path), Some(IconFileKind::Svg)) {
+        std::path::absolute(path)
+    } else {
+        std::fs::canonicalize(path)
+    };
+    let identity: Arc<Path> = match identity {
         Ok(canonical) => canonical,
         Err(_) if path.is_absolute() => path.to_path_buf(),
         Err(_) => std::env::current_dir()
@@ -998,164 +920,14 @@ fn raster_file_key_with_freshness(
     }
 }
 
-#[cfg(test)]
-fn svg_file_cacheability(path: &Path) -> Option<(bool, FileFreshness)> {
-    let resource_revision = resource_revision();
-    let freshness = file_freshness(path)?;
-    let cache = svg_cacheability_cache();
-    if let Ok(mut guard) = cache.lock()
-        && let Some(cached) = guard.get(path)
-        && cached.resource_revision == resource_revision
-        && cached.freshness == freshness
-    {
-        return Some((cached.cacheable, freshness));
-    }
-
-    let Ok(svg_data) = std::fs::read_to_string(path) else {
-        return None;
-    };
-    let cacheable = !svg_has_external_resource_reference(&svg_data);
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(
-            Arc::from(path),
-            CachedSvgCacheability {
-                resource_revision,
-                freshness,
-                cacheable,
-            },
-            metadata_cache_weight(path),
-        );
-    }
-    Some((cacheable, freshness))
-}
-
-fn svg_has_external_resource_reference(svg_data: &str) -> bool {
-    let mut remaining = svg_data;
-    while let Some(index) = remaining.find("href") {
-        remaining = &remaining[index + "href".len()..];
-        let trimmed = remaining.trim_start();
-        let trimmed = trimmed.strip_prefix('=').unwrap_or(trimmed).trim_start();
-        let Some(quote) = trimmed
-            .chars()
-            .next()
-            .filter(|ch| *ch == '"' || *ch == '\'')
-        else {
-            continue;
-        };
-        let value = &trimmed[quote.len_utf8()..];
-        let Some(end) = value.find(quote) else {
-            return true;
-        };
-        let reference = value[..end].trim();
-        if !reference.is_empty() && !reference.starts_with('#') && !reference.starts_with("data:") {
-            return true;
-        }
-        remaining = &value[end + quote.len_utf8()..];
-    }
-
-    let mut remaining = svg_data;
-    while let Some(index) = remaining.find("url(") {
-        let after = &remaining[index + "url(".len()..];
-        let Some(end) = after.find(')') else {
-            return true;
-        };
-        let reference = after[..end]
-            .trim()
-            .trim_matches('"')
-            .trim_matches('\'')
-            .trim();
-        if !reference.is_empty() && !reference.starts_with('#') && !reference.starts_with("data:") {
-            return true;
-        }
-        remaining = &after[end + 1..];
-    }
-
-    false
-}
-
-fn linked_resource_fingerprints(svg_path: &Path, svg_data: &str) -> Vec<LinkedResourceFingerprint> {
-    let mut resources = Vec::new();
-    for reference in svg_external_resource_references(svg_data) {
-        let reference = reference.split('#').next().unwrap_or_default().trim();
-        if reference.is_empty()
-            || reference.starts_with("data:")
-            || (!reference.starts_with("file:") && reference.contains("://"))
-        {
-            continue;
-        }
-        let reference = reference.strip_prefix("file:").unwrap_or(reference);
-        let path = Path::new(reference);
-        let path = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            svg_path
-                .parent()
-                .map_or_else(|| path.to_path_buf(), |parent| parent.join(path))
-        };
-        let path = std::fs::canonicalize(&path).unwrap_or(path);
-        let path: Arc<Path> = path.into();
-        if resources
+impl RasterVariant {
+    fn links_are_current(&self) -> bool {
+        self.linked_resources
+            .as_deref()
+            .unwrap_or_default()
             .iter()
-            .any(|resource: &LinkedResourceFingerprint| resource.path.as_ref() == path.as_ref())
-        {
-            continue;
-        }
-        resources.push(LinkedResourceFingerprint {
-            fingerprint: resource_fingerprint(&path),
-            path,
-        });
+            .all(|resource| resource_fingerprint(&resource.path) == resource.fingerprint)
     }
-    resources
-}
-
-fn linked_resources_are_current(resources: &[LinkedResourceFingerprint]) -> bool {
-    resources
-        .iter()
-        .all(|resource| resource_fingerprint(&resource.path) == resource.fingerprint)
-}
-
-fn svg_external_resource_references(svg_data: &str) -> Vec<String> {
-    let mut references = Vec::new();
-    let mut remaining = svg_data;
-    while let Some(index) = remaining.find("href") {
-        remaining = &remaining[index + "href".len()..];
-        let trimmed = remaining.trim_start();
-        let trimmed = trimmed.strip_prefix('=').unwrap_or(trimmed).trim_start();
-        let Some(quote) = trimmed
-            .chars()
-            .next()
-            .filter(|ch| *ch == '"' || *ch == '\'')
-        else {
-            continue;
-        };
-        let value = &trimmed[quote.len_utf8()..];
-        let Some(end) = value.find(quote) else {
-            break;
-        };
-        let reference = value[..end].trim();
-        if !reference.is_empty() && !reference.starts_with('#') && !reference.starts_with("data:") {
-            references.push(reference.to_owned());
-        }
-        remaining = &value[end + quote.len_utf8()..];
-    }
-
-    let mut remaining = svg_data;
-    while let Some(index) = remaining.find("url(") {
-        let after = &remaining[index + "url(".len()..];
-        let Some(end) = after.find(')') else {
-            break;
-        };
-        let reference = after[..end]
-            .trim()
-            .trim_matches('"')
-            .trim_matches('\'')
-            .trim();
-        if !reference.is_empty() && !reference.starts_with('#') && !reference.starts_with("data:") {
-            references.push(reference.to_owned());
-        }
-        remaining = &after[end + 1..];
-    }
-    references
 }
 
 #[cfg(test)]
@@ -1173,7 +945,8 @@ fn missing_icon_key(width: u32, height: u32, tint: Color) -> RasterCacheKey {
 }
 
 fn cached_variant(key: &RasterCacheKey) -> Option<RasterVariant> {
-    raster_cache().lock().ok()?.get(key).cloned()
+    let variant = raster_cache().lock().ok()?.get(key).cloned()?;
+    variant.links_are_current().then_some(variant)
 }
 
 pub(crate) fn cached_file_resource_opacity(
@@ -1200,11 +973,18 @@ pub(crate) fn cached_file_resource_opacity(
     }
 }
 
-fn store_variant(key: RasterCacheKey, variant: RasterVariant) {
+fn store_variant(key: RasterCacheKey, variant: RasterVariant) -> bool {
     if let Ok(mut cache) = raster_cache().lock() {
-        let weight = variant.pixels.len();
-        cache.insert(key, variant, weight);
+        let links = variant.linked_resources.as_deref().unwrap_or_default();
+        let weight = variant.pixels.len()
+            + std::mem::size_of_val(links)
+            + links
+                .iter()
+                .map(|link| link.path.as_os_str().len())
+                .sum::<usize>();
+        return cache.insert(key, variant, weight);
     }
+    false
 }
 
 fn metadata_cache_weight(path: &Path) -> usize {
@@ -1252,7 +1032,7 @@ fn cached_skia_image_for_variant(variant: &RasterVariant) -> Option<skia_safe::I
         let info = ImageInfo::new(
             (variant.width as i32, variant.height as i32),
             ColorType::BGRA8888,
-            AlphaType::Unpremul,
+            variant.alpha_type,
             None,
         );
         let row_bytes = (variant.width as usize) * 4;
@@ -1351,7 +1131,9 @@ fn variant_from_bgra(width: u32, height: u32, pixels: Vec<u8>) -> RasterVariant 
         width,
         height,
         pixels: Arc::from(pixels.into_boxed_slice()),
+        alpha_type: AlphaType::Unpremul,
         fully_opaque,
+        linked_resources: None,
     }
 }
 
@@ -1527,19 +1309,6 @@ fn resolve_blob_variant(
     FileVariant::Ready(variant)
 }
 
-#[cfg(test)]
-fn raster_svg_variant(
-    path: &Path,
-    width: u32,
-    height: u32,
-    tint: Color,
-    multicolor: bool,
-) -> Option<RasterVariant> {
-    icon_raster_bytes(width, height)?;
-    let svg_data = std::fs::read_to_string(path).ok()?;
-    raster_svg_variant_from_data(path, &svg_data, width, height, tint, multicolor)
-}
-
 fn raster_svg_variant_from_data(
     path: &Path,
     svg_data: &str,
@@ -1549,23 +1318,41 @@ fn raster_svg_variant_from_data(
     multicolor: bool,
 ) -> Option<RasterVariant> {
     icon_raster_bytes(width, height)?;
-    let opt = resvg::usvg::Options {
-        resources_dir: path.parent().map(|p| p.to_path_buf()),
+    let links = Mutex::new(Vec::<LinkedResourceFingerprint>::new());
+    let mut opt = resvg::usvg::Options {
+        resources_dir: path.parent().map(Path::to_path_buf),
         ..Default::default()
     };
-    let tree = resvg::usvg::Tree::from_str(&svg_data, &opt).ok()?;
+    let resolve = resvg::usvg::ImageHrefResolver::default_string_resolver();
+    let links_ref = &links;
+    opt.image_href_resolver.resolve_string = Box::new(move |href, options| {
+        let path = options.get_abs_path(Path::new(href));
+        let mut resources = links_ref.lock().unwrap();
+        if !resources
+            .iter()
+            .any(|resource| resource.path.as_ref() == path)
+        {
+            resources.push(LinkedResourceFingerprint {
+                fingerprint: resource_fingerprint(&path),
+                path: path.into(),
+            });
+        }
+        drop(resources);
+        resolve(href, options)
+    });
+    let tree = resvg::usvg::Tree::from_str(svg_data, &opt).ok()?;
+    drop(opt);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
     let scale_x = width as f32 / tree.size().width();
     let scale_y = height as f32 / tree.size().height();
     let transform = resvg::tiny_skia::Transform::from_scale(scale_x, scale_y);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    Some(variant_from_pixmap(
-        width,
-        height,
-        pixmap.data(),
-        tint,
-        multicolor,
-    ))
+    let mut variant = variant_from_pixmap(width, height, pixmap.data(), tint, multicolor);
+    let links = links.into_inner().unwrap();
+    if !links.is_empty() {
+        variant.linked_resources = Some(links.into());
+    }
+    Some(variant)
 }
 
 #[cfg(test)]
@@ -1605,7 +1392,12 @@ fn variant_from_pixmap(
             }
         }
     }
-    variant_from_bgra(width, height, pixels)
+    let mut variant = variant_from_bgra(width, height, pixels);
+    if multicolor {
+        // tiny-skia already applied coverage to the source colors.
+        variant.alpha_type = AlphaType::Premul;
+    }
+    variant
 }
 
 #[cfg(test)]
@@ -1860,54 +1652,16 @@ fn resolve_file_variant_sync(
 ) -> Option<RasterVariant> {
     let kind = icon_file_kind(path)?;
     let (width, height) = icon_dimensions(dest_w, dest_h)?;
-    let key = match kind {
-        IconFileKind::Svg => {
-            let (cacheable, freshness) = svg_file_cacheability(path)?;
-            if cacheable {
-                Some(raster_file_key_with_freshness(
-                    path, width, height, tint, multicolor, freshness,
-                ))
-            } else {
-                None
-            }
-        }
-        IconFileKind::Bitmap => raster_file_key(path, width, height, tint, multicolor),
-    };
-    if let Some(key) = key.as_ref()
-        && let Some(variant) = cached_variant(key)
-    {
+    let key = raster_file_key(path, width, height, tint, multicolor)?;
+    if let Some(variant) = cached_variant(&key) {
         profiling::record_raster_cache_hit(variant.fully_opaque);
         return Some(variant);
     }
-
-    let variant = match kind {
-        IconFileKind::Bitmap => {
-            if key.is_some() {
-                profiling::record_raster_cache_miss();
-            } else {
-                profiling::record_raster_cache_bypass();
-            }
-            let raster_started = std::time::Instant::now();
-            let variant = raster_bitmap_variant(path, width, height, tint, multicolor);
-            profiling::record_icon_image_raster(raster_started.elapsed());
-            variant
-        }
-        IconFileKind::Svg => {
-            if key.is_some() {
-                profiling::record_raster_cache_miss();
-            } else {
-                profiling::record_raster_cache_bypass();
-            }
-            let raster_started = std::time::Instant::now();
-            let variant = raster_svg_variant(path, width, height, tint, multicolor);
-            profiling::record_icon_image_raster(raster_started.elapsed());
-            variant
-        }
-    }?;
-
-    if let Some(key) = key {
-        store_variant(key, variant.clone());
-    }
+    let started = std::time::Instant::now();
+    let variant = raster_file_variant(path, kind, width, height, tint, multicolor)?;
+    profiling::record_icon_image_raster(started.elapsed());
+    profiling::record_raster_cache_miss();
+    store_variant(key, variant.clone());
     Some(variant)
 }
 
@@ -1960,18 +1714,13 @@ fn resolve_file_variant_async(
         return FileVariant::Pending;
     }
     let started = std::time::Instant::now();
-    let (variant, cacheable) =
-        raster_file_variant_on_render_thread(path, kind, width, height, tint, multicolor);
+    let variant = raster_file_variant(path, kind, width, height, tint, multicolor);
     profiling::record_icon_image_raster(started.elapsed());
     let Some(variant) = variant else {
         return FileVariant::Unavailable;
     };
-    if cacheable {
-        profiling::record_raster_cache_miss();
-        store_variant(key, variant.clone());
-    } else {
-        profiling::record_raster_cache_bypass();
-    }
+    profiling::record_raster_cache_miss();
+    store_variant(key, variant.clone());
     FileVariant::Ready(variant)
 }
 
@@ -1982,29 +1731,19 @@ fn icon_raster_job_pending(key: &RasterCacheKey) -> bool {
         .is_ok_and(|queue| queue.pending.contains(key))
 }
 
-#[cfg(not(test))]
-fn raster_file_variant_on_render_thread(
+fn raster_file_variant(
     path: &Path,
     kind: IconFileKind,
     width: u32,
     height: u32,
     tint: Color,
     multicolor: bool,
-) -> (Option<RasterVariant>, bool) {
+) -> Option<RasterVariant> {
     match kind {
-        IconFileKind::Bitmap => (
-            raster_bitmap_variant(path, width, height, tint, multicolor),
-            true,
-        ),
+        IconFileKind::Bitmap => raster_bitmap_variant(path, width, height, tint, multicolor),
         IconFileKind::Svg => {
-            let Ok(svg_data) = std::fs::read_to_string(path) else {
-                return (None, false);
-            };
-            let cacheable = !svg_has_external_resource_reference(&svg_data);
-            (
-                raster_svg_variant_from_data(path, &svg_data, width, height, tint, multicolor),
-                cacheable,
-            )
+            let svg = std::fs::read_to_string(path).ok()?;
+            raster_svg_variant_from_data(path, &svg, width, height, tint, multicolor)
         }
     }
 }
@@ -2486,9 +2225,6 @@ mod tests {
         if let Some(cache) = SOURCE_IDENTITY_CACHE.get() {
             cache.lock().unwrap().clear();
         }
-        if let Some(cache) = SVG_CACHEABILITY_CACHE.get() {
-            cache.lock().unwrap().clear();
-        }
         if let Some(queue) = ICON_RASTER_QUEUE.get() {
             queue.lock().unwrap().ready.clear();
         }
@@ -2662,9 +2398,9 @@ mod tests {
     }
 
     #[test]
-    fn icon_raster_worker_returns_external_svg_without_caching() {
+    fn icon_raster_worker_revalidates_linked_images() {
         if crate::isolate_resource_state_test(
-            "surface::icon::tests::icon_raster_worker_returns_external_svg_without_caching",
+            "surface::icon::tests::icon_raster_worker_revalidates_linked_images",
         ) {
             return;
         }
@@ -2701,11 +2437,7 @@ mod tests {
         let deadline = Instant::now() + WORKER_WAIT;
         loop {
             drain_icon_raster_jobs();
-            let ready = ICON_RASTER_QUEUE
-                .get()
-                .and_then(|queue| queue.lock().ok())
-                .is_some_and(|queue| queue.ready.contains_key(&key));
-            if ready {
+            if cached_variant(&key).is_some() {
                 break;
             }
             assert!(
@@ -2719,10 +2451,6 @@ mod tests {
         ImageBuffer::from_fn(2, 2, |_, _| Rgba([0u8, 0, 255, 255]))
             .save(&image_path)
             .unwrap();
-        assert!(
-            take_ready_variant(&key).is_none(),
-            "a linked-file change must invalidate an in-flight SVG handoff"
-        );
         assert!(cached_variant(&key).is_none());
 
         assert_eq!(
@@ -2741,7 +2469,7 @@ mod tests {
         );
         let variant = loop {
             drain_icon_raster_jobs();
-            if let Some(variant) = take_ready_variant(&key) {
+            if let Some(variant) = cached_variant(&key) {
                 break variant;
             }
             assert!(
@@ -2756,7 +2484,7 @@ mod tests {
     }
 
     #[test]
-    fn svg_external_resource_references_bypass_raster_cache() {
+    fn svg_external_resource_references_reuse_raster_cache() {
         let _guard = icon_test_lock();
         clear_icon_caches();
         let td = tempfile::tempdir().unwrap();
@@ -2776,9 +2504,9 @@ mod tests {
         draw_icon_from_path_with_options(&mut buffer, &svg_path, 0, 0, 8, 8, tint(), true);
 
         let metrics = profiling::raster_metrics();
-        assert_eq!(metrics.raster_cache_hits, 0);
-        assert_eq!(metrics.raster_cache_misses, 0);
-        assert_eq!(metrics.raster_cache_bypasses, 2);
+        assert_eq!(metrics.raster_cache_hits, 1);
+        assert_eq!(metrics.raster_cache_misses, 1);
+        assert_eq!(metrics.raster_cache_bypasses, 0);
     }
 
     #[test]
