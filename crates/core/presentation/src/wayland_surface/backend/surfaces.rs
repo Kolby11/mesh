@@ -792,6 +792,17 @@ impl WaylandSurfaceBackend {
         clamp_surface_config_to_output(cfg, self.output_logical_size_for_surface(surface_id))
     }
 
+    pub(crate) fn active_output_id(&self, surface_id: &str) -> Option<u32> {
+        Some(
+            self.state
+                .surfaces
+                .get(surface_id)?
+                .active_output()?
+                .id()
+                .protocol_id(),
+        )
+    }
+
     /// Logical size of the output a specific surface is actually displayed
     /// on. Layer surfaces are created with `output: None` (the compositor
     /// picks one), so the output membership populated from

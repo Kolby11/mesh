@@ -1574,15 +1574,16 @@ impl PresentationEngine {
         }
     }
 
-    /// The pointer/touch input region currently in force for a surface, in
-    /// surface-local logical coordinates. `None` means the whole surface takes
-    /// input (the `wl_surface` default).
-    ///
-    /// There is deliberately no setter. A surface's input region is *derived*
-    /// from the reserve it declared in its [`SurfaceConfig`]/[`PopupConfig`]
-    /// (see [`SurfacePadding`]) so that inflating a surface and confining its
-    /// input cannot come apart — they are the same decision, expressed once.
-    /// This accessor exists so tests can assert the result.
+    /// Connection-local identity of the output currently used for surface geometry.
+    /// Returns `None` until the surface has received an output enter event.
+    pub fn active_output_id(&self, surface_id: &str) -> Option<u32> {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.active_output_id(surface_id),
+            Backend::Testing(backend) => backend.surface_outputs.get(surface_id)?.active().copied(),
+            Backend::DevWindow(_) => None,
+        }
+    }
+
     /// Logical size of the output a surface is on. `None` before the
     /// compositor has placed the surface, and for non-Wayland backends.
     pub fn output_logical_size(&self, surface_id: &str) -> Option<(u32, u32)> {
@@ -1602,6 +1603,15 @@ impl PresentationEngine {
         }
     }
 
+    /// The pointer/touch input region currently in force for a surface, in
+    /// surface-local logical coordinates. `None` means the whole surface takes
+    /// input (the `wl_surface` default).
+    ///
+    /// There is deliberately no setter. A surface's input region is *derived*
+    /// from the reserve it declared in its [`SurfaceConfig`]/[`PopupConfig`]
+    /// (see [`SurfacePadding`]) so that inflating a surface and confining its
+    /// input cannot come apart — they are the same decision, expressed once.
+    /// This accessor exists so tests can assert the result.
     pub fn input_region(&self, surface_id: &str) -> Option<DamageRect> {
         match &self.backend {
             Backend::WaylandSurface(bridge) => bridge.input_region(surface_id),
@@ -2842,8 +2852,10 @@ mod tests {
             .configure("panel", SurfaceConfig::default())
             .expect("testing surface configuration succeeds");
 
+        assert_eq!(engine.active_output_id("panel"), None);
         assert!(engine.testing_set_surface_output("panel", 1, true));
         assert!(engine.testing_set_surface_output("panel", 2, true));
+        assert_eq!(engine.active_output_id("panel"), Some(2));
         assert_eq!(engine.testing_surface_outputs("panel"), [1, 2]);
         assert_eq!(engine.testing_surface_output_generation("panel"), 2);
         assert!(engine.surface_needs_full_redraw("panel"));
@@ -2860,6 +2872,7 @@ mod tests {
 
         assert!(engine.testing_set_surface_output("panel", 1, true));
         assert_eq!(engine.testing_surface_outputs("panel"), [2, 1]);
+        assert_eq!(engine.active_output_id("panel"), Some(1));
         assert!(!engine.testing_set_surface_output("panel", 1, true));
         assert_eq!(engine.testing_surface_output_generation("panel"), 4);
 

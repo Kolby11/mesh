@@ -15,6 +15,7 @@ fn layer_rank(layer: Option<Layer>) -> u8 {
 /// The parts of a surface record that decide its position on the output.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Placement {
+    active_output: Option<u32>,
     visible: bool,
     width: u32,
     height: u32,
@@ -27,9 +28,10 @@ pub(super) struct Placement {
     margin_left: i32,
 }
 
-impl From<&StubSurface> for Placement {
-    fn from(surface: &StubSurface) -> Self {
+impl Placement {
+    fn on_output(surface: &StubSurface, active_output: Option<u32>) -> Self {
         Self {
+            active_output,
             visible: surface.visible,
             width: surface.width,
             height: surface.height,
@@ -71,7 +73,9 @@ pub(super) fn predicted_origin(
     } else {
         others
             .filter(|other| {
-                other.visible
+                surface.active_output.is_some()
+                    && other.active_output == surface.active_output
+                    && other.visible
                     && other.edge == surface.edge
                     && other.exclusive_zone > 0
                     && layer_rank(other.layer) > layer_rank(surface.layer)
@@ -103,19 +107,25 @@ impl Shell {
         let Some(surface) = self.surfaces.get(surface_id) else {
             return mesh_core_render::BackdropFrame::default();
         };
+        if surface.layer != Some(Layer::Background) {
+            return mesh_core_render::BackdropFrame::default();
+        }
         let Some((out_w, out_h)) = self.presentation_engine.output_logical_size(surface_id) else {
             return mesh_core_render::BackdropFrame::default();
         };
         let output = (out_w as f32, out_h as f32);
+        let placement = |id: &str, surface: &StubSurface| {
+            Placement::on_output(surface, self.presentation_engine.active_output_id(id))
+        };
         let others = self
             .surfaces
             .iter()
             .filter(|(id, _)| id.as_str() != surface_id)
-            .map(|(_, other)| Placement::from(other));
+            .map(|(id, other)| placement(id, other));
         mesh_core_render::BackdropFrame {
-            origin: predicted_origin(Placement::from(surface), others, output),
+            origin: predicted_origin(placement(surface_id, surface), others, output),
             output,
-            source_beneath: matches!(surface.layer, Some(Layer::Background)),
+            source_beneath: true,
         }
     }
 }
@@ -126,6 +136,7 @@ mod tests {
 
     fn layer_surface(edge: Edge, layer: Layer, size: (u32, u32), zone: i32) -> Placement {
         Placement {
+            active_output: Some(1),
             visible: true,
             width: size.0,
             height: size.1,
@@ -134,6 +145,33 @@ mod tests {
             exclusive_zone: zone,
             ..Placement::default()
         }
+    }
+
+    #[test]
+    fn exclusive_zones_follow_active_output_membership() {
+        let pane = layer_surface(Edge::Top, Layer::Background, (0, 100), 0);
+        let bar = layer_surface(Edge::Top, Layer::Top, (0, 24), 24);
+        let mut other = bar;
+        other.active_output = Some(2);
+        let mut unmapped = bar;
+        unmapped.active_output = None;
+        let origin =
+            |pane| predicted_origin(pane, [bar, other, unmapped].into_iter(), (800.0, 600.0));
+        assert_eq!(origin(pane), (0.0, 24.0));
+        assert_eq!(
+            origin(Placement {
+                active_output: Some(3),
+                ..pane
+            }),
+            (0.0, 0.0)
+        );
+        assert_eq!(
+            origin(Placement {
+                active_output: None,
+                ..pane
+            }),
+            (0.0, 0.0)
+        );
     }
 
     #[test]
