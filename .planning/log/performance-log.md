@@ -10964,3 +10964,27 @@ The pixel gate renders a rounded lens with fractional offsets, dispersion
 and grain against the original output-sized raster. RGB, fully opaque RGBA
 and translucent RGBA PNGs matched within one channel level on CPU, RTX 4060
 Laptop and Radeon 780M. All 431 active release renderer tests passed.
+
+## 2026-12-03 — Evaluate glass refraction directly in the pane plane
+
+The lens shader now evaluates the squircle height using two square roots.
+Its slope reuses that height, and Snell's law at refractive index 1.5 gives
+the displaced sample directly in two dimensions. The reference shader still
+uses the original three-dimensional normal and refracted ray.
+
+Release `glass_raster_profile` on Ryzen 7 7840HS, 10 warmed CPU draws per
+sample, three alternating reference and production batches. A 360×240 lens
+with 25px corners, depth 40, bezel 30 and dispersion 4 over a prepared
+1920×1080 wallpaper took 69.704–70.919 ms before and 65.645–65.778 ms after.
+At 1920×1080 the ranges were 416.220–430.991 and 406.200–415.744 ms.
+Both runs passed the existing wallpaper raster gate.
+
+Release `gpu_glass_raster_profile`, 50 draws per sample with one submission
+per draw and a final wait. Three alternating old/new processes per GPU,
+five timed samples per process. For the 1920×1080 split lens, RTX 4060
+Laptop took 1.754–2.022 ms before and 1.724–1.838 ms after. Radeon 780M
+took 5.094–7.819 and 5.425–7.657 ms. The GPU ranges overlap.
+Sharp stripe fixtures, including a 7×7 pane and a 1px bevel at 48px depth,
+matched the original shader within one channel level on CPU and both GPUs.
+The existing translucent reference fixture remained exact. All 432 active
+release renderer tests passed.

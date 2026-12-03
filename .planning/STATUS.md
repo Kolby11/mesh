@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Software backdrop reuse reduced the 200-frame frosted-panel hover workload from 129–133 ms to 63–67.5 ms. Native-size unblurred glass reuses its wallpaper and avoids a 31.6 MiB raster on 4K. Testing the refractive bezel shader. [Measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
+- Software backdrop reuse reduced the 200-frame frosted-panel hover workload from 129–133 ms to 63–67.5 ms. Native-size unblurred glass reuses its wallpaper and avoids a 31.6 MiB raster on 4K. The bezel now evaluates Snell’s law directly in the pane plane. Measuring software rim reuse. [Measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 

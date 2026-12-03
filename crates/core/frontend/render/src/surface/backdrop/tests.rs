@@ -1300,3 +1300,57 @@ fn native_wallpaper_lens_matches_the_premultiplied_output_raster() {
         }
     }
 }
+
+#[test]
+fn refracted_bezel_matches_reference_on_sharp_color_boundaries() {
+    let source = banded_source();
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = gpu_context();
+    for (width, height, radius, depth, edge) in [
+        (7.0, 7.0, 4.0, 40.0, 24.0),
+        (120.0, 63.0, 25.0, 40.0, 30.0),
+        (119.0, 62.0, 0.0, 2.0, 8.0),
+        (107.5, 47.5, 9.0, 48.0, 1.0),
+    ] {
+        let rect = Rect::from_xywh(3.0, 2.5, width, height);
+        let radii = Corners::all(radius);
+        let filter = VisualFilter {
+            refract: true,
+            refract_depth: depth,
+            refract_edge: edge,
+            dispersion: 4.0,
+            ..VisualFilter::NONE
+        };
+        let draw = |canvas: &Canvas, reference| {
+            canvas.clear(skia_safe::Color::TRANSPARENT);
+            let shader = backdrop(&source.image, (14.25, 4.75));
+            let lens = if reference {
+                reference_lens_shader(rect, radii, filter, shader)
+            } else {
+                lens_shader(rect, radii, filter, shader)
+            }
+            .unwrap();
+            draw_shader(canvas, rect, radii, lens);
+        };
+        let compare = |a: &[u8], b: &[u8]| {
+            let worst = a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+            assert!(
+                worst <= 1,
+                "{width}×{height}, depth {depth}, edge {edge}, max channel difference {worst}"
+            );
+        };
+        let mut raster = surfaces::raster_n32_premul((128, 72)).unwrap();
+        draw(raster.canvas(), true);
+        let expected = pixels(&mut raster);
+        draw(raster.canvas(), false);
+        compare(&pixels(&mut raster), &expected);
+        #[cfg(feature = "renderer-gpu")]
+        if let Some(context) = gpu.as_mut() {
+            let mut target = context.offscreen_target(128, 72).unwrap();
+            draw(target.canvas(), true);
+            let expected = target.read_back(context).unwrap();
+            draw(target.canvas(), false);
+            compare(target.read_back(context).unwrap().data(), expected.data());
+        }
+    }
+}

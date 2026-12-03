@@ -326,12 +326,15 @@ half4 main(float2 p) {
     float inv = 1.0 - u;
     float inv4 = inv * inv * inv * inv;
     float body = max(1.0 - inv4, 0.0001);
-    float h = pow(body, 0.25);
-    float slope = inv * inv * inv * pow(body, -0.75);
+    float h = sqrt(sqrt(body));
+    float slope = inv * inv * inv * h / body;
     float m = min(slope * depth / bezel, 8.0);
-    float3 normal = normalize(float3(n * m, 1.0));
-    float3 bent = refract(float3(0.0, 0.0, -1.0), normal, 0.6666667);
-    float2 lateral = edge > 0.0 && depth > 0.0 ? bent.xy / -bent.z * depth * (0.35 + h) : float2(0.0);
+    // Snell's law for a vertical incident ray and eta = 2/3. Projecting
+    // directly onto the base plane cancels the normal's length from xy/z.
+    float m2 = dot(n, n) * m * m;
+    float bend = sqrt(9.0 + 5.0 * m2);
+    float travel = m * (2.0 - bend) / (2.0 * m2 + bend);
+    float2 lateral = edge > 0.0 && depth > 0.0 ? n * travel * depth * (0.35 + h) : float2(0.0);
 
     half4 color;
     if (dispersion > 0.0) {
@@ -348,11 +351,11 @@ half4 main(float2 p) {
     }
 
     if (rim > 0.0) {
-        float tilt = length(normal.xy);
+        float tilt2 = m2 / (1.0 + m2);
         float key = clamp(dot(n, normalize(float2(-1.0, -1.4))), 0.0, 1.0);
         float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
         float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
-        float bevel = tilt * tilt * (0.10 + 0.70 * key + 0.30 * bounce) * (1.0 - u);
+        float bevel = tilt2 * (0.10 + 0.70 * key + 0.30 * bounce) * (1.0 - u);
         color.rgb = min(half3(color.a), color.rgb + half3(bevel * 0.5 + line * (0.14 + 0.28 * key)) * color.a);
     }
     if (grain > 0.0) {
