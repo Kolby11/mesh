@@ -1354,3 +1354,125 @@ fn refracted_bezel_matches_reference_on_sharp_color_boundaries() {
         }
     }
 }
+
+#[test]
+#[ignore = "release CPU glass rim cache workload"]
+fn glass_rim_mask_cost() {
+    let filter = VisualFilter {
+        refract: true,
+        refract_depth: 20.0,
+        refract_edge: 20.0,
+        ..VisualFilter::NONE
+    };
+    for (width, height, radius) in [
+        (180, 40, 9.0),
+        (180, 40, 9999.0),
+        (360, 240, 14.0),
+        (1920, 1080, 25.0),
+    ] {
+        let radii = Corners::all(radius);
+        let mut target = surfaces::raster_n32_premul((width, height)).unwrap();
+        let canvas = target.canvas();
+        for sparse in [false, true] {
+            let time = |cached, frames| {
+                let started = Instant::now();
+                for i in 0..frames {
+                    let rect = Rect::from_wh((width - i % 3) as f32, height as f32);
+                    let save = canvas.save();
+                    if sparse {
+                        canvas.clip_rect(Rect::from_xywh(2.0, 2.0, 16.0, 16.0), None, false);
+                    }
+                    if cached {
+                        assert!(draw_rim(canvas, rect, radii, filter));
+                    } else {
+                        assert!(draw_uncached_rim(
+                            canvas,
+                            rect,
+                            radii,
+                            rim_width(filter),
+                            0.0
+                        ));
+                    }
+                    canvas.restore_to_count(save);
+                }
+                started.elapsed()
+            };
+            time(false, 2);
+            time(true, 2);
+            for sample in 0..3 {
+                for cached in [sample % 2 == 0, sample % 2 != 0] {
+                    eprintln!(
+                        "rim {width}x{height} radius={radius} sparse={sparse} cached={cached} frames=40 {:?}",
+                        time(cached, 40)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn reusable_rim_matches_direct_shader_across_sizes_clips_and_colors() {
+    let source = banded_source();
+    let filter = VisualFilter {
+        refract: true,
+        refract_depth: 20.0,
+        refract_edge: 23.0,
+        ..VisualFilter::NONE
+    };
+    let radii = Corners {
+        top_left: 9.5,
+        top_right: 4.0,
+        bottom_left: 16.25,
+        bottom_right: 12.0,
+    };
+    for (width, height) in [
+        (7.0, 7.0),
+        (21.0, 15.0),
+        (128.0, 19.0),
+        (17.0, 96.0),
+        (56.0, 49.0),
+        (89.0, 60.0),
+        (158.0, 97.0),
+    ] {
+        let rect = Rect::from_xywh(-6.0, 3.0, width, height);
+        for clip in [
+            Rect::from_wh(170.0, 110.0),
+            Rect::from_xywh(4.0, 3.0, 111.0, 7.0),
+        ] {
+            let paint = |cached| {
+                let mut target = surfaces::raster_n32_premul((170, 110)).unwrap();
+                let canvas = target.canvas();
+                canvas.clear(skia_safe::Color::from_argb(137, 23, 87, 169));
+                let mut tint = Paint::default();
+                tint.set_alpha_f(0.65);
+                canvas.draw_image(&source.image, (0.0, 0.0), Some(&tint));
+                canvas.clip_rect(clip, None, false);
+                canvas.translate((6.0, -2.0));
+                if cached {
+                    let mut warm = surfaces::raster_n32_premul((170, 110)).unwrap();
+                    draw_rim(warm.canvas(), rect, radii, filter);
+                    assert!(rim_cache::draw(canvas, rect, radii, rim_width(filter)));
+                } else {
+                    assert!(draw_uncached_rim(
+                        canvas,
+                        rect,
+                        radii,
+                        rim_width(filter),
+                        0.0
+                    ));
+                }
+                pixels(&mut target)
+            };
+            let actual = paint(true);
+            let expected = paint(false);
+            let worst = actual
+                .iter()
+                .zip(expected)
+                .map(|(a, b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            assert_eq!(worst, 0, "rim {rect:?}, clip {clip:?}");
+        }
+    }
+}

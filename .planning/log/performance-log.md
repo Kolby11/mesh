@@ -10988,3 +10988,30 @@ Sharp stripe fixtures, including a 7×7 pane and a 1px bevel at 48px depth,
 matched the original shader within one channel level on CPU and both GPUs.
 The existing translucent reference fixture remained exact. All 432 active
 release renderer tests passed.
+
+## 2026-12-03 — Reuse a glass rim along straight edges on software targets
+
+An integer-aligned grain-free rim uses the complete shader on first encounter.
+A second draw can retain the corners and stretch a single sample across each
+straight edge. A short axis keeps its original extent, including on pill-shaped
+panes. The float raster preserves coverage until composition with the actual
+background. The bounded cache holds 64 keys and up to 2 MiB per painter thread.
+Transforms, fractional coordinates and unreadable targets use the shader.
+The initial 8-bit mask differed by one channel level on a translucent backdrop
+and was discarded. Float tiles match the direct shader byte for byte in the
+asymmetric-corner, partial-clip, negative-origin and small-pane tests.
+
+Release on Ryzen 7 7840HS, `glass_rim_mask_cost`, 40 draws with a 20px edge,
+integer positions and width cycling by two pixels. Three runs with three
+alternating timed samples each, after warm-up. Times are milliseconds per batch.
+
+| Size and visible clip | Uncached shader | Reused rim |
+| --- | ---: | ---: |
+| 180×40, 9px corners, full | 9.510–10.593 | 0.714–0.871 |
+| 180×40, pill, full | 11.842–13.043 | 0.839–0.894 |
+| 360×240, 14px corners, full | 28.361–30.151 | 1.805–1.880 |
+| 1920×1080, 25px corners, full | 134.369–145.730 | 8.108–9.763 |
+| 1920×1080, 25px corners, 16×16 damage at (2,2) | 1.156–1.212 | 0.134–0.154 |
+
+All 433 active release renderer tests, 440 combined-feature debug tests, and
+the three GPU workload gates passed.

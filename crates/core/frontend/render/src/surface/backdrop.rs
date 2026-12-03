@@ -8,6 +8,8 @@
 //! use compositor blur of the real backdrop and only the rim is painted here
 //! (spec 04 §11).
 
+mod rim_cache;
+
 use mesh_core_elements::VisualFilter;
 use mesh_core_elements::style::Corners;
 use mesh_core_resources::ResourceFingerprint;
@@ -504,14 +506,21 @@ pub(crate) fn draw_rim(canvas: &Canvas, rect: Rect, radii: Corners, filter: Visu
     if (rim <= 0.0 && filter.grain <= 0.0) || rect.is_empty() {
         return false;
     }
-    let Some(paint) = rim_paint(rect, radii, rim, filter.grain) else {
+    if filter.grain <= 0.0 && rim_cache::draw(canvas, rect, radii, rim) {
+        return true;
+    }
+    draw_uncached_rim(canvas, rect, radii, rim, filter.grain)
+}
+
+fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) -> bool {
+    let Some(paint) = rim_paint(rect, radii, rim, grain) else {
         return false;
     };
     // With no grain, the shader is zero where `dist <= -rim`. The raster backend
     // interprets it per pixel, so a large panel would otherwise spend most of
     // a partial repaint shading interior pixels that it leaves unchanged.
     let save_count = canvas.save();
-    if filter.grain <= 0.0 {
+    if grain <= 0.0 {
         for interior in band_interior(rect, radii, rim) {
             if !interior.is_empty() {
                 canvas.clip_rect(interior, ClipOp::Difference, false);
@@ -526,12 +535,12 @@ pub(crate) fn draw_rim(canvas: &Canvas, rect: Rect, radii: Corners, filter: Visu
             && matrix.translate_y().fract() == 0.0
             && let Some(interior) = largest_band_interior(rect, radii, rim)
         {
-            let mut grain = Paint::default();
-            grain.set_shader(grain_pattern(filter.grain));
-            grain.set_alpha_f(filter.grain);
+            let mut grain_paint = Paint::default();
+            grain_paint.set_shader(grain_pattern(grain));
+            grain_paint.set_alpha_f(grain);
             let saved = canvas.save();
             canvas.clip_rect(interior, ClipOp::Intersect, false);
-            canvas.draw_paint(&grain);
+            canvas.draw_paint(&grain_paint);
             canvas.restore_to_count(saved);
             canvas.clip_rect(interior, ClipOp::Difference, false);
         }

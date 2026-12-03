@@ -410,7 +410,6 @@ of payoff.
 
 ### Rendering and paint
 
-- [ ] Measure reusable glass rim masks for grain-free software panes, preserving asymmetric corners and partial repaint pixels.
 - [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
       desktop and top-layer glass use compositor blur plus rim lighting without bending.
       Add a trusted live source and optional compositor glass protocol. Phases 2–4 of the [design](../.planning/todos/pending/2026-10-23-live-glass-backdrop.md).
