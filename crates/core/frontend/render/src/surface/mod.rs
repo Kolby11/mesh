@@ -56,6 +56,19 @@ pub(crate) fn checked_pixel_bytes(
         .and_then(|pixels| pixels.checked_mul(bytes_per_pixel))
 }
 
+pub(crate) fn rgba_residency_bytes(image: &skia_safe::Image) -> usize {
+    let (mut width, mut height) = (image.width() as usize, image.height() as usize);
+    let mut bytes = width * height * 4;
+    if image.has_mipmaps() {
+        while width > 1 || height > 1 {
+            width = (width / 2).max(1);
+            height = (height / 2).max(1);
+            bytes += width * height * 4;
+        }
+    }
+    bytes
+}
+
 /// Drain completed file-icon raster jobs and report whether any cache entries
 /// became available for the next paint.
 pub fn poll_icon_raster_jobs() -> bool {

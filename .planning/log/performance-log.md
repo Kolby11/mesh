@@ -10844,3 +10844,27 @@ five-frame release CPU grain workload it took 11.460–13.503 ms versus
 5.840–6.028 ms with native coverage. Expanding only to an arc's bounding
 square passed at scale 1 but left two differing pixels at scale 2, so the
 shipped damage rule replays the complete visible lens on corner hits.
+
+## 2026-12-03 — Keep large background images and their mipmaps resident
+
+The production painter and bitmap icon resizer now share immutable decoded
+images in a 96 MiB cache. Downscaling upgrades a cached image with its mipmaps.
+Previously the 32 MiB decode cache and the separate 64 MiB painter cache
+could both reject the same valid source. One cold copy establishes Skia
+ownership. The scene worker budgets all mip levels in its 96 MiB asset
+allowance and leaves allocation to Ganesh.
+
+Release, Ryzen 7 7840HS, 4096×3584 RGBA PNG painted into 16×16, three runs
+of six independent warm background paints. The old path missed 6/6 frames
+and took 1.470–1.535 s including recovery. The shared cache missed 0/6 and
+took 0.135–0.196 ms. The production test also replaces the source and checks
+the new color. All eight production asset tests passed.
+
+Release GPU gate `large_mipmapped_image_keeps_its_gpu_upload`, same source
+dimensions drawn to an offscreen 64×64 target, one warmup then six completed
+frames per sample, three samples per device. The 64 MiB Ganesh allowance
+caused 78 GLES transfers per sample on both devices. At 96 MiB each had zero.
+The six draws took 84.851–99.060 ms versus 0.293–0.382 ms on the RTX 4060
+Laptop and 57.120–63.144 ms versus 0.775–1.037 ms on the Radeon 780M.
+The 421 active release renderer tests and three production GPU workload
+gates passed with system EGL device selection.

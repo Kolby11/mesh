@@ -499,3 +499,62 @@ fn linked_svg_reuses_ready_pixels_until_the_image_changes() {
     write_image([0, 0, 255, 128]);
     settle([128, 0, 0, 128]);
 }
+
+#[test]
+fn large_background_image_stays_visible_on_independent_paints() {
+    let _guard = test_guard();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.png");
+    image::RgbaImage::from_pixel(4096, 3584, image::Rgba([255, 0, 0, 255]))
+        .save(&path)
+        .unwrap();
+    let mut node = WidgetNode::new("box");
+    node.id = 1;
+    node.layout = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 16.0,
+        height: 16.0,
+    };
+    node.computed_style.background_paint = mesh_core_elements::style::BackgroundPaint::Image(
+        mesh_core_elements::style::StyleImageSource {
+            path: path.to_str().unwrap().into(),
+        },
+    );
+    let consumer = mesh_core_render::ResourcePaintConsumer::default();
+    let paint = || paint_icon(&node, &consumer);
+    let settle = |expected| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            mesh_core_render::poll_image_decode_jobs();
+            if has_colour(&paint(), expected) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "background image failed to settle"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+    settle([0, 0, 255, 255]);
+    let started = std::time::Instant::now();
+    let mut misses = 0;
+    for _ in 0..6 {
+        if !has_colour(&paint(), [0, 0, 255, 255]) {
+            misses += 1;
+            settle([0, 0, 255, 255]);
+        }
+    }
+    eprintln!(
+        "six warm background paints: {misses} missing frames, {:?}",
+        started.elapsed()
+    );
+    assert_eq!(misses, 0);
+    let next = dir.path().join("next.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]))
+        .save(&next)
+        .unwrap();
+    std::fs::rename(next, path).unwrap();
+    settle([255, 0, 0, 255]);
+}

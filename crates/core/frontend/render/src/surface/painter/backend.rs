@@ -7,9 +7,9 @@ use mesh_core_elements::{
     AffineClip, AffineClipMask, AffineTransform, BoxShadow, ShapeFillRule, VisualFilter,
 };
 use skia_safe::{
-    BlurStyle, Canvas, Color4f, Data, ImageInfo, MaskFilter, Matrix, PaintStyle, Path as SkiaPath,
+    BlurStyle, Canvas, Color4f, ImageInfo, MaskFilter, Matrix, PaintStyle, Path as SkiaPath,
     PathBuilder, Point, RRect, Rect, TileMode, Vector, canvas::SaveLayerRec,
-    gradient as skia_gradient, image_filters, images,
+    gradient as skia_gradient, image_filters,
 };
 use smallvec::SmallVec;
 
@@ -53,10 +53,6 @@ impl BlurQuality {
     }
 }
 
-const SKIA_IMAGE_CACHE_CAPACITY: usize = 128;
-// Sized so a 4K wallpaper with its mipmap chain (~44 MB) is admitted; an entry
-// over the budget is rejected and its pixels copied again on every paint.
-const SKIA_IMAGE_CACHE_MAX_BYTES: usize = 64 * 1024 * 1024;
 const GRADIENT_SHADER_CACHE_CAPACITY: usize = 64;
 const GRADIENT_SHADER_CACHE_MAX_BYTES: usize = 64 * 1024;
 const GRADIENT_SHADER_ENTRY_BYTES: usize = 1024;
@@ -269,23 +265,6 @@ fn build_gradient_shader(
     }
 }
 
-// Keyed by the `Arc<RgbaImage>` allocation's address. The weak reference keeps
-// that allocation from being reused at the same address, so a key never names
-// a different image, without pinning the decoded pixels: the entry's only
-// pixel memory is the Skia copy.
-#[cfg(test)]
-pub(crate) fn skia_image_cache_len() -> usize {
-    SKIA_IMAGE_CACHE.with(|cache| cache.borrow().len())
-}
-
-struct CachedSkiaImage {
-    _source: std::sync::Weak<image::RgbaImage>,
-    image: skia_safe::Image,
-    /// Whether `image` carries mipmaps; built the first time it is drawn
-    /// smaller than its source.
-    mipmapped: bool,
-}
-
 thread_local! {
     #[cfg(test)]
     static GRADIENT_SHADER_CREATIONS: Cell<usize> = const { Cell::new(0) };
@@ -293,12 +272,6 @@ thread_local! {
         RefCell::new(ByteLruCache::new(EFFECT_RASTER_CACHE_ENTRIES, EFFECT_RASTER_CACHE_BYTES));
     static SHADOW_RASTER_CACHE: RefCell<ByteLruCache<ShadowRasterKey, skia_safe::Image>> =
         RefCell::new(ByteLruCache::new(EFFECT_RASTER_CACHE_ENTRIES, EFFECT_RASTER_CACHE_BYTES));
-    static SKIA_IMAGE_CACHE: RefCell<ByteLruCache<usize, CachedSkiaImage>> =
-        RefCell::new(ByteLruCache::new(
-            SKIA_IMAGE_CACHE_CAPACITY,
-            SKIA_IMAGE_CACHE_MAX_BYTES,
-        ));
-
     // Keyed by every stop and dimensions rather than position, so a moving
     // same-sized gradient reuses its shader instead of churning the cache.
     static GRADIENT_SHADER_CACHE:
@@ -2441,7 +2414,7 @@ impl SkiaPaintBackend {
             return;
         }
         let PainterImageSource::Path(path) = &image.source;
-        let Some(rgba) = icon::load_image_rgba(std::path::Path::new(path)) else {
+        let Some(raster) = icon::load_raster_image(std::path::Path::new(path)) else {
             diagnostics.push(PainterDiagnostic {
                 backend_id: self.id(),
                 feature: UnsupportedPainterFeature::Image,
@@ -2450,19 +2423,6 @@ impl SkiaPaintBackend {
             });
             return;
         };
-        if rgba.width() == 0
-            || rgba.height() == 0
-            || rgba.width() > MAX_SKIA_IMAGE_DIMENSION
-            || rgba.height() > MAX_SKIA_IMAGE_DIMENSION
-        {
-            diagnostics.push(PainterDiagnostic {
-                backend_id: self.id(),
-                feature: UnsupportedPainterFeature::Image,
-                message: format!("image source '{path}' exceeds the Skia dimension budget"),
-                source: None,
-            });
-            return;
-        }
         let dst = Rect::from_xywh(
             rect.x as f32,
             rect.y as f32,
@@ -2476,68 +2436,14 @@ impl SkiaPaintBackend {
         let device_scale = matrix.max_scale().max(0.0);
         let (device_w, device_h) = (dst.width() * device_scale, dst.height() * device_scale);
         let resampled = !matrix.is_translate()
-            || (device_w - rgba.width() as f32).abs() > 0.5
-            || (device_h - rgba.height() as f32).abs() > 0.5;
+            || (device_w - raster.width() as f32).abs() > 0.5
+            || (device_h - raster.height() as f32).abs() > 0.5;
         let downscaled =
-            device_w < rgba.width() as f32 - 0.5 || device_h < rgba.height() as f32 - 0.5;
-        // Use the Arc pointer as cache key: same allocation == same pixel data,
-        // so we can skip `Data::new_copy` and re-use the cached Skia image.
-        let arc_ptr = Arc::as_ptr(&rgba) as usize;
-        let skia_image = SKIA_IMAGE_CACHE.with(|cache| {
-            let mut map = cache.borrow_mut();
-            if let Some(entry) = map.get(&arc_ptr) {
-                if entry.mipmapped || !downscaled {
-                    return Some(entry.image.clone());
-                }
-                let entry = map.remove(&arc_ptr)?;
-                let image = entry.image.with_default_mipmaps().unwrap_or(entry.image);
-                map.insert(
-                    arc_ptr,
-                    CachedSkiaImage {
-                        _source: entry._source,
-                        image: image.clone(),
-                        mipmapped: true,
-                    },
-                    rgba.as_raw().len() / 3 * 4,
-                );
-                return Some(image);
-            }
-            let info = ImageInfo::new(
-                (rgba.width() as i32, rgba.height() as i32),
-                skia_safe::ColorType::RGBA8888,
-                skia_safe::AlphaType::Unpremul,
-                None,
-            );
-            let data = Data::new_copy(rgba.as_raw());
-            let img = images::raster_from_data(&info, data, (rgba.width() * 4) as usize)?;
-            let img = if downscaled {
-                img.with_default_mipmaps().unwrap_or(img)
-            } else {
-                img
-            };
-            map.insert(
-                arc_ptr,
-                CachedSkiaImage {
-                    _source: Arc::downgrade(&rgba),
-                    image: img.clone(),
-                    mipmapped: downscaled,
-                },
-                if downscaled {
-                    rgba.as_raw().len() / 3 * 4
-                } else {
-                    rgba.as_raw().len()
-                },
-            );
-            Some(img)
-        });
-        let Some(skia_image) = skia_image else {
-            diagnostics.push(PainterDiagnostic {
-                backend_id: self.id(),
-                feature: UnsupportedPainterFeature::Image,
-                message: format!("could not decode image source '{path}'"),
-                source: None,
-            });
-            return;
+            device_w < raster.width() as f32 - 0.5 || device_h < raster.height() as f32 - 0.5;
+        let skia_image = if downscaled {
+            icon::with_image_mipmaps(std::path::Path::new(path), raster)
+        } else {
+            raster
         };
         let save_count = canvas.save();
         // An axis-aligned clip sits on whole device pixels; a rotated one

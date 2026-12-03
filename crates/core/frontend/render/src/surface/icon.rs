@@ -46,7 +46,7 @@ const RASTER_CACHE_CAPACITY: usize = 256;
 const IMAGE_CACHE_CAPACITY: usize = 256;
 const SOURCE_IDENTITY_CACHE_CAPACITY: usize = 1024;
 const RASTER_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
-const IMAGE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
+const IMAGE_CACHE_MAX_BYTES: usize = 96 * 1024 * 1024;
 const METADATA_CACHE_MAX_BYTES: usize = 256 * 1024;
 const MAX_ICON_DIMENSION: u32 = 2048;
 const MAX_ICON_RASTER_BYTES: usize = 16 * 1024 * 1024;
@@ -98,7 +98,7 @@ type FileFreshness = ResourceFingerprint;
 struct CachedImage {
     resource_revision: u64,
     freshness: FileFreshness,
-    image: Arc<image::RgbaImage>,
+    image: skia_safe::Image,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -170,7 +170,7 @@ static ICON_RASTER_RESULTS_READY: AtomicBool = AtomicBool::new(false);
 
 struct ImageDecodeJobResult {
     key: ImageDecodeKey,
-    image: Option<Arc<image::RgbaImage>>,
+    image: Option<skia_safe::Image>,
     cancelled: bool,
     _budget: ResourceByteReservation,
 }
@@ -179,7 +179,7 @@ struct ImageDecodeQueue {
     result_sender: Sender<ImageDecodeJobResult>,
     receiver: Receiver<ImageDecodeJobResult>,
     pending: PendingResourceConsumers<ImageDecodeKey>,
-    ready: HashMap<ImageDecodeKey, (Arc<image::RgbaImage>, ResourceByteReservation)>,
+    ready: HashMap<ImageDecodeKey, (skia_safe::Image, ResourceByteReservation)>,
 }
 
 static IMAGE_DECODE_QUEUE: OnceLock<Mutex<ImageDecodeQueue>> = OnceLock::new();
@@ -481,7 +481,7 @@ fn drain_image_decode_jobs() -> bool {
     completed
 }
 
-fn take_ready_image(key: &ImageDecodeKey) -> Option<Arc<image::RgbaImage>> {
+fn take_ready_image(key: &ImageDecodeKey) -> Option<skia_safe::Image> {
     let queue = IMAGE_DECODE_QUEUE.get()?;
     queue
         .lock()
@@ -512,10 +512,8 @@ fn schedule_image_decode_job(key: ImageDecodeKey) -> Option<bool> {
     let scheduled = broker.submit(
         IMAGE_DECODE_WORK_BYTES,
         move |context: ResourceBrokerContext| {
-            let image = if context.is_current() && source_image_is_bounded(&job_path) {
-                image::open(job_path.as_ref())
-                    .ok()
-                    .map(|decoded| Arc::new(decoded.to_rgba8()))
+            let image = if context.is_current() {
+                decode_raster_image(&job_path)
             } else {
                 None
             };
@@ -562,10 +560,7 @@ pub fn image_decode_jobs_pending() -> bool {
     pending || IMAGE_DECODE_RESULTS_READY.load(Ordering::Acquire)
 }
 
-fn source_image_is_bounded(path: &Path) -> bool {
-    let Ok((width, height)) = image::image_dimensions(path) else {
-        return false;
-    };
+fn source_dimensions_are_bounded(width: u32, height: u32) -> bool {
     width <= MAX_SOURCE_IMAGE_DIMENSION
         && height <= MAX_SOURCE_IMAGE_DIMENSION
         && checked_pixel_bytes(width, height, 4)
@@ -761,45 +756,89 @@ fn source_identity_cache() -> &'static Mutex<ByteLruCache<Arc<Path>, CachedSourc
     })
 }
 
-fn get_or_load_sync(path: &Path) -> Option<Arc<image::RgbaImage>> {
-    if !source_image_is_bounded(path) {
+fn decode_raster_image(path: &Path) -> Option<skia_safe::Image> {
+    use std::io::Seek;
+    let reader = image::io::Reader::open(path).ok()?;
+    let format = reader.format()?;
+    let mut file = reader.into_inner();
+    let (width, height) = image::io::Reader::with_format(&mut file, format)
+        .into_dimensions()
+        .ok()?;
+    if !source_dimensions_are_bounded(width, height) {
         return None;
     }
+    file.rewind().ok()?;
+    let rgba = image::io::Reader::with_format(file, format)
+        .decode()
+        .ok()?
+        .into_rgba8();
+    let info = skia_safe::ImageInfo::new(
+        (rgba.width() as i32, rgba.height() as i32),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    skia_safe::images::raster_from_data(
+        &info,
+        skia_safe::Data::new_copy(rgba.as_raw()),
+        info.min_row_bytes(),
+    )
+}
+
+pub(crate) fn with_image_mipmaps(path: &Path, image: skia_safe::Image) -> skia_safe::Image {
+    if image.has_mipmaps() {
+        return image;
+    }
+    let Some(mipped) = image.with_default_mipmaps() else {
+        return image;
+    };
+    if let Ok(mut cache) = image_cache().lock()
+        && let Some(entry) = cache.get(path)
+        && entry.image.unique_id() == image.unique_id()
+    {
+        let upgraded = CachedImage {
+            image: mipped.clone(),
+            ..entry.clone()
+        };
+        cache.insert(Arc::from(path), upgraded, super::rgba_residency_bytes(&mipped));
+    }
+    mipped
+}
+
+fn get_or_load_sync(path: &Path) -> Option<skia_safe::Image> {
     let resource_revision = resource_revision();
     let Some(freshness) = file_freshness(path) else {
-        return image::open(path)
-            .ok()
-            .map(|image| Arc::new(image.to_rgba8()));
+        return decode_raster_image(path);
     };
     if let Ok(mut guard) = image_cache().lock()
         && let Some(cached) = guard.get(path)
         && cached.resource_revision == resource_revision
         && cached.freshness == freshness
     {
-        return Some(Arc::clone(&cached.image));
+        return Some(cached.image.clone());
     }
-    let img = Arc::new(image::open(path).ok()?.to_rgba8());
+    let img = decode_raster_image(path)?;
     if let Ok(mut guard) = image_cache().lock() {
         guard.insert(
             Arc::from(path),
             CachedImage {
                 resource_revision,
                 freshness,
-                image: Arc::clone(&img),
+                image: img.clone(),
             },
-            img.as_raw().len(),
+            super::rgba_residency_bytes(&img),
         );
     }
     Some(img)
 }
 
 #[cfg(test)]
-fn get_or_load(path: &Path) -> Option<Arc<image::RgbaImage>> {
+fn get_or_load(path: &Path) -> Option<skia_safe::Image> {
     get_or_load_sync(path)
 }
 
 #[cfg(not(test))]
-fn get_or_load(path: &Path) -> Option<Arc<image::RgbaImage>> {
+fn get_or_load(path: &Path) -> Option<skia_safe::Image> {
     let freshness = resource_fingerprint(path)?;
     let key = ImageDecodeKey {
         path: Arc::from(path),
@@ -809,7 +848,7 @@ fn get_or_load(path: &Path) -> Option<Arc<image::RgbaImage>> {
         && let Some(cached) = guard.get(path)
         && cached.freshness == key.freshness
     {
-        return Some(Arc::clone(&cached.image));
+        return Some(cached.image.clone());
     }
     if let Some(image) = take_ready_image(&key) {
         if let Ok(mut guard) = image_cache().lock() {
@@ -818,9 +857,9 @@ fn get_or_load(path: &Path) -> Option<Arc<image::RgbaImage>> {
                 CachedImage {
                     resource_revision: resource_revision(),
                     freshness: key.freshness,
-                    image: Arc::clone(&image),
+                    image: image.clone(),
                 },
-                image.as_raw().len(),
+                super::rgba_residency_bytes(&image),
             );
         }
         return Some(image);
@@ -829,7 +868,7 @@ fn get_or_load(path: &Path) -> Option<Arc<image::RgbaImage>> {
     None
 }
 
-pub(crate) fn load_image_rgba(path: &Path) -> Option<Arc<image::RgbaImage>> {
+pub(crate) fn load_raster_image(path: &Path) -> Option<skia_safe::Image> {
     get_or_load(path)
 }
 
@@ -1146,11 +1185,17 @@ fn raster_bitmap_variant(
 ) -> Option<RasterVariant> {
     icon_raster_bytes(width, height)?;
     let img = get_or_load_sync(path)?;
-    scaled_rgba_variant(&img, width, height, tint, multicolor)
+    let pixels = img.peek_pixels()?;
+    let (w, h) = (img.width() as u32, img.height() as u32);
+    if pixels.row_bytes() != w as usize * 4 {
+        return None;
+    }
+    let view = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, pixels.bytes()?)?;
+    scaled_rgba_variant(&view, width, height, tint, multicolor)
 }
 
 fn scaled_rgba_variant(
-    img: &image::RgbaImage,
+    img: &impl image::GenericImageView<Pixel = image::Rgba<u8>>,
     width: u32,
     height: u32,
     tint: Color,
@@ -2341,8 +2386,11 @@ mod tests {
         assert!(first.take_ready());
         assert!(second.take_ready());
         assert!(!unrelated.take_ready());
-        assert_eq!(image.dimensions(), (2, 1));
-        assert_eq!(image.get_pixel(0, 0), &Rgba([255, 0, 0, 255]));
+        assert_eq!((image.width(), image.height()), (2, 1));
+        assert_eq!(
+            &image.peek_pixels().unwrap().bytes().unwrap()[..4],
+            &[255, 0, 0, 255]
+        );
         assert!(poll_image_decode_jobs());
         assert!(!image_decode_jobs_pending());
     }
@@ -3015,6 +3063,6 @@ mod tests {
         ImageBuffer::from_fn(1, 1, |_, _| Rgba([0_u8, 0, 0, 255]))
             .save(&source)
             .unwrap();
-        assert!(source_image_is_bounded(&source));
+        assert!(decode_raster_image(&source).is_some());
     }
 }

@@ -149,6 +149,11 @@ fn painter_layer_blend_mode_is_supported_without_diagnostics() {
 
 #[test]
 fn four_k_image_is_admitted_to_the_skia_image_cache() {
+    if crate::isolate_resource_state_test(
+        "surface::painter::tests::diagnostics::four_k_image_is_admitted_to_the_skia_image_cache",
+    ) {
+        return;
+    }
     let dir = std::env::temp_dir().join(format!("mesh-4k-image-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("wallpaper.png");
@@ -157,7 +162,7 @@ fn four_k_image_is_admitted_to_the_skia_image_cache() {
         .unwrap();
     let mut buffer = PixelBuffer::new(64, 64);
     let mut diagnostics = Vec::new();
-    let before = crate::surface::painter::backend::skia_image_cache_len();
+    let mut image_ids = Vec::new();
 
     for _ in 0..2 {
         SkiaPaintBackend.execute_commands(
@@ -172,10 +177,12 @@ fn four_k_image_is_admitted_to_the_skia_image_cache() {
             }],
             &mut diagnostics,
         );
+        let cached = crate::surface::icon::load_raster_image(&path).unwrap();
+        assert!(cached.has_mipmaps());
+        image_ids.push(cached.unique_id());
     }
-    let after = crate::surface::painter::backend::skia_image_cache_len();
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    assert_eq!(after, before + 1);
+    assert_eq!(image_ids[0], image_ids[1]);
 }

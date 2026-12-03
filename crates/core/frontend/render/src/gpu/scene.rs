@@ -111,6 +111,8 @@ struct ImageResidency {
     admissions: usize,
 }
 
+const IMAGE_RESIDENCY_BYTES: usize = 96 * 1024 * 1024;
+
 impl ImageResidency {
     fn new(bytes: usize) -> Self {
         Self {
@@ -124,7 +126,7 @@ impl ImageResidency {
             if self.images.get(&image.unique_id()).is_some() {
                 continue;
             }
-            let bytes = image.width() as usize * image.height() as usize * 4;
+            let bytes = crate::surface::rgba_residency_bytes(image);
             if self.images.insert(image.unique_id(), image.clone(), bytes) {
                 self.admissions += 1;
             }
@@ -161,7 +163,7 @@ impl GpuSceneRenderer {
         let context = GpuContext::on_drm_device(device).map_err(GpuSceneError::Gpu)?;
         Ok(Self {
             surfaces: BTreeMap::new(),
-            residency: ImageResidency::new(64 * 1024 * 1024),
+            residency: ImageResidency::new(IMAGE_RESIDENCY_BYTES),
             context,
             budget: mesh_core_resources::ResourceByteBudget::new(512 * 1024 * 1024),
             size_classes,
@@ -477,6 +479,55 @@ mod tests {
         let mut disabled = ImageResidency::new(0);
         disabled.prepare(&[raster_image(skia_safe::Color::RED)]);
         assert_eq!(disabled.admissions, 0);
+    }
+
+    #[test]
+    #[ignore = "release GPU upload gate for a 56 MiB source with mipmaps"]
+    fn large_mipmapped_image_keeps_its_gpu_upload() {
+        let Some(mut context) = crate::gpu::tests::context_or_skip() else {
+            return;
+        };
+        let mut surface = skia_safe::surfaces::raster_n32_premul((4096, 3584)).unwrap();
+        surface.canvas().clear(skia_safe::Color::RED);
+        let image = surface.image_snapshot().with_default_mipmaps().unwrap();
+        drop(surface);
+        let mut target = context.offscreen_target(64, 64).unwrap();
+        for budget in [64 * 1024 * 1024, IMAGE_RESIDENCY_BYTES] {
+            context.skia.set_resource_cache_limit(budget);
+            let paint = |target: &mut super::super::GpuTarget| {
+                target.canvas().draw_image_rect_with_sampling_options(
+                    &image,
+                    None,
+                    skia_safe::Rect::from_wh(64.0, 64.0),
+                    skia_safe::SamplingOptions::new(
+                        skia_safe::FilterMode::Linear,
+                        skia_safe::MipmapMode::Linear,
+                    ),
+                    &skia_safe::Paint::default(),
+                );
+            };
+            paint(&mut target);
+            context.finish();
+            let start = std::time::Instant::now();
+            let before = crate::gpu::upload_probe::count();
+            for _ in 0..6 {
+                paint(&mut target);
+                context.finish();
+            }
+            let uploads = crate::gpu::upload_probe::count() - before;
+            eprintln!(
+                "{} budget {budget}, six warm draws: {uploads} GLES uploads, {:?}",
+                context.renderer(),
+                start.elapsed()
+            );
+            if budget == IMAGE_RESIDENCY_BYTES {
+                assert_eq!(uploads, 0);
+            }
+            assert_eq!(
+                &target.read_back(&mut context).unwrap().data()[..4],
+                &[0, 0, 255, 255]
+            );
+        }
     }
 
     struct InspectRenderer(GpuSceneRenderer);

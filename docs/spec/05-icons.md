@@ -273,6 +273,10 @@ Resolver caches: resolution per `(module, name, chain)`; decoded raster per
 file path; glyph raster per `(font, codepoint, size, color, axes)`. Flushed
 on pack load/reload/remove, icon settings change, and theme change.
 
+File-backed bitmap icons and background images share a bounded cache of decoded
+pixels. Minified backgrounds reuse their mipmaps across independent paints.
+Replacing the source file invalidates its cached pixels and mipmaps.
+
 File-backed SVG rasters share the bounded icon cache. A paint checks the
 metadata of the local images resolved by the SVG decoder before reusing its
 pixels. Replacing a linked image refreshes the raster on the next paint.

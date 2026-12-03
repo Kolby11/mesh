@@ -362,9 +362,6 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
       frame. A persistent Skia shader cache needs `GrContextOptions::PersistentCache`,
       which `skia-safe` 0.97 does not bind; driver GL program caches already persist.
 - [ ] Glyph pages re-upload the whole page when they grow; upload only the new cells.
-- [ ] Images exceeding the 64 MiB `SKIA_IMAGE_CACHE` budget (including mipmaps; anything
-      much above 4K) are still copied and re-uploaded every paint. A zero-copy wrap needs a
-      Skia `Data` release proc (`skia_bindings`); `Data::new_bytes` cannot tie the `Arc` to the image.
 - [ ] Service updates run Lua per message, not per frame.
 - [ ] Sparse frames still pay ~10 full passes (batch index rebuild, topology
       check, backdrop regions, layer-scope collection); the subtree reuse map
