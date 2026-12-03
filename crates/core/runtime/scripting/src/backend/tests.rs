@@ -4285,6 +4285,75 @@ end
 }
 
 #[test]
+fn wallpaper_previews_follow_replacements_and_retry_failed_conversions() {
+    let lua = mlua::Lua::new();
+    lua.load(bundled_backend_script(
+        "../../../../modules/backend/wallpaper-directory/src/main.luau",
+    ))
+    .exec()
+    .unwrap();
+    lua.load(r##"
+task = {}
+mesh = { service = {} }
+local path = "/library/a\nb.png"
+local revision = "a"
+local available = true
+local works = true
+local jobs = 0
+local pending
+task.spawn = function(fn) pending = fn end
+mesh.config = function() return { directory = "/library" } end
+mesh.service.set_poll_interval = function() end
+mesh.exec = function(_, argv)
+    if #argv == 4 then
+        local row = available and revision .. "\t" .. path .. "\0" or ""
+        return { success = true, stdout = "/library\0" .. row }
+    end
+    assert(argv[4] == path and argv[5] == revision)
+    jobs += 1
+    if not works then return { success = false } end
+    if argv[6] == "thumbnail" then
+        return { success = true, stdout = "thumb-" .. revision .. "\0" .. (revision == "a" and "FF0000" or "0000FF") }
+    end
+    return { success = true, stdout = "pan-" .. revision }
+end
+start({})
+assert(state.wallpapers[1].thumbnail == path)
+pending()
+local function check(rev, color)
+    local item = state.wallpapers[1]
+    assert(item.thumbnail == "thumb-" .. rev and item.panorama == "pan-" .. rev and item.color == color)
+end
+check("a", "#ff0000")
+on_poll({})
+pending()
+assert(jobs == 2)
+revision = "b"
+works = false
+on_poll({})
+check("a", "#ff0000")
+pending()
+check("a", "#ff0000")
+assert(jobs == 4)
+works = true
+on_command_refresh({})
+pending()
+check("b", "#0000ff")
+assert(jobs == 6)
+available = false
+on_poll({})
+pending()
+assert(#state.wallpapers == 0)
+available = true
+on_poll({})
+assert(state.wallpapers[1].thumbnail == path)
+pending()
+check("b", "#0000ff")
+assert(jobs == 8)
+"##).exec().unwrap();
+}
+
+#[test]
 fn network_provider_prefers_active_access_point_for_duplicate_ssids() {
     let mut ctx = BackendScriptContext::new("@test/network-duplicate-ssid");
     ctx.load_script(&bundled_backend_script(

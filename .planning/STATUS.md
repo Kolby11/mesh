@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Large bitmap backgrounds retain their mipmaps across paints on CPU and GPU. Checking wallpaper preview invalidation and recovery after failed conversions.
+- Large bitmap backgrounds retain their mipmaps across paints on CPU and GPU. Wallpaper previews refresh on source replacement and retry temporary failures. Measuring the cost of cached rounded fills and borders.
 
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 
