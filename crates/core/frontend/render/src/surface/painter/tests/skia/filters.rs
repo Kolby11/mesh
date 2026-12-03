@@ -158,7 +158,12 @@ fn own_group_backdrop_blurs_parent_before_applying_opacity() {
                 let mut flat = scene.clone();
                 flat.children.pop();
                 let (_, base) = affine_fixture_pixels(&engine, &flat, scale, false, gpu);
-                for radius in [0.0, 7.0] {
+                for (radius, live) in [(0.0, false), (7.0, false), (7.0, true)] {
+                    let pane = &mut scene.children[2].computed_style;
+                    pane.backdrop_filter.refract = live;
+                    pane.backdrop_filter.refract_depth = if live { 12.0 } else { 0.0 };
+                    pane.backdrop_filter.refract_edge = if live { 6.0 } else { 0.0 };
+                    pane.backdrop_filter.dispersion = if live { 4.0 } else { 0.0 };
                     scene.children[2].computed_style.border_radius = Corners::all(radius);
                     scene.children[2].computed_style.opacity = 1.0;
                     let (_, full) = affine_fixture_pixels(&engine, &scene, scale, false, gpu);
@@ -2065,4 +2070,183 @@ fn scooped_bezel_bends_wallpaper_and_lights_the_inward_arc() {
         );
     }
     crate::set_backdrop_image(None).unwrap();
+}
+
+#[test]
+fn retained_live_glass_tracks_its_source_and_skips_an_empty_backdrop() {
+    let engine = FrontendRenderEngine::new();
+    let bounds = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 256.0,
+        height: 128.0,
+    };
+    let mut root = node("box", bounds, Color::TRANSPARENT);
+    root.id = 1;
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 40.0,
+            y: 32.0,
+            width: 80.0,
+            height: 56.0,
+        },
+        Color::TRANSPARENT,
+    );
+    pane.id = 2;
+    pane.computed_style.corner_shape =
+        mesh_core_elements::style::CornerShapes::from_css("scoop round round round");
+    pane.computed_style.border_radius = Corners::all(12.0);
+    pane.computed_style.backdrop_filter = VisualFilter {
+        refract: true,
+        refract_depth: 24.0,
+        refract_edge: 10.0,
+        dispersion: 3.0,
+        ..VisualFilter::NONE
+    };
+    root.children.push(pane);
+    let (empty, _) = affine_fixture_pixels(&engine, &root, 1.0, false, false);
+    assert!(empty.frame_paint_plan().effects.backdrop_regions.is_empty());
+    let mut stripe = node(
+        "box",
+        LayoutRect {
+            x: 48.0,
+            y: 0.0,
+            width: 128.0,
+            height: 128.0,
+        },
+        Color::from_hex("#1133cc").unwrap(),
+    );
+    stripe.id = 3;
+    root.children.insert(0, stripe);
+    root.computed_style.background_color = Color::from_hex("#b21b09").unwrap();
+    for blur in [0.0, 2.0] {
+        root.children[1].computed_style.backdrop_filter.blur_radius = blur;
+        for (scale, gpu) in affine_test_scales() {
+            let (list, pixels) = affine_fixture_pixels(&engine, &root, scale, false, gpu);
+            let at = |x, y| pixels.get_pixel((x as f32 * scale) as _, (y as f32 * scale) as _);
+            assert!(
+                at(41, 60).b > at(41, 60).r,
+                "scale={scale} gpu={gpu} blur={blur} edge={:?}",
+                at(41, 60)
+            );
+            assert_eq!(at(41, 33), root.computed_style.background_color);
+            assert_eq!(at(85, 60), root.children[0].computed_style.background_color);
+            let mut damage = [DamageRect {
+                x: 48,
+                y: 61,
+                width: 1,
+                height: 1,
+            }];
+            list.expand_damage_for_blur_regions(&mut damage);
+            assert!(damage[0].x <= 40 && damage[0].right() >= 120 && damage[0].right() < 200);
+                let mut changed = root.clone();
+                changed.children[0].computed_style.background_color =
+                    Color::from_hex("#23b547").unwrap();
+                let (list, fresh) = affine_fixture_pixels(&engine, &changed, scale, false, gpu);
+                let mut partial = pixels;
+                let clip = crate::FractionalScale::new(scale)
+                    .device_rect(damage[0])
+                    .to_damage_rect()
+                    .unwrap();
+                partial.clear_rect(clip.x, clip.y, clip.width, clip.height, Color::TRANSPARENT);
+                let cmds = list.select_paint_commands(
+                    Some(damage[0]),
+                    DisplayListRepaintPolicy::MinimalDamage,
+                );
+                let region = Some((clip.x, clip.y, clip.width, clip.height));
+                if gpu {
+                    #[cfg(feature = "renderer-gpu")]
+                    {
+                        let mut context = crate::gpu::GpuContext::headless().unwrap();
+                        let mut target = context.offscreen_target(partial.width(), partial.height()).unwrap();
+                        let info = skia_safe::ImageInfo::new_n32_premul((partial.width() as i32,partial.height() as i32), None);
+                        assert!(target.canvas().write_pixels(&info,partial.data(),partial.width() as usize * 4,(0,0)));
+                        engine.render_selected_display_list_for_module_in_session(&cmds,&mut target.session(),scale,region,None,None);
+                        partial=target.read_back(&mut context).unwrap();
+                    }
+                } else {
+                    engine.render_selected_display_list_for_module(&cmds,&mut partial,scale,region,None,None);
+                }
+                for y in clip.y..clip.bottom() {
+                    let start = ((y * partial.width() + clip.x) * 4) as usize;
+                    let end = start + (clip.width * 4) as usize;
+                    assert!(
+                        partial.data()[start..end] == fresh.data()[start..end],
+                        "scale={scale} blur={blur} y={y}"
+                    );
+                }
+        }
+    }
+}
+
+#[test]
+#[ignore = "release retained local lens workload"]
+fn live_glass_frame_cost() {
+    let rect = ClipRect::new(0, 0, 360, 240);
+    for dispersion in [0.0, 4.0] {
+        let filter = VisualFilter {
+            refract: true,
+            refract_depth: 24.0,
+            refract_edge: 12.0,
+            blur_radius: 4.0,
+            dispersion,
+            ..VisualFilter::NONE
+        };
+        let command = PainterCommand::ApplyFilter {
+            rect,
+            radii: Corners::all(12.0),
+            filter: PainterFilter::Backdrop(filter, Some(12)),
+            clip: rect,
+        };
+        let mut pixels = PixelBuffer::new(360, 240);
+        for changing in [false, true] {
+            for run in 0..4 {
+                let t = std::time::Instant::now();
+                for i in 0..12 {
+                    pixels.clear(Color {
+                        r: if changing { i * 9 } else { 45 },
+                        g: 34,
+                        b: 192,
+                        a: 181,
+                    });
+                    SkiaPaintBackend.execute_commands(
+                        &mut pixels,
+                        std::slice::from_ref(&command),
+                        &mut Vec::new(),
+                    );
+                }
+                eprintln!(
+                    "CPU live glass 12x360x240 dispersion={dispersion} changing={changing} run={run} {:?}",
+                    t.elapsed()
+                );
+            }
+        }
+        #[cfg(feature = "renderer-gpu")]
+        {
+            let mut context = crate::gpu::GpuContext::headless().unwrap();
+            let mut target = context.offscreen_target(360, 240).unwrap();
+            for run in 0..4 {
+                context.finish();
+                let t = std::time::Instant::now();
+                for i in 0..12 {
+                    target
+                        .canvas()
+                        .clear(skia_safe::Color::from_argb(181, i * 9, 34, 192));
+                    SkiaPaintBackend.execute_commands_in_session(
+                        &mut target.session(),
+                        std::slice::from_ref(&command),
+                        &mut Vec::new(),
+                    );
+                    context.flush();
+                }
+                context.finish();
+                eprintln!(
+                    "{} live glass 12x360x240 dispersion={dispersion} run={run} {:?}",
+                    context.renderer(),
+                    t.elapsed()
+                );
+            }
+        }
+    }
 }

@@ -11262,3 +11262,41 @@ grain on both GPUs. Applying the same shortcut to rotated software paints
 shifted one channel by one level, so software and backend-independent
 recordings retain the full lens for transformed draws. The 461 active release
 renderer tests and three hardware workload gates passed.
+
+## 2026-12-03 — Refract live pixels within the same surface
+
+The client can now bend its own earlier content before drawing a pane. Empty
+backdrops skip the pass. Compositor blur and wallpaper projection keep their
+own source routing. Native Skia filters apply a bounded displacement field to
+the blurred input. Red and blue sample separate offsets while green and alpha
+use the central ray. The native map represents a neutral channel as 127/254
+after unpremultiplication: 128/255 moved single-pixel stripes at depth 128.
+The new map preserved center stripes through depth 512 on CPU and both GPUs.
+
+The software root fast path copies the region Skia requests, blurs once and
+samples all three channels from that immutable source. It paints the flat
+interior directly. Nested, transformed and large inputs can use the native
+filter graph. A cache entry includes the optical parameters and the exact
+input pixels. Dispersion is proportional to the scaled ray, keeping the
+channel spread consistent across output scales.
+
+Release Ryzen 7 7840HS, `live_glass_frame_cost`, twelve 360×240 paints,
+12px corner radius and bezel, 24px depth, 4px blur. Three alternating
+runs, three warm samples each. Changing the source every frame took
+182.484–233.620 ms without dispersion or 286.336–315.141 ms with dispersion
+4 in the first working CPU prototype. The final path took 54.268–55.831 ms
+and 50.227–51.263 ms respectively. Twelve static paints took 0.265–0.299 ms
+and 0.278–0.304 ms. An intermediate cached native displacement field still
+took 166.358–167.459 ms with dispersion on changing input (one run, three
+warm samples) and was dropped.
+
+Twelve changing GPU frames with a flush each and a final finish took
+1.634–2.377 ms without dispersion and 3.120–5.008 ms with it on RTX 4060
+Laptop. Radeon 780M measured 2.966–3.618 ms and 8.450–11.421 ms respectively
+(one run, three warm samples). These are offscreen render times.
+
+Tests exercise sparse replay after changing the content beneath a scooped
+lens on CPU and both GPUs at 1×, 1.5× and 2×, premultiplied opacity-group
+interpolation and a native-filter reference for the root software sampler.
+465 release renderer tests, all three GPU workload gates and 361 element
+tests passed.

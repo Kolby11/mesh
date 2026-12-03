@@ -1,14 +1,12 @@
-//! The shell backdrop source behind `backdrop-filter: refract()`.
+//! Glass optics for surface-local content and configured wallpaper.
 //!
-//! A Wayland client never sees what the compositor shows behind its surfaces,
-//! so displacement ("liquid glass") cannot read the real backdrop. It samples
-//! one image MESH holds instead — the wallpaper the active profile paints —
-//! cover-fit to the output and placed at the surface's position on it. That
-//! source remains available to background-layer wallpaper surfaces; other layers
-//! use compositor blur of the real backdrop and only the rim is painted here
-//! (spec 04 §11).
+//! Background surfaces can project the wallpaper in output coordinates. Other
+//! surfaces sample only their own previously painted content. The compositor
+//! owns effects on the desktop beneath them (spec 04 §11).
 
+mod live;
 mod rim_cache;
+pub(super) use live::{RasterLens, live_lens_filter, raster_lens};
 
 use mesh_core_elements::VisualFilter;
 use mesh_core_elements::style::Corners;
@@ -289,14 +287,19 @@ impl BackdropSource {
 }
 
 fn glass_effect(body: &str, per_corner: bool) -> Option<RuntimeEffect> {
+    geometry_effect(include_str!("backdrop/grain.sksl"), body, per_corner)
+}
+
+fn geometry_effect(prelude: &str, body: &str, per_corner: bool) -> Option<RuntimeEffect> {
     let geometry = if per_corner {
         include_str!("backdrop/corners.sksl")
     } else {
         "float3 glass_geometry(float2 p, bool normal) { return rounded_geometry(p, normal, radii); }\n"
     };
     let source = [
-        include_str!("backdrop/grain.sksl"),
+        prelude,
         include_str!("backdrop/bezel.sksl"),
+        include_str!("backdrop/optics.sksl"),
         geometry,
         body,
     ]
@@ -780,31 +783,38 @@ fn lens_shader(
     })
 }
 
+pub(in crate::surface) fn glass_outline(
+    radii: Corners,
+) -> (Corners, mesh_core_elements::style::CornerShapes) {
+    use mesh_core_elements::style::{CornerShape, CornerShapes};
+    let shape = |r| {
+        if r < 0.0 {
+            CornerShape::Scoop
+        } else {
+            CornerShape::Round
+        }
+    };
+    let shapes = CornerShapes {
+        top_left: shape(radii.top_left),
+        top_right: shape(radii.top_right),
+        bottom_left: shape(radii.bottom_left),
+        bottom_right: shape(radii.bottom_right),
+    };
+    let radii = Corners {
+        top_left: radii.top_left.abs(),
+        top_right: radii.top_right.abs(),
+        bottom_left: radii.bottom_left.abs(),
+        bottom_right: radii.bottom_right.abs(),
+    };
+    (radii, shapes)
+}
+
 fn draw_shader(canvas: &Canvas, rect: Rect, radii: Corners, shader: Shader) {
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     paint.set_shader(shader);
     if has_scoop(radii) {
-        use mesh_core_elements::style::{CornerShape, CornerShapes};
-        let shape = |r| {
-            if r < 0.0 {
-                CornerShape::Scoop
-            } else {
-                CornerShape::Round
-            }
-        };
-        let shapes = CornerShapes {
-            top_left: shape(radii.top_left),
-            top_right: shape(radii.top_right),
-            bottom_left: shape(radii.bottom_left),
-            bottom_right: shape(radii.bottom_right),
-        };
-        let radii = Corners {
-            top_left: radii.top_left.abs(),
-            top_right: radii.top_right.abs(),
-            bottom_left: radii.bottom_left.abs(),
-            bottom_right: radii.bottom_right.abs(),
-        };
+        let (radii, shapes) = glass_outline(radii);
         canvas.draw_path(
             &crate::shape_geometry::scooped_path(rect, radii, shapes),
             &paint,

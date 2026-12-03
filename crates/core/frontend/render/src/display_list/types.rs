@@ -927,10 +927,10 @@ pub enum DisplayPaintCommandKind {
     PushFilterLayer,
     /// Composites the open filter layer onto its parent.
     PopFilterLayer,
-    /// Records that backdrop blur is delegated to the presentation
-    /// compositor. This command changes topology without writing SHM pixels.
+    /// Exports desktop blur to the compositor and filters earlier in-surface
+    /// content when it intersects the read region.
     ApplyBackdropFilterCompositor,
-    /// Applies backdrop blur by reading pixels already painted into the
+    /// Applies local blur and lens displacement to pixels already painted into the
     /// renderer's surface buffer.
     ApplyBackdropFilterInSurface,
     /// Records an explicit rejected backdrop request. The node is painted
@@ -982,7 +982,7 @@ impl DisplayPaintCommandKind {
 /// renderer support cannot reuse a command stream lowered for another mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BackdropBlurPolicy {
-    /// Export the region to the compositor and leave client pixels unchanged.
+    /// Export desktop blur to the compositor and filter local content separately.
     CompositorRegion,
     /// Read and filter pixels already painted into this surface buffer.
     InSurfaceFilter,

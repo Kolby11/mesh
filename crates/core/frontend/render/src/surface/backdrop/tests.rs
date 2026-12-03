@@ -1876,3 +1876,200 @@ fn asymmetric_round_glass_follows_the_normalized_corner() {
         }
     }
 }
+
+#[test]
+fn live_lens_bends_prior_surface_pixels_and_preserves_center_alpha() {
+    let rect = Rect::from_xywh(16.0, 8.0, 88.0, 48.0);
+    let filter = VisualFilter {
+        refract: true,
+        refract_depth: 40.0,
+        refract_edge: 18.0,
+        dispersion: 4.0,
+        ..VisualFilter::NONE
+    };
+    let draw = |canvas: &Canvas, bend| {
+        canvas.clear(skia_safe::Color::from_argb(128, 255, 0, 0));
+        let mut paint = Paint::default();
+        paint.set_color(skia_safe::Color::from_argb(192, 0, 0, 255));
+        paint.set_blend_mode(skia_safe::BlendMode::Src);
+        canvas.draw_rect(Rect::from_xywh(29.0, 0.0, 100.0, 64.0), &paint);
+        if bend {
+            let lens = live_lens_filter(rect, Corners::all(7.0), filter, None).unwrap();
+            let saved = canvas.save();
+            canvas.clip_rect(rect, None, false);
+            paint.set_alpha(255);
+            let layer = canvas.save_layer(
+                &skia_safe::canvas::SaveLayerRec::default()
+                    .paint(&paint)
+                    .backdrop(&lens)
+                    .backdrop_tile_mode(TileMode::Clamp),
+            );
+            canvas.restore_to_count(layer);
+            canvas.restore_to_count(saved);
+        }
+    };
+    let check = |before: &[u8], after: &[u8]| {
+        let pixel = |data: &[u8], x: usize| {
+            <[u8; 4]>::try_from(&data[(32 * 128 + x) * 4..(32 * 128 + x + 1) * 4]).unwrap()
+        };
+        assert_eq!(pixel(before, 12), pixel(after, 12));
+        assert_eq!(pixel(before, 60), pixel(after, 60));
+        let displaced: Vec<_> = (16..29).filter(|x| pixel(after, *x)[3] == 192).collect();
+        assert!(
+            !displaced.is_empty(),
+            "edge alpha: {:?}",
+            (16..29).map(|x| pixel(after, x)).collect::<Vec<_>>()
+        );
+    };
+    let mut surface = surfaces::raster_n32_premul((128, 64)).unwrap();
+    draw(surface.canvas(), false);
+    let before = pixels(&mut surface);
+    draw(surface.canvas(), true);
+    check(&before, &pixels(&mut surface));
+    #[cfg(feature = "renderer-gpu")]
+    if let Some(mut context) = gpu_context() {
+        let mut target = context.offscreen_target(128, 64).unwrap();
+        draw(target.canvas(), false);
+        let before = target.read_back(&mut context).unwrap();
+        draw(target.canvas(), true);
+        check(
+            before.data(),
+            target.read_back(&mut context).unwrap().data(),
+        );
+    }
+}
+
+#[test]
+fn live_glass_flat_center_keeps_single_pixel_detail_at_large_depth() {
+    let rect = Rect::from_wh(128.0, 64.0);
+    let mut surface = surfaces::raster_n32_premul((128, 64)).unwrap();
+    let render = |canvas: &Canvas, depth| {
+        canvas.clear(skia_safe::Color::BLUE);
+        let mut paint = Paint::default();
+        paint.set_color(skia_safe::Color::RED);
+        for x in (0..128).step_by(2) {
+            canvas.draw_rect(Rect::from_xywh(x as f32, 0.0, 1.0, 64.0), &paint);
+        }
+        let filter = VisualFilter {
+            refract: true,
+            refract_depth: depth,
+            refract_edge: 8.0,
+            dispersion: 4.0,
+            ..VisualFilter::NONE
+        };
+        let lens = live_lens_filter(rect, Corners::zero(), filter, None).unwrap();
+        paint.set_blend_mode(skia_safe::BlendMode::Src);
+        let save = canvas.save_layer(
+            &skia_safe::canvas::SaveLayerRec::default()
+                .paint(&paint)
+                .backdrop(&lens),
+        );
+        canvas.restore_to_count(save);
+    };
+    let check = |pixels: &[u8], depth| {
+        for x in 44..84 {
+            let v = &pixels[(32 * 128 + x) * 4..(32 * 128 + x + 1) * 4];
+            let expected = if x % 2 == 0 {
+                [0, 0, 255, 255]
+            } else {
+                [255, 0, 0, 255]
+            };
+            assert_eq!(v, expected, "x={x} depth={depth}");
+        }
+    };
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = gpu_context().map(|mut ctx| {
+        let target = ctx.offscreen_target(128, 64).unwrap();
+        (ctx, target)
+    });
+    for depth in [40., 128., 256., 512.] {
+        render(surface.canvas(), depth);
+        check(&pixels(&mut surface), depth);
+        #[cfg(feature = "renderer-gpu")]
+        if let Some((ctx, target)) = gpu.as_mut() {
+            render(target.canvas(), depth);
+            check(target.read_back(ctx).unwrap().data(), depth);
+        }
+    }
+}
+
+#[test]
+fn live_raster_sampler_matches_native_displacement_and_translucent_clamp() {
+    let source = source();
+    for (depth, detail) in [(8.0, false), (28.0, false), (24.0, true)] {
+        for sigma in [0.0, 3.0] {
+            let rect = Rect::from_xywh(0.0, 0.0, 76.0, 43.0);
+            let optics = VisualFilter {
+                refract: true,
+                refract_depth: depth,
+                refract_edge: 12.0,
+                dispersion: 7.0,
+                ..VisualFilter::NONE
+            };
+            let blur = if sigma > 0.0 {
+                image_filters::blur((sigma, sigma), TileMode::Clamp, None, None)
+            } else {
+                None
+            };
+            let graph = live_lens_filter(rect, Corners::all(7.0), optics, blur.clone()).unwrap();
+            let render = |direct| {
+                let mut surface = surfaces::raster_n32_premul((128, 64)).unwrap();
+                let canvas = surface.canvas();
+                canvas.clear(skia_safe::Color::TRANSPARENT);
+                canvas.draw_image(&source.image, (0, 0), None);
+                if detail {
+                    for x in 0..128 {
+                        let mut p = Paint::default();
+                        let c = (x * 93) as u8;
+                        p.set_color(skia_safe::Color::from_argb(96 | c, c, c.rotate_left(2), !c));
+                        p.set_blend_mode(skia_safe::BlendMode::Src);
+                        canvas.draw_rect(Rect::from_xywh(x as f32, 0.0, 1.0, 64.0), &p);
+                    }
+                }
+                let mut paint = Paint::default();
+                paint.set_blend_mode(skia_safe::BlendMode::Src);
+                let saved = canvas.save();
+                canvas.clip_rect(rect, None, false);
+                if direct {
+                    let lens = raster_lens(
+                        canvas,
+                        rect,
+                        Corners::all(7.0),
+                        optics,
+                        &graph,
+                        blur.as_ref(),
+                    )
+                    .expect("direct CPU lens");
+                    lens.draw(canvas, &mut paint);
+                } else {
+                    let layer = canvas.save_layer(
+                        &skia_safe::canvas::SaveLayerRec::default()
+                            .paint(&paint)
+                            .backdrop(&graph)
+                            .backdrop_tile_mode(TileMode::Clamp),
+                    );
+                    canvas.restore_to_count(layer);
+                }
+                canvas.restore_to_count(saved);
+                pixels(&mut surface)
+            };
+            let reference = render(false);
+            let actual = render(true);
+            let (index, worst) = actual
+                .iter()
+                .zip(&reference)
+                .map(|(a, b)| a.abs_diff(*b))
+                .enumerate()
+                .max_by_key(|(_, delta)| *delta)
+                .unwrap();
+            assert!(
+                worst <= 2,
+                "depth={depth} sigma={sigma} at ({},{}) a={} b={} worst={worst}",
+                index / 4 % 128,
+                index / 4 / 128,
+                actual[index],
+                reference[index]
+            );
+        }
+    }
+}

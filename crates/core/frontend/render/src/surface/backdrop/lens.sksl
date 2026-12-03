@@ -9,23 +9,10 @@ half4 main(float2 p) {
     float3 shape = glass_geometry(p, true);
     float2 n = shape.xy;
     float dist = shape.z;
-    // Convex bezel: height h(u) = (1 - (1 - u)^4)^(1/4) rises from the rim to a
-    // flat top over `edge` pixels. A vertical ray refracts (n = 1.5) through the
-    // surface tilted by the slope of h and lands that far along the back face.
-    float bezel = max(edge, 1.0);
-    float u = clamp(-dist / bezel, 0.0, 1.0);
-    float inv = 1.0 - u;
-    float inv4 = inv * inv * inv * inv;
-    float body = max(1.0 - inv4, 0.0001);
-    float h = sqrt(sqrt(body));
-    float slope = inv * inv * inv * h / body;
-    float m = min(slope * depth / bezel, 8.0);
-    // Snell's law for a vertical incident ray and eta = 2/3. Projecting
-    // directly onto the base plane cancels the normal's length from xy/z.
-    float m2 = dot(n, n) * m * m;
-    float bend = sqrt(9.0 + 5.0 * m2);
-    float travel = m * (2.0 - bend) / (2.0 * m2 + bend);
-    float2 lateral = edge > 0.0 && depth > 0.0 ? n * travel * depth * (0.35 + h) : float2(0.0);
+    float4 ray = glass_ray(shape, depth, edge);
+    float2 lateral = ray.xy;
+    float m2 = ray.z;
+    float u = ray.w;
 
     half4 color;
     if (dispersion > 0.0) {

@@ -405,7 +405,8 @@ of payoff.
 
 ### Rendering and paint
 
-- [ ] Refract live content already painted beneath a glass pane in the same surface, preserving local isolation, compositor blur and sparse repaint parity.
+- [ ] Skip local glass and blur passes on provably uniform painted inputs while preserving compositor regions and rim highlights.
+- [ ] Investigate failing Settings font paging, audio provider controls and navigation popup integration tests against the shipped UI.
 
 - [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
       desktop and top-layer glass use compositor blur plus rim lighting without bending.

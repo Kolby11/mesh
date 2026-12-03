@@ -43,7 +43,7 @@ struct Key {
     clip: IRect,
     read: IRect,
     radii: Corners,
-    radius: f32,
+    optics: mesh_core_elements::VisualFilter,
 }
 
 impl Key {
@@ -52,7 +52,7 @@ impl Key {
         pane: IRect,
         owner: Option<mesh_core_elements::NodeId>,
         radii: Corners,
-        radius: f32,
+        optics: mesh_core_elements::VisualFilter,
         filter: &ImageFilter,
     ) -> Option<Self> {
         let matrix = canvas.local_to_device_as_3x3();
@@ -77,7 +77,7 @@ impl Key {
             clip,
             read,
             radii,
-            radius,
+            optics,
         })
     }
 }
@@ -101,12 +101,12 @@ impl BlurCache {
         pane: IRect,
         owner: Option<mesh_core_elements::NodeId>,
         radii: Corners,
-        radius: f32,
+        optics: mesh_core_elements::VisualFilter,
         filter: &ImageFilter,
         on_sustained_changes: impl FnOnce(),
         paint: impl FnOnce(),
     ) {
-        let Some(key) = Key::from_canvas(canvas, pane, owner, radii, radius, filter) else {
+        let Some(key) = Key::from_canvas(canvas, pane, owner, radii, optics, filter) else {
             return paint();
         };
         let read = key.read;

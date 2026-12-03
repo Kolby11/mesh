@@ -535,7 +535,7 @@ fn build_paint_subtree_with_transform(
         && compositing_layer
         && !filter_layer
         && paint_node.style.mix_blend_mode == BlendMode::Normal
-        && backdrop.blur_radius > 0.0
+        && (backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0)
         && !(backdrop.has_refraction() && refraction_source)
         && backdrop_blur_policy != BackdropBlurPolicy::Rejected
         && !node.children.iter().any(subtree_reads_backdrop)
@@ -576,7 +576,7 @@ fn build_paint_subtree_with_transform(
                 kind: DisplayPaintCommandKind::ApplyBackdropRefraction,
             });
             metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-        } else if backdrop.blur_radius > 0.0 {
+        } else if backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0 {
             let kind = backdrop_command_kind(backdrop_blur_policy, &paint_node);
             subtree.push_command(DisplayPaintCommand {
                 node: Arc::clone(&paint_node),
@@ -772,6 +772,7 @@ fn subtree_reads_backdrop(node: &WidgetNode) -> bool {
         return false;
     }
     node.computed_style.backdrop_filter.blur_radius > 0.0
+        || node.computed_style.backdrop_filter.refraction_reach() > 0.0
         || node.computed_style.mix_blend_mode != BlendMode::Normal
         || node.children.iter().any(subtree_reads_backdrop)
 }

@@ -1961,7 +1961,17 @@ impl VisualFilter {
         self.blur_radius <= 0.0 && !self.has_refraction() && self.grain <= 0.0
     }
 
-    /// Whether this backdrop samples the shell backdrop source.
+    /// Maximum logical sampling offset of the glass bezel, including chromatic dispersion.
+    pub fn refraction_reach(self) -> f32 {
+        if self.refract && self.refract_edge > 0.0 && self.refract_depth > 0.0 {
+            // At the maximum slope (8), lateral travel is below 0.884 times the ray depth, which is at most 1.35 slab depths.
+            1.2 * self.refract_depth * (1.0 + 0.03 * self.dispersion)
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether this backdrop declares a glass lens.
     pub fn has_refraction(self) -> bool {
         self.refract
     }

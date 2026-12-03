@@ -1800,7 +1800,8 @@ fn scooped_backdrop_commands(
         kind,
         DisplayPaintCommandKind::ApplyBackdropRefraction
             | DisplayPaintCommandKind::ApplyBackdropRim
-    ) {
+    ) || node.style.backdrop_filter.refraction_reach() > 0.0
+    {
         let radii = crate::shape_geometry::normalize_corners(
             bounds.width as f32,
             bounds.height as f32,
@@ -2123,7 +2124,7 @@ fn scaled_visual_filter(filter: VisualFilter, scale: f32) -> VisualFilter {
         refract: filter.refract,
         refract_depth: filter.refract_depth * scale,
         refract_edge: filter.refract_edge * scale,
-        dispersion: filter.dispersion * scale,
+        dispersion: filter.dispersion,
         grain: filter.grain,
     }
 }

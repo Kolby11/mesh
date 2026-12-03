@@ -1873,7 +1873,7 @@ impl SkiaPaintBackend {
         if filter.is_none() {
             return;
         }
-        let blur_pad = (filter.blur_radius * 3.0).ceil() as i32;
+        let blur_pad = (filter.blur_radius * 3.0 + filter.refraction_reach()).ceil() as i32;
         let clipped = rect.outset_intersect(blur_pad, clip);
         if clipped.width <= 0 || clipped.height <= 0 {
             return;
@@ -1882,23 +1882,57 @@ impl SkiaPaintBackend {
             let inverse = canvas.local_to_device_as_3x3().invert()?;
             image_filters::crop(inverse.map_rect(bounds).0, TileMode::Clamp, None)
         });
-        let Some(backdrop) = image_filters::blur(
-            (
-                blur_radius_to_sigma(filter.blur_radius),
-                blur_radius_to_sigma(filter.blur_radius),
-            ),
-            Some(TileMode::Clamp),
-            root_input,
-            None,
-        ) else {
+        let blurred = if filter.blur_radius > 0.0 {
+            let sigma = blur_radius_to_sigma(filter.blur_radius);
+            image_filters::blur((sigma, sigma), Some(TileMode::Clamp), root_input, None)
+        } else {
+            root_input
+        };
+        let bounds = Rect::from_xywh(
+            rect.x as f32,
+            rect.y as f32,
+            rect.width as f32,
+            rect.height as f32,
+        );
+        let lens = if filter.refraction_reach() > 0.0 {
+            let lens =
+                crate::surface::backdrop::live_lens_filter(bounds, radii, filter, blurred.clone());
+            if lens.is_none() {
+                diagnostics.push(PainterDiagnostic {
+                    backend_id: self.id(),
+                    feature: UnsupportedPainterFeature::BackdropBlur,
+                    message: "unable to prepare the live glass displacement filter; using ordinary backdrop blur".into(),
+                    source: owner.map(|id| PainterDiagnosticSource { node_id: Some(id), property: Some("backdrop-filter".into()) }),
+                });
+            }
+            lens
+        } else {
+            None
+        };
+        let Some(backdrop) = lens.as_ref().or(blurred.as_ref()) else {
             return;
         };
-        let paint = || Self::paint_backdrop(canvas, rect, radii, clipped, &backdrop);
+        let raster = cache.is_some() && device_backdrop_root.is_none() && lens.is_some();
+        let paint = || {
+            let direct = if raster {
+                crate::surface::backdrop::raster_lens(
+                    canvas,
+                    bounds,
+                    radii,
+                    filter,
+                    backdrop,
+                    blurred.as_ref(),
+                )
+            } else {
+                None
+            };
+            Self::paint_backdrop(canvas, rect, radii, clipped, backdrop, direct);
+        };
         if let Some(cache) = cache
             && intersect_clip(clipped, rect) == rect
         {
             let pane = skia_safe::IRect::from_xywh(rect.x, rect.y, rect.width, rect.height);
-            cache.paint(canvas, pane, owner, radii, filter.blur_radius, &backdrop, || {
+            cache.paint(canvas, pane, owner, radii, filter, backdrop, || {
                 diagnostics.push(PainterDiagnostic {
                     backend_id: self.id(),
                     feature: UnsupportedPainterFeature::BackdropBlur,
@@ -1920,6 +1954,7 @@ impl SkiaPaintBackend {
         radii: Corners,
         clipped: ClipRect,
         backdrop: &skia_safe::ImageFilter,
+        direct: Option<crate::surface::backdrop::RasterLens>,
     ) {
         let save_count = canvas.save();
         // The backdrop save_layer snapshots and redraws the canvas clip.
@@ -1931,8 +1966,9 @@ impl SkiaPaintBackend {
             clipped.height as f32,
         );
         canvas.clip_rect(bounds, None, false);
+        let (radii, shapes) = crate::surface::backdrop::glass_outline(radii);
         if corners_have_radius(radii) {
-            rounded::clip(canvas, rect, radii, CornerShapes::default());
+            rounded::clip(canvas, rect, radii, shapes);
         } else {
             canvas.clip_rect(
                 Rect::from_xywh(
@@ -1948,6 +1984,11 @@ impl SkiaPaintBackend {
         // SrcOver would composite a translucent backdrop over itself.
         let mut replacement = skia_safe::Paint::default();
         replacement.set_blend_mode(skia_safe::BlendMode::Src);
+        if let Some(lens) = direct {
+            lens.draw(canvas, &mut replacement);
+            canvas.restore_to_count(save_count);
+            return;
+        }
         let rec = SaveLayerRec::default()
             .bounds(&bounds)
             .paint(&replacement)

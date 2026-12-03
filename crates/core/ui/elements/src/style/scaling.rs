@@ -78,7 +78,6 @@ impl ComputedStyle {
             filter.blur_radius *= factor;
             filter.refract_depth *= factor;
             filter.refract_edge *= factor;
-            filter.dispersion *= factor;
         }
         if let Some((x, y)) = &mut self.tooltip_offset {
             *x *= factor;

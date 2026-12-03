@@ -186,17 +186,18 @@ pub(super) fn intersect_damage_rect(left: DamageRect, right: DamageRect) -> Opti
     })
 }
 
-/// The layout rect inflated by the blur kernel reach (3x radius, matching the
-/// painter's `apply_backdrop_filter_impl` pad) and clipped to the surface.
+/// The pane inflated by the combined displacement and blur-kernel reach,
+/// projected into its backdrop root.
 pub(super) fn backdrop_read_region(
     node: &DisplayPaintNode,
     surface: DamageRect,
 ) -> Option<DamageRect> {
-    let radius = node.style.backdrop_filter.blur_radius;
-    if radius <= 0.0 {
+    let filter = node.style.backdrop_filter;
+    let reach = filter.blur_radius * 3.0 + filter.refraction_reach();
+    if reach <= 0.0 {
         return None;
     }
-    let pad = (radius * 3.0).min(i32::MAX as f32);
+    let pad = reach.ceil().min(i32::MAX as f32);
     let local = node.local_layout;
     let layout = node.transform.transform_rect(LayoutRect {
         x: local.x - pad,

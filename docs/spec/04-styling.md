@@ -777,7 +777,8 @@ without reading the screen. When the painter cannot blur at all, the element
 paints flat and records a diagnostic.
 
 A partial repaint that touches an in-surface frosted element's read region (its
-box inflated by three times the radius) repaints that whole region. The buffer
+box inflated by three times the blur radius and any lens displacement reach)
+repaints that whole region. The buffer
 under the element holds the previous frame's blurred output rather than the raw
 backdrop, so a smaller repaint would blur against stale or missing pixels.
 If that repaint reaches another blur or filter layer, it also includes that
@@ -851,28 +852,22 @@ such rule; MESH has no descendant combinators for the usual wrapper workaround.
 
 ## 11. Liquid glass (`backdrop-filter: refract()`)
 
-**Status: shipped (in-surface Skia runtime shader on background-layer
-surfaces; compositor blur plus rim and grain elsewhere); multi-output, foreign exclusive
-zones and a source built from MESH's presented frames are targets.**
+**Shipped.** A refracting pane can sample pixels MESH painted earlier in
+the same surface. Background-layer wallpaper surfaces can sample the
+configured wallpaper image. Refraction across independent surfaces still
+requires a trusted source or a compositor effect.
 
-Compositor blur (§10) can only blur what is behind a surface; it cannot bend
-it. Refraction needs pixels MESH holds itself, so it samples one **backdrop
-source**: the image at `shell.render.backdrop.image`, cover-fit to the output.
-A profile that uses liquid glass normally also paints that image as its
-wallpaper (`@mesh/glass-wallpaper`).
-
-A wallpaper file is not evidence of what lies behind a desktop widget: another
-client may paint the active wallpaper, and compositor placement can differ from
-the predicted origin. Only background-layer surfaces retain the image route
-(for the wallpaper itself). Every other surface uses actual compositor blur:
-
-| Surface layer | `refract()` element |
+| Surface layer | Source for a refracting element |
 | --- | --- |
-| `background` (wallpaper) | Painted client-side from the configured source: blurred, refracted and dispersed. No compositor region. |
-| `bottom`, `top`, `overlay` | Its `blur()` takes the ordinary backdrop route (§10): the compositor blurs the real backdrop and MESH blurs in-surface content beneath. MESH paints only the rim highlight; there is no displacement or dispersion. |
+| `background` (wallpaper) | The configured `shell.render.backdrop.image`, cover-fit to the output and sampled at the surface origin. |
+| `bottom`, `top`, `overlay` and promoted popups | Earlier MESH content inside the current backdrop root. The compositor supplies supported blur of the desktop beneath the surface. |
 
-Desktop widgets and glass above windows follow the real backdrop without a
-wallpaper-image offset.
+The local lens blurs its input before displacing it. Dispersion samples red
+and blue at their own offsets and preserves alpha from the central sample.
+The rim and grain paint over the result. A pane with no earlier content in
+its read region skips local sampling. Damage to a live input repaints the
+region reached by both the displacement and the blur kernel. Refraction
+within an opacity group follows the backdrop isolation rules in §10.
 
 Plain wallpaper draws can sample the decoded image directly when the source
 fits the output's pixel budget and the draw aligns with the output pixel grid.
@@ -901,8 +896,7 @@ surfaces with `recommends.compositor_glass` (`true` for `liquid-glass`, `false`
 for the solid Material-style themes). `mesh.theme` publishes the active value as
 `compositor_glass`; `@mesh/glass-bar` forwards it to `mesh.wm.set_glass_enabled`,
 which the Hyprland backend applies by toggling hyprglass's layer glass. A theme
-that omits it leaves the compositor as configured. Without a live source, they retain blur and rim lighting
-but omit displacement and dispersion. Promoted popups follow the same route.
+that omits it leaves the compositor as configured.
 `mesh.theme.set_backdrop_image { path }` (`service.theme.control`) selects an
 absolute image file, writing where the other appearance settings go, and
 repaints every surface. Reapplying the setting after replacing the file at the
@@ -919,14 +913,13 @@ same path refreshes the wallpaper and its prepared lens images. The
 | --- | --- |
 | `blur(<px>)` | Blur of the sampled source. |
 | `refract(<depth> [<edge>])` | A convex glass slab `depth` pixels thick with an `edge`-wide bezel (default `depth`). Inside the bezel the sample point is where a vertical ray, refracted at index 1.5 by the bezel's squircle slope, reaches the back face, so content bends strongly at the rim and the centre stays undistorted. `refract(0px 0px)` paints the source unrefracted. |
-| `dispersion(<px>)` | Red/blue channel separation proportional to the refraction displacement (about 3% per pixel), so fringing is strongest at the bezel and absent in the centre. The image-backed lens preserves alpha from the central refracted sample. |
+| `dispersion(<px>)` | Red/blue channel separation proportional to the refraction displacement (about 3% per pixel), so fringing is strongest at the bezel and absent in the centre. The fraction is per authored pixel of dispersion and stays constant across output scales. |
 | `grain(<opacity>)` | Stable device-pixel noise over the backdrop. The repeating 256×256 pattern stays aligned to the surface pixel grid when the element moves, scales or rotates on CPU and GPU. Opacity is clamped to 0–1. Zero disables it. Grain without a bezel adds no edge highlight. |
 
 On a source-sampling surface, an element with `refract()` is painted
 client-side under its own background and border (`ApplyBackdropRefraction`)
-and is never exported as a compositor blur region. Elsewhere its rim
-highlight and grain (`ApplyBackdropRim`) are painted over the blurred backdrop, under the
-element's own background. Either way the rim gets a soft top-left highlight
+and is never exported as a compositor blur region. Elsewhere the rim highlight and grain (`ApplyBackdropRim`) paint over
+the locally filtered pixels, under the element's own background. Either way the rim gets a soft top-left highlight
 when `edge` is non-zero. Without a backdrop source, a source-sampling element
 paints only its own background.
 
