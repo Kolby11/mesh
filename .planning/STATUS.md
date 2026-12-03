@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Measuring grain shading on flat glass interiors. Overlapping blur panes now reproduce full-paint pixels on sparse frames.
+- Checking sparse damage for wallpaper-backed refraction. Compact disjoint damage now shares a layer replay, with separate replays for widely spaced clips.
 
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 

@@ -44,12 +44,22 @@ impl DeviceRect {
         self.width <= 0 || self.height <= 0
     }
 
-    pub fn intersect(self, other: Self) -> Option<Self> {
+    pub(crate) fn intersection_bounds(self, other: Self) -> Self {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
         let right = self.right().min(other.right());
         let bottom = self.bottom().min(other.bottom());
-        (right > x && bottom > y).then_some(Self::new(x, y, right - x, bottom - y))
+        Self::new(
+            x,
+            y,
+            right.saturating_sub(x).max(0),
+            bottom.saturating_sub(y).max(0),
+        )
+    }
+
+    pub fn intersect(self, other: Self) -> Option<Self> {
+        let intersection = self.intersection_bounds(other);
+        (!intersection.is_empty()).then_some(intersection)
     }
 
     pub fn to_damage_rect(self) -> Option<DamageRect> {

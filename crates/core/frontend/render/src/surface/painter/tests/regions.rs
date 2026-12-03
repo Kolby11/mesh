@@ -5,6 +5,18 @@ use crate::display_list::{DamageRect, DisplayListRepaintPolicy, RetainedDisplayL
 use mesh_core_elements::layout::LayoutRect;
 
 #[test]
+fn signed_device_clips_keep_only_visible_pixels() {
+    assert_eq!(clip_to_tuple(ClipRect::new(-4, -2, 10, 5)), (0, 0, 6, 3));
+    assert_eq!(clip_to_tuple(ClipRect::new(-10, 3, 5, 5)), (0, 0, 0, 0));
+    let right = ClipRect::new(i32::MAX - 4, 1, 16, 5);
+    assert_eq!(
+        intersect_clip(right, right),
+        ClipRect::new(i32::MAX - 4, 1, 4, 5)
+    );
+    assert!(right.intersect(ClipRect::new(i32::MIN, 1, 3, 5)).is_none());
+}
+
+#[test]
 fn multi_region_selected_paint_matches_repeated_single_region_replay() {
     let (list, clips) = multi_region_fixture();
     let damages: Vec<_> = clips
@@ -53,6 +65,197 @@ fn multi_region_selected_paint_matches_repeated_single_region_replay() {
     assert_eq!(batched.data(), repeated.data());
     assert_eq!(attributed.data(), repeated.data());
     assert!(attribution.get(PaintCommandClass::Primitive).command_count > 0);
+}
+
+fn opacity_grid() -> RetainedDisplayList {
+    let mut group = node(
+        "box",
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 512.0,
+            height: 512.0,
+        },
+        Color::from_hex("#204060a0").unwrap(),
+    );
+    group.id = 1;
+    group.computed_style.opacity = 0.7;
+    for row in 0..16 {
+        for col in 0..16 {
+            let mut cell = node(
+                "box",
+                LayoutRect {
+                    x: (col * 32) as f32,
+                    y: (row * 32) as f32,
+                    width: 30.0,
+                    height: 30.0,
+                },
+                Color::from_hex("#ee6040c0").unwrap(),
+            );
+            cell.id = 2 + row * 16 + col;
+            cell.computed_style.border_radius = mesh_core_elements::style::Corners::all(7.0);
+            group.children.push(cell);
+        }
+    }
+    let mut list = RetainedDisplayList::default();
+    list.update(&group, 512, 512, true, true);
+    list
+}
+
+#[test]
+fn disjoint_region_clips_preserve_pixels_inside_and_outside_an_opacity_group() {
+    let list = opacity_grid();
+    let regions = [(1, 1, 46, 31), (6, 40, 28, 17), (36, 40, 35, 38)];
+    let selected = list.select_paint_commands(
+        Some(DamageRect {
+            x: 0,
+            y: 0,
+            width: 512,
+            height: 512,
+        }),
+        DisplayListRepaintPolicy::FullSurface,
+    );
+    let engine = FrontendRenderEngine::new();
+    let mut reference = PixelBuffer::new(512, 512);
+    reference.clear(Color::WHITE);
+    for clip in regions {
+        engine.render_selected_display_list_for_module(
+            &selected,
+            &mut reference,
+            1.0,
+            Some(clip),
+            None,
+            None,
+        );
+    }
+    for attributed in [false, true] {
+        let mut actual = PixelBuffer::new(512, 512);
+        actual.clear(Color::WHITE);
+        if attributed {
+            engine.render_selected_display_list_regions_for_module_with_attribution(
+                &selected,
+                &mut actual,
+                1.0,
+                &regions,
+                None,
+                None,
+            );
+        } else {
+            engine.render_selected_display_list_regions_for_module(
+                &selected,
+                &mut actual,
+                1.0,
+                &regions,
+                None,
+                None,
+            );
+        }
+        let diff = actual
+            .data()
+            .chunks_exact(4)
+            .zip(reference.data().chunks_exact(4))
+            .filter(|(left, right)| left != right)
+            .count();
+        assert_eq!(diff, 0, "attributed={attributed}");
+    }
+}
+
+#[test]
+#[ignore = "release opacity group multi-rect profile"]
+fn opacity_group_multi_rect_profile() {
+    assert!(!cfg!(debug_assertions));
+    let list = opacity_grid();
+    let selected = list.select_paint_commands(
+        Some(DamageRect {
+            x: 0,
+            y: 0,
+            width: 512,
+            height: 512,
+        }),
+        DisplayListRepaintPolicy::FullSurface,
+    );
+    let engine = FrontendRenderEngine::new();
+    let mut target = PixelBuffer::new(512, 512);
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = std::env::var_os("MESH_REQUIRE_GPU").map(|_| {
+        let mut context = crate::gpu::GpuContext::headless().unwrap();
+        let target = context.offscreen_target(512, 512).unwrap();
+        (context, target)
+    });
+    for (count, stride) in [(2, 16), (2, 256), (8, 24), (16, 32)] {
+        let clips: Vec<_> = (0..count)
+            .map(|i| (i * stride, i * stride, 12, 12))
+            .collect();
+        let paint = |session: &mut PixelCanvasSession<'_>, batched| {
+            if batched {
+                engine.render_selected_display_list_regions_for_module_in_session(
+                    &selected, session, 1.0, &clips, None, None,
+                );
+            } else {
+                for &clip in &clips {
+                    engine.render_selected_display_list_for_module_in_session(
+                        &selected,
+                        session,
+                        1.0,
+                        Some(clip),
+                        None,
+                        None,
+                    );
+                }
+            }
+        };
+        let measure = |device, time: &mut dyn FnMut(bool, u32) -> std::time::Duration| {
+            time(false, 2);
+            time(true, 2);
+            for run in 0..3 {
+                for batched in [run % 2 == 0, run % 2 != 0] {
+                    eprintln!(
+                        "{device} layer clips count={count} stride={stride} batched={batched} frames=20 total={:?}",
+                        time(batched, 20)
+                    );
+                }
+            }
+        };
+        measure("CPU", &mut |batched, frames| {
+            let start = std::time::Instant::now();
+            let mut session = PixelCanvasSession::new(&mut target);
+            for _ in 0..frames {
+                paint(&mut session, batched);
+            }
+            start.elapsed()
+        });
+        #[cfg(feature = "renderer-gpu")]
+        if let Some((context, target)) = gpu.as_mut() {
+            let mut render = |batched| {
+                target.canvas().clear(skia_safe::Color::WHITE);
+                paint(&mut target.session(), batched);
+                target.read_back(context).unwrap()
+            };
+            let reference = render(false);
+            let batched = render(true);
+            let worst = reference
+                .data()
+                .iter()
+                .zip(batched.data())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                worst <= 1,
+                "GPU clip pixels count={count} stride={stride} worst={worst}"
+            );
+            measure("GPU", &mut |batched, frames| {
+                context.finish();
+                let start = std::time::Instant::now();
+                for _ in 0..frames {
+                    paint(&mut target.session(), batched);
+                    context.flush();
+                }
+                context.finish();
+                start.elapsed()
+            });
+        }
+    }
 }
 
 #[test]

@@ -10804,3 +10804,22 @@ frames, 40px depth, 30px bezel, dispersion 4, grain 0.18, 1920×1080 lens:
 0.642–0.760 ms full versus 0.950–1.034 ms split. GPU draws retain the existing
 524,288-visible-interior-pixel split threshold. The production release GPU
 workload gates passed. These measurements exclude compositor/display latency.
+
+## 2026-12-03 — Share layer replay across nearby damage rectangles
+
+Release `opacity_group_multi_rect_profile`, 512×512 surface, 256 rounded
+translucent boxes in a 0.7-opacity group, 20 warm frames per sample. Three
+alternating pairs with two 12×12 clips at a 16px diagonal stride took
+1.038–1.050 ms on Ryzen 7 7840HS for repeated replay and 0.565–0.579 ms
+under one Skia region clip. RTX 4060 Laptop took 3.966–5.808 versus
+3.303–5.257 ms; Radeon 780M took 2.496–6.511 versus 2.523–3.162 ms. GPU
+ranges overlap. Readbacks passed the one-level channel tolerance on both.
+The production release GPU frame-cost and visual gates passed.
+
+An unconditional shared replay regressed sparse CPU damage. For two 12×12
+clips at a 256px stride, separate draws took 1.545–1.722 ms and a shared
+clip took 14.549–18.499 ms. For 16 clips at a 32px stride, timings were
+9.845–11.357 versus 39.658–45.256 ms. Group offscreens cover the bounding
+box. The painter therefore shares a replay only for disjoint clips whose
+bounding box covers at most four times their combined area. Overlapping clip
+requests preserve their existing order.

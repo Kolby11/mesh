@@ -1,34 +1,14 @@
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ClipRect {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-}
+pub(crate) use crate::DeviceRect as ClipRect;
 
 pub(super) fn intersect_clip(a: ClipRect, b: ClipRect) -> ClipRect {
-    let x1 = a.x.max(b.x);
-    let y1 = a.y.max(b.y);
-    let x2 = (a.x + a.width).min(b.x + b.width);
-    let y2 = (a.y + a.height).min(b.y + b.height);
-
-    ClipRect {
-        x: x1,
-        y: y1,
-        width: (x2 - x1).max(0),
-        height: (y2 - y1).max(0),
-    }
+    a.intersection_bounds(b)
 }
 
 pub(super) fn clip_to_tuple(clip: ClipRect) -> (u32, u32, u32, u32) {
-    (
-        clip.x.max(0) as u32,
-        clip.y.max(0) as u32,
-        clip.width.max(0) as u32,
-        clip.height.max(0) as u32,
-    )
+    let rect = clip.to_nonnegative_damage_rect().unwrap_or_default();
+    (rect.x, rect.y, rect.width, rect.height)
 }
 
 pub(super) fn dim_color(color: Color, factor: f32) -> Color {

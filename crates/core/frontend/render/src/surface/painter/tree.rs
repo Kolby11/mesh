@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use crate::FractionalScale;
 use crate::display_list::{
     BackdropRegion, CheckmarkKind, DisplayCheckmarkPaint, DisplayListClip, DisplayPaintCommand,
     DisplayPaintCommandKind, DisplayPaintContent, DisplayPaintNode, DisplayPaintStyle,
@@ -11,7 +12,6 @@ use smallvec::SmallVec;
 
 use super::*;
 use crate::surface::{PaintCommandAttribution, PaintCommandClass};
-use crate::{DeviceRect, FractionalScale};
 
 impl FrontendRenderEngine {
     fn prepare_named_render_sources(
@@ -498,6 +498,21 @@ impl FrontendRenderEngine {
             return;
         }
 
+        let overlap = paint_regions_overlap(&paint_clips);
+        let layered = !overlap && selection_has_layer_scopes(commands);
+        if layered && let Some(region) = compact_damage_region(&paint_clips) {
+            paint_with_region_clip(session, &region, |session, bounds| {
+                self.render_selected_display_list_for_module_in_session(
+                    commands,
+                    session,
+                    scale,
+                    Some(bounds),
+                    paint_nodes,
+                    module_id,
+                );
+            });
+            return;
+        }
         self.prepare_named_render_sources(commands, session, scale, module_id);
         let mut scratch = self.render_scratch.borrow_mut();
         scratch.prepare(
@@ -506,7 +521,7 @@ impl FrontendRenderEngine {
                 .saturating_mul(paint_clips.len())
                 .min(MAX_RETAINED_BATCH_COMMANDS),
         );
-        if paint_regions_overlap(&paint_clips) || selection_has_layer_scopes(commands) {
+        if overlap || layered {
             for &paint_clip in &paint_clips {
                 for (command, kind) in commands.iter_with_kinds() {
                     if session.scene_cache.is_none()
@@ -745,6 +760,21 @@ impl FrontendRenderEngine {
             return PaintCommandAttribution::default();
         }
 
+        let overlap = paint_regions_overlap(&paint_clips);
+        let layered = !overlap && selection_has_layer_scopes(commands);
+        if layered && let Some(region) = compact_damage_region(&paint_clips) {
+            return paint_with_region_clip(session, &region, |session, bounds| {
+                self.render_selected_display_list_for_module_with_attribution_in_session(
+                    commands,
+                    session,
+                    scale,
+                    Some(bounds),
+                    paint_nodes,
+                    module_id,
+                )
+            })
+            .unwrap_or_default();
+        }
         let mut attribution = PaintCommandAttribution::default();
         self.prepare_named_render_sources(commands, session, scale, module_id);
         let mut scratch = self.render_scratch.borrow_mut();
@@ -755,7 +785,7 @@ impl FrontendRenderEngine {
                 .min(MAX_RETAINED_BATCH_COMMANDS),
         );
         let mut batched_command_count = 0_u64;
-        if paint_regions_overlap(&paint_clips) || selection_has_layer_scopes(commands) {
+        if overlap || layered {
             for &paint_clip in &paint_clips {
                 for (command, kind) in commands.iter_with_kinds() {
                     if session.scene_cache.is_none()
@@ -1437,9 +1467,55 @@ fn clipped_paint_regions(
         .collect()
 }
 
-/// Whether the selected stream opens any layer scope. Layers span many
-/// commands, so a per-command region walk cannot replay them correctly; the
-/// caller falls back to one full pass per region.
+fn compact_damage_region(clips: &[ClipRect]) -> Option<skia_safe::Region> {
+    if clips.len() < 2 {
+        return None;
+    }
+    let rects: SmallVec<[skia_safe::IRect; 16]> = clips
+        .iter()
+        .map(|clip| skia_safe::IRect::from_xywh(clip.x, clip.y, clip.width, clip.height))
+        .collect();
+    let mut region = skia_safe::Region::new();
+    if !region.set_rects(&rects) {
+        return None;
+    }
+    let bounds = region.bounds();
+    let covered: i64 = rects
+        .iter()
+        .map(|r| i64::from(r.width()) * i64::from(r.height()))
+        .sum();
+    // An isolated Skia layer allocates across the bounding box, including
+    // holes. Widely spaced damage was slower than separate clipped replays.
+    (i64::from(bounds.width()) * i64::from(bounds.height()) <= covered.saturating_mul(4))
+        .then_some(region)
+}
+
+fn paint_with_region_clip<R>(
+    session: &mut PixelCanvasSession<'_>,
+    region: &skia_safe::Region,
+    paint: impl FnOnce(&mut PixelCanvasSession<'_>, (u32, u32, u32, u32)) -> R,
+) -> Option<R> {
+    let bounds = region.bounds();
+    let saved = session.with_canvas(|canvas| {
+        let saved = canvas.save();
+        canvas.clip_region(region, None);
+        saved
+    })?;
+    let result = paint(
+        session,
+        (
+            bounds.left as u32,
+            bounds.top as u32,
+            bounds.width() as u32,
+            bounds.height() as u32,
+        ),
+    );
+    session.with_canvas(|canvas| {
+        canvas.restore_to_count(saved);
+    });
+    Some(result)
+}
+
 fn selection_has_layer_scopes(commands: &SelectedDisplayListPaint<'_>) -> bool {
     commands
         .iter_with_kinds()
@@ -2012,14 +2088,12 @@ fn scaled_visual_filter(filter: VisualFilter, scale: f32) -> VisualFilter {
 }
 
 fn scaled_display_local_bounds(node: &DisplayPaintNode, scale: f32) -> ClipRect {
-    device_rect_to_clip(FractionalScale::new(scale).device_layout_rect(
-        mesh_core_elements::LayoutRect {
-            x: 0.0,
-            y: 0.0,
-            width: node.local_layout.width,
-            height: node.local_layout.height,
-        },
-    ))
+    FractionalScale::new(scale).device_layout_rect(mesh_core_elements::LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: node.local_layout.width,
+        height: node.local_layout.height,
+    })
 }
 
 fn local_clip_for(transform: AffineTransform, scale: f32, clip: ClipRect) -> ClipRect {
@@ -2038,29 +2112,18 @@ fn local_clip_for(transform: AffineTransform, scale: f32, clip: ClipRect) -> Cli
         width: clip.width.max(0) as f32,
         height: clip.height.max(0) as f32,
     });
-    device_rect_to_clip(FractionalScale::identity().device_layout_rect(local))
+    FractionalScale::identity().device_layout_rect(local)
 }
 
 fn scaled_display_node_bounds(node: &DisplayPaintNode, scale: f32) -> ClipRect {
-    device_rect_to_clip(FractionalScale::new(scale).device_layout_rect(node.layout))
+    FractionalScale::new(scale).device_layout_rect(node.layout)
 }
 
 fn scaled_display_clip(clip: DisplayListClip, scale: f32) -> ClipRect {
-    device_rect_to_clip(FractionalScale::new(scale).device_layout_rect(
-        mesh_core_elements::LayoutRect {
-            x: clip.x as f32,
-            y: clip.y as f32,
-            width: clip.width.max(0) as f32,
-            height: clip.height.max(0) as f32,
-        },
-    ))
-}
-
-fn device_rect_to_clip(rect: DeviceRect) -> ClipRect {
-    ClipRect {
-        x: rect.x,
-        y: rect.y,
-        width: rect.width.max(0),
-        height: rect.height.max(0),
-    }
+    FractionalScale::new(scale).device_layout_rect(mesh_core_elements::LayoutRect {
+        x: clip.x as f32,
+        y: clip.y as f32,
+        width: clip.width.max(0) as f32,
+        height: clip.height.max(0) as f32,
+    })
 }
