@@ -10,6 +10,7 @@
 
 use mesh_core_elements::VisualFilter;
 use mesh_core_elements::style::Corners;
+use mesh_core_resources::ResourceFingerprint;
 use skia_safe::{
     AlphaType, Canvas, ClipOp, ColorType, Contains, Data, FilterMode, ISize, ImageInfo, Matrix,
     MipmapMode, Paint, RRect, Rect, RuntimeEffect, SamplingOptions, Shader, TileMode, image_filters,
@@ -54,6 +55,7 @@ fn prepared_downsample(blur: f32) -> i32 {
 
 struct BackdropSource {
     path: PathBuf,
+    fingerprint: Option<ResourceFingerprint>,
     image: skia_safe::Image,
     prepared: Mutex<Vec<(PreparedKey, skia_safe::Image)>>,
 }
@@ -67,26 +69,43 @@ struct PreparedKey {
 
 static SOURCE: LazyLock<Mutex<Option<Arc<BackdropSource>>>> = LazyLock::new(|| Mutex::new(None));
 
-/// Load (or clear) the backdrop image. Reloading the same path is a no-op, so
-/// the shell can call this on every settings change.
+/// Load or clear the wallpaper used by refraction. Reapplying an unchanged
+/// file reuses its prepared images. A failed load preserves the current source.
 pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
-    let mut source = SOURCE.lock().map_err(|_| "backdrop source lock poisoned")?;
+    // Writers serialize settings changes while painters keep using the last
+    // committed image during decode and mipmap construction.
+    static UPDATES: Mutex<()> = Mutex::new(());
+    let _update = UPDATES
+        .lock()
+        .map_err(|_| "backdrop update lock poisoned")?;
+    let current = || SOURCE.lock().map_err(|_| "backdrop source lock poisoned");
     let Some(path) = path else {
-        *source = None;
+        let old = current()?.take();
+        drop(old);
         return Ok(());
     };
-    if source.as_ref().is_some_and(|current| current.path == path) {
+    let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let fingerprint = file
+        .metadata()
+        .ok()
+        .and_then(|meta| ResourceFingerprint::from_metadata(&meta));
+    if fingerprint.is_some()
+        && current()?
+            .as_ref()
+            .is_some_and(|source| source.path == path && source.fingerprint == fingerprint)
+    {
         return Ok(());
     }
-    // Every prepared copy minifies the source with mipmaps; build them once
-    // instead of on each copy.
-    let image = decode(path)?;
+    let image = decode(path, file)?;
     let image = image.with_default_mipmaps().unwrap_or(image);
-    *source = Some(Arc::new(BackdropSource {
+    let next = Arc::new(BackdropSource {
         path: path.to_path_buf(),
+        fingerprint,
         image,
         prepared: Mutex::new(Vec::new()),
-    }));
+    });
+    let old = current()?.replace(next);
+    drop(old);
     Ok(())
 }
 
@@ -97,10 +116,11 @@ pub fn has_backdrop_image() -> bool {
         .unwrap_or(false)
 }
 
-fn decode(path: &Path) -> Result<skia_safe::Image, String> {
-    let rgba = image::open(path)
+fn decode(path: &Path, file: std::fs::File) -> Result<skia_safe::Image, String> {
+    let rgba = image::ImageFormat::from_path(path)
+        .and_then(|format| image::load(std::io::BufReader::new(file), format))
         .map_err(|error| format!("{}: {error}", path.display()))?
-        .to_rgba8();
+        .into_rgba8();
     let (width, height) = rgba.dimensions();
     let info = ImageInfo::new(
         (width as i32, height as i32),

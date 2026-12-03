@@ -295,21 +295,28 @@ pub fn advance_resource_revision() -> u64 {
 
 /// Return metadata identifying the current contents at `path`.
 pub fn resource_fingerprint(path: &Path) -> Option<ResourceFingerprint> {
-    let metadata = std::fs::metadata(path).ok()?;
-    let modified_nanos = metadata
-        .modified()
-        .ok()?
-        .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    Some(ResourceFingerprint {
-        len: metadata.len(),
-        modified_nanos,
-        #[cfg(unix)]
-        device: metadata.dev(),
-        #[cfg(unix)]
-        inode: metadata.ino(),
-    })
+    ResourceFingerprint::from_metadata(&std::fs::metadata(path).ok()?)
+}
+
+impl ResourceFingerprint {
+    /// Identify the file described by this metadata, including an already-open
+    /// file whose path may have since been replaced.
+    pub fn from_metadata(metadata: &std::fs::Metadata) -> Option<Self> {
+        let modified_nanos = metadata
+            .modified()
+            .ok()?
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .ok()?
+            .as_nanos();
+        Some(Self {
+            len: metadata.len(),
+            modified_nanos,
+            #[cfg(unix)]
+            device: metadata.dev(),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+        })
+    }
 }
 
 const RESOURCE_READ_CHUNK_BYTES: usize = 64 * 1024;

@@ -888,7 +888,9 @@ that omits it leaves the compositor as configured. Without a live source, they r
 but omit displacement and dispersion. Promoted popups follow the same route.
 `mesh.theme.set_backdrop_image { path }` (`service.theme.control`) selects an
 absolute image file, writing where the other appearance settings go, and
-repaints every surface; `mesh.theme` state publishes it as `backdrop_image`.
+repaints every surface. Reapplying the setting after replacing the file at the
+same path refreshes the wallpaper and its prepared lens images. The
+`mesh.theme` state publishes the path as `backdrop_image`.
 
 ```css
 .card {

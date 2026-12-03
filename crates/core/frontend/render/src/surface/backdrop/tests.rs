@@ -51,6 +51,7 @@ fn source() -> BackdropSource {
     }
     BackdropSource {
         path: PathBuf::new(),
+        fingerprint: None,
         image: surface.image_snapshot(),
         prepared: Mutex::new(Vec::new()),
     }
@@ -71,6 +72,45 @@ fn pixels(surface: &mut skia_safe::Surface) -> Vec<u8> {
     let mut pixels = vec![0; info.compute_min_byte_size()];
     assert!(surface.read_pixels(&info, &mut pixels, info.min_row_bytes(), (0, 0)));
     pixels
+}
+
+#[test]
+fn replacing_a_wallpaper_refreshes_its_prepared_images() {
+    let _guard = crate::resource_state_test_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallpaper.png");
+    let stage = dir.path().join("replacement.png");
+    let install = |rgb| {
+        image::RgbaImage::from_pixel(8, 8, image::Rgba(rgb))
+            .save(&stage)
+            .unwrap();
+        std::fs::rename(&stage, &path).unwrap();
+        set_backdrop_image(Some(&path)).unwrap();
+        SOURCE.lock().unwrap().as_ref().unwrap().clone()
+    };
+    let red = install([255, 0, 0, 255]);
+    let first = red.prepared(32, 24, 6.0).unwrap();
+    set_backdrop_image(Some(&path)).unwrap();
+    let unchanged = SOURCE.lock().unwrap().as_ref().unwrap().clone();
+    assert_eq!(
+        first.unique_id(),
+        unchanged.prepared(32, 24, 6.0).unwrap().unique_id()
+    );
+    let blue = install([0, 0, 255, 255]);
+    let second = blue.prepared(32, 24, 6.0).unwrap();
+    assert_ne!(first.unique_id(), second.unique_id());
+    assert_eq!(
+        first.peek_pixels().unwrap().get_color((16, 12)),
+        skia_safe::Color::RED
+    );
+    assert_eq!(
+        second.peek_pixels().unwrap().get_color((16, 12)),
+        skia_safe::Color::BLUE
+    );
+    std::fs::write(&path, b"incomplete").unwrap();
+    assert!(set_backdrop_image(Some(&path)).is_err());
+    assert!(Arc::ptr_eq(SOURCE.lock().unwrap().as_ref().unwrap(), &blue));
+    set_backdrop_image(None).unwrap();
 }
 
 #[test]
@@ -689,6 +729,7 @@ fn banded_source() -> BackdropSource {
     }
     BackdropSource {
         path: PathBuf::new(),
+        fingerprint: None,
         image: surface.image_snapshot(),
         prepared: Mutex::new(Vec::new()),
     }
@@ -840,6 +881,7 @@ fn backdrop_prepare_profile() {
     for run in 0..3 {
         let source = BackdropSource {
             path: PathBuf::new(),
+            fingerprint: None,
             image: image.clone(),
             prepared: Mutex::new(Vec::new()),
         };
