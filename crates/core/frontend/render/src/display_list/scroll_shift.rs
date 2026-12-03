@@ -194,7 +194,7 @@ pub(super) fn plan_scroll_shift(
                     visible: clip_rect(command_bounds(command), viewport)?,
                 });
             } else {
-                anchored.extend(beneath_varying_parts(command, owner, viewport, axes)?);
+                anchored.extend(beneath_varying_parts(command, Some(owner), viewport, axes)?);
             }
         }
     }
@@ -315,6 +315,15 @@ fn has_uniform_background(paint: &BackgroundPaint) -> bool {
     }
 }
 
+pub(super) fn uniform_paint_covers_region(
+    command: &DisplayPaintCommand,
+    region: DamageRect,
+) -> bool {
+    matches!(command.node.style.background_paint, BackgroundPaint::None)
+        && beneath_varying_parts(command, None, region, MotionAxes { x: true, y: true })
+            .is_some_and(|parts| parts.is_empty())
+}
+
 /// The viewport parts where `command`, painted before the scope, does not
 /// contribute one colour: its border bands and rounded corners. `None` when
 /// it varies anywhere else (partial cover, gradients, images, shadows,
@@ -322,7 +331,7 @@ fn has_uniform_background(paint: &BackgroundPaint) -> bool {
 /// [`owner_edge_bands`].
 fn beneath_varying_parts(
     command: &DisplayPaintCommand,
-    owner: NodeId,
+    owner: Option<NodeId>,
     viewport: DamageRect,
     axes: MotionAxes,
 ) -> Option<SmallVec<[DamageRect; 8]>> {
@@ -347,7 +356,7 @@ fn beneath_varying_parts(
         return None;
     }
     let mut parts = SmallVec::new();
-    if command.node.id == owner {
+    if Some(command.node.id) == owner {
         return (style.box_shadow.is_none() || !style.box_shadow.inset).then_some(parts);
     }
     if !style.box_shadow.is_none() {

@@ -785,7 +785,10 @@ If that repaint reaches another blur or filter layer, it also includes that
 layer’s input until every affected region is covered. Partial and full repaints
 therefore produce identical pixels, and a change inside
 a large frosted panel costs a repaint of the panel. Frosted roots over an empty
-buffer have no read region and keep small repaints small.
+buffer have no read region and keep small repaints small. The same applies
+when solid fills cover the entire sampling area with one color inside the
+backdrop root. The compositor region and client-painted rim still apply.
+A procedural material can supply a backdrop even when its box is transparent.
 
 Opacity applies once to the element and its descendants. A leaf with only a
 solid background can apply opacity to that fill directly. Overlapping paints,

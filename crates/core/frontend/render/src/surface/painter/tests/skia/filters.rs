@@ -2250,3 +2250,185 @@ fn live_glass_frame_cost() {
         }
     }
 }
+
+#[test]
+#[ignore = "release retained uniform backdrop workload"]
+fn uniform_glass_repaint_cost() {
+    let engine = FrontendRenderEngine::new();
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 640.0,
+            height: 360.0,
+        },
+        Color::from_hex("#123456").unwrap(),
+    );
+    root.id = 1;
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 140.0,
+            y: 95.0,
+            width: 280.0,
+            height: 112.0,
+        },
+        Color::TRANSPARENT,
+    );
+    pane.id = 2;
+    pane.computed_style.backdrop_filter = VisualFilter {
+        refract: true,
+        refract_depth: 24.0,
+        refract_edge: 12.0,
+        dispersion: 4.0,
+        blur_radius: 4.0,
+        ..VisualFilter::NONE
+    };
+    root.children.push(pane);
+    let (list, mut pixels) = affine_fixture_pixels(&engine, &root, 1.0, false, false);
+    for _ in 0..5 {
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            let mut damage = [DamageRect {
+                x: 200,
+                y: 140,
+                width: 8,
+                height: 8,
+            }];
+            list.expand_damage_for_blur_regions(&mut damage);
+            let d = damage[0];
+            pixels.clear_rect(d.x, d.y, d.width, d.height, Color::TRANSPARENT);
+            let selected =
+                list.select_paint_commands(Some(d), DisplayListRepaintPolicy::MinimalDamage);
+            engine.render_selected_display_list_for_module(
+                &selected,
+                &mut pixels,
+                1.0,
+                Some((d.x, d.y, d.width, d.height)),
+                None,
+                None,
+            );
+        }
+        eprintln!(
+            "uniform glass 100 repaints {:?}, {} local reads",
+            start.elapsed(),
+            list.frame_paint_plan().effects.backdrop_regions.len()
+        );
+    }
+}
+
+#[test]
+fn uniform_local_glass_keeps_its_rim_and_detects_new_source_edges() {
+    let engine = FrontendRenderEngine::new();
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 256.0,
+            height: 160.0,
+        },
+        Color::from_hex("#23456780").unwrap(),
+    );
+    root.id = 1;
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 72.0,
+            y: 56.0,
+            width: 96.0,
+            height: 48.0,
+        },
+        Color::TRANSPARENT,
+    );
+    pane.id = 2;
+    pane.computed_style.backdrop_filter = VisualFilter {
+        refract: true,
+        refract_depth: 16.0,
+        refract_edge: 10.0,
+        dispersion: 3.0,
+        blur_radius: 3.0,
+        ..VisualFilter::NONE
+    };
+    root.children.push(pane);
+    for (scale, gpu) in affine_test_scales() {
+        let (list, pixels) = affine_fixture_pixels(&engine, &root, scale, false, gpu);
+        assert!(list.frame_paint_plan().effects.backdrop_regions.is_empty());
+        let at =
+            |x: u32, y: u32| pixels.get_pixel((x as f32 * scale) as u32, (y as f32 * scale) as u32);
+        assert_eq!(at(112, 80), at(8, 8));
+        assert_ne!(at(73, 80), at(8, 8));
+    }
+    let mut list = RetainedDisplayList::default();
+    list.set_backdrop_blur_policy(BackdropBlurPolicy::CompositorRegion);
+    list.update(&root, 256, 160, true, true);
+    assert!(!list.blur_regions().is_empty());
+    assert!(list.backdrop_filter_regions().is_empty());
+    let mut damage = [DamageRect {
+        x: 112,
+        y: 80,
+        width: 1,
+        height: 1,
+    }];
+    assert!(!list.expand_damage_for_blur_regions(&mut damage));
+    let mut patch = node(
+        "box",
+        LayoutRect {
+            x: 60.0,
+            y: 80.0,
+            width: 1.0,
+            height: 1.0,
+        },
+        Color::WHITE,
+    );
+    patch.id = 3;
+    root.children.insert(0, patch);
+    list.update(&root, 256, 160, true, true);
+    assert_eq!(list.frame_paint_plan().effects.backdrop_regions.len(), 1);
+    root.children[0].layout.x = 8.0;
+    list.update(&root, 256, 160, true, true);
+    assert!(list.frame_paint_plan().effects.backdrop_regions.is_empty());
+}
+
+#[test]
+fn glass_blurs_pixels_generated_by_a_transparent_material_node() {
+    use mesh_core_elements::Prop;
+    let engine = FrontendRenderEngine::new();
+    let bounds = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 100.0,
+        height: 80.0,
+    };
+    let mut root = node("box", bounds, Color::TRANSPARENT);
+    root.id = 1;
+    let mut pattern = node("box", bounds, Color::TRANSPARENT);
+    pattern.id = 2;
+    pattern.attributes.insert(
+        Prop::Material,
+        "return p.x < bounds.x + bounds.z * 0.5 ? half4(1,0,0,1) : half4(0,0,1,1);".into(),
+    );
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 30.0,
+            y: 28.0,
+            width: 40.0,
+            height: 24.0,
+        },
+        Color::TRANSPARENT,
+    );
+    pane.id = 3;
+    pane.computed_style.backdrop_filter = VisualFilter::blur(3.0);
+    root.children.extend([pattern, pane]);
+    for (scale, gpu) in affine_test_scales() {
+        let (list, pixels) = affine_fixture_pixels(&engine, &root, scale, false, gpu);
+        assert_eq!(list.frame_paint_plan().effects.backdrop_regions.len(), 1);
+        let edge = pixels.get_pixel((50.0 * scale) as u32, (40.0 * scale) as u32);
+        assert!(
+            edge.r > 40 && edge.b > 90 && edge.a == 255,
+            "{scale} {gpu} {edge:?}"
+        );
+    }
+}

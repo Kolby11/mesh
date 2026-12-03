@@ -356,15 +356,39 @@ pub(super) fn compute_backdrop_regions(
         let Some(region) = backdrop_read_region(&command.node, root) else {
             continue;
         };
-        let has_backdrop_content = commands
+        // Beyond an isolated root the native filter can sample transparent pixels.
+        let interior = region.x > root.x
+            && region.y > root.y
+            && region.right() < root.right()
+            && region.bottom() < root.bottom();
+        let has_varying_input = commands
             .iter_from(start)
             .take(index - start)
             .any(|earlier| {
-                (display_command_paints_pixels(earlier)
-                    || earlier.kind == DisplayPaintCommandKind::PushScrollContent)
-                    && command_bounds(earlier).intersects(region)
+                use DisplayPaintCommandKind::*;
+                match earlier.kind {
+                    PushFilterLayer | PushCompositingLayer | PushScrollContent => {
+                        if earlier.node.id == command.node.id
+                            && command.node.group_backdrop.is_some()
+                        {
+                            return false;
+                        }
+                        let clip = earlier.clip;
+                        DeviceRect::new(clip.x, clip.y, clip.width, clip.height)
+                            .to_nonnegative_damage_rect()
+                            .is_some_and(|bounds| bounds.intersects(region))
+                    }
+                    _ => {
+                        display_command_paints_pixels(earlier)
+                            && command_bounds(earlier).intersects(region)
+                            && !(interior
+                                && super::scroll_shift::uniform_paint_covers_region(
+                                    earlier, region,
+                                ))
+                    }
+                }
             });
-        if has_backdrop_content {
+        if has_varying_input {
             regions.push(BackdropRegion {
                 node_id: command.node.id,
                 region,

@@ -11300,3 +11300,24 @@ lens on CPU and both GPUs at 1×, 1.5× and 2×, premultiplied opacity-group
 interpolation and a native-filter reference for the root software sampler.
 465 release renderer tests, all three GPU workload gates and 361 element
 tests passed.
+
+## 2026-12-03 — Skip local glass sampling over a solid backdrop
+
+Release `uniform_glass_repaint_cost`, Ryzen 7 7840HS, CPU raster at 1×.
+A 640×360 solid surface holds a 280×112 pane with 4px blur, depth 24px,
+edge 12px and dispersion 4. Each batch repaints a retained 8×8 interior
+rectangle 100 times, including damage expansion, clear, selection and paint.
+Across three alternating old/new process pairs and five batches per process,
+the previous kernel repaint took 10.072–13.544ms. The solid-input path took
+0.336–0.526ms. Local read regions went from one to zero.
+
+Only ordinary solid paints covering the complete read rectangle, strictly
+inside the backdrop root, qualify. Partial covers, corners, border bands,
+shadow, content, scroll and compositing scopes can still require sampling.
+A preceding procedural material can paint even a transparent box. Its layer
+clip now participates in local backdrop detection. A translucent solid fixture
+retains its rim, flat center, compositor region and one-pixel damage. An
+entering source edge re-enables sampling and a departing edge disables it.
+A red/blue material edge blurs at 1×, 1.5× and 2× on CPU, RTX 4060 Laptop
+and Radeon 780M. All 474 active combined debug and 467 active release GPU
+renderer tests passed. Both GPUs passed all three workload gates.
