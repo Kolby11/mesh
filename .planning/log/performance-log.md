@@ -11199,3 +11199,29 @@ but changed opaque radius-13 edge coverage by up to 41/255 on both GPUs.
 The lattice matched the software reference within two channel levels for
 translucent uniform and asymmetric fills and matched full GPU paint exactly
 inside the tested damage bands. The release suite passed 454 active tests.
+
+## 2026-12-03 — Bound sparse painting of oversized rounded corners
+
+Separated corners could allocate a symmetric raster twice the corner’s width
+and height, even for one damaged pixel. The packed atlas could also exceed
+its budget when wide and tall quadrants belonged to different corners.
+Phasing an i32::MAX-wide box overflowed before paint. Coverage now checks
+the scratch and packed extents before allocation. Large fills and rings
+integrate horizontal spans over sixteen subpixel rows. Software shares each
+span calculation across a tile row up to 128 pixels wide. GPU recording uses a
+SkSL coverage mask. Wide straight border bands use one interior rectangle and
+at most two fractional edges.
+
+Release Ryzen 7 7840HS, `oversized_corner_repaint_cost`, 64×64 target,
+4096×4096 box with a 1536px top-left arc, five 32×32 repaints per sample.
+Three alternating runs, five samples each. A constant radius took
+0.285–0.799 ms before and 0.096–0.246 ms after. Changing it by 0.125px each
+paint took 134.228–271.648 ms before and 0.087–0.139 ms after. A GPU-style
+tangent mask on software was rejected: the same constant-radius workload
+took 1.177–2.049 ms and changing radii took 1.206–2.042 ms.
+
+The opaque fill and translucent 7.5px border matched an independent 32×32
+subpixel circle reference within four alpha levels on CPU, RTX 4060 Laptop
+and Radeon 780M. Partial paint reproduced full paint exactly in the tested
+region. The signed-width regression, 466 active combined debug tests, 459
+active release tests and the three release GPU workload gates passed.

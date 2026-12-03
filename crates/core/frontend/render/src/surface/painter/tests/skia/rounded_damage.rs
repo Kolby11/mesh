@@ -918,3 +918,161 @@ fn gpu_rounded_fills_match_raster_coverage_at_damage_edges() {
         }
     }
 }
+
+#[test]
+fn phased_rounded_shapes_at_signed_extents_reach_the_visible_canvas() {
+    let mut buffer = PixelBuffer::new(32, 32);
+    let mut session = PixelCanvasSession::new(&mut buffer);
+    session.with_canvas(|canvas| {
+        canvas.translate((0.25, 0.25));
+    });
+    SkiaPaintBackend.execute_commands_in_session(
+        &mut session,
+        &[PainterCommand::DrawRoundedRect {
+            rect: ClipRect::new(0, 0, i32::MAX, 32),
+            radii: Corners::all(8.0),
+            paint: PainterPaint::fill(Color::WHITE),
+            clip: full_clip(32, 32),
+        }],
+        &mut Vec::new(),
+    );
+    drop(session);
+    assert_eq!(buffer.get_pixel(10, 10), Color::WHITE);
+    assert_eq!(buffer.get_pixel(0, 0).a, 0);
+}
+
+#[test]
+fn oversized_rounded_fill_and_ring_match_circle_area_under_sparse_damage() {
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = std::env::var_os("MESH_REQUIRE_GPU").map(|_| {
+        let mut context = crate::gpu::GpuContext::headless().unwrap();
+        let target = context.offscreen_target(64, 64).unwrap();
+        (context, target)
+    });
+    let enabled = cfg!(feature = "renderer-gpu") && std::env::var_os("MESH_REQUIRE_GPU").is_some();
+    for hardware in std::iter::once(false).chain(enabled.then_some(true)) {
+        for ring in [false, true] {
+            let ink = if ring {
+                Color {
+                    r: 44,
+                    g: 180,
+                    b: 223,
+                    a: 177,
+                }
+            } else {
+                Color::WHITE
+            };
+            let paint = PainterPaint::fill(ink);
+            let rect = ClipRect::new(-415, -415, 4096, 4096);
+            let radii = Corners {
+                top_left: 1536.0,
+                ..Corners::zero()
+            };
+            let mut draw = |clip| {
+                let cmd = if ring {
+                    PainterCommand::DrawBorder {
+                        rect,
+                        radii,
+                        widths: mesh_core_elements::style::Edges::all(7.5),
+                        paint,
+                        clip,
+                    }
+                } else {
+                    PainterCommand::DrawRoundedRect {
+                        rect,
+                        radii,
+                        paint,
+                        clip,
+                    }
+                };
+                #[cfg(feature = "renderer-gpu")]
+                if hardware {
+                    let (context, target) = gpu.as_mut().unwrap();
+                    target.canvas().clear(skia_safe::Color::TRANSPARENT);
+                    SkiaPaintBackend.execute_commands_in_session(
+                        &mut target.session(),
+                        &[cmd],
+                        &mut Vec::new(),
+                    );
+                    return target.read_back(context).unwrap();
+                }
+                let mut pixels = PixelBuffer::new(64, 64);
+                SkiaPaintBackend.execute_commands(&mut pixels, &[cmd], &mut Vec::new());
+                pixels
+            };
+            let full = draw(full_clip(64, 64));
+            let clip = ClipRect::new(25, 30, 20, 19);
+            let sparse = draw(clip);
+            for y in 0..64 {
+                for x in 0..64 {
+                    let center = 1536.0 - 415.0;
+                    let distance = (f64::from(x) + 0.5 - center).hypot(f64::from(y) + 0.5 - center);
+                    let inside = |d: f64| d <= 1536.0 && (!ring || d >= 1528.5);
+                    let mut expected = u8::from(inside(distance)) * 255;
+                    if (distance - 1536.0).abs() < 1.0 || (ring && (distance - 1528.5).abs() < 1.0)
+                    {
+                        let mut covered = 0;
+                        for sy in 0..32 {
+                            for sx in 0..32 {
+                                let dx = f64::from(x) + (f64::from(sx) + 0.5) / 32.0 - center;
+                                let dy = f64::from(y) + (f64::from(sy) + 0.5) / 32.0 - center;
+                                covered += u32::from(inside(dx.hypot(dy)));
+                            }
+                        }
+                        expected = ((covered * 255 + 512) / 1024) as u8;
+                    }
+                    let expected = ((u16::from(expected) * u16::from(ink.a) + 127) / 255) as u8;
+                    let alpha = full.get_pixel(x, y).a;
+                    assert!(
+                        alpha.abs_diff(expected) <= 4,
+                        "hardware={hardware} ring={ring} ({x},{y}) alpha {alpha}, expected {expected}"
+                    );
+                    let in_clip = (25..45).contains(&x) && (30..49).contains(&y);
+                    assert_eq!(
+                        sparse.get_pixel(x, y),
+                        if in_clip {
+                            full.get_pixel(x, y)
+                        } else {
+                            Color::TRANSPARENT
+                        }
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "release sparse oversized rounded fill workload"]
+fn oversized_corner_repaint_cost() {
+    let mut buffer = PixelBuffer::new(64, 64);
+    let mut radius = 1536.0;
+    let mut draw = |radius| {
+        let cmd = PainterCommand::DrawRoundedRect {
+            rect: ClipRect::new(-415, -415, 4096, 4096),
+            radii: Corners {
+                top_left: radius,
+                ..Corners::zero()
+            },
+            paint: PainterPaint::fill(Color::WHITE),
+            clip: ClipRect::new(18, 19, 32, 32),
+        };
+        SkiaPaintBackend.execute_commands(&mut buffer, &[cmd], &mut Vec::new());
+    };
+    for changing in [false, true] {
+        draw(radius);
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            for _ in 0..5 {
+                if changing {
+                    radius += 0.125;
+                }
+                draw(radius);
+            }
+            eprintln!(
+                "five 32x32 repaints on a 4096x4096 rounded box, changing radius={changing}: {:?}",
+                start.elapsed()
+            );
+        }
+    }
+}

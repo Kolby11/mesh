@@ -1026,6 +1026,8 @@ CSS keywords (`bevel`, `notch`, `squircle`, `superellipse()`) resolve to
 
 Paint, compositor blur and hit testing preserve fractional radii that fit. If
 two radii exceed their shared side, all four shrink in the same proportion.
+Oversized rounded fills and border rings retain antialiased edge coverage
+when a small damage rectangle crosses an arc.
 Glass refraction and rim lighting follow the fitted per-corner radii, including
 round arcs that extend past the pane’s centerline.
 

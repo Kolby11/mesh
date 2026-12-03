@@ -22,8 +22,11 @@
 //! phase), so a shape scrolled by whole pixels keeps its pixels. Any other
 //! canvas matrix, or an overlapping shape too large to rasterize whole,
 //! returns `false` so the caller can draw it directly. Clipping masks retain their
-//! complete curved boundaries. Oversized panes share the straight interior of
+//! complete curved boundaries. Corners exceeding the scratch raster budget
+//! integrate coverage only over visible pixels. Oversized panes share the straight interior of
 //! a compact alpha mask. Coverage is independent of the damage rectangle.
+
+mod large;
 
 use crate::shape_geometry::{normalize_corners, scooped_path};
 use std::cell::RefCell;
@@ -456,8 +459,8 @@ impl RoundedShape {
             let arc = outer[corner].ceil() as i32;
             let (side_x, side_y) = self.corner_widths(corner);
             (
-                arc.max(side_x.ceil() as i32) + extra_x,
-                arc.max(side_y.ceil() as i32) + extra_y,
+                arc.max(side_x.ceil() as i32).saturating_add(extra_x),
+                arc.max(side_y.ceil() as i32).saturating_add(extra_y),
             )
         })
     }
@@ -480,10 +483,10 @@ impl RoundedShape {
     }
 
     fn overlapping(regions: &[(i32, i32); 4], (width, height): (i32, i32)) -> bool {
-        regions[TL].0 + regions[TR].0 > width
-            || regions[BL].0 + regions[BR].0 > width
-            || regions[TL].1 + regions[BL].1 > height
-            || regions[TR].1 + regions[BR].1 > height
+        regions[TL].0 > width - regions[TR].0
+            || regions[BL].0 > width - regions[BR].0
+            || regions[TL].1 > height - regions[BL].1
+            || regions[TR].1 > height - regions[BR].1
     }
 
     fn key(&self, phase: Phase) -> ShapeKey {
@@ -612,6 +615,25 @@ pub(super) fn draw_gpu_fill(
     true
 }
 
+fn corner_rasters_fit(regions: &[(i32, i32); 4]) -> bool {
+    let budget = COVERAGE_CACHE_BYTES as i64;
+    let mut atlas_width = 0;
+    let mut atlas_height = 0;
+    for &(w, h) in regions {
+        if w == 0 || h == 0 {
+            continue;
+        }
+        let (w, h) = (i64::from(w), i64::from(h));
+        // Each quadrant is cut from a symmetric raster twice as wide and tall.
+        if w * h > budget / 4 {
+            return false;
+        }
+        atlas_width = atlas_width.max(w);
+        atlas_height += h;
+    }
+    atlas_width * atlas_height <= budget
+}
+
 /// Draw `shape` in `color` under `clip` with clip-invariant pixels. Returns
 /// `false`, having drawn nothing, when the shape must be drawn directly.
 pub(super) fn draw(canvas: &Canvas, shape: &RoundedShape, color: Color, clip: ClipRect) -> bool {
@@ -628,9 +650,18 @@ pub(super) fn draw(canvas: &Canvas, shape: &RoundedShape, color: Color, clip: Cl
     if clipped.width <= 0 || clipped.height <= 0 || color.a == 0 {
         return true;
     }
+    let extra = phase.extra();
+    if rect.width.checked_add(extra.0).is_none() || rect.height.checked_add(extra.1).is_none() {
+        large::draw(canvas, shape, color, clipped);
+        return true;
+    }
     let grid = shape.grid(phase);
     let regions = shape.corner_regions(phase);
     let overlapping = RoundedShape::overlapping(&regions, grid);
+    if !corner_rasters_fit(&regions) {
+        large::draw(canvas, shape, color, clipped);
+        return true;
+    }
     if overlapping && i64::from(grid.0) * i64::from(grid.1) > MAX_WHOLE_SHAPE_PIXELS {
         return false;
     }
@@ -697,18 +728,29 @@ fn add_straight(
     if end <= start || to <= from {
         return;
     }
-    for pixel in from.floor() as i32..to.ceil() as i32 {
-        let covered = to.min(pixel as f32 + 1.0) - from.max(pixel as f32);
-        let line = if horizontal {
-            IRect::from_xywh(start, pixel, end - start, 1)
+    let band = |lo, hi| {
+        if horizontal {
+            IRect::from_ltrb(start, lo, end, hi)
         } else {
-            IRect::from_xywh(pixel, start, 1, end - start)
-        };
-        if covered >= 1.0 {
-            builder.full.push(line);
-        } else if covered > 0.0 {
-            builder.bands.push((line, covered));
+            IRect::from_ltrb(lo, start, hi, end)
         }
+    };
+    let first = from.floor() as i32;
+    let last = to.ceil() as i32;
+    let full_start = from.ceil() as i32;
+    let full_end = to.floor() as i32;
+    if first < full_start {
+        builder
+            .bands
+            .push((band(first, full_start), to.min(full_start as f32) - from));
+    }
+    if full_start < full_end {
+        builder.full.push(band(full_start, full_end));
+    }
+    if full_end >= full_start && full_end < last {
+        builder
+            .bands
+            .push((band(full_end, last), to - full_end as f32));
     }
 }
 
@@ -1094,6 +1136,24 @@ mod tests {
                 }),
             },
         ]
+    }
+
+    #[test]
+    fn a_wide_fractional_border_uses_one_full_span_and_two_partial_edges() {
+        let mut builder = CoverageBuilder::default();
+        add_straight(&mut builder, (3, 10), (1.25, 1_000_000.5), false);
+        assert_eq!(builder.full, [IRect::new(2, 3, 1_000_000, 10)]);
+        assert_eq!(
+            builder.bands,
+            [
+                (IRect::new(1, 3, 2, 10), 0.75),
+                (IRect::new(1_000_000, 3, 1_000_001, 10), 0.5)
+            ]
+        );
+        let mut thin = CoverageBuilder::default();
+        add_straight(&mut thin, (1, 5), (2.25, 2.5), true);
+        assert!(thin.full.is_empty());
+        assert_eq!(thin.bands, [(IRect::new(1, 2, 5, 3), 0.25)]);
     }
 
     #[test]

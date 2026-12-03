@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Bounding temporary coverage allocations for very large radii and border widths. Parent-backdrop sampling for blend and foreground-filter groups remains open.
+- Reducing capture and surface damage for named material inputs. Parent-backdrop sampling for blend and foreground-filter groups remains open.
 - Glass verification covers CPU, RTX 4060 Laptop and Radeon 780M. Recent measurements cover software backdrop reuse, native-size wallpaper, refraction math and rim repaint. [Rendering measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 ## Next

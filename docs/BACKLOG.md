@@ -405,7 +405,9 @@ of payoff.
 
 ### Rendering and paint
 
-- [ ] Bound scratch coverage for oversized separated rounded corners and wide borders, including phased shapes near signed device limits.
+- [ ] Keep unrelated frame damage local when painted material sources retain the same producer commands and bindings.
+- [ ] Avoid recording unused named material inputs on partial repaints while preserving source ambiguity, imports and per-pass budgets.
+
 
 - [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
       desktop and top-layer glass use compositor blur plus rim lighting without bending.

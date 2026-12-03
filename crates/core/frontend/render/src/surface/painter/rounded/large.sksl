@@ -1,0 +1,41 @@
+uniform float4 outer;
+uniform float4 corners;
+uniform float4 inner;
+uniform float4 hollow;
+
+// At each height the circle removes a horizontal inset. The quotient keeps
+// shallow arcs accurate near the tangent, where r - sqrt(...) loses precision.
+float2 inset(float2 r, float y) {
+    float2 h = clamp(float2(y), float2(0), r);
+    float2 q = r - h;
+    return q * (q / max(r + sqrt(h * (r + q)), float2(0.000001)));
+}
+
+float coverage(float2 p, float4 box, float4 radii) {
+    float4 edges = float4(p - box.xy, box.zw - p);
+    float lo = max(-0.5, -edges.y);
+    float hi = min(0.5, edges.w);
+    if (hi <= lo || min(edges.x, edges.z) <= -0.5) { return 0; }
+    float2 left_right = edges.xz;
+    float2 top = radii.xy;
+    float2 bottom = radii.wz;
+    float2 nearest = max(inset(top, edges.y + lo), inset(bottom, edges.w - hi));
+    if (min(left_right.x - nearest.x, left_right.y - nearest.y) >= 0.5) { return hi - lo; }
+    float2 farthest = max(inset(top, edges.y + hi), inset(bottom, edges.w - lo));
+    if (min(left_right.x - farthest.x, left_right.y - farthest.y) <= -0.5) { return 0; }
+    float area = 0;
+    for (int i = 0; i < 16; ++i) {
+        float y = mix(lo, hi, (float(i) + 0.5) / 16);
+        float2 reach = left_right - max(inset(top, edges.y + y), inset(bottom, edges.w - y));
+        area += max(0.0, min(0.5, reach.x) + min(0.5, reach.y));
+    }
+    return area * ((hi - lo) / 16);
+}
+
+half4 main(float2 p) {
+    float alpha = coverage(p, outer, corners);
+    if (alpha > 0 && inner.z > inner.x && inner.w > inner.y) {
+        alpha = max(0.0, alpha - coverage(p, inner, hollow));
+    }
+    return half4(alpha);
+}
