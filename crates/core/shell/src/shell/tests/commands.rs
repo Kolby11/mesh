@@ -327,6 +327,67 @@ fn set_volume_updates_canonical_audio_percent_until_backend_confirms() {
 }
 
 #[test]
+fn hidden_volume_osd_receives_bound_writes_and_rollback() {
+    let _lock = settings_env_lock();
+    let runtime = Runtime::new().unwrap();
+    const OSD: &str = "@mesh/level-osd";
+    for rollback in [false, true] {
+        let mut shell = Shell::new();
+        shell.presentation_engine =
+            mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+        shell.discover_modules();
+        shell.resolve_modules().unwrap();
+        let graph = shell.load_installed_module_graph_cached().unwrap().clone();
+        let provider = "@mesh/pipewire-audio";
+        let (slot, mut rx) = backend_runtime_slot(&runtime, "mesh.audio", provider);
+        shell.replace_backend_runtime("mesh.audio".into(), slot);
+        let audio = |muted| {
+            service_update(
+                "mesh.audio",
+                provider,
+                serde_json::json!({
+                    "available":true, "muted":muted, "percent":42.0
+                }),
+            )
+        };
+        let set_mute = |shell: &mut Shell| {
+            let result = shell.dispatch_service_command(
+                "mesh.audio",
+                "set_muted",
+                &serde_json::json!({"device_id":"default","muted":true}),
+                "@mesh/settings",
+                &mesh_core_capability::CapabilitySet::from_ids(["service.audio.control"]),
+            );
+            assert_eq!(result["state_bound"], true, "{result}");
+        };
+        shell.broadcast_service_event(audio(false)).unwrap();
+        if rollback {
+            set_mute(&mut shell);
+        }
+        let mut requests = shell.activate_frontend_module(OSD, &graph).unwrap();
+        shell.drain_requests(&mut requests).unwrap();
+        // Activation replays cached state. Settle the initial observation while hidden
+        // so the next change, in either direction, triggers the real OSD effect.
+        let mut requests = shell.deliver_service_event(&audio(rollback)).unwrap();
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(!shell.core.surfaces[OSD].visible);
+        if rollback {
+            shell.settle_bound_service_state(rx.try_recv().unwrap().call_id, "failed");
+        } else {
+            set_mute(&mut shell);
+        }
+        shell.process_effects();
+        assert!(shell.core.surfaces[OSD].visible, "rollback={rollback}");
+        assert!(
+            shell
+                .broadcast_service_event(audio(!rollback))
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
 fn failed_bound_write_rolls_back_and_older_failure_cannot_override_newer_write() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

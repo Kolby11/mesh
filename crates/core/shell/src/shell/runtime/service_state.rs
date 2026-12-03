@@ -339,11 +339,15 @@ impl Shell {
                 payload.clone(),
             ),
         );
-        let _ = self.deliver_service_event(&ServiceEvent::Updated {
+        let event = ServiceEvent::Updated {
             service: interface,
             source_module: provider_id,
             payload,
-        });
+        };
+        match self.deliver_service_event(&event) {
+            Ok(requests) => self.enqueue_effects(requests),
+            Err(error) => tracing::warn!(%error, "bound service state delivery failed"),
+        }
     }
 
     /// Apply a terminal result to the optimistic write that owns `call_id`.

@@ -577,6 +577,9 @@ contract-less binding.
   shell updates that field in the interface's canonical shared state,
   publishes it to every observer, retains it across stale provider snapshots,
   and releases the pending binding when the provider confirms the value.
+  A hidden observer can issue shell requests from an effect on an optimistic
+  change or its rollback. The shell schedules these requests with the observer’s
+  identity and generation, as it does for provider updates.
   Use this only for values the provider can confirm exactly. A continuously
   advancing observation such as media playback position remains provider-owned;
   its control method does not declare a `stateBinding`. Consumers may preview
