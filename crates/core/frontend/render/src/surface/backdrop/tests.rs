@@ -948,27 +948,35 @@ fn rim_band_clip_matches_shading_the_whole_rect() {
         ),
     ];
     for (rect, radii, edge) in cases {
-        let filter = VisualFilter {
-            refract: true,
-            refract_depth: 12.0,
-            refract_edge: edge,
-            ..VisualFilter::NONE
-        };
-        let gray = skia_safe::Color::from_argb(255, 60, 60, 60);
-        let mut banded = surfaces::raster_n32_premul((180, 116)).unwrap();
-        banded.canvas().clear(gray);
-        assert!(draw_rim(banded.canvas(), rect, radii, filter));
-        let mut whole = surfaces::raster_n32_premul((180, 116)).unwrap();
-        whole.canvas().clear(gray);
-        let paint = rim_paint(rect, radii, rim_width(filter), filter.grain).unwrap();
-        whole
-            .canvas()
-            .draw_rect(rect.with_outset((1.0, 1.0)), &paint);
-        assert_eq!(
-            pixels(&mut banded),
-            pixels(&mut whole),
-            "rect {rect:?} radii {radii:?} edge {edge}"
-        );
+        for grain in [0.0, 0.18] {
+            let filter = VisualFilter {
+                grain,
+                refract: true,
+                refract_depth: 12.0,
+                refract_edge: edge,
+                ..VisualFilter::NONE
+            };
+            let gray = skia_safe::Color::from_argb(170, 45, 80, 107);
+            let mut banded = surfaces::raster_n32_premul((180, 116)).unwrap();
+            banded.canvas().clear(gray);
+            assert!(draw_rim(banded.canvas(), rect, radii, filter));
+            let mut whole = surfaces::raster_n32_premul((180, 116)).unwrap();
+            whole.canvas().clear(gray);
+            let paint = rim_paint(rect, radii, rim_width(filter), filter.grain).unwrap();
+            whole
+                .canvas()
+                .draw_rect(rect.with_outset((1.0, 1.0)), &paint);
+            let difference = pixels(&mut banded)
+                .into_iter()
+                .zip(pixels(&mut whole))
+                .map(|(a, b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            assert!(
+                difference <= u8::from(grain > 0.0),
+                "rect {rect:?} radii {radii:?} edge {edge} grain {grain}: difference {difference}"
+            );
+        }
     }
 }
 
@@ -1045,4 +1053,91 @@ fn grain_textures_the_backdrop_and_repaints_consistently() {
         &sampled[(32 * 96 + 20) * 4..(32 * 96 + 40) * 4],
         &full[(32 * 96 + 20) * 4..(32 * 96 + 40) * 4]
     );
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+fn glass_grain_matches_gpu_at_output_coordinates() {
+    let Some(mut context) = gpu_context() else {
+        return;
+    };
+    let (w, h) = (128, 96);
+    let mut cpu = surfaces::raster_n32_premul((w, h)).unwrap();
+    let mut gpu = context.offscreen_target(w as u32, h as u32).unwrap();
+    for origin in [(0.0, 0.0), (3072.0, 1290.0), (-315.0, -512.0)] {
+        let draw = |canvas: &Canvas| {
+            canvas.clear(skia_safe::Color::from_argb(255, 128, 128, 128));
+            let save = canvas.save();
+            canvas.translate((-origin.0, -origin.1));
+            assert!(draw_rim(
+                canvas,
+                Rect::from_xywh(origin.0, origin.1, w as f32, h as f32),
+                Corners::zero(),
+                VisualFilter {
+                    grain: 0.25,
+                    ..VisualFilter::NONE
+                }
+            ));
+            canvas.restore_to_count(save);
+        };
+        draw(cpu.canvas());
+        draw(gpu.canvas());
+        let reference = pixels(&mut cpu);
+        let actual = gpu.read_back(&mut context).unwrap();
+        let delta: Vec<_> = reference
+            .chunks_exact(4)
+            .zip(actual.data().chunks_exact(4))
+            .map(|(a, b)| a[0].abs_diff(b[0]))
+            .collect();
+        let worst = *delta.iter().max().unwrap();
+        let mismatches = delta.iter().filter(|v| **v > 1).count();
+        let mean = delta.iter().map(|n| u32::from(*n)).sum::<u32>() as f32 / delta.len() as f32;
+        eprintln!(
+            "{} glass grain at {origin:?}: {mismatches}/{} above one level, worst {worst}, mean {mean:.3}",
+            context.renderer(),
+            delta.len()
+        );
+        assert_eq!(mismatches, 0);
+    }
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+#[ignore = "release glass grain CPU/GPU timing"]
+fn glass_grain_draw_cost() {
+    let mut context = gpu_context().unwrap();
+    let size = (360, 240);
+    let rect = Rect::from_wh(size.0 as f32, size.1 as f32);
+    let radii = Corners::all(14.0);
+    let filter = VisualFilter {
+        grain: 0.18,
+        refract_edge: 20.0,
+        ..VisualFilter::NONE
+    };
+    let mut cpu = surfaces::raster_n32_premul(size).unwrap();
+    let mut gpu = context.offscreen_target(1920, 1080).unwrap();
+    for i in 0..4 {
+        let now = Instant::now();
+        for _ in 0..5 {
+            assert!(draw_rim(cpu.canvas(), rect, radii, filter));
+        }
+        let cpu_time = now.elapsed();
+        let now = Instant::now();
+        for _ in 0..50 {
+            assert!(draw_rim(
+                gpu.canvas(),
+                Rect::from_wh(1920.0, 1080.0),
+                radii,
+                filter
+            ));
+        }
+        context.finish();
+        if i > 0 {
+            eprintln!(
+                "{} CPU 5x360x240 {cpu_time:?}, GPU 50x1920x1080 {:?}",
+                context.renderer(),
+                now.elapsed()
+            );
+        }
+    }
 }

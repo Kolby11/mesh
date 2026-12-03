@@ -373,11 +373,8 @@ half4 main(float2 p) {
         float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
         rim_alpha = min(band * band * (0.10 + 0.55 * key + 0.25 * bounce) + line * 0.22, 1.0);
     }
-    float sample = grain > 0.0 ? noise(p) : 0.0;
-    float grain_alpha = grain * abs(sample - 0.5) * 2.0;
-    float alpha = grain_alpha + rim_alpha * (1.0 - grain_alpha);
-    float rgb = (sample >= 0.5 ? grain_alpha : 0.0) + rim_alpha * (1.0 - grain_alpha);
-    return half4(half3(rgb * coverage), half(alpha * coverage));
+    half4 overlay = grain > 0.0 ? grain_overlay(p, grain) : half4(0.0);
+    return (overlay + half4(rim_alpha * (1.0 - overlay.a))) * half(coverage);
 }
 "#
 );
@@ -476,6 +473,24 @@ pub(crate) fn draw_rim(canvas: &Canvas, rect: Rect, radii: Corners, filter: Visu
                 canvas.clip_rect(interior, ClipOp::Difference, false);
             }
         }
+    } else {
+        let matrix = canvas.local_to_device_as_3x3();
+        // A direct nearest-neighbour sample agrees with the shader's explicit
+        // pixel centre when a local pixel maps to an integer-aligned device pixel.
+        if matrix.is_translate()
+            && matrix.translate_x().fract() == 0.0
+            && matrix.translate_y().fract() == 0.0
+            && let Some(interior) = largest_band_interior(rect, radii, rim)
+        {
+            let mut grain = Paint::default();
+            grain.set_shader(grain_pattern(filter.grain));
+            grain.set_alpha_f(filter.grain);
+            let saved = canvas.save();
+            canvas.clip_rect(interior, ClipOp::Intersect, false);
+            canvas.draw_paint(&grain);
+            canvas.restore_to_count(saved);
+            canvas.clip_rect(interior, ClipOp::Difference, false);
+        }
     }
     canvas.draw_rect(rect.with_outset((1.0, 1.0)), &paint);
     canvas.restore_to_count(save_count);
@@ -500,9 +515,11 @@ fn rim_paint(rect: Rect, radii: Corners, rim: f32, grain: f32) -> Option<Paint> 
         .flat_map(|value| value.to_ne_bytes())
         .collect();
     let shader = RIM_EFFECT.with(|effect| {
-        effect
-            .as_ref()?
-            .make_shader(Data::new_copy(&bytes), &[], None)
+        effect.as_ref()?.make_shader(
+            Data::new_copy(&bytes),
+            &[ChildPtr::Shader(grain_pattern(grain))],
+            None,
+        )
     })?;
     let mut paint = Paint::default();
     paint.set_anti_alias(false);
@@ -552,11 +569,55 @@ fn is_unrefracted(filter: VisualFilter) -> bool {
     filter.refract_edge <= 0.0 && filter.grain <= 0.0
 }
 
+fn grain_pattern(grain: f32) -> Shader {
+    static EMPTY: LazyLock<Shader> =
+        LazyLock::new(|| skia_safe::shaders::color(skia_safe::Color::TRANSPARENT));
+    if grain <= 0.0 {
+        return EMPTY.clone();
+    }
+    static PATTERN: LazyLock<(skia_safe::Image, Shader)> = LazyLock::new(|| {
+        const SIDE: usize = 256;
+        let mut value = 0x7f4a7c15u32;
+        let bytes: Vec<u8> = (0..SIDE * SIDE)
+            .flat_map(|_| {
+                value ^= value << 13;
+                value ^= value >> 17;
+                value ^= value << 5;
+                let sample = (value >> 24) as u8;
+                let alpha = (2 * i16::from(sample) - 255).unsigned_abs() as u8;
+                let gray = if sample >= 128 { alpha } else { 0 };
+                [gray, gray, gray, alpha]
+            })
+            .collect();
+        let info = ImageInfo::new(
+            (SIDE as i32, SIDE as i32),
+            ColorType::RGBA8888,
+            AlphaType::Premul,
+            None,
+        );
+        let image = images::raster_from_data(&info, Data::new_copy(&bytes), SIDE * 4)
+            .expect("fixed-size grain image");
+        let shader = image
+            .to_shader(
+                (TileMode::Repeat, TileMode::Repeat),
+                SamplingOptions::default(),
+                None,
+            )
+            .expect("raster grain shader");
+        (image, shader)
+    });
+    crate::prepared_scene::retain_image(&PATTERN.0);
+    PATTERN.1.clone()
+}
+
 fn flat_grain_shader(backdrop: Shader, grain: f32) -> Option<Shader> {
     FLAT_GRAIN_EFFECT.with(|effect| {
         effect.as_ref()?.make_shader(
             Data::new_copy(&grain.to_ne_bytes()),
-            &[ChildPtr::Shader(backdrop)],
+            &[
+                ChildPtr::Shader(grain_pattern(grain)),
+                ChildPtr::Shader(backdrop),
+            ],
             None,
         )
     })
@@ -601,7 +662,11 @@ fn flat_lens_interior(
     if !canvas.local_to_device_as_3x3().is_translate() {
         return None;
     }
-    let [horizontal, vertical] = band_interior(rect, radii, filter.refract_edge.max(1.0));
+    largest_band_interior(rect, radii, filter.refract_edge.max(1.0))
+}
+
+fn largest_band_interior(rect: Rect, radii: Corners, band: f32) -> Option<Rect> {
+    let [horizontal, vertical] = band_interior(rect, radii, band);
     let area = |r: Rect| r.width().max(0.0) * r.height().max(0.0);
     let interior = if area(horizontal) >= area(vertical) {
         horizontal
@@ -683,7 +748,14 @@ fn make_lens_shader(
         .iter()
         .flat_map(|value| value.to_ne_bytes())
         .collect();
-    effect.make_shader(Data::new_copy(&bytes), &[ChildPtr::Shader(backdrop)], None)
+    effect.make_shader(
+        Data::new_copy(&bytes),
+        &[
+            ChildPtr::Shader(grain_pattern(filter.grain)),
+            ChildPtr::Shader(backdrop),
+        ],
+        None,
+    )
 }
 
 fn draw_shader(canvas: &Canvas, rect: Rect, radii: Corners, shader: Shader) {

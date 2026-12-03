@@ -10882,3 +10882,35 @@ Release on Ryzen 7 7840HS, 100 tree region builds for a 600×100,000 panel,
 24px rounded corners and a 600×1080 visible viewport. Three samples of
 `clipped_compositor_blur_band_cost` took 65.117–67.677 ms before and
 0.146–0.184 ms after. All 422 active release renderer tests passed.
+
+## 2026-12-03 — Reuse a deterministic grain texture across glass shaders
+
+The sinusoidal noise in the lens and compositor rim produced different grain
+on CPU and GPU. On a 128×96 gray pane at 25% grain, 11,555 pixels on the RTX
+4060 Laptop and 11,364 on the Radeon 780M differed from CPU by more than one
+8-bit channel level at the origin. Both had a worst difference of 63.
+A 256×256 premultiplied RGBA tile (256 KiB) encodes both the shade and its
+coverage. The lens, flat interior and rim shaders sample the same texel. At
+integer pixel translations, the compositor rim paints its interior directly
+with the repeating texture. The `glass_grain_matches_gpu_at_output_coordinates`
+gate found no differences above one level on either adapter at (0,0),
+(3072,1290) and (−315,−512). The split rim and full shader also matched within
+one level on a translucent colored backdrop with fractional and uneven corners.
+
+Release `glass_grain_draw_cost` on Ryzen 7 7840HS, 14px rounded corners, 20px
+edge, 18% grain. Three alternating old/new processes per adapter, each with
+one warm-up and three timed batches. GPU batches submit and wait once after
+50 draws to one offscreen target. Times are milliseconds per batch.
+
+| Batch | Sinusoidal grain | Packed tile and direct interior |
+| --- | ---: | ---: |
+| Five CPU draws, 360×240, RTX run | 48.908–71.978 | 7.608–7.909 |
+| Five CPU draws, 360×240, Radeon run | 49.273–131.911 | 12.375–22.495 |
+| 50 RTX draws, 1920×1080 | 2.464–3.076 | 1.629–2.630 |
+| 50 Radeon draws, 1920×1080 | 14.786–18.470 | 10.407–12.149 |
+
+Two intermediate candidates retained full-pane shader evaluation. An integer
+permutation reached one-level parity on RTX but took 59.4–59.8 ms on CPU and
+3.223–3.264 ms on RTX per batch. A 64 KiB alpha tile reached parity on both
+adapters but took 52.43–57.78 ms on CPU in the RTX run, 2.568–2.639 ms on RTX
+and 15.655–19.521 ms on Radeon. Neither candidate shipped.

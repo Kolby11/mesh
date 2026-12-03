@@ -1,9 +1,10 @@
-float noise(float2 p) {
-    return fract(sin(dot(floor(p), float2(12.9898, 78.233))) * 43758.5453);
+uniform shader grain_pattern;
+
+half4 grain_overlay(float2 p, float grain) {
+    return grain_pattern.eval(floor(p) + 0.5) * half(grain);
 }
 
 half4 apply_grain(float2 p, half4 color, float grain) {
-    float n = noise(p);
-    color.rgb = mix(color.rgb, half3(n >= 0.5 ? color.a : 0.0), half(grain * abs(n - 0.5) * 2.0));
-    return color;
+    half4 overlay = grain_overlay(p, grain);
+    return half4(color.rgb * (1.0 - overlay.a) + overlay.rgb * color.a, color.a);
 }
