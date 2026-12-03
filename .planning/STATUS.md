@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- The rendering sweep has stopped. Same-surface glass, compositor-reported wallpaper placement, released popup buffer reuse and direct image opacity are in the tree. [Rendering measurements](log/performance-log.md#2026-12-03--apply-opacity-directly-to-image-only-leaves).
+- No backlog item is in flight.
 
 ## Next
 

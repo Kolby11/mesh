@@ -46,11 +46,14 @@ the item to be complete before accepting the turn:
 ./scripts/codex-backlog-runner.sh --max-features 5
 ```
 
-The loop selects the next unchecked `docs/BACKLOG.md` item automatically. Its
-commit gate requires that exactly one unchecked item is removed, the selected
-item is absent from the resulting commit, and a required `.planning/log/` record
-was added. Any additional worktree changes are preserved in a separate recovery
-commit after the backlog commit passes validation. A clean worktree is required
+Both runners require Git, Bash, jq and Python 3. Each turn selects the first
+unchecked item from the starting commit on `main`, including its indented
+continuation lines. The agent must report the hash of the single new commit
+directly following that starting commit. Its backlog change must remove the
+selected item and preserve the other entries. The feature commit must append a
+record to the monthly log for its commit date or to the performance log.
+The runner checks these changes in the commit before preserving any additional
+worktree changes in a separate recovery commit. A clean worktree is required
 unless `--allow-dirty` is explicitly supplied.
 
 ## Claude Code implementation loop

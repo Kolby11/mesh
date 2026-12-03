@@ -88,10 +88,8 @@ CLAUDE_MODEL=${CLAUDE_MODEL:-}
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel 2>/dev/null) || die "not inside a Git repository"
-BACKLOG="$ROOT/docs/BACKLOG.md"
 SCHEMA="$SCRIPT_DIR/claude-backlog-runner.schema.json"
 
-[[ -f "$BACKLOG" ]] || die "missing $BACKLOG"
 [[ -f "$SCHEMA" ]] || die "missing $SCHEMA"
 if [[ "$CLAUDE_BIN" == */* ]]; then
     [[ -x "$CLAUDE_BIN" ]] || die "Claude executable not found or not executable: $CLAUDE_BIN"
@@ -101,29 +99,9 @@ fi
 command -v jq >/dev/null 2>&1 || die "jq is required to parse Claude JSONL output"
 SCHEMA_CONTENT=$(<"$SCHEMA")
 
-next_backlog_line() {
-    awk '/^- \[ \] / { print NR; exit }' "$BACKLOG"
-}
-
-backlog_item_at() {
-    local line=$1
-    sed -n "${line}p" "$BACKLOG"
-}
-
-assert_main_and_clean() {
-    local branch
-    branch=$(git -C "$ROOT" branch --show-current)
-    [[ "$branch" == main ]] || die "refusing to run on '$branch'; checkout main first"
-
-    if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
-        git -C "$ROOT" status --short >&2
-        if ((ALLOW_DIRTY)); then
-            printf 'claude-backlog-runner: continuing with existing changes because --allow-dirty was supplied\n' >&2
-        else
-            die "working tree is not clean; commit or set aside existing changes first (or pass --allow-dirty to resume an interrupted turn)"
-        fi
-    fi
-}
+RUNNER=claude
+AGENT=Claude
+source "$SCRIPT_DIR/backlog-runner-common.sh"
 
 print_configuration() {
     printf 'repository: %s\n' "$ROOT"
@@ -134,21 +112,6 @@ print_configuration() {
     printf 'usage-limit retry: every %ss, indefinitely\n' "$CLAUDE_USAGE_RETRY_SECONDS"
     printf 'session policy: fresh Claude session per backlog item\n'
 }
-
-if [[ -z "$(next_backlog_line)" ]]; then
-    printf 'No unchecked backlog items remain.\n'
-    exit 0
-fi
-
-if ((DRY_RUN)); then
-    print_configuration
-    line=$(next_backlog_line)
-    printf 'next item: %s\n' "$(backlog_item_at "$line")"
-    exit 0
-fi
-
-assert_main_and_clean
-cd -- "$ROOT"
 
 create_temp_dir() {
     local parent
@@ -167,8 +130,7 @@ create_temp_dir() {
 }
 
 TMP_DIR=''
-create_temp_dir
-trap 'rm -rf -- "$TMP_DIR"' EXIT
+trap 'if [[ -n "$TMP_DIR" ]]; then rm -rf -- "$TMP_DIR"; fi' EXIT
 
 last_saved_wifi_uuid() {
     local profiles
@@ -231,54 +193,6 @@ recover_wifi() {
     else
         printf '[wifi] saved Wi-Fi profile is unavailable; continuing Claude retry\n' >&2
     fi
-}
-
-build_prompt() {
-    local line=$1
-    local item
-    item=$(backlog_item_at "$line")
-
-    cat <<EOF
-You are one worker in an unattended MESH backlog implementation loop.
-
-Implement exactly the unchecked backlog item currently beginning at line $line
-of docs/BACKLOG.md:
-
-$item
-
-Before editing:
-- Read AGENTS.md, docs/architecture/overview.md, docs/spec/README.md,
-  docs/BACKLOG.md, .planning/STATUS.md, .planning/README.md, and the relevant
-  current log/audit files.
-- Re-read docs/BACKLOG.md immediately before deciding the item; line numbers
-  may have shifted since this prompt was prepared.
-- Check the existing code and tests, and inspect the relevant history when it
-  prevents repeating an earlier failed approach.
-
-Implementation rules:
-- Work directly on the existing main branch. Do not create or switch branches,
-  worktrees, or commits for unrelated work.
-- Implement only this one backlog item. Do not start another item or refactor
-  unrelated code.
-- Preserve normal repository terminology and architecture boundaries.
-- Run focused tests first, then the broadest relevant validation that is
-  practical. Record real failures rather than claiming success.
-- When the item is genuinely complete, delete its unchecked item from
-  docs/BACKLOG.md, append its dated record to the current .planning/log/YYYY-MM.md
-  (or the performance log when this is performance work), and update
-  .planning/STATUS.md only if the in-flight work changed.
-- Create exactly one commit containing the implementation and the required
-  tracking updates. Do not amend, reset, rebase, or create a second commit.
-- Do not push to any remote.
-- If the item is blocked or cannot be completed safely, do not fake completion,
-  do not remove it from the backlog, and do not commit. Leave useful diagnostics
-  in the final response and stop.
-
-Final response:
-Return only JSON matching the supplied schema. Set status to complete only if
-the single commit was created and validation passed. Include the commit hash,
-the tests actually run, and a concise summary.
-EOF
 }
 
 run_turn() {
@@ -371,7 +285,7 @@ wait_for_usage_retry() {
     done
 }
 
-run_turn_until_available() {
+run_feature() {
     local prompt=$1
     local event_file=$2
     local stderr_file=$3
@@ -414,89 +328,6 @@ read_final_response() {
     ' "$1"
 }
 
-commit_extra_worktree_changes() {
-    local status
+after_feature() { :; }
 
-    status=$(git -C "$ROOT" status --short)
-    [[ -n "$status" ]] || return 0
-
-    printf 'Preserving additional worktree changes in a separate commit:\n%s\n' \
-        "$status" >&2
-    git -C "$ROOT" add -A
-    if git -C "$ROOT" diff --cached --quiet; then
-        return 0
-    fi
-
-    git -C "$ROOT" commit -m "claude: preserve additional worktree changes" >&2
-    git -C "$ROOT" rev-parse HEAD
-}
-
-verify_feature_commit() {
-    local before=$1
-    local marker=$2
-    local after commit_count parent_count primary_commit extra_commit
-
-    after=$(git -C "$ROOT" rev-parse HEAD)
-    primary_commit=$after
-    git -C "$ROOT" merge-base --is-ancestor "$before" "$after" || die "history was rewritten during the turn"
-    commit_count=$(git -C "$ROOT" rev-list --count "$before..$after")
-    [[ "$commit_count" == 1 ]] || die "expected exactly one new commit, found $commit_count"
-
-    parent_count=$(git -C "$ROOT" rev-list --parents -n 1 "$after" | awk '{ print NF - 1 }')
-    [[ "$parent_count" == 1 ]] || die "the feature commit must not be a merge commit"
-
-    if git -C "$ROOT" diff --quiet "$before" "$after" -- docs/BACKLOG.md; then
-        die "feature commit did not update docs/BACKLOG.md"
-    fi
-    if grep -Fq -- "$marker" "$BACKLOG"; then
-        die "the completed backlog item is still present"
-    fi
-    if ! git -C "$ROOT" diff --name-only "$before" "$after" -- .planning/log | grep -q .; then
-        die "feature commit did not add the required planning log record"
-    fi
-
-    if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
-        extra_commit=$(commit_extra_worktree_changes)
-        if [[ -n "$extra_commit" ]]; then
-            printf 'Additional worktree changes committed as %s\n' "$extra_commit" >&2
-        fi
-    fi
-
-    printf '%s\n' "$primary_commit"
-}
-
-successful_features=0
-
-while :; do
-    if ((MAX_FEATURES > 0 && successful_features >= MAX_FEATURES)); then
-        printf 'Reached --max-features=%s.\n' "$MAX_FEATURES"
-        exit 0
-    fi
-
-    line=$(next_backlog_line)
-    if [[ -z "$line" ]]; then
-        printf 'No unchecked backlog items remain.\n'
-        exit 0
-    fi
-
-    marker=$(backlog_item_at "$line")
-    before=$(git -C "$ROOT" rev-parse HEAD)
-    event_file="$TMP_DIR/turn-$((successful_features + 1)).jsonl"
-    stderr_file="$TMP_DIR/turn-$((successful_features + 1)).stderr"
-    prompt=$(build_prompt "$line")
-
-    printf '\n=== feature %s: %s ===\n' "$((successful_features + 1))" "$marker"
-    if ! run_turn_until_available "$prompt" "$event_file" "$stderr_file"; then
-        die "Claude turn failed; inspect the repository and the captured session before retrying"
-    fi
-
-    final_response=$(read_final_response "$event_file")
-    [[ -n "$final_response" ]] || die "Claude did not return its required structured result"
-    jq -e 'type == "object" and .status == "complete"' >/dev/null <<<"$final_response" \
-        || die "Claude did not report a complete feature result"
-    printf 'Claude result: %s\n' "$final_response"
-
-    commit=$(verify_feature_commit "$before" "$marker")
-    successful_features=$((successful_features + 1))
-    printf 'Committed feature %s as %s\n' "$successful_features" "$commit"
-done
+run_backlog
