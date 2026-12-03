@@ -377,7 +377,7 @@ of payoff.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
-- [ ] Align client-painted affine boxes, glass rims, blur and wallpaper refraction with their displayed geometry at fractional scales. Verify backdrop sampling and partial repaint.
+- [ ] Measure cross-renderer glass grain consistency and remove platform-dependent noise if CPU and GPU samples disagree.
 - [ ] Sample the parent backdrop for an element combining its own backdrop blur with an opacity, blend or foreground-filter group. Its own group currently starts empty.
 - [ ] In-surface blur re-blurs and repaints a frosted element's whole read
       region on any nearby change (a hover inside a frosted panel is ~7x a plain

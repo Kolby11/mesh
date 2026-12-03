@@ -1408,3 +1408,269 @@ fn in_surface_backdrop_workload_profile() {
         header_scene((frame % 60) as f32 * 2.0)
     });
 }
+
+fn affine_test_scales() -> impl Iterator<Item = (f32, bool)> {
+    let gpu = cfg!(feature = "renderer-gpu") && std::env::var_os("MESH_REQUIRE_GPU").is_some();
+    [1.0, 1.5, 2.0].into_iter().flat_map(move |scale|
+        std::iter::once((scale, false)).chain(gpu.then_some((scale, true))))
+}
+
+fn affine_fixture_pixels(
+    engine: &FrontendRenderEngine,
+    tree: &WidgetNode,
+    factor: f32,
+    wallpaper: bool,
+    gpu: bool,
+) -> (RetainedDisplayList, PixelBuffer) {
+    let full = DamageRect {
+        x: 0,
+        y: 0,
+        width: tree.layout.width as u32,
+        height: tree.layout.height as u32,
+    };
+    let mut list = RetainedDisplayList::default();
+    list.set_refraction_source(wallpaper);
+    list.set_backdrop_blur_policy(BackdropBlurPolicy::InSurfaceFilter);
+    list.update(tree, full.width, full.height, true, true);
+    let selected = list.select_paint_commands(Some(full), DisplayListRepaintPolicy::FullSurface);
+    let scale = crate::FractionalScale::new(factor);
+    let (width, height) = (scale.physical_extent(full.width), scale.physical_extent(full.height));
+    #[cfg(feature = "renderer-gpu")]
+    if gpu {
+        let mut context = crate::gpu::GpuContext::headless().unwrap();
+        let mut target = context.offscreen_target(width, height).unwrap();
+        target.canvas().clear(skia_safe::Color::TRANSPARENT);
+        engine.render_selected_display_list_for_module_in_session(
+            &selected,
+            &mut target.session(),
+            factor,
+            None,
+            None,
+            None,
+        );
+        return (list, target.read_back(&mut context).unwrap());
+    }
+    assert!(!gpu);
+    let mut cpu = PixelBuffer::new(width, height);
+    engine.render_selected_display_list_for_module(&selected, &mut cpu, factor, None, None, None);
+    (list, cpu)
+}
+
+#[test]
+fn transformed_box_and_wallpaper_lens_share_device_geometry() {
+    let _guard = crate::resource_state_test_lock();
+    let (_directory, path) = write_effect_test_image("affine-wallpaper.png");
+    crate::set_backdrop_image(Some(std::path::Path::new(&path))).unwrap();
+    let engine = FrontendRenderEngine::new();
+    engine.set_backdrop_frame(crate::BackdropFrame {
+        source_beneath: true,
+        origin: (3.0, 4.0),
+        output: (100.0, 64.0),
+    });
+    let full = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 80.0,
+        height: 56.0,
+    };
+    let mut root = node("box", full, Color::TRANSPARENT);
+    root.id = 1;
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 15.0,
+            y: 12.0,
+            width: 42.0,
+            height: 24.0,
+        },
+        Color::WHITE,
+    );
+    pane.id = 2;
+    pane.computed_style.transform.rotation = 0.44;
+    pane.computed_style.border_radius = Corners::all(5.0);
+    let transform =
+        mesh_core_elements::node_transform(mesh_core_elements::root_transform(0.0, 0.0), &pane);
+    let outline = mesh_core_elements::node_clip(&pane, transform);
+    root.children.push(pane);
+    let glass = VisualFilter {
+        refract: true,
+        blur_radius: 2.0,
+        ..Default::default()
+    };
+    let mut reference = node("box", full, Color::TRANSPARENT);
+    reference.id = 3;
+    reference.computed_style.backdrop_filter = glass;
+    for (factor, gpu) in affine_test_scales() {
+        let render = |tree: &WidgetNode| {
+            let (list, mut buffer) = affine_fixture_pixels(&engine, tree, factor, true, gpu);
+            if !gpu && tree
+                .children
+                .first()
+                .is_some_and(|pane| pane.computed_style.backdrop_filter.has_refraction())
+            {
+                let mut damage = [DamageRect {
+                    x: 24,
+                    y: 8,
+                    width: 5,
+                    height: 7,
+                }];
+                list.expand_damage_for_blur_regions(&mut damage);
+                let device = crate::FractionalScale::new(factor)
+                    .device_rect(damage[0])
+                    .to_damage_rect()
+                    .unwrap();
+                let full_pixels = buffer.data().to_vec();
+                buffer.clear_rect(
+                    device.x,
+                    device.y,
+                    device.width,
+                    device.height,
+                    Color::TRANSPARENT,
+                );
+                let partial = list.select_paint_commands_for_rects(
+                    &damage,
+                    DisplayListRepaintPolicy::MinimalDamage,
+                );
+                engine.render_selected_display_list_for_module(
+                    &partial,
+                    &mut buffer,
+                    factor,
+                    Some((device.x, device.y, device.width, device.height)),
+                    None,
+                    None,
+                );
+                let different = buffer
+                    .data()
+                    .chunks_exact(4)
+                    .zip(full_pixels.chunks_exact(4))
+                    .filter(|(a, b)| a != b)
+                    .count();
+                assert_eq!(different, 0, "sparse lens at scale {factor}");
+            }
+            buffer
+        };
+        let wallpaper = render(&reference);
+        assert_eq!(pixel(&wallpaper, 15, 15).a, 255);
+        for lens in [false, true] {
+            let style = &mut root.children[0].computed_style;
+            style.background_color = if lens {
+                Color::TRANSPARENT
+            } else {
+                Color::WHITE
+            };
+            style.backdrop_filter = if lens { glass } else { VisualFilter::NONE };
+            let buffer = render(&root);
+            for y in 0..buffer.height() {
+                for x in 0..buffer.width() {
+                    let logical_x = (x as f32 + 0.5) / factor;
+                    let logical_y = (y as f32 + 0.5) / factor;
+                    let inside = outline.contains(logical_x, logical_y);
+                    if [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)]
+                        .iter()
+                        .any(|&(dx, dy)| outline.contains(logical_x + dx, logical_y + dy) != inside)
+                    {
+                        continue;
+                    }
+                    let actual = pixel(&buffer, x, y);
+                    let expected = if !inside {
+                        Color::TRANSPARENT
+                    } else if lens {
+                        pixel(&wallpaper, x, y)
+                    } else {
+                        Color::WHITE
+                    };
+                    assert!(
+                        actual.a == expected.a
+                            && actual.r.abs_diff(expected.r) <= 2
+                            && actual.g.abs_diff(expected.g) <= 2,
+                        "scale {factor}, lens {lens}, ({x},{y}): {actual:?} vs {expected:?}"
+                    );
+                }
+            }
+        }
+    }
+    crate::set_backdrop_image(None).unwrap();
+}
+
+#[test]
+fn rotated_rim_and_in_surface_blur_stay_inside_the_pane() {
+    let full = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 80.0,
+        height: 56.0,
+    };
+    let mut scene = node("box", full, Color::WHITE);
+    scene.id = 1;
+    for i in 0..10 {
+        let mut stripe = node(
+            "box",
+            LayoutRect {
+                x: (8 * i) as f32,
+                width: 4.0,
+                ..full
+            },
+            Color::from_hex("#000000").unwrap(),
+        );
+        stripe.id = i + 2;
+        scene.children.push(stripe);
+    }
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 14.0,
+            y: 14.0,
+            width: 45.0,
+            height: 21.0,
+        },
+        Color::TRANSPARENT,
+    );
+    pane.id = 13;
+    pane.computed_style.transform.rotation = -0.5;
+    pane.computed_style.border_radius = Corners::all(4.0);
+    let outline = mesh_core_elements::node_clip(
+        &pane,
+        mesh_core_elements::node_transform(mesh_core_elements::root_transform(0.0, 0.0), &pane),
+    );
+    for (factor, gpu) in affine_test_scales() {
+        let engine = FrontendRenderEngine::new();
+        let render = |tree: &WidgetNode| affine_fixture_pixels(&engine, tree, factor, false, gpu).1;
+        let plain = render(&scene);
+        for rim in [false, true] {
+            pane.computed_style.backdrop_filter = if rim {
+                VisualFilter {
+                    refract: true,
+                    refract_depth: 10.0,
+                    refract_edge: 5.0,
+                    grain: 0.05,
+                    ..VisualFilter::NONE
+                }
+            } else {
+                VisualFilter::blur(4.0)
+            };
+            let mut frosted = scene.clone();
+            frosted.children.push(pane.clone());
+            let pixels = render(&frosted);
+            let mut changed = 0;
+            for y in 0..pixels.height() {
+                for x in 0..pixels.width() {
+                    if pixel(&pixels, x, y) == pixel(&plain, x, y) {
+                        continue;
+                    }
+                    changed += 1;
+                    let (lx, ly) = ((x as f32 + 0.5) / factor, (y as f32 + 0.5) / factor);
+                    assert!(
+                        [(0.0, 0.0), (-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)]
+                            .iter()
+                            .any(|&(dx, dy)| outline.contains(lx + dx, ly + dy)),
+                        "rim={rim}, scale={factor}, ({x},{y})"
+                    );
+                }
+            }
+            assert!(
+                changed > 30,
+                "rim={rim} at scale {factor} painted {changed} pixels"
+            );
+        }
+    }
+}

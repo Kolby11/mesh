@@ -405,6 +405,7 @@ pub(crate) fn draw_refraction(
     radii: Corners,
     filter: VisualFilter,
     frame: BackdropFrame,
+    local_to_surface: mesh_core_elements::AffineTransform,
 ) -> bool {
     let Some(source) = SOURCE.lock().ok().and_then(|source| source.clone()) else {
         return false;
@@ -416,6 +417,7 @@ pub(crate) fn draw_refraction(
     if filter.blur_radius <= 0.0
         && is_unrefracted(filter)
         && radii == Corners::zero()
+        && local_to_surface == mesh_core_elements::AffineTransform::IDENTITY
         && source.draw_plain(canvas, rect, (output_w, output_h), frame.origin)
     {
         return true;
@@ -434,6 +436,15 @@ pub(crate) fn draw_refraction(
         ),
         None,
     );
+    if local_to_surface != mesh_core_elements::AffineTransform::IDENTITY {
+        let Some(surface_to_local) = local_to_surface.inverse() else {
+            return false;
+        };
+        local = Matrix::concat(
+            &crate::shape_geometry::skia_matrix(surface_to_local, 1.0),
+            &local,
+        );
+    }
     let Some(backdrop) = prepared.to_shader(
         (TileMode::Clamp, TileMode::Clamp),
         SamplingOptions::new(FilterMode::Linear, MipmapMode::None),

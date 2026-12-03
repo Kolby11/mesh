@@ -197,18 +197,15 @@ pub(super) fn backdrop_read_region(
         return None;
     }
     let pad = radius * 3.0;
-    let layout = node.transform.transform_rect(node.local_layout);
-    let left = layout.x - pad;
-    let top = layout.y - pad;
-    let right = layout.x + layout.width + pad;
-    let bottom = layout.y + layout.height + pad;
+    let local = node.local_layout;
+    let layout = node.transform.transform_rect(LayoutRect {
+        x: local.x - pad,
+        y: local.y - pad,
+        width: local.width + 2.0 * pad,
+        height: local.height + 2.0 * pad,
+    });
     let rect = FractionalScale::identity()
-        .device_layout_rect(LayoutRect {
-            x: left,
-            y: top,
-            width: right - left,
-            height: bottom - top,
-        })
+        .device_layout_rect(layout)
         .to_nonnegative_damage_rect()?;
     clip_rect(rect, surface)
 }
@@ -256,7 +253,7 @@ pub(super) fn display_command_paints_pixels(command: &DisplayPaintCommand) -> bo
 fn refraction_corner_regions(
     command: &DisplayPaintCommand,
     surface: DamageRect,
-) -> impl Iterator<Item = RefractionCorner> {
+) -> smallvec::SmallVec<[RefractionCorner; 4]> {
     let layout = command.node.layout;
     let radii = normalize_corners(
         layout.width,
@@ -275,6 +272,14 @@ fn refraction_corner_regions(
         .device_layout_rect(layout)
         .to_nonnegative_damage_rect()
         .and_then(|bounds| intersect_damage_rect(bounds, clip?));
+    if command.node.requires_affine_paint() {
+        // A transformed straight edge or ancestor arc can cross any part of
+        // the lens bounds. Reproduce its antialias coverage under one clip.
+        return lens
+            .into_iter()
+            .map(|lens| RefractionCorner { corner: lens, lens })
+            .collect();
+    }
     [
         (radii.top_left, false, false),
         (radii.top_right, true, false),
@@ -304,6 +309,7 @@ fn refraction_corner_regions(
             lens: lens?,
         })
     })
+    .collect()
 }
 
 /// In-surface blur inputs and rounded wallpaper lens corners whose coverage

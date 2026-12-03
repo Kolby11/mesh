@@ -1,5 +1,5 @@
 use super::*;
-use crate::shape_geometry::{normalize_corners, skia_matrix};
+use crate::shape_geometry::{device_transform, normalize_corners, skia_matrix};
 use crate::surface::icon;
 use mesh_core_elements::style::{
     Color, CornerShapes, Corners, Edges, GradientGeometry, RadialExtent, RadialShape,
@@ -537,6 +537,7 @@ pub(crate) enum PainterCommand {
         radii: Corners,
         filter: VisualFilter,
         frame: crate::surface::backdrop::BackdropFrame,
+        local_to_surface: AffineTransform,
         clip: ClipRect,
     },
     /// Paint a refracting element's rim highlight over what is beneath.
@@ -888,7 +889,7 @@ impl PaintBackend for SkiaPaintBackend {
                 }
                 apply_vector_mask(canvas, clip, scale);
             }
-            canvas.concat(&skia_matrix(transform, scale));
+            canvas.concat(&skia_matrix(device_transform(transform, scale), 1.0));
             save_count
         })
     }
@@ -1170,6 +1171,7 @@ impl SkiaPaintBackend {
                     radii,
                     filter,
                     frame,
+                    local_to_surface,
                     clip,
                 } => {
                     let clip = effective_clip(*clip, &clip_stack);
@@ -1198,6 +1200,7 @@ impl SkiaPaintBackend {
                         *radii,
                         *filter,
                         *frame,
+                        *local_to_surface,
                     );
                     canvas.restore_to_count(save_count);
                 }

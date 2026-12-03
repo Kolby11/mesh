@@ -1011,104 +1011,35 @@ impl FrontendRenderEngine {
                 }
                 return;
             }
-            DisplayPaintCommandKind::ApplyBackdropFilterCompositor => {
-                // The compositor blurs the desktop behind the surface through
-                // its exported region. In-surface content beneath the element
-                // is MESH's to blur (04 §10), so only an element with a
-                // recorded read region falls through to the in-surface pass;
-                // one with nothing beneath leaves the SHM pixels unchanged.
-                if !backdrop_regions
-                    .is_some_and(|regions| regions.iter().any(|r| r.node_id == command.node.id))
-                    || !self.paint_backend_supports_backdrop_blur()
-                {
-                    return;
-                }
-                let bounds = scaled_display_node_bounds(&command.node, scale);
-                let clip = intersect_clip(paint_clip, scaled_display_clip(command.clip, scale));
-                let commands = scooped_backdrop_commands(&command.node, scale, bounds, |radii| {
-                    PainterCommand::ApplyFilter {
-                        rect: bounds,
-                        radii,
-                        filter: PainterFilter::Backdrop(scaled_visual_filter(
-                            command.node.style.backdrop_filter,
-                            scale,
-                        )),
-                        clip,
-                    }
-                });
-                self.execute_masked_backdrop_commands(session, command, scale, clip, &commands);
-                return;
-            }
-            DisplayPaintCommandKind::ApplyBackdropFilterInSurface => {
+            DisplayPaintCommandKind::ApplyBackdropFilterCompositor
+            | DisplayPaintCommandKind::ApplyBackdropFilterInSurface => {
                 if !self.paint_backend_supports_backdrop_blur() {
-                    self.record_painter_diagnostic(PainterDiagnostic {
-                        backend_id: self.paint_backend_id(),
-                        feature: UnsupportedPainterFeature::BackdropBlur,
-                        message: "in-surface backdrop blur is unsupported; painting flat"
-                            .to_string(),
-                        source: Some(PainterDiagnosticSource {
-                            node_id: Some(command.node.id),
-                            property: Some("backdrop-filter".to_string()),
-                        }),
-                    });
+                    if kind == DisplayPaintCommandKind::ApplyBackdropFilterInSurface {
+                        self.record_painter_diagnostic(PainterDiagnostic {
+                            backend_id: self.paint_backend_id(),
+                            feature: UnsupportedPainterFeature::BackdropBlur,
+                            message: "in-surface backdrop blur is unsupported; painting flat"
+                                .to_string(),
+                            source: Some(PainterDiagnosticSource {
+                                node_id: Some(command.node.id),
+                                property: Some("backdrop-filter".to_string()),
+                            }),
+                        });
+                    }
                     return;
                 }
-                // The display list only records a read region for a backdrop
-                // with painted content beneath it. Blurring an empty
-                // (transparent) backdrop changes no pixel, so skip the pass.
-                if backdrop_regions
-                    .is_some_and(|regions| !regions.iter().any(|r| r.node_id == command.node.id))
-                {
-                    return;
+                let has_input = backdrop_regions.map_or(
+                    kind == DisplayPaintCommandKind::ApplyBackdropFilterInSurface,
+                    |regions| regions.iter().any(|r| r.node_id == command.node.id),
+                );
+                if has_input {
+                    self.render_backdrop_command(session, command, kind, scale, paint_clip);
                 }
-                let bounds = scaled_display_node_bounds(&command.node, scale);
-                let clip = intersect_clip(paint_clip, scaled_display_clip(command.clip, scale));
-                let commands = scooped_backdrop_commands(&command.node, scale, bounds, |radii| {
-                    PainterCommand::ApplyFilter {
-                        rect: bounds,
-                        radii,
-                        filter: PainterFilter::Backdrop(scaled_visual_filter(
-                            command.node.style.backdrop_filter,
-                            scale,
-                        )),
-                        clip,
-                    }
-                });
-                self.execute_masked_backdrop_commands(session, command, scale, clip, &commands);
                 return;
             }
-            DisplayPaintCommandKind::ApplyBackdropRefraction => {
-                let frame = self.backdrop_frame();
-                let bounds = scaled_display_node_bounds(&command.node, scale);
-                let clip = intersect_clip(paint_clip, scaled_display_clip(command.clip, scale));
-                let commands = scooped_backdrop_commands(&command.node, scale, bounds, |radii| {
-                    PainterCommand::DrawBackdropRefraction {
-                        rect: bounds,
-                        radii,
-                        filter: scaled_visual_filter(command.node.style.backdrop_filter, scale),
-                        frame: super::super::backdrop::BackdropFrame {
-                            origin: (frame.origin.0 * scale, frame.origin.1 * scale),
-                            output: (frame.output.0 * scale, frame.output.1 * scale),
-                            source_beneath: frame.source_beneath,
-                        },
-                        clip,
-                    }
-                });
-                self.execute_masked_backdrop_commands(session, command, scale, clip, &commands);
-                return;
-            }
-            DisplayPaintCommandKind::ApplyBackdropRim => {
-                let bounds = scaled_display_node_bounds(&command.node, scale);
-                let clip = intersect_clip(paint_clip, scaled_display_clip(command.clip, scale));
-                let commands = scooped_backdrop_commands(&command.node, scale, bounds, |radii| {
-                    PainterCommand::DrawGlassRim {
-                        rect: bounds,
-                        radii,
-                        filter: scaled_visual_filter(command.node.style.backdrop_filter, scale),
-                        clip,
-                    }
-                });
-                self.execute_masked_backdrop_commands(session, command, scale, clip, &commands);
+            DisplayPaintCommandKind::ApplyBackdropRefraction
+            | DisplayPaintCommandKind::ApplyBackdropRim => {
+                self.render_backdrop_command(session, command, kind, scale, paint_clip);
                 return;
             }
             DisplayPaintCommandKind::ApplyBackdropFilterRejected => {
@@ -1347,27 +1278,68 @@ impl FrontendRenderEngine {
         );
     }
 
-    fn execute_masked_backdrop_commands(
+    fn render_backdrop_command(
         &self,
         session: &mut PixelCanvasSession<'_>,
         command: &DisplayPaintCommand,
+        kind: DisplayPaintCommandKind,
         scale: f32,
-        clip: ClipRect,
-        commands: &[PainterCommand],
+        paint_clip: ClipRect,
     ) {
-        let save = if command.node.ancestor_clips.iter().any(|ancestor| ancestor.mask.is_some()) {
-            // Backdrop commands already use device coordinates.
-            self.paint_backend.begin_affine_node(
-                session,
-                AffineTransform::scale(1.0 / scale, 1.0 / scale),
-                &command.node.ancestor_clips,
-                scale,
-                clip,
+        let node = &command.node;
+        let device_clip = intersect_clip(paint_clip, scaled_display_clip(command.clip, scale));
+        let (bounds, clip, local_to_surface, save) = if node.requires_affine_paint() {
+            (
+                scaled_display_local_bounds(node, scale),
+                local_clip_for(node.transform, scale, device_clip),
+                crate::shape_geometry::device_transform(node.transform, scale),
+                self.paint_backend.begin_affine_node(
+                    session,
+                    node.transform,
+                    &node.ancestor_clips,
+                    scale,
+                    device_clip,
+                ),
             )
         } else {
-            None
+            (
+                scaled_display_node_bounds(node, scale),
+                device_clip,
+                AffineTransform::IDENTITY,
+                None,
+            )
         };
-        self.execute_painter_commands_in_session(session, commands);
+        let filter = scaled_visual_filter(node.style.backdrop_filter, scale);
+        let commands = scooped_backdrop_commands(node, scale, bounds, |radii| match kind {
+            DisplayPaintCommandKind::ApplyBackdropRefraction => {
+                let frame = self.backdrop_frame();
+                PainterCommand::DrawBackdropRefraction {
+                    rect: bounds,
+                    radii,
+                    filter,
+                    local_to_surface,
+                    frame: super::super::backdrop::BackdropFrame {
+                        origin: (frame.origin.0 * scale, frame.origin.1 * scale),
+                        output: (frame.output.0 * scale, frame.output.1 * scale),
+                        source_beneath: frame.source_beneath,
+                    },
+                    clip,
+                }
+            }
+            DisplayPaintCommandKind::ApplyBackdropRim => PainterCommand::DrawGlassRim {
+                rect: bounds,
+                radii,
+                filter,
+                clip,
+            },
+            _ => PainterCommand::ApplyFilter {
+                rect: bounds,
+                radii,
+                filter: PainterFilter::Backdrop(filter),
+                clip,
+            },
+        });
+        self.execute_painter_commands_in_session(session, &commands);
         self.paint_backend.end_affine_node(session, save);
     }
 
@@ -2098,7 +2070,7 @@ fn scaled_display_local_bounds(node: &DisplayPaintNode, scale: f32) -> ClipRect 
 }
 
 fn local_clip_for(transform: AffineTransform, scale: f32, clip: ClipRect) -> ClipRect {
-    let device_transform = AffineTransform::scale(scale, scale).then(transform);
+    let device_transform = crate::shape_geometry::device_transform(transform, scale);
     let Some(inverse) = device_transform.inverse() else {
         return ClipRect {
             x: 0,

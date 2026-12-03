@@ -28,6 +28,15 @@ pub(crate) fn normalize_corners(width: f32, height: f32, corners: Corners) -> Co
     corners
 }
 
+/// Map local device pixels into surface device pixels at the same output scale.
+pub(crate) fn device_transform(transform: AffineTransform, scale: f32) -> AffineTransform {
+    AffineTransform {
+        tx: transform.tx * scale,
+        ty: transform.ty * scale,
+        ..transform
+    }
+}
+
 pub(crate) fn skia_matrix(transform: AffineTransform, scale: f32) -> Matrix {
     let transform = AffineTransform::scale(scale, scale).then(transform);
     Matrix::new_all(

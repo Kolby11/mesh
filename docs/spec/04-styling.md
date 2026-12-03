@@ -864,6 +864,11 @@ reads its prepared image, so ordinary repaint damage stays local. A repaint
 that touches a rounded lens corner covers the visible lens box to preserve its
 edge pixels.
 
+Client-painted blur, rims and refraction follow the pane's transform and
+ancestor clips at the output scale. A moving or rotated lens samples the
+wallpaper in output coordinates. Sparse repaints of a transformed lens
+include its visible bounds to preserve antialiased edge coverage.
+
 **Compositor glass.** Real refraction of what lies behind a non-background
 surface can only be drawn by the compositor. On Hyprland the third-party
 [hyprglass](https://github.com/hyprnux/hyprglass) plugin does this for layer
