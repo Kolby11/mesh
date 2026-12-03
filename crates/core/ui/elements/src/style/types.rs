@@ -1183,6 +1183,36 @@ impl Corners {
     }
 }
 
+/// Fit nonnegative radii to the box, preserving their proportions when any
+/// pair would overlap along a side.
+pub fn normalize_corners(width: f32, height: f32, corners: Corners) -> Corners {
+    let corners = Corners {
+        top_left: corners.top_left.max(0.0),
+        top_right: corners.top_right.max(0.0),
+        bottom_left: corners.bottom_left.max(0.0),
+        bottom_right: corners.bottom_right.max(0.0),
+    };
+    // Two finite authored radii can exceed f32::MAX before they are fitted.
+    let tl = f64::from(corners.top_left);
+    let tr = f64::from(corners.top_right);
+    let bl = f64::from(corners.bottom_left);
+    let br = f64::from(corners.bottom_right);
+    let horizontal = (tl + tr).max(bl + br);
+    let vertical = (tl + bl).max(tr + br);
+    let width = f64::from(width.max(0.0));
+    let height = f64::from(height.max(0.0));
+    if horizontal <= width && vertical <= height {
+        return corners;
+    }
+    let factor = (width / horizontal).min(height / vertical).min(1.0);
+    Corners {
+        top_left: (tl * factor) as f32,
+        top_right: (tr * factor) as f32,
+        bottom_left: (bl * factor) as f32,
+        bottom_right: (br * factor) as f32,
+    }
+}
+
 /// CSS `corner-shape` keyword for one corner. `Scoop` curves the corner
 /// inward: its arc is centred on the box's corner point, so the quarter disc
 /// of the `border-radius` there is removed from the box rather than added.

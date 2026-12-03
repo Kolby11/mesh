@@ -5,28 +5,7 @@ use mesh_core_elements::{
 };
 use skia_safe::{Matrix, Path, PathBuilder, Point, Rect};
 
-pub(crate) fn normalize_corners(width: f32, height: f32, corners: Corners) -> Corners {
-    let mut corners = Corners {
-        top_left: corners.top_left.max(0.0),
-        top_right: corners.top_right.max(0.0),
-        bottom_right: corners.bottom_right.max(0.0),
-        bottom_left: corners.bottom_left.max(0.0),
-    };
-    let scale = [
-        width / (corners.top_left + corners.top_right).max(1.0),
-        width / (corners.bottom_left + corners.bottom_right).max(1.0),
-        height / (corners.top_left + corners.bottom_left).max(1.0),
-        height / (corners.top_right + corners.bottom_right).max(1.0),
-    ]
-    .into_iter()
-    .fold(1.0, f32::min)
-    .min(1.0);
-    corners.top_left *= scale;
-    corners.top_right *= scale;
-    corners.bottom_right *= scale;
-    corners.bottom_left *= scale;
-    corners
-}
+pub(crate) use mesh_core_elements::style::normalize_corners;
 
 /// Map local device pixels into surface device pixels at the same output scale.
 pub(crate) fn device_transform(transform: AffineTransform, scale: f32) -> AffineTransform {

@@ -1480,6 +1480,49 @@ fn compositor_blur_bands_leave_scooped_corners_out() {
 }
 
 #[test]
+fn transformed_blur_outline_and_hit_test_fit_fractional_and_extreme_radii() {
+    use mesh_core_elements::style::{CornerShapes, Corners};
+    use mesh_core_elements::{AffineClip, AffineTransform, LayoutRect};
+
+    for (width, radius, scale, fitted) in [(0.5, 0.125, 64.0, 8.0), (16.0, f32::MAX, 2.0, 16.0)] {
+        let clip = AffineClip {
+            transform: AffineTransform::scale(scale, scale),
+            rect: LayoutRect {
+                x: 0.0,
+                y: 0.0,
+                width,
+                height: width,
+            },
+            radii: Corners::all(radius),
+            shapes: CornerShapes::from_css("scoop"),
+            mask: None,
+        };
+        let bands =
+            crate::shape_geometry::clipped_outline_bands(&clip, &[], DeviceRect::new(0, 0, 32, 32));
+        for y in 0..16 {
+            for x in 0..16 {
+                let px = x as f32 + 0.5;
+                let py = y as f32 + 0.5;
+                let distance = px.hypot(py);
+                if (distance - fitted).abs() <= 1.0 {
+                    continue;
+                }
+                let expected = distance > fitted;
+                let painted = bands
+                    .iter()
+                    .any(|r| r.x <= x && x < r.right() && r.y <= y && y < r.bottom());
+                assert_eq!(painted, expected, "blur at ({x}, {y}), radius {radius}");
+                assert_eq!(
+                    clip.contains(px, py),
+                    expected,
+                    "hit at ({x}, {y}), radius {radius}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn compositor_blur_crops_the_original_rounded_panel() {
     use mesh_core_elements::style::{CornerShapes, Corners};
     let mut root = node(1, "box", 0.0, 0.0, 32.0, 32.0);

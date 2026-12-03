@@ -1023,6 +1023,8 @@ box. The shorthand takes one to four keywords in `border-radius` order;
 CSS keywords (`bevel`, `notch`, `squircle`, `superellipse()`) resolve to
 `round`.
 
+Paint, compositor blur and hit testing preserve fractional radii that fit. If
+two radii exceed their shared side, all four shrink in the same proportion.
 Glass refraction and rim lighting follow the fitted per-corner radii, including
 round arcs that extend past the pane’s centerline.
 

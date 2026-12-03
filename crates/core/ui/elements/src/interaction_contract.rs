@@ -193,17 +193,8 @@ impl AffineClip {
                     }
                     _ => {}
                 }
-                let r = self.radii;
-                let scale = [
-                    (self.rect.width, r.top_left + r.top_right),
-                    (self.rect.width, r.bottom_left + r.bottom_right),
-                    (self.rect.height, r.top_left + r.bottom_left),
-                    (self.rect.height, r.top_right + r.bottom_right),
-                ]
-                .into_iter()
-                .filter(|(_, sum)| *sum > 0.0)
-                .map(|(extent, sum)| extent / sum)
-                .fold(1.0, f32::min);
+                let r =
+                    crate::style::normalize_corners(self.rect.width, self.rect.height, self.radii);
                 let x = local_x - self.rect.x;
                 let y = local_y - self.rect.y;
                 let shapes = self.shapes;
@@ -218,7 +209,6 @@ impl AffineClip {
                     ),
                     (x, self.rect.height - y, r.bottom_left, shapes.bottom_left),
                 ] {
-                    let radius = radius.max(0.0) * scale;
                     if dx >= radius || dy >= radius {
                         continue;
                     }
