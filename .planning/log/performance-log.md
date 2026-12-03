@@ -10780,3 +10780,27 @@ pixels. Gate: `linked_svg_reuses_ready_pixels_until_the_image_changes`.
 
 The worker records the local paths requested by usvg, including missing images.
 Dependency metadata and pixels share the existing entry and byte limits.
+
+## 2026-12-03 — Shade grain separately in flat glass interiors
+
+Release Ryzen 7 7840HS CPU raster, prepared 1920×1080 wallpaper with 6px
+blur, 20px depth, 10px bezel, dispersion 4 and grain 0.18. Three alternating
+pairs of five warm frames in `grain_interior_profile`, milliseconds per batch:
+
+| Lens box | Full lens | Grain-only interior |
+| --- | ---: | ---: |
+| 180×40 | 8.337–9.029 | 6.086–6.745 |
+| 360×240 | 95.327–103.489 | 30.771–31.735 |
+| 1280×720 | 1020.913–1105.494 | 203.430–222.623 |
+
+At 360×240 with a zero-width bezel, the full lens took 83.292–85.057 ms
+and the single grain shader took 14.606–14.797 ms. Fractional-origin
+comparisons on translucent input passed the one-channel-level pixel gate.
+
+Release `gpu_glass_grain_profile`, five alternating pairs of 50 warm offscreen
+frames, 40px depth, 30px bezel, dispersion 4, grain 0.18, 1920×1080 lens:
+5.070–5.162 ms full versus 1.807–1.926 ms split on RTX 4060 Laptop;
+9.354–13.145 versus 7.406–8.873 ms on Radeon 780M. At 360×240 the RTX took
+0.642–0.760 ms full versus 0.950–1.034 ms split. GPU draws retain the existing
+524,288-visible-interior-pixel split threshold. The production release GPU
+workload gates passed. These measurements exclude compositor/display latency.

@@ -893,7 +893,7 @@ repaints every surface; `mesh.theme` state publishes it as `backdrop_image`.
 | `blur(<px>)` | Blur of the sampled source. |
 | `refract(<depth> [<edge>])` | A convex glass slab `depth` pixels thick with an `edge`-wide bezel (default `depth`). Inside the bezel the sample point is where a vertical ray, refracted at index 1.5 by the bezel's squircle slope, reaches the back face, so content bends strongly at the rim and the centre stays undistorted. `refract(0px 0px)` paints the source unrefracted. |
 | `dispersion(<px>)` | Red/blue channel separation proportional to the refraction displacement (about 3% per pixel), so fringing is strongest at the bezel and absent in the centre. The image-backed lens preserves alpha from the central refracted sample. |
-| `grain(<opacity>)` | Procedural, stable device-pixel noise over the backdrop, clamped to 0–1. Zero disables it. |
+| `grain(<opacity>)` | Procedural, stable device-pixel noise over the backdrop, clamped to 0–1. Zero disables it. Grain without a bezel adds no edge highlight. |
 
 On a source-sampling surface, an element with `refract()` is painted
 client-side under its own background and border (`ApplyBackdropRefraction`)

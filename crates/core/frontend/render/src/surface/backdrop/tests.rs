@@ -293,6 +293,93 @@ fn zero_displacement_dispersion_profile() {
     }
 }
 
+#[test]
+fn grain_interior_matches_the_full_lens() {
+    let source = source();
+    let rect = Rect::from_xywh(4.0, 3.0, 118.0, 56.0);
+    let radii = Corners::all(13.0);
+    for edge in [0.0, 8.0] {
+        let filter = VisualFilter {
+            grain: 0.18,
+            refract_depth: 20.0,
+            refract_edge: edge,
+            dispersion: 4.0,
+            ..VisualFilter::NONE
+        };
+        for offset in [0.0, 0.25, 0.5, 0.75] {
+            let render = |split: bool| {
+                let mut target = surfaces::raster_n32_premul((128, 64)).unwrap();
+                let canvas = target.canvas();
+                canvas.clear(skia_safe::Color::TRANSPARENT);
+                canvas.translate((offset, offset));
+                let shader = backdrop(&source.image, (2.5, 1.25));
+                if split {
+                    assert!(draw_backdrop(canvas, rect, radii, filter, shader));
+                } else {
+                    assert!(draw_lens(canvas, rect, radii, filter, shader, None));
+                }
+                pixels(&mut target)
+            };
+            let full = render(false);
+            let split = render(true);
+            let worst = full
+                .iter()
+                .zip(split)
+                .map(|(a, b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            assert!(worst <= 1, "edge {edge}, offset {offset}, worst {worst}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "release grain interior raster profile"]
+fn grain_interior_profile() {
+    assert!(!cfg!(debug_assertions));
+    let image = source().prepared(1920, 1080, 6.0).unwrap();
+    for (size, edge) in [
+        ((180, 40), 10.0),
+        ((360, 240), 10.0),
+        ((1280, 720), 10.0),
+        ((360, 240), 0.0),
+    ] {
+        let rect = Rect::from_wh(size.0 as f32, size.1 as f32);
+        let radii = Corners::all(12.0);
+        let filter = VisualFilter {
+            refract_depth: 20.0,
+            refract_edge: edge,
+            dispersion: 4.0,
+            grain: 0.18,
+            ..VisualFilter::NONE
+        };
+        let mut target = surfaces::raster_n32_premul(size).unwrap();
+        let mut time = |split: bool, frames| {
+            let start = Instant::now();
+            let canvas = target.canvas();
+            for _ in 0..frames {
+                let shader = backdrop(&image, (2.5, 1.25));
+                if split {
+                    assert!(draw_backdrop(canvas, rect, radii, filter, shader));
+                } else {
+                    assert!(draw_lens(canvas, rect, radii, filter, shader, None));
+                }
+            }
+            start.elapsed()
+        };
+        time(false, 2);
+        time(true, 2);
+        for run in 0..3 {
+            for split in [run % 2 == 0, run % 2 != 0] {
+                eprintln!(
+                    "CPU glass grain {size:?} edge={edge} split={split} frames=5 total={:?}",
+                    time(split, 5)
+                );
+            }
+        }
+    }
+}
+
 #[cfg(feature = "renderer-gpu")]
 fn gpu_context() -> Option<crate::gpu::GpuContext> {
     match crate::gpu::GpuContext::headless() {
@@ -309,6 +396,18 @@ fn gpu_context() -> Option<crate::gpu::GpuContext> {
 #[test]
 #[ignore = "release GPU glass raster profile"]
 fn gpu_glass_raster_profile() {
+    profile_gpu_glass(0.0);
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+#[ignore = "release GPU grain interior profile"]
+fn gpu_glass_grain_profile() {
+    profile_gpu_glass(0.18);
+}
+
+#[cfg(feature = "renderer-gpu")]
+fn profile_gpu_glass(grain: f32) {
     assert!(!cfg!(debug_assertions));
     let mut context = gpu_context().expect("GPU profile requires a GPU");
     eprintln!("GPU glass renderer {}", context.renderer());
@@ -329,6 +428,7 @@ fn gpu_glass_raster_profile() {
             refract_depth: 40.0,
             refract_edge: edge,
             dispersion: 4.0,
+            grain,
             ..VisualFilter::NONE
         };
         let mut target = context.offscreen_target(width, height).unwrap();
@@ -389,7 +489,11 @@ fn gpu_glass_interior_matches_full_lens_at_fractional_origins() {
     };
     let rect = Rect::from_xywh(4.0, 3.0, 118.0, 56.0);
     let radii = Corners::all(13.0);
-    for offset in [0.0, 0.25, 0.5, 0.75] {
+    for (offset, grain) in [0.0, 0.25, 0.5, 0.75]
+        .into_iter()
+        .flat_map(|offset| [(offset, 0.0), (offset, 0.18)])
+    {
+        let filter = VisualFilter { grain, ..filter };
         let mut render = |reference| {
             let mut target = context.offscreen_target(128, 64).unwrap();
             let canvas = target.canvas();
@@ -397,7 +501,12 @@ fn gpu_glass_interior_matches_full_lens_at_fractional_origins() {
             canvas.translate((offset, offset));
             let shader = backdrop(&source.image, (2.5, 1.25));
             if reference {
-                let lens = reference_lens_shader(rect, radii, filter, shader).unwrap();
+                let lens = if grain == 0.0 {
+                    reference_lens_shader(rect, radii, filter, shader)
+                } else {
+                    lens_shader(rect, radii, filter, shader)
+                }
+                .unwrap();
                 draw_shader(canvas, rect, radii, lens);
             } else {
                 assert!(draw_lens(
@@ -420,7 +529,10 @@ fn gpu_glass_interior_matches_full_lens_at_fractional_origins() {
             .map(|(a, b)| a.abs_diff(*b))
             .max()
             .unwrap();
-        assert!(worst <= 1, "offset {offset}: worst channel delta {worst}");
+        assert!(
+            worst <= 1,
+            "offset {offset}, grain {grain}, worst channel delta {worst}"
+        );
     }
 }
 
@@ -857,6 +969,34 @@ fn rim_band_clip_matches_shading_the_whole_rect() {
             pixels(&mut whole),
             "rect {rect:?} radii {radii:?} edge {edge}"
         );
+    }
+}
+
+#[test]
+fn grain_without_a_bezel_preserves_the_unlit_edge() {
+    let filter = VisualFilter {
+        grain: 0.18,
+        ..VisualFilter::NONE
+    };
+    let render = |rect| {
+        let mut target = surfaces::raster_n32_premul((32, 32)).unwrap();
+        target
+            .canvas()
+            .clear(skia_safe::Color::from_rgb(64, 64, 64));
+        assert!(draw_rim(target.canvas(), rect, Corners::zero(), filter));
+        pixels(&mut target)
+    };
+    let inset = render(Rect::from_xywh(4.0, 4.0, 24.0, 24.0));
+    let full = render(Rect::from_wh(32.0, 32.0));
+    for y in 4..28 {
+        for x in 4..28 {
+            let start = (y * 32 + x) * 4;
+            assert_eq!(
+                inset[start..start + 4],
+                full[start..start + 4],
+                "at ({x}, {y})"
+            );
+        }
     }
 }
 

@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Checking sparse repaint parity for overlapping blur regions. Nested descendant blur now clamps at group edges, and moving a sibling refreshes retained blur dependencies.
+- Measuring grain shading on flat glass interiors. Overlapping blur panes now reproduce full-paint pixels on sparse frames.
 
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 

@@ -247,7 +247,9 @@ impl BackdropSource {
 /// flat and undistorted. `dispersion` spreads the red and blue samples in
 /// proportion to that displacement; a specular bevel and edge line light the
 /// rim from the top-left.
-const LIQUID_GLASS_SKSL: &str = r#"
+const LIQUID_GLASS_SKSL: &str = concat!(
+    include_str!("backdrop/grain.sksl"),
+    r#"
 uniform shader backdrop;
 uniform float4 bounds;
 uniform float4 radii;
@@ -256,10 +258,6 @@ uniform float edge;
 uniform float dispersion;
 uniform float rim;
 uniform float grain;
-
-float noise(float2 p) {
-    return fract(sin(dot(floor(p), float2(12.9898, 78.233))) * 43758.5453);
-}
 
 float sd(float2 p, float2 center, float2 half_size, float r) {
     float2 q = abs(p - center) - half_size + r;
@@ -317,12 +315,23 @@ half4 main(float2 p) {
         color.rgb = min(half3(color.a), color.rgb + half3(bevel * 0.5 + line * (0.14 + 0.28 * key)) * color.a);
     }
     if (grain > 0.0) {
-        float n = noise(p);
-        color.rgb = mix(color.rgb, half3(n >= 0.5 ? color.a : 0.0), half(grain * abs(n - 0.5) * 2.0));
+        color = apply_grain(p, color, grain);
     }
     return color;
 }
-"#;
+"#
+);
+
+const FLAT_GRAIN_SKSL: &str = concat!(
+    include_str!("backdrop/grain.sksl"),
+    r#"
+uniform shader backdrop;
+uniform float grain;
+half4 main(float2 p) {
+    return apply_grain(p, backdrop.eval(p), grain);
+}
+"#
+);
 
 /// The lens's rim highlight alone, as premultiplied white, for glass whose
 /// backdrop the compositor blurs. Source-over white of alpha `a` lightens the
@@ -330,15 +339,13 @@ half4 main(float2 p) {
 /// computes its own edge coverage: Skia's anti-aliasing of a shaded rounded
 /// rect depends on whether the clip cuts the arc, which would make a partial
 /// repaint differ from a full one.
-const GLASS_RIM_SKSL: &str = r#"
+const GLASS_RIM_SKSL: &str = concat!(
+    include_str!("backdrop/grain.sksl"),
+    r#"
 uniform float4 bounds;
 uniform float4 radii;
 uniform float rim;
 uniform float grain;
-
-float noise(float2 p) {
-    return fract(sin(dot(floor(p), float2(12.9898, 78.233))) * 43758.5453);
-}
 
 float sd(float2 p, float2 center, float2 half_size, float r) {
     float2 q = abs(p - center) - half_size + r;
@@ -352,30 +359,37 @@ half4 main(float2 p) {
     float r = d.x < 0.0 ? (d.y < 0.0 ? radii.x : radii.w) : (d.y < 0.0 ? radii.y : radii.z);
     r = min(r, min(half_size.x, half_size.y));
     float dist = sd(p, center, half_size, r);
-    float2 grad = float2(
-        sd(p + float2(1.0, 0.0), center, half_size, r) - sd(p - float2(1.0, 0.0), center, half_size, r),
-        sd(p + float2(0.0, 1.0), center, half_size, r) - sd(p - float2(0.0, 1.0), center, half_size, r));
-    float glen = length(grad);
-    float2 n = glen > 0.0001 ? grad / glen : float2(0.0);
-    float band = rim > 0.0 ? clamp(1.0 + dist / rim, 0.0, 1.0) : 0.0;
-    float key = clamp(dot(n, normalize(float2(-1.0, -1.4))), 0.0, 1.0);
-    float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
-    float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
     float coverage = clamp(0.5 - dist, 0.0, 1.0);
-    float rim_alpha = min(band * band * (0.10 + 0.55 * key + 0.25 * bounce) + line * 0.22, 1.0);
+    float rim_alpha = 0.0;
+    if (rim > 0.0) {
+        float2 grad = float2(
+            sd(p + float2(1.0, 0.0), center, half_size, r) - sd(p - float2(1.0, 0.0), center, half_size, r),
+            sd(p + float2(0.0, 1.0), center, half_size, r) - sd(p - float2(0.0, 1.0), center, half_size, r));
+        float glen = length(grad);
+        float2 n = glen > 0.0001 ? grad / glen : float2(0.0);
+        float band = clamp(1.0 + dist / rim, 0.0, 1.0);
+        float key = clamp(dot(n, normalize(float2(-1.0, -1.4))), 0.0, 1.0);
+        float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
+        float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
+        rim_alpha = min(band * band * (0.10 + 0.55 * key + 0.25 * bounce) + line * 0.22, 1.0);
+    }
     float sample = grain > 0.0 ? noise(p) : 0.0;
     float grain_alpha = grain * abs(sample - 0.5) * 2.0;
     float alpha = grain_alpha + rim_alpha * (1.0 - grain_alpha);
     float rgb = (sample >= 0.5 ? grain_alpha : 0.0) + rim_alpha * (1.0 - grain_alpha);
     return half4(half3(rgb * coverage), half(alpha * coverage));
 }
-"#;
+"#
+);
 
 thread_local! {
     // `RuntimeEffect` is not `Send`; painting happens on the renderer thread,
     // which compiles the shader once on first use.
     static EFFECT: Option<RuntimeEffect> = RuntimeEffect::make_for_shader(LIQUID_GLASS_SKSL, None)
         .map_err(|error| tracing::error!("liquid glass shader failed to compile: {error}"))
+        .ok();
+    static FLAT_GRAIN_EFFECT: Option<RuntimeEffect> = RuntimeEffect::make_for_shader(FLAT_GRAIN_SKSL, None)
+        .map_err(|error| tracing::error!("glass grain shader failed to compile: {error}"))
         .ok();
     static RIM_EFFECT: Option<RuntimeEffect> = RuntimeEffect::make_for_shader(GLASS_RIM_SKSL, None)
         .map_err(|error| tracing::error!("glass rim shader failed to compile: {error}"))
@@ -527,6 +541,16 @@ fn is_unrefracted(filter: VisualFilter) -> bool {
     filter.refract_edge <= 0.0 && filter.grain <= 0.0
 }
 
+fn flat_grain_shader(backdrop: Shader, grain: f32) -> Option<Shader> {
+    FLAT_GRAIN_EFFECT.with(|effect| {
+        effect.as_ref()?.make_shader(
+            Data::new_copy(&grain.to_ne_bytes()),
+            &[ChildPtr::Shader(backdrop)],
+            None,
+        )
+    })
+}
+
 fn draw_backdrop(
     canvas: &Canvas,
     rect: Rect,
@@ -537,6 +561,12 @@ fn draw_backdrop(
     if is_unrefracted(filter) {
         draw_shader(canvas, rect, radii, backdrop);
         return true;
+    }
+    if filter.refract_edge <= 0.0 {
+        if let Some(shader) = flat_grain_shader(backdrop.clone(), filter.grain) {
+            draw_shader(canvas, rect, radii, shader);
+            return true;
+        }
     }
     let interior = flat_lens_interior(canvas, rect, radii, filter);
     #[cfg(feature = "renderer-gpu")]
@@ -557,7 +587,7 @@ fn flat_lens_interior(
     radii: Corners,
     filter: VisualFilter,
 ) -> Option<Rect> {
-    if filter.grain > 0.0 || !canvas.local_to_device_as_3x3().is_translate() {
+    if !canvas.local_to_device_as_3x3().is_translate() {
         return None;
     }
     let [horizontal, vertical] = band_interior(rect, radii, filter.refract_edge.max(1.0));
@@ -582,10 +612,19 @@ fn draw_lens(
         return false;
     };
     if let Some(interior) = interior {
+        let interior_shader = if filter.grain > 0.0 {
+            let Some(grain) = flat_grain_shader(backdrop, filter.grain) else {
+                draw_shader(canvas, rect, radii, lens);
+                return true;
+            };
+            grain
+        } else {
+            backdrop
+        };
         // Complementary hard clips composite each translucent pixel exactly once.
         let saved = canvas.save();
         canvas.clip_rect(interior, ClipOp::Intersect, false);
-        draw_shader(canvas, rect, radii, backdrop);
+        draw_shader(canvas, rect, radii, interior_shader);
         canvas.restore_to_count(saved);
         let saved = canvas.save();
         canvas.clip_rect(interior, ClipOp::Difference, false);
