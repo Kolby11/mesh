@@ -54,6 +54,7 @@ fn source() -> BackdropSource {
         fingerprint: None,
         image: surface.image_snapshot(),
         prepared: Mutex::new(Vec::new()),
+        samples_as_premul: OnceLock::new(),
     }
 }
 
@@ -732,6 +733,7 @@ fn banded_source() -> BackdropSource {
         fingerprint: None,
         image: surface.image_snapshot(),
         prepared: Mutex::new(Vec::new()),
+        samples_as_premul: OnceLock::new(),
     }
 }
 
@@ -884,6 +886,7 @@ fn backdrop_prepare_profile() {
             fingerprint: None,
             image: image.clone(),
             prepared: Mutex::new(Vec::new()),
+            samples_as_premul: OnceLock::new(),
         };
         let mut total = Duration::ZERO;
         for blur in [0.0, 5.0, 8.0, 12.0, 14.0, 16.0, 20.0, 22.0, 24.0] {
@@ -1180,6 +1183,120 @@ fn glass_grain_draw_cost() {
                 context.renderer(),
                 now.elapsed()
             );
+        }
+    }
+}
+
+#[test]
+#[ignore = "release native-size wallpaper preparation cost"]
+fn native_wallpaper_preparation_cost() {
+    let (width, height) = (3840, 2160);
+    let mut surface = surfaces::raster_n32_premul((width, height)).unwrap();
+    surface.canvas().clear(skia_safe::Color::BLUE);
+    let image = surface.image_snapshot().with_default_mipmaps().unwrap();
+    let source = BackdropSource {
+        path: PathBuf::new(),
+        fingerprint: None,
+        image,
+        prepared: Mutex::new(Vec::new()),
+        samples_as_premul: OnceLock::new(),
+    };
+    for _ in 0..5 {
+        source.prepared.lock().unwrap().clear();
+        let now = Instant::now();
+        let image = source.prepared(width, height, 0.0).unwrap();
+        let elapsed = now.elapsed();
+        assert_eq!(image.dimensions(), (width, height).into());
+        let bytes = source
+            .prepared
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, i)| i.width() as usize * i.height() as usize * 4)
+            .sum::<usize>();
+        eprintln!("4K native lens preparation {elapsed:?}, {bytes} additional raster bytes");
+    }
+}
+
+#[test]
+fn native_wallpaper_lens_matches_the_premultiplied_output_raster() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallpaper.png");
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = gpu_context();
+    for variant in ["rgb", "opaque_rgba", "translucent_rgba"] {
+        let rgba = image::RgbaImage::from_fn(128, 64, |x, y| {
+            let v = ((x * 49 + y * 31) % 256) as u8;
+            let alpha = if variant == "translucent_rgba" {
+                v
+            } else {
+                255
+            };
+            image::Rgba([255 - v, v, v.rotate_left(3), alpha])
+        });
+        if variant == "rgb" {
+            image::DynamicImage::ImageRgba8(rgba)
+                .into_rgb8()
+                .save(&path)
+                .unwrap();
+        } else {
+            rgba.save(&path).unwrap();
+        }
+        let image = decode(&path, std::fs::File::open(&path).unwrap())
+            .unwrap()
+            .with_default_mipmaps()
+            .unwrap();
+        let source = BackdropSource { image, ..source() };
+        let mut raster = surfaces::raster_n32_premul((128, 64)).unwrap();
+        raster.canvas().draw_image_rect_with_sampling_options(
+            &source.image,
+            None,
+            Rect::from_wh(128.0, 64.0),
+            SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear),
+            &Paint::default(),
+        );
+        let reference = raster.image_snapshot();
+        let prepared = source.prepared(128, 64, 0.04).unwrap();
+        assert_eq!(
+            source.image.unique_id() == prepared.unique_id(),
+            variant != "translucent_rgba"
+        );
+        assert_eq!(
+            source.prepared.lock().unwrap().len(),
+            usize::from(variant == "translucent_rgba")
+        );
+        let draw = |canvas: &Canvas, image| {
+            canvas.clear(skia_safe::Color::TRANSPARENT);
+            assert!(draw_backdrop(
+                canvas,
+                Rect::from_xywh(2.5, 1.75, 120.0, 60.0),
+                Corners::all(7.5),
+                VisualFilter {
+                    refract: true,
+                    refract_depth: 12.0,
+                    refract_edge: 8.0,
+                    dispersion: 3.0,
+                    grain: 0.15,
+                    ..VisualFilter::NONE
+                },
+                backdrop(image, (3.25, -2.5))
+            ));
+        };
+        let compare = |a: &[u8], b: &[u8]| {
+            let delta = a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+            assert!(delta <= 1, "{variant} channel difference {delta}");
+        };
+        draw(raster.canvas(), &reference);
+        let expected = pixels(&mut raster);
+        draw(raster.canvas(), &prepared);
+        compare(&pixels(&mut raster), &expected);
+        #[cfg(feature = "renderer-gpu")]
+        if let Some(context) = gpu.as_mut() {
+            let mut target = context.offscreen_target(128, 64).unwrap();
+            draw(target.canvas(), &reference);
+            let expected = target.read_back(context).unwrap();
+            draw(target.canvas(), &prepared);
+            compare(target.read_back(context).unwrap().data(), expected.data());
         }
     }
 }

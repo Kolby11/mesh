@@ -10943,3 +10943,24 @@ requires the reused run to take less than 80% of the uncached time. Pixel tests
 compare cached and fresh draws after a change just outside a translucent rounded
 pane, a radius change and a stable repeat. Separate checks cover local byte
 eviction and bypass while an external offscreen layer is open.
+
+## 2026-12-03 — Sample native-size unblurred glass from the wallpaper
+
+An unblurred lens can reuse an existing wallpaper image when its dimensions
+match the output and its pixels are opaque or already premultiplied. A source
+format with no alpha channel carries that fact through decode. For straight
+RGBA, the renderer checks opacity once at first native-size use. Translucent
+straight-alpha sources retain their premultiplied preparation so fractional
+refraction interpolates the same colors as before.
+
+Release on Ryzen 7 7840HS, `native_wallpaper_preparation_cost`, one 3840×2160
+mipmapped raster held throughout five zero-blur preparations, clearing the
+prepared cache between calls. Three process starts per build. Preparation
+took 3.632–53.836 ms before and 1.187–39.182 µs after. Additional cached
+raster bytes went from 33,177,600 to zero. This measures preparation of a
+resident source and excludes disk decode.
+
+The pixel gate renders a rounded lens with fractional offsets, dispersion
+and grain against the original output-sized raster. RGB, fully opaque RGBA
+and translucent RGBA PNGs matched within one channel level on CPU, RTX 4060
+Laptop and Radeon 780M. All 431 active release renderer tests passed.

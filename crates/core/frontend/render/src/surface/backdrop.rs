@@ -17,7 +17,7 @@ use skia_safe::{
     images, runtime_effect::ChildPtr, surfaces,
 };
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 /// Where the surface being painted sits on its output, in logical pixels.
 /// The shell sets it before each surface paints; refraction samples the
@@ -58,6 +58,7 @@ struct BackdropSource {
     fingerprint: Option<ResourceFingerprint>,
     image: skia_safe::Image,
     prepared: Mutex<Vec<(PreparedKey, skia_safe::Image)>>,
+    samples_as_premul: OnceLock<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +104,7 @@ pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
         fingerprint,
         image,
         prepared: Mutex::new(Vec::new()),
+        samples_as_premul: OnceLock::new(),
     });
     let old = current()?.replace(next);
     drop(old);
@@ -117,15 +119,20 @@ pub fn has_backdrop_image() -> bool {
 }
 
 fn decode(path: &Path, file: std::fs::File) -> Result<skia_safe::Image, String> {
-    let rgba = image::ImageFormat::from_path(path)
+    let decoded = image::ImageFormat::from_path(path)
         .and_then(|format| image::load(std::io::BufReader::new(file), format))
-        .map_err(|error| format!("{}: {error}", path.display()))?
-        .into_rgba8();
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let alpha = if decoded.color().has_alpha() {
+        AlphaType::Unpremul
+    } else {
+        AlphaType::Opaque
+    };
+    let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
     let info = ImageInfo::new(
         (width as i32, height as i32),
         ColorType::RGBA8888,
-        AlphaType::Unpremul,
+        alpha,
         None,
     );
     let row_bytes = width as usize * 4;
@@ -207,6 +214,20 @@ impl BackdropSource {
             height,
             blur_tenths: (blur.max(0.0) * 10.0).round() as u32,
         };
+        // A straight-alpha image must be premultiplied before a fractional
+        // lens sample interpolates its neighbours, unless all pixels are opaque.
+        if key.blur_tenths == 0
+            && self.image.dimensions() == ISize::new(width, height)
+            && *self.samples_as_premul.get_or_init(|| {
+                self.image.alpha_type() != AlphaType::Unpremul
+                    || self
+                        .image
+                        .peek_pixels()
+                        .is_some_and(|pixels| pixels.compute_is_opaque())
+            })
+        {
+            return Some(self.image.clone());
+        }
         let mut cache = self.prepared.lock().ok()?;
         if let Some(index) = cache.iter().position(|(cached, _)| *cached == key) {
             let entry = cache.remove(index);

@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Large bitmap backgrounds retain their mipmaps across paints on CPU and GPU. Wallpaper previews refresh on source replacement and retry temporary failures. Rounded compositor blur regions preserve offscreen corners. Compositor glass follows transformed outlines and overflow clips. Client-painted glass now follows the same transform at fractional scales. Glass grain matches the CPU reference within one channel level on both GPUs. Reapplying a replaced wallpaper refreshes prepared glass samples. Software frosted panes reuse an unchanged backdrop. The 200-frame hover workload fell from 129–133 ms to 63–67.5 ms.
+- Software backdrop reuse reduced the 200-frame frosted-panel hover workload from 129–133 ms to 63–67.5 ms. Native-size unblurred glass reuses its wallpaper and avoids a 31.6 MiB raster on 4K. Testing the refractive bezel shader. [Measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 
