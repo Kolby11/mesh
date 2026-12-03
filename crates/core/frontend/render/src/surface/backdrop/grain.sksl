@@ -1,7 +1,7 @@
 uniform shader grain_pattern;
 
 half4 grain_overlay(float2 p, float grain) {
-    return grain_pattern.eval(floor(p) + 0.5) * half(grain);
+    return grain_pattern.eval(p) * half(grain);
 }
 
 half4 apply_grain(float2 p, half4 color, float grain) {

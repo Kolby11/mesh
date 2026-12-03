@@ -517,7 +517,7 @@ pub(crate) fn draw_rim(canvas: &Canvas, rect: Rect, radii: Corners, filter: Visu
 }
 
 fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) -> bool {
-    let Some(paint) = rim_paint(rect, radii, rim, grain) else {
+    let Some(paint) = rim_paint(canvas, rect, radii, rim, grain) else {
         return false;
     };
     // With no grain, the shader is zero where `dist <= -rim`. The raster backend
@@ -532,15 +532,14 @@ fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grai
         }
     } else {
         let matrix = canvas.local_to_device_as_3x3();
-        // A direct nearest-neighbour sample agrees with the shader's explicit
-        // pixel centre when a local pixel maps to an integer-aligned device pixel.
+        // Whole-pixel translations keep the two hard interior clips complementary.
         if matrix.is_translate()
             && matrix.translate_x().fract() == 0.0
             && matrix.translate_y().fract() == 0.0
             && let Some(interior) = largest_band_interior(rect, radii, rim)
         {
             let mut grain_paint = Paint::default();
-            grain_paint.set_shader(grain_pattern(grain));
+            grain_paint.set_shader(grain_pattern(canvas, grain));
             grain_paint.set_alpha_f(grain);
             let saved = canvas.save();
             canvas.clip_rect(interior, ClipOp::Intersect, false);
@@ -554,7 +553,7 @@ fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grai
     true
 }
 
-fn rim_paint(rect: Rect, radii: Corners, rim: f32, grain: f32) -> Option<Paint> {
+fn rim_paint(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) -> Option<Paint> {
     let uniforms: [f32; 10] = [
         rect.left,
         rect.top,
@@ -574,7 +573,7 @@ fn rim_paint(rect: Rect, radii: Corners, rim: f32, grain: f32) -> Option<Paint> 
     let shader = RIM_EFFECT.with(|effect| {
         effect.as_ref()?.make_shader(
             Data::new_copy(&bytes),
-            &[ChildPtr::Shader(grain_pattern(grain))],
+            &[ChildPtr::Shader(grain_pattern(canvas, grain))],
             None,
         )
     })?;
@@ -626,7 +625,7 @@ fn is_unrefracted(filter: VisualFilter) -> bool {
     filter.refract_edge <= 0.0 && filter.grain <= 0.0
 }
 
-fn grain_pattern(grain: f32) -> Shader {
+fn grain_pattern(canvas: &Canvas, grain: f32) -> Shader {
     static EMPTY: LazyLock<Shader> =
         LazyLock::new(|| skia_safe::shaders::color(skia_safe::Color::TRANSPARENT));
     if grain <= 0.0 {
@@ -664,15 +663,23 @@ fn grain_pattern(grain: f32) -> Shader {
         (image, shader)
     });
     crate::prepared_scene::retain_image(&PATTERN.0);
-    PATTERN.1.clone()
+    let matrix = canvas.local_to_device_as_3x3();
+    if !matrix.is_identity()
+        && let Some(inverse) = matrix.invert()
+    {
+        // Keep one grain texel per surface pixel when the pane is transformed.
+        PATTERN.1.with_local_matrix(&inverse)
+    } else {
+        PATTERN.1.clone()
+    }
 }
 
-fn flat_grain_shader(backdrop: Shader, grain: f32) -> Option<Shader> {
+fn flat_grain_shader(canvas: &Canvas, backdrop: Shader, grain: f32) -> Option<Shader> {
     FLAT_GRAIN_EFFECT.with(|effect| {
         effect.as_ref()?.make_shader(
             Data::new_copy(&grain.to_ne_bytes()),
             &[
-                ChildPtr::Shader(grain_pattern(grain)),
+                ChildPtr::Shader(grain_pattern(canvas, grain)),
                 ChildPtr::Shader(backdrop),
             ],
             None,
@@ -692,7 +699,7 @@ fn draw_backdrop(
         return true;
     }
     if filter.refract_edge <= 0.0 {
-        if let Some(shader) = flat_grain_shader(backdrop.clone(), filter.grain) {
+        if let Some(shader) = flat_grain_shader(canvas, backdrop.clone(), filter.grain) {
             draw_shader(canvas, rect, radii, shader);
             return true;
         }
@@ -741,12 +748,12 @@ fn draw_lens(
     backdrop: Shader,
     interior: Option<Rect>,
 ) -> bool {
-    let Some(lens) = lens_shader(rect, radii, filter, backdrop.clone()) else {
+    let Some(lens) = lens_shader(canvas, rect, radii, filter, backdrop.clone()) else {
         return false;
     };
     if let Some(interior) = interior {
         let interior_shader = if filter.grain > 0.0 {
-            let Some(grain) = flat_grain_shader(backdrop, filter.grain) else {
+            let Some(grain) = flat_grain_shader(canvas, backdrop, filter.grain) else {
                 draw_shader(canvas, rect, radii, lens);
                 return true;
             };
@@ -770,16 +777,7 @@ fn draw_lens(
 }
 
 fn lens_shader(
-    rect: Rect,
-    radii: Corners,
-    filter: VisualFilter,
-    backdrop: Shader,
-) -> Option<Shader> {
-    EFFECT.with(|effect| make_lens_shader(effect.as_ref()?, rect, radii, filter, backdrop))
-}
-
-fn make_lens_shader(
-    effect: &RuntimeEffect,
+    canvas: &Canvas,
     rect: Rect,
     radii: Corners,
     filter: VisualFilter,
@@ -805,14 +803,16 @@ fn make_lens_shader(
         .iter()
         .flat_map(|value| value.to_ne_bytes())
         .collect();
-    effect.make_shader(
-        Data::new_copy(&bytes),
-        &[
-            ChildPtr::Shader(grain_pattern(filter.grain)),
-            ChildPtr::Shader(backdrop),
-        ],
-        None,
-    )
+    EFFECT.with(|effect| {
+        effect.as_ref()?.make_shader(
+            Data::new_copy(&bytes),
+            &[
+                ChildPtr::Shader(grain_pattern(canvas, filter.grain)),
+                ChildPtr::Shader(backdrop),
+            ],
+            None,
+        )
+    })
 }
 
 fn draw_shader(canvas: &Canvas, rect: Rect, radii: Corners, shader: Shader) {

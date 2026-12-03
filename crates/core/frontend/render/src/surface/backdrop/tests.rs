@@ -489,11 +489,12 @@ fn profile_gpu_glass(grain: f32) {
                         flat_lens_interior(canvas, rect, radii, filter)
                     ));
                 } else {
+                    let canvas = target.canvas();
                     draw_shader(
-                        target.canvas(),
+                        canvas,
                         rect,
                         radii,
-                        lens_shader(rect, radii, filter, shader).unwrap(),
+                        lens_shader(canvas, rect, radii, filter, shader).unwrap(),
                     );
                 }
                 context.flush();
@@ -545,7 +546,7 @@ fn gpu_glass_interior_matches_full_lens_at_fractional_origins() {
                 let lens = if grain == 0.0 {
                     reference_lens_shader(rect, radii, filter, shader)
                 } else {
-                    lens_shader(rect, radii, filter, shader)
+                    lens_shader(canvas, rect, radii, filter, shader)
                 }
                 .unwrap();
                 draw_shader(canvas, rect, radii, lens);
@@ -1007,7 +1008,8 @@ fn rim_band_clip_matches_shading_the_whole_rect() {
             assert!(draw_rim(banded.canvas(), rect, radii, filter));
             let mut whole = surfaces::raster_n32_premul((180, 116)).unwrap();
             whole.canvas().clear(gray);
-            let paint = rim_paint(rect, radii, rim_width(filter), filter.grain).unwrap();
+            let paint =
+                rim_paint(whole.canvas(), rect, radii, rim_width(filter), filter.grain).unwrap();
             whole
                 .canvas()
                 .draw_rect(rect.with_outset((1.0, 1.0)), &paint);
@@ -1327,7 +1329,7 @@ fn refracted_bezel_matches_reference_on_sharp_color_boundaries() {
             let lens = if reference {
                 reference_lens_shader(rect, radii, filter, shader)
             } else {
-                lens_shader(rect, radii, filter, shader)
+                lens_shader(canvas, rect, radii, filter, shader)
             }
             .unwrap();
             draw_shader(canvas, rect, radii, lens);
@@ -1484,6 +1486,78 @@ fn prepared_extent_rounds_up_at_the_output_limit() {
             let copy = i64::from(prepared_extent(extent, factor));
             assert!(copy * i64::from(factor) >= i64::from(extent));
             assert!((copy - 1) * i64::from(factor) < i64::from(extent));
+        }
+    }
+}
+
+#[test]
+fn transformed_glass_grain_stays_on_surface_pixels() {
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = std::env::var_os("MESH_REQUIRE_GPU").map(|_| {
+        let mut context = gpu_context().unwrap();
+        let target = context.offscreen_target(64, 48).unwrap();
+        (context, target)
+    });
+    let mut cpu = surfaces::raster_n32_premul((64, 48)).unwrap();
+    let gray = skia_safe::Color::from_argb(255, 128, 128, 128);
+    for mode in 0..3 {
+        let draw = |canvas: &Canvas, transform| {
+            canvas.clear(gray);
+            let saved = canvas.save();
+            if transform {
+                canvas.translate((10.25, 4.5));
+                canvas.rotate(24.0, None);
+                canvas.scale((1.75, 2.5));
+            }
+            let rect = Rect::from_xywh(-128.0, -128.0, 384.0, 384.0);
+            let filter = VisualFilter {
+                grain: 0.25,
+                refract: true,
+                refract_edge: if mode == 1 { 0.0 } else { 10.0 },
+                refract_depth: 20.0,
+                ..VisualFilter::NONE
+            };
+            if mode == 0 {
+                assert!(draw_rim(canvas, rect, Corners::all(8.0), filter));
+            } else {
+                assert!(draw_backdrop(
+                    canvas,
+                    rect,
+                    Corners::all(8.0),
+                    filter,
+                    skia_safe::shaders::color(gray)
+                ));
+            }
+            canvas.restore_to_count(saved);
+        };
+        draw(cpu.canvas(), false);
+        let reference = pixels(&mut cpu);
+        let compare = |actual: &[u8]| {
+            let worst = actual
+                .iter()
+                .zip(&reference)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                worst <= 1,
+                "mode={mode} largest grain channel change={worst}"
+            );
+        };
+        draw(cpu.canvas(), true);
+        compare(&pixels(&mut cpu));
+        let mut recorder = skia_safe::PictureRecorder::new();
+        draw(
+            recorder.begin_recording(Rect::from_wh(64.0, 48.0), false),
+            true,
+        );
+        let picture = recorder.finish_recording_as_picture(None).unwrap();
+        cpu.canvas().draw_picture(&picture, None, None);
+        compare(&pixels(&mut cpu));
+        #[cfg(feature = "renderer-gpu")]
+        if let Some((context, target)) = gpu.as_mut() {
+            draw(target.canvas(), true);
+            compare(target.read_back(context).unwrap().data());
         }
     }
 }

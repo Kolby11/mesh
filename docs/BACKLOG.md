@@ -374,8 +374,6 @@ of payoff.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
-- [ ] Keep glass grain at device-pixel resolution through rotations, scaling
-      and fractional translations in both wallpaper lenses and compositor rims.
 - [ ] Measure skipping bezel shader setup for damage wholly within the flat
       interior of a wallpaper lens or compositor rim.
 - [ ] Sample the parent backdrop for an element combining its own backdrop blur with an opacity, blend or foreground-filter group. Its own group currently starts empty.

@@ -74,8 +74,8 @@ pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32) -> boo
         );
         let mut tile = surfaces::raster(&info, None, None)?;
         let bounds = Rect::from_xywh(1.0, 1.0, width as f32, height as f32);
-        tile.canvas()
-            .draw_paint(&rim_paint(bounds, radii, rim, 0.0)?);
+        let canvas = tile.canvas();
+        canvas.draw_paint(&rim_paint(canvas, bounds, radii, rim, 0.0)?);
         let mask = tile.image_snapshot();
         masks.insert(key, Some(mask.clone()), info.compute_min_byte_size());
         Some(mask)
