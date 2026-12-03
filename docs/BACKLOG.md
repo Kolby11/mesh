@@ -374,7 +374,7 @@ of payoff.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
-- [ ] Bound retained filter-layer padding and display-clip arithmetic at signed device limits. Very large blur requests can overflow before the painter rejects them.
+- [ ] Measure and reduce the cost of oversized rounded and scooped clip masks on sparse repaint while keeping full-frame edge coverage.
 - [ ] Extend parent-backdrop sampling to blend and foreground-filter groups, and opacity groups with descendants that also read or blend with the backdrop.
 - [ ] Extend bounded blur reuse to GPU backdrops and foreground filter layers. Add diagnostics for continuously changing large inputs and narrow replay when only content above the pane changes. [Blur engine design](../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md).
 

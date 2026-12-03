@@ -367,35 +367,8 @@ pub(super) fn build_text_selection(node: &WidgetNode) -> Option<DisplayTextSelec
     })
 }
 
-pub(super) fn union_display_clip(a: DisplayListClip, b: DisplayListClip) -> DisplayListClip {
-    if a.width <= 0 || a.height <= 0 {
-        return b;
-    }
-    if b.width <= 0 || b.height <= 0 {
-        return a;
-    }
-    let x = a.x.min(b.x);
-    let y = a.y.min(b.y);
-    let right = (a.x + a.width).max(b.x + b.width);
-    let bottom = (a.y + a.height).max(b.y + b.height);
-    DisplayListClip {
-        x,
-        y,
-        width: right - x,
-        height: bottom - y,
-    }
-}
-
 pub(super) fn intersect_display_clip(a: DisplayListClip, b: DisplayListClip) -> DisplayListClip {
-    let x1 = a.x.max(b.x);
-    let y1 = a.y.max(b.y);
-    let x2 = (a.x + a.width).min(b.x + b.width);
-    let y2 = (a.y + a.height).min(b.y + b.height);
-
-    DisplayListClip {
-        x: x1,
-        y: y1,
-        width: (x2 - x1).max(0),
-        height: (y2 - y1).max(0),
-    }
+    crate::DeviceRect::from(a)
+        .intersection_bounds(b.into())
+        .into()
 }

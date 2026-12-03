@@ -1089,6 +1089,32 @@ fn blurred_node(id: NodeId, x: f32, y: f32, w: f32, h: f32, radius: f32) -> Widg
 }
 
 #[test]
+fn oversized_filter_pads_children_within_the_viewport() {
+    for radius in [400_000_000.0, 1e9, f32::MAX] {
+        let mut root = blurred_node(1, 0.0, 0.0, 64.0, 64.0, radius);
+        root.children.push(node(2, "box", 20.0, 20.0, 10.0, 10.0));
+        let mut list = RetainedDisplayList::default();
+        list.update(&root, 64, 64, true, true);
+        let push = &list.paint_commands()[0];
+        assert_eq!(push.kind, DisplayPaintCommandKind::PushFilterLayer);
+        assert_eq!(
+            push.clip,
+            DisplayListClip {
+                x: 0,
+                y: 0,
+                width: 64,
+                height: 64
+            }
+        );
+        assert!(
+            list.paint_commands()
+                .iter()
+                .any(|c| c.kind == DisplayPaintCommandKind::Node && c.node.id == 1)
+        );
+    }
+}
+
+#[test]
 fn filtered_node_wraps_its_whole_subtree_in_a_layer_scope() {
     let mut root = node(1, "box", 0.0, 0.0, 100.0, 100.0);
     let mut blurred = blurred_node(2, 20.0, 20.0, 40.0, 40.0, 4.0);

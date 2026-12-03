@@ -215,6 +215,10 @@ impl FractionalScale {
         let top = self.floor_scaled(top);
         let right = self.ceil_scaled(right);
         let bottom = self.ceil_scaled(bottom);
+        // A span wider than i32 crosses zero. Preserve its visible positive
+        // extent when choosing which offscreen pixels fit in a device rectangle.
+        let left = left.max(right.saturating_sub(i32::MAX));
+        let top = top.max(bottom.saturating_sub(i32::MAX));
         DeviceRect::new(
             left,
             top,

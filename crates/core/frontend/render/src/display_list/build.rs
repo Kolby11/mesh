@@ -131,8 +131,8 @@ impl FloatBounds {
     pub(super) fn intersects_clip(self, clip: DisplayListClip) -> bool {
         let clip_left = clip.x as f32;
         let clip_top = clip.y as f32;
-        let clip_right = (clip.x + clip.width) as f32;
-        let clip_bottom = (clip.y + clip.height) as f32;
+        let clip_right = clip.x.saturating_add(clip.width) as f32;
+        let clip_bottom = clip.y.saturating_add(clip.height) as f32;
         clip.width > 0
             && clip.height > 0
             && self.right > clip_left
@@ -1254,7 +1254,7 @@ pub(super) fn visual_layout_from_parts(
         }
     }
     // Backdrop kernels read beyond the node but only foreground filters extend its painted output.
-    let filter_pad = filter_blur_radius * 3.0;
+    let filter_pad = (filter_blur_radius * 3.0).min(i32::MAX as f32);
     if filter_pad > 0.0 {
         layout.x -= filter_pad;
         layout.y -= filter_pad;

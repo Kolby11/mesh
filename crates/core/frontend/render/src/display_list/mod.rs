@@ -1580,8 +1580,9 @@ impl RetainedDisplayList {
             let scrolls = &push.node.scrollbars;
             let left = push.clip.x as f32 + scrolls.scroll_x - 1.0;
             let top = push.clip.y as f32 + scrolls.scroll_y - 1.0;
-            let right = (push.clip.x + push.clip.width) as f32 + scrolls.scroll_x + 1.0;
-            let bottom = (push.clip.y + push.clip.height) as f32 + scrolls.scroll_y + 1.0;
+            let right = push.clip.x.saturating_add(push.clip.width) as f32 + scrolls.scroll_x + 1.0;
+            let bottom =
+                push.clip.y.saturating_add(push.clip.height) as f32 + scrolls.scroll_y + 1.0;
             let mut kept: Vec<SelectedCommandSpan> = Vec::new();
             for &(start, end, bounds) in &scope.entries {
                 let empty = bounds.width == 0 || bounds.height == 0;

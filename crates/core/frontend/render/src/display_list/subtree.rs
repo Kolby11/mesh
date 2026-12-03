@@ -159,22 +159,17 @@ impl PaintSubtreeBuilder {
     /// appended, so the push command is emitted first and patched here.
     pub(super) fn grow_filter_layer_bounds(&mut self, clip: DisplayListClip, blur_pad: f32) {
         let pad = blur_pad.ceil() as i32;
-        let mut region = DisplayListClip {
-            x: self.local_bounds.x as i32,
-            y: self.local_bounds.y as i32,
-            width: self.local_bounds.width as i32,
-            height: self.local_bounds.height as i32,
+        let viewport = crate::DeviceRect::from(clip);
+        let own =
+            crate::DeviceRect::from_damage_rect(self.local_bounds).intersection_bounds(viewport);
+        let region = if self.child_bounds.width > 0 && self.child_bounds.height > 0 {
+            let children = crate::DeviceRect::from_damage_rect(self.child_bounds)
+                .outset_intersect(pad, viewport);
+            own.union_bounds(children)
+        } else {
+            own
         };
-        if self.child_bounds.width > 0 && self.child_bounds.height > 0 {
-            let padded_children = DisplayListClip {
-                x: self.child_bounds.x as i32 - pad,
-                y: self.child_bounds.y as i32 - pad,
-                width: self.child_bounds.width as i32 + pad * 2,
-                height: self.child_bounds.height as i32 + pad * 2,
-            };
-            region = union_display_clip(region, padded_children);
-        }
-        let region = intersect_display_clip(clip, region);
+        let region = DisplayListClip::from(region);
         let Some(push) = self
             .commands
             .iter_mut()

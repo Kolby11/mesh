@@ -196,7 +196,7 @@ pub(super) fn backdrop_read_region(
     if radius <= 0.0 {
         return None;
     }
-    let pad = radius * 3.0;
+    let pad = (radius * 3.0).min(i32::MAX as f32);
     let local = node.local_layout;
     let layout = node.transform.transform_rect(LayoutRect {
         x: local.x - pad,

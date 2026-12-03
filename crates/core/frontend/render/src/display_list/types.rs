@@ -1008,6 +1008,23 @@ pub struct DisplayListClip {
     pub height: i32,
 }
 
+impl From<crate::DeviceRect> for DisplayListClip {
+    fn from(rect: crate::DeviceRect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
+}
+
+impl From<DisplayListClip> for crate::DeviceRect {
+    fn from(clip: DisplayListClip) -> Self {
+        Self::new(clip.x, clip.y, clip.width, clip.height)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SelectedDisplayListPaint<'a> {
     pub(super) commands: &'a PaintSequence<DisplayPaintCommand>,
