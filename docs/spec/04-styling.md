@@ -859,7 +859,10 @@ wallpaper-image offset.
 
 Plain wallpaper draws can sample the decoded image directly when the source
 fits the output's pixel budget and the draw aligns with the output pixel grid.
-The output still uses the same centered cover fit.
+The output still uses the same centered cover fit. A wallpaper-backed lens
+reads its prepared image, so ordinary repaint damage stays local. A repaint
+that touches a rounded lens corner covers the visible lens box to preserve its
+edge pixels.
 
 **Compositor glass.** Real refraction of what lies behind a non-background
 surface can only be drawn by the compositor. On Hyprland the third-party

@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Checking sparse damage for wallpaper-backed refraction. Compact disjoint damage now shares a layer replay, with separate replays for widely spaced clips.
+- Investigating repeat image decodes above the bitmap cache budget. Wallpaper-backed lens updates keep flat damage local and preserve rounded edges.
 
 - Recorded GPU panel parity passes with a maximum channel difference of 3 against CPU. Verified translucent lens pixels, prepared blur resolution, and the [glass raster workload](log/performance-log.md#2026-12-03--shade-the-bezel-of-image-backed-glass).
 

@@ -350,14 +350,67 @@ pub(super) fn display_command_paints_pixels(command: &DisplayPaintCommand) -> bo
         || style.backdrop_filter.has_refraction()
 }
 
-/// Read regions of backdrop-filter nodes with content beneath them in paint
-/// order. A node with nothing beneath contributes no region, so an empty
-/// in-surface backdrop never widens sparse damage.
+fn refraction_corner_regions(
+    command: &DisplayPaintCommand,
+    surface: DamageRect,
+) -> impl Iterator<Item = RefractionCorner> {
+    let layout = command.node.layout;
+    let radii = normalize_corners(
+        layout.width,
+        layout.height,
+        command.node.style.border_radius,
+    );
+    let clip = crate::DeviceRect::new(
+        command.clip.x,
+        command.clip.y,
+        command.clip.width,
+        command.clip.height,
+    )
+    .to_nonnegative_damage_rect()
+    .and_then(|clip| intersect_damage_rect(clip, surface));
+    let lens = FractionalScale::identity()
+        .device_layout_rect(layout)
+        .to_nonnegative_damage_rect()
+        .and_then(|bounds| intersect_damage_rect(bounds, clip?));
+    [
+        (radii.top_left, false, false),
+        (radii.top_right, true, false),
+        (radii.bottom_left, false, true),
+        (radii.bottom_right, true, true),
+    ]
+    .into_iter()
+    .filter_map(move |(radius, right, bottom)| {
+        if radius <= 0.0 {
+            return None;
+        }
+        // Device rounding can put arc coverage just past its logical tangent.
+        let extent = radius.ceil() + 2.0;
+        let width = extent.min(layout.width);
+        let height = extent.min(layout.height);
+        let corner = LayoutRect {
+            x: layout.x + if right { layout.width - width } else { 0.0 },
+            y: layout.y + if bottom { layout.height - height } else { 0.0 },
+            width,
+            height,
+        };
+        let rect = FractionalScale::identity()
+            .device_layout_rect(corner)
+            .to_nonnegative_damage_rect()?;
+        Some(RefractionCorner {
+            corner: intersect_damage_rect(rect, clip?)?,
+            lens: lens?,
+        })
+    })
+}
+
+/// In-surface blur inputs and rounded wallpaper lens corners whose coverage
+/// depends on the replay clip.
 pub(super) fn compute_backdrop_regions(
     commands: &PaintSequence<DisplayPaintCommand>,
     surface: DamageRect,
-) -> Vec<BackdropRegion> {
+) -> (Vec<BackdropRegion>, Vec<RefractionCorner>) {
     let mut regions = Vec::new();
+    let mut corners = Vec::new();
     let mut roots = Vec::new();
     for (index, command) in commands.iter().enumerate() {
         match command.kind {
@@ -375,6 +428,10 @@ pub(super) fn compute_backdrop_regions(
                 roots.pop();
             }
             _ => {}
+        }
+        if command.kind == DisplayPaintCommandKind::ApplyBackdropRefraction {
+            corners.extend(refraction_corner_regions(command, surface));
+            continue;
         }
         if !command.kind.is_backdrop_filter() {
             continue;
@@ -398,7 +455,7 @@ pub(super) fn compute_backdrop_regions(
             });
         }
     }
-    regions
+    (regions, corners)
 }
 
 /// Half-open command range per layer. Ranges nest but never interleave, since

@@ -455,6 +455,169 @@ fn sparse_repaint_with_backdrop_damage_expansion_matches_full_repaint() {
 }
 
 #[test]
+fn wallpaper_backed_refraction_preserves_sparse_repaint_pixels() {
+    let _guard = crate::resource_state_test_lock();
+    let (_directory, engine, list, full) = wallpaper_lens();
+    for factor in [0.75, 1.0, 1.25, 1.5, 2.0] {
+        let scale = crate::FractionalScale::new(factor);
+        let mut target = PixelBuffer::new(
+            scale.physical_extent(full.width),
+            scale.physical_extent(full.height),
+        );
+        let selected =
+            list.select_paint_commands(Some(full), DisplayListRepaintPolicy::FullSurface);
+        engine.render_selected_display_list_for_module(
+            &selected,
+            &mut target,
+            factor,
+            None,
+            None,
+            None,
+        );
+        let expected = target.data().to_vec();
+        for (x, y) in [(8, 6), (140, 6), (8, 75), (140, 75), (77, 6)] {
+            let clip = DamageRect {
+                x,
+                y,
+                width: 11,
+                height: 14,
+            };
+            let mut damage = [clip];
+            list.expand_damage_for_blur_regions(&mut damage);
+            let selected = list
+                .select_paint_commands_for_rects(&damage, DisplayListRepaintPolicy::MinimalDamage);
+            let expected_area = if x == 77 { clip.area() } else { 152 * 88 };
+            assert_eq!(damage[0].area(), expected_area);
+            let clip = scale.device_rect(damage[0]).to_damage_rect().unwrap();
+            target.clear_rect(clip.x, clip.y, clip.width, clip.height, Color::TRANSPARENT);
+            engine.render_selected_display_list_for_module(
+                &selected,
+                &mut target,
+                factor,
+                Some((clip.x, clip.y, clip.width, clip.height)),
+                None,
+                None,
+            );
+            let differences = expected
+                .chunks_exact(4)
+                .zip(target.data().chunks_exact(4))
+                .filter(|(full, partial)| full != partial)
+                .count();
+            assert_eq!(differences, 0, "factor {factor}, inside {clip:?}");
+        }
+    }
+    crate::set_backdrop_image(None).unwrap();
+}
+
+fn wallpaper_lens() -> (
+    tempfile::TempDir,
+    FrontendRenderEngine,
+    RetainedDisplayList,
+    DamageRect,
+) {
+    let (directory, path) = write_effect_test_image("sparse-wallpaper.png");
+    crate::set_backdrop_image(Some(std::path::Path::new(&path))).unwrap();
+    let engine = FrontendRenderEngine::new();
+    engine.set_backdrop_frame(crate::BackdropFrame {
+        source_beneath: true,
+        origin: (0.0, 0.0),
+        output: (160.0, 96.0),
+    });
+    let rect = |x, y, width, height| LayoutRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let mut root = node(
+        "box",
+        rect(0.0, 0.0, 160.0, 96.0),
+        Color::from_hex("#604020").unwrap(),
+    );
+    root.id = 1;
+    let mut lens = node("box", rect(4.0, 4.0, 152.0, 88.0), Color::TRANSPARENT);
+    lens.id = 2;
+    lens.computed_style.border_radius = Corners::all(18.0);
+    lens.computed_style.backdrop_filter = VisualFilter {
+        blur_radius: 6.0,
+        refract: true,
+        refract_depth: 20.0,
+        refract_edge: 8.0,
+        dispersion: 3.0,
+        grain: 0.05,
+    };
+    root.children.push(lens);
+    let mut list = RetainedDisplayList::default();
+    list.set_refraction_source(true);
+    list.update(&root, 160, 96, true, true);
+    let full = DamageRect {
+        x: 0,
+        y: 0,
+        width: 160,
+        height: 96,
+    };
+    (directory, engine, list, full)
+}
+
+#[test]
+#[ignore = "release sparse wallpaper lens replay profile"]
+fn wallpaper_lens_damage_profile() {
+    assert!(!cfg!(debug_assertions));
+    let _guard = crate::resource_state_test_lock();
+    let (_directory, engine, list, full) = wallpaper_lens();
+    let mut buffer = PixelBuffer::new(full.width, full.height);
+    let time = |buffer: &mut PixelBuffer, damage: DamageRect, frames| {
+        let start = std::time::Instant::now();
+        for _ in 0..frames {
+            let selected = list.select_paint_commands_for_rects(
+                &[damage],
+                DisplayListRepaintPolicy::MinimalDamage,
+            );
+            buffer.clear_rect(
+                damage.x,
+                damage.y,
+                damage.width,
+                damage.height,
+                Color::TRANSPARENT,
+            );
+            engine.render_selected_display_list_for_module(
+                &selected,
+                buffer,
+                1.0,
+                Some((damage.x, damage.y, damage.width, damage.height)),
+                None,
+                None,
+            );
+        }
+        start.elapsed()
+    };
+    let clip = DamageRect {
+        x: 77,
+        y: 6,
+        width: 11,
+        height: 14,
+    };
+    let mut optimized = [clip];
+    list.expand_damage_for_blur_regions(&mut optimized);
+    time(&mut buffer, full, 2);
+    time(&mut buffer, optimized[0], 2);
+    for run in 0..3 {
+        for rect in if run % 2 == 0 {
+            [full, optimized[0]]
+        } else {
+            [optimized[0], full]
+        } {
+            eprintln!(
+                "wallpaper lens frames=20 area={} total={:?}",
+                rect.area(),
+                time(&mut buffer, rect, 20)
+            );
+        }
+    }
+    crate::set_backdrop_image(None).unwrap();
+}
+
+#[test]
 fn overlapping_backdrops_repaint_the_complete_lower_input() {
     let rect = |x, width| LayoutRect {
         x,

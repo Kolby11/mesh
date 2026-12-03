@@ -10823,3 +10823,24 @@ clip took 14.549–18.499 ms. For 16 clips at a 32px stride, timings were
 box. The painter therefore shares a replay only for disjoint clips whose
 bounding box covers at most four times their combined area. Overlapping clip
 requests preserve their existing order.
+
+## 2026-12-03 — Keep wallpaper-backed lens damage local
+
+A lens sampling a prepared wallpaper has no in-surface blur input. A straight
+edge or interior repaint therefore keeps its own damage. A clip touching a
+rounded corner replays the lens box to preserve Skia's full-shape coverage.
+The raster regression compares all four corners and a straight edge against
+full frames at output scales 0.75, 1, 1.25, 1.5 and 2. All match exactly.
+
+Release `wallpaper_lens_damage_profile`, Ryzen 7 7840HS, 160×96 surface,
+152×88 rounded lens at (4,4), 6px blur, 20px depth, 8px bezel, dispersion 3,
+grain 0.05. Three alternating pairs of 20 warm CPU repaints at (77,6)
+took 56.478–70.150 ms at the previous 15,360-pixel extent and 1.228–1.497 ms
+at the requested 154-pixel extent. The 421 active release renderer tests
+and three GPU workload gates passed.
+
+Rejected full-shape picture coverage for every lens draw. In the 180×40
+five-frame release CPU grain workload it took 11.460–13.503 ms versus
+5.840–6.028 ms with native coverage. Expanding only to an arc's bounding
+square passed at scale 1 but left two differing pixels at scale 2, so the
+shipped damage rule replays the complete visible lens on corner hits.

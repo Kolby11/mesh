@@ -278,6 +278,7 @@ impl FramePaintPlan {
                 backdrop_regions: Vec::new().into(),
                 blur_regions: Vec::new().into(),
                 filter_layer_regions: Vec::new().into(),
+                refraction_corners: Arc::default(),
                 render_sources: Arc::default(),
             },
             FramePaintReplay {
@@ -331,11 +332,18 @@ pub struct FrameScrollScope {
     pub translation: AffineTransform,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RefractionCorner {
+    pub corner: DamageRect,
+    pub lens: DamageRect,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct FramePaintEffects {
     pub backdrop_regions: Arc<[BackdropRegion]>,
     pub blur_regions: Arc<[DamageRect]>,
     pub filter_layer_regions: Arc<[DamageRect]>,
+    pub(crate) refraction_corners: Arc<[RefractionCorner]>,
     pub(crate) render_sources: Arc<[NamedRenderSource]>,
 }
 
@@ -488,6 +496,7 @@ pub struct RetainedDisplayList {
     pub(super) command_kinds: Arc<PaintSequence<DisplayPaintCommandKind>>,
     /// In-surface read regions available to the renderer fallback.
     pub(super) backdrop_regions: Vec<BackdropRegion>,
+    pub(super) refraction_corners: Arc<[RefractionCorner]>,
     /// Compositor blur regions for the blur protocol, computed from the full
     /// widget tree (not the scoped `paint_commands` selection). Deriving them
     /// from `paint_commands` would drop the blur nodes on partial retained
@@ -539,6 +548,7 @@ impl Default for RetainedDisplayList {
             paint_commands: Arc::new(PaintSequence::default()),
             command_kinds: Arc::new(PaintSequence::default()),
             backdrop_regions: Vec::new(),
+            refraction_corners: Arc::default(),
             blur_regions: Vec::new(),
             filter_layer_regions: Vec::new(),
             layer_scopes: Vec::new(),

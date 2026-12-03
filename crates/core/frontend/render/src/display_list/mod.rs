@@ -627,8 +627,10 @@ impl RetainedDisplayList {
             && self.paint_commands.len() == paint_commands.len()
             && !policy_changed;
         let updated_blur_metadata = (!can_reuse_blur_metadata).then(|| {
+            let (reads, corners) = compute_backdrop_regions(paint_commands.as_ref(), surface);
             (
-                compute_backdrop_regions(paint_commands.as_ref(), surface),
+                reads,
+                corners,
                 // From the full `root` tree, not `paint_commands`, so scoped
                 // updates never drop blur nodes (see field docs).
                 (self.backdrop_blur_policy == BackdropBlurPolicy::CompositorRegion)
@@ -645,7 +647,7 @@ impl RetainedDisplayList {
             )
         });
 
-        if let Some((backdrop, _)) = &updated_blur_metadata {
+        if let Some((backdrop, _, _)) = &updated_blur_metadata {
             if *backdrop != self.backdrop_regions
                 && self.built_backdrop_blur_policy != BackdropBlurPolicy::Rejected
             {
@@ -782,7 +784,10 @@ impl RetainedDisplayList {
         if !patched_commands {
             self.layer_scopes = collect_layer_scopes(self.paint_commands.as_ref());
         }
-        if let Some((backdrop_regions, blur_regions)) = updated_blur_metadata {
+        if let Some((backdrop_regions, corners, blur_regions)) = updated_blur_metadata {
+            if self.refraction_corners.as_ref() != corners.as_slice() {
+                self.refraction_corners = corners.into();
+            }
             self.backdrop_regions = backdrop_regions;
             self.blur_regions = blur_regions;
         }
@@ -860,6 +865,7 @@ impl RetainedDisplayList {
             plan.inputs.retained_tree_generation = self.retained_tree_generation;
             plan.topology.generation = self.generation;
             plan.topology.commands = Arc::clone(&self.paint_commands);
+            plan.effects.refraction_corners = Arc::clone(&self.refraction_corners);
             plan.replay.spans = Arc::clone(&self.command_spans);
             if plan.effects.backdrop_regions.as_ref() != self.backdrop_regions.as_slice() {
                 plan.effects.backdrop_regions = self.backdrop_regions.clone().into();
@@ -1108,6 +1114,7 @@ impl RetainedDisplayList {
                 backdrop_regions: self.backdrop_regions.clone().into(),
                 blur_regions: self.blur_regions.clone().into(),
                 filter_layer_regions: self.filter_layer_regions.clone().into(),
+                refraction_corners: Arc::clone(&self.refraction_corners),
                 render_sources: Arc::clone(&self.render_sources),
             },
             FramePaintReplay {
@@ -1147,9 +1154,7 @@ impl RetainedDisplayList {
         self.frame_plan.damage.logical.as_ref()
     }
 
-    /// Node rects, inflated by the blur kernel reach, where a `backdrop-filter`
-    /// node has painted content beneath it in paint order, each with the reach
-    /// that inflated it.
+    /// Clipped kernel input regions for elements that blur earlier surface pixels.
     pub fn backdrop_filter_regions(&self) -> &[BackdropRegion] {
         self.frame_plan.effects.backdrop_regions.as_ref()
     }
@@ -1171,8 +1176,9 @@ impl RetainedDisplayList {
     /// region gives the blur its input. Read regions exist only for elements
     /// with in-surface content beneath them, so a frosted root over an empty
     /// buffer — the shipped navigation bar — keeps partial repaints partial.
-    /// Under [`BackdropBlurPolicy::Rejected`] nothing is blurred and damage is
-    /// unchanged.
+    /// [`BackdropBlurPolicy::Rejected`] disables damage growth for in-surface
+    /// backdrop blur. Wallpaper-backed lenses repaint their full painted bounds
+    /// when a clip touches a rounded corner so its edge coverage stays stable.
     ///
     /// A `filter: blur()` layer is rasterized as a unit before compositing, so
     /// any damage inside it takes the whole layer region under every policy.
@@ -1188,15 +1194,22 @@ impl RetainedDisplayList {
             .filter_layer_regions
             .iter()
             .copied()
-            .chain(backdrops.iter().map(|backdrop| backdrop.region));
+            .chain(backdrops.iter().map(|backdrop| backdrop.region))
+            .map(|rect| (rect, rect))
+            .chain(
+                effects
+                    .refraction_corners
+                    .iter()
+                    .map(|arc| (arc.corner, arc.lens)),
+            );
         let mut expanded = false;
         // Repainting a higher layer can expose part of a lower layer whose
         // original blur input has already been overwritten in the buffer.
         for rect in rects {
             loop {
                 let previous = *rect;
-                for region in regions.clone() {
-                    if rect.intersects(region) {
+                for (trigger, region) in regions.clone() {
+                    if rect.intersects(trigger) {
                         *rect = rect.union(region);
                     }
                 }
