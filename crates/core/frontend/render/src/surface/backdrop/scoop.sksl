@@ -1,0 +1,29 @@
+float3 corner_geometry(float3 shape, float2 offset, float2 inward, float radius) {
+    float2 direction;
+    float dist;
+    if (radius < 0.0) {
+        float len = length(offset);
+        dist = -radius - len;
+        // The outward normal of a cutout points back into its missing disk.
+        direction = -offset / max(len, 0.0001);
+    } else {
+        float2 delta = offset - radius * inward;
+        if (radius == 0.0 || delta.x * inward.x >= 0.0 || delta.y * inward.y >= 0.0) {
+            return shape;
+        }
+        float len = length(delta);
+        dist = len - radius;
+        direction = delta / max(len, 0.0001);
+    }
+    return dist > shape.z ? float3(direction, dist) : shape;
+}
+
+float3 glass_geometry(float2 p, bool with_normal) {
+    float3 shape = rounded_geometry(p, with_normal, float4(0.0));
+    float2 a = p - bounds.xy;
+    float2 b = a - bounds.zw;
+    shape = corner_geometry(shape, a, float2(1.0, 1.0), radii.x);
+    shape = corner_geometry(shape, float2(b.x, a.y), float2(-1.0, 1.0), radii.y);
+    shape = corner_geometry(shape, b, float2(-1.0, -1.0), radii.z);
+    return corner_geometry(shape, float2(a.x, b.y), float2(1.0, -1.0), radii.w);
+}

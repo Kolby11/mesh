@@ -1,0 +1,25 @@
+uniform float4 bounds;
+uniform float4 radii;
+
+float rounded_distance(float2 p, float2 center, float2 half_size, float r) {
+    float2 q = abs(p - center) - half_size + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+float3 rounded_geometry(float2 p, bool with_normal, float4 corners) {
+    float2 half_size = bounds.zw * 0.5;
+    float2 center = bounds.xy + half_size;
+    float2 d = p - center;
+    float r = d.x < 0.0 ? (d.y < 0.0 ? corners.x : corners.w) : (d.y < 0.0 ? corners.y : corners.z);
+    r = clamp(r, 0.0, min(half_size.x, half_size.y));
+    float dist = rounded_distance(p, center, half_size, r);
+    float2 n = float2(0.0);
+    if (with_normal) {
+        float2 grad = float2(
+            rounded_distance(p + float2(1.0, 0.0), center, half_size, r) - rounded_distance(p - float2(1.0, 0.0), center, half_size, r),
+            rounded_distance(p + float2(0.0, 1.0), center, half_size, r) - rounded_distance(p - float2(0.0, 1.0), center, half_size, r));
+        float glen = length(grad);
+        n = glen > 0.0001 ? grad / glen : float2(0.0);
+    }
+    return float3(n, dist);
+}

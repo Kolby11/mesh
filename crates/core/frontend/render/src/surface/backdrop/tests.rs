@@ -1669,3 +1669,43 @@ fn glass_damage_inside_flat_interior_matches_full_paint() {
         }
     }
 }
+
+#[test]
+fn scooped_rim_follows_all_four_corners_past_the_centerline() {
+    let rect = Rect::from_wh(94.0, 52.0);
+    let filter = VisualFilter {
+        refract_edge: 32.0,
+        ..VisualFilter::NONE
+    };
+    let background = skia_safe::Color::from_argb(255, 36, 36, 36);
+    for corner in 0..4 {
+        let mut radii = Corners::all(5.0);
+        match corner {
+            0 => radii.top_left = -42.0,
+            1 => radii.top_right = -42.0,
+            2 => radii.bottom_right = -42.0,
+            _ => radii.bottom_left = -42.0,
+        }
+        let x = if matches!(corner, 1 | 2) { 94 - 31 } else { 30 };
+        let y = if corner >= 2 { 52 - 31 } else { 30 };
+        let clip = skia_safe::IRect::from_xywh(x - 3, y - 3, 10, 10);
+        let render = |partial| {
+            let mut surface = surfaces::raster_n32_premul((94, 52)).unwrap();
+            let canvas = surface.canvas();
+            canvas.clear(background);
+            if partial {
+                canvas.clip_irect(clip, None);
+            }
+            assert!(draw_rim(canvas, rect, radii, filter));
+            pixels(&mut surface)
+        };
+        let full = render(false);
+        let partial = render(true);
+        assert!(full[((y * 94 + x) * 4) as usize] > 45, "corner={corner}");
+        for row in clip.top..clip.bottom {
+            let i = ((row * 94 + clip.left) * 4) as usize;
+            let end = i + clip.width() as usize * 4;
+            assert_eq!(&partial[i..end], &full[i..end], "corner={corner}");
+        }
+    }
+}

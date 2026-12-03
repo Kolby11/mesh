@@ -1875,3 +1875,81 @@ fn single_fill_opacity_matches_an_isolated_group() {
         );
     }
 }
+
+#[test]
+fn scooped_bezel_bends_wallpaper_and_lights_the_inward_arc() {
+    let _guard = crate::resource_state_test_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("split.png");
+    image::RgbImage::from_fn(96, 80, |x, _| {
+        if x < 34 {
+            image::Rgb([205, 15, 12])
+        } else {
+            image::Rgb([10, 25, 215])
+        }
+    })
+    .save(&path)
+    .unwrap();
+    crate::set_backdrop_image(Some(&path)).unwrap();
+    let engine = FrontendRenderEngine::new();
+    engine.set_backdrop_frame(crate::BackdropFrame {
+        source_beneath: true,
+        origin: (0.0, 0.0),
+        output: (96.0, 80.0),
+    });
+    let ground = Color::from_hex("#242424").unwrap();
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 96.0,
+            height: 80.0,
+        },
+        ground,
+    );
+    root.id = 1;
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 8.0,
+            y: 8.0,
+            width: 82.0,
+            height: 61.0,
+        },
+        Color::TRANSPARENT,
+    );
+    pane.id = 2;
+    pane.computed_style.corner_shape =
+        mesh_core_elements::style::CornerShapes::from_css("scoop round round round");
+    pane.computed_style.border_radius = Corners {
+        top_left: 32.0,
+        bottom_right: 8.0,
+        ..Corners::zero()
+    };
+    pane.computed_style.backdrop_filter = VisualFilter {
+        refract: true,
+        refract_depth: 24.0,
+        refract_edge: 20.0,
+        ..VisualFilter::NONE
+    };
+    root.children.push(pane);
+    for (scale, gpu) in affine_test_scales() {
+        let (_, rim) = affine_fixture_pixels(&engine, &root, scale, false, gpu);
+        let (_, lens) = affine_fixture_pixels(&engine, &root, scale, true, gpu);
+        let sample = |buffer: &PixelBuffer, x: f32, y: f32| {
+            buffer.get_pixel((x * scale) as u32, (y * scale) as u32)
+        };
+        assert_eq!(sample(&rim, 18.0, 18.0), ground);
+        assert_eq!(sample(&lens, 18.0, 18.0), ground);
+        assert_eq!(sample(&rim, 60.0, 44.0), ground);
+        let arc = sample(&rim, 31.0, 31.0);
+        assert!(arc.r > ground.r + 10, "scale={scale} gpu={gpu} rim={arc:?}");
+        let arc = sample(&lens, 31.0, 31.0);
+        assert!(
+            arc.b > arc.r && arc.b > 230,
+            "scale={scale} gpu={gpu} lens={arc:?}"
+        );
+    }
+    crate::set_backdrop_image(None).unwrap();
+}

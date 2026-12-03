@@ -1019,7 +1019,9 @@ CSS keywords (`bevel`, `notch`, `squircle`, `superellipse()`) resolve to
 
 A scooped corner clips the element's own painting: background, gradient,
 border and `backdrop-filter`. The border follows the scoop's inward arc, with
-the mean width of the two edges that meet there. With `overflow: hidden`,
+the mean width of the two edges that meet there. A refracting wallpaper pane
+bends its source along the inward arc, and a compositor-backed pane lights
+the same arc. With `overflow: hidden`,
 descendants are clipped to the scooped shape, and pointer hit testing through
 that clip excludes the scoop. Outer `box-shadow`s are kept out of the scoop,
 and compositor blur regions leave it out. A panel that extends beyond the

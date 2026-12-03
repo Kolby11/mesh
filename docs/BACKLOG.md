@@ -374,8 +374,8 @@ of payoff.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
-- [ ] Make refraction and rim lighting follow inward corner arcs on glass
-      panes. The current scoop clip cuts out the corner after shading a square bezel.
+- [ ] Align asymmetric round glass bezels with normalized CSS radii when one
+      corner extends beyond the pane's centerline. The shader clamps it early.
 - [ ] Sample the parent backdrop for an element combining its own backdrop blur with an opacity, blend or foreground-filter group. Its own group currently starts empty.
 - [ ] Extend bounded blur reuse to GPU backdrops and foreground filter layers. Add diagnostics for continuously changing large inputs and narrow replay when only content above the pane changes. [Blur engine design](../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md).
 

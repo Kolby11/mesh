@@ -1310,7 +1310,7 @@ impl FrontendRenderEngine {
             )
         };
         let filter = scaled_visual_filter(node.style.backdrop_filter, scale);
-        let commands = scooped_backdrop_commands(node, scale, bounds, |radii| match kind {
+        let commands = scooped_backdrop_commands(node, scale, bounds, kind, |radii| match kind {
             DisplayPaintCommandKind::ApplyBackdropRefraction => {
                 let frame = self.backdrop_frame();
                 PainterCommand::DrawBackdropRefraction {
@@ -1735,12 +1735,12 @@ fn close_scoop_clip(commands: &mut Vec<PainterCommand>, scooped: bool, mark: usi
     }
 }
 
-/// Wrap one backdrop command of `node` in its scoop clip, squaring off the
-/// scooped corners of the radii the command carries.
+/// Glass shades the corner geometry itself. A backdrop blur uses the shape mask.
 fn scooped_backdrop_commands(
     node: &DisplayPaintNode,
     scale: f32,
     bounds: ClipRect,
+    kind: DisplayPaintCommandKind,
     command: impl FnOnce(Corners) -> PainterCommand,
 ) -> SmallVec<[PainterCommand; 3]> {
     let radii = scale_corners(node.style.border_radius, scale);
@@ -1748,6 +1748,33 @@ fn scooped_backdrop_commands(
     let mut commands = SmallVec::new();
     if !shapes.scoops(radii) {
         commands.push(command(radii));
+        return commands;
+    }
+    if matches!(
+        kind,
+        DisplayPaintCommandKind::ApplyBackdropRefraction
+            | DisplayPaintCommandKind::ApplyBackdropRim
+    ) {
+        let radii = crate::shape_geometry::normalize_corners(
+            bounds.width as f32,
+            bounds.height as f32,
+            radii,
+        );
+        // Negative shader radii identify the disks cut out of the rounded box.
+        let signed = |radius: f32, shape| {
+            if shape == mesh_core_elements::style::CornerShape::Scoop {
+                -radius
+            } else {
+                radius
+            }
+        };
+        let paint_radii = Corners {
+            top_left: signed(radii.top_left, shapes.top_left),
+            top_right: signed(radii.top_right, shapes.top_right),
+            bottom_left: signed(radii.bottom_left, shapes.bottom_left),
+            bottom_right: signed(radii.bottom_right, shapes.bottom_right),
+        };
+        commands.push(command(paint_radii));
         return commands;
     }
     commands.push(PainterCommand::PushClip(PainterClip::shape(

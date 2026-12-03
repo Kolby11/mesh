@@ -1,0 +1,56 @@
+uniform shader backdrop;
+uniform float depth;
+uniform float edge;
+uniform float dispersion;
+uniform float rim;
+uniform float grain;
+
+half4 main(float2 p) {
+    float3 shape = glass_geometry(p, true);
+    float2 n = shape.xy;
+    float dist = shape.z;
+    // Convex bezel: height h(u) = (1 - (1 - u)^4)^(1/4) rises from the rim to a
+    // flat top over `edge` pixels. A vertical ray refracts (n = 1.5) through the
+    // surface tilted by the slope of h and lands that far along the back face.
+    float bezel = max(edge, 1.0);
+    float u = clamp(-dist / bezel, 0.0, 1.0);
+    float inv = 1.0 - u;
+    float inv4 = inv * inv * inv * inv;
+    float body = max(1.0 - inv4, 0.0001);
+    float h = sqrt(sqrt(body));
+    float slope = inv * inv * inv * h / body;
+    float m = min(slope * depth / bezel, 8.0);
+    // Snell's law for a vertical incident ray and eta = 2/3. Projecting
+    // directly onto the base plane cancels the normal's length from xy/z.
+    float m2 = dot(n, n) * m * m;
+    float bend = sqrt(9.0 + 5.0 * m2);
+    float travel = m * (2.0 - bend) / (2.0 * m2 + bend);
+    float2 lateral = edge > 0.0 && depth > 0.0 ? n * travel * depth * (0.35 + h) : float2(0.0);
+
+    half4 color;
+    if (dispersion > 0.0) {
+        float spread = 0.03 * dispersion;
+        half4 center_sample = backdrop.eval(p + lateral);
+        color = half4(
+            backdrop.eval(p + lateral * (1.0 + spread)).r,
+            center_sample.g,
+            backdrop.eval(p + lateral * (1.0 - spread)).b,
+            center_sample.a);
+        color.rgb = min(color.rgb, half3(color.a));
+    } else {
+        color = backdrop.eval(p + lateral);
+    }
+
+    if (rim > 0.0) {
+        float tilt2 = m2 / (1.0 + m2);
+        float key = clamp(dot(n, normalize(float2(-1.0, -1.4))), 0.0, 1.0);
+        float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
+        float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
+        float bevel = tilt2 * (0.10 + 0.70 * key + 0.30 * bounce) * (1.0 - u);
+        color.rgb = min(half3(color.a), color.rgb + half3(bevel * 0.5 + line * (0.14 + 0.28 * key)) * color.a);
+    }
+    if (grain > 0.0) {
+        color = apply_grain(p, color, grain);
+    }
+    return color;
+}
