@@ -274,7 +274,8 @@ file path; glyph raster per `(font, codepoint, size, color, axes)`. Flushed
 on pack load/reload/remove, icon settings change, and theme change.
 
 File-backed bitmap icons and background images share a bounded cache of decoded
-pixels. Minified backgrounds reuse their mipmaps across independent paints.
+pixels. Backgrounds reuse mipmaps when a transform compresses image detail,
+including when it stretches the perpendicular axis.
 Replacing the source file invalidates its cached pixels and mipmaps.
 
 File-backed SVG rasters share the bounded icon cache. A paint checks the

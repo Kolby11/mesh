@@ -1588,3 +1588,76 @@ fn skia_rotated_image_edges_are_antialiased() {
         "a rotated image's edges get partial coverage, found {partial} edge pixels"
     );
 }
+
+#[test]
+fn skia_minifies_image_detail_along_the_compressed_axis() {
+    let dir = tempfile::tempdir().unwrap();
+    for vertical in [false, true] {
+        let path = dir.path().join(format!("stripe-{vertical}.png"));
+        let (w, h) = if vertical { (16, 128) } else { (128, 16) };
+        let raster = image::RgbaImage::from_fn(w, h, |x, y| {
+            let v = if (if vertical { y } else { x }) % 8 < 2 {
+                0
+            } else {
+                255
+            };
+            image::Rgba([v, v, v, 255])
+        });
+        raster.save(&path).unwrap();
+        let bounds = full_clip(w as i32, h as i32);
+        let command = PainterCommand::DrawImage {
+            image: PainterImage {
+                source: PainterImageSource::Path(path.to_string_lossy().into_owned()),
+            },
+            rect: bounds,
+            paint: PainterPaint::fill(Color::WHITE),
+            clip: bounds,
+        };
+        let render = |session: &mut PixelCanvasSession<'_>, rotated: bool| {
+            let saved = session
+                .with_canvas(|canvas| {
+                    let saved = canvas.save();
+                    if rotated {
+                        canvas.translate((if vertical { 16.0 } else { 32.0 }, 0.0));
+                        canvas.rotate(90.0, None);
+                    }
+                    canvas.scale(if vertical { (2.0, 0.125) } else { (0.125, 2.0) });
+                    saved
+                })
+                .unwrap();
+            let mut diagnostics = Vec::new();
+            SkiaPaintBackend.execute_commands_in_session(
+                session,
+                std::slice::from_ref(&command),
+                &mut diagnostics,
+            );
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            session.with_canvas(|c| {
+                c.restore_to_count(saved);
+            });
+        };
+        let check = |pixels: &PixelBuffer| {
+            for y in 4..12 {
+                for x in 4..12 {
+                    let p = pixels.get_pixel(x, y);
+                    assert!(
+                        p.r.abs_diff(191) <= 3 && p.a == 255,
+                        "vertical={vertical} at {x},{y}: {p:?}"
+                    );
+                }
+            }
+        };
+        for rotated in [false, true] {
+            let mut pixels = PixelBuffer::new(32, 32);
+            render(&mut PixelCanvasSession::new(&mut pixels), rotated);
+            check(&pixels);
+            #[cfg(feature = "renderer-gpu")]
+            if std::env::var_os("MESH_REQUIRE_GPU").is_some() {
+                let mut ctx = crate::gpu::GpuContext::headless().unwrap();
+                let mut target = ctx.offscreen_target(32, 32).unwrap();
+                render(&mut target.session(), rotated);
+                check(&target.read_back(&mut ctx).unwrap());
+            }
+        }
+    }
+}

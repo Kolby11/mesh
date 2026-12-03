@@ -2506,13 +2506,23 @@ impl SkiaPaintBackend {
         // jags its edges and detail, and a source shown smaller than its
         // size aliases without mipmaps.
         let matrix = canvas.local_to_device_as_3x3();
-        let device_scale = matrix.max_scale().max(0.0);
-        let (device_w, device_h) = (dst.width() * device_scale, dst.height() * device_scale);
+        let source_size = (raster.width() as f32, raster.height() as f32);
         let resampled = !matrix.is_translate()
-            || (device_w - raster.width() as f32).abs() > 0.5
-            || (device_h - raster.height() as f32).abs() > 0.5;
-        let downscaled =
-            device_w < raster.width() as f32 - 0.5 || device_h < raster.height() as f32 - 0.5;
+            || rect.width != raster.width()
+            || rect.height != raster.height();
+        let downscaled = if matrix.is_scale_translate() {
+            dst.width() * matrix.scale_x().abs() < source_size.0 - 0.5
+                || dst.height() * matrix.scale_y().abs() < source_size.1 - 0.5
+        } else {
+            // The smallest singular value includes compression along a skewed axis.
+            let mut texel_to_device = matrix;
+            texel_to_device.pre_scale(
+                (dst.width() / source_size.0, dst.height() / source_size.1),
+                None,
+            );
+            let scale = texel_to_device.min_scale();
+            scale >= 0.0 && scale < 1.0 - 0.5 / source_size.0.max(source_size.1)
+        };
         let skia_image = if downscaled {
             icon::with_image_mipmaps(std::path::Path::new(path), raster)
         } else {
