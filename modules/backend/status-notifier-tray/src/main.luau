@@ -284,7 +284,10 @@ function on_stream_event(self, event)
                 if entry.subscription and entry.subscription.id == event.stream.id then entry.subscription = nil end
                 if entry.property_subscription and entry.property_subscription.id == event.stream.id then entry.property_subscription = nil end
                 subscriptions[event.stream.id] = nil
-            elseif event.type == "overflow" then refresh(entry); publish() end
+            elseif event.type == "started" or event.type == "overflow" then
+                refresh(entry)
+                publish()
+            end
             return
         end
         for _, watcher in pairs(watchers) do

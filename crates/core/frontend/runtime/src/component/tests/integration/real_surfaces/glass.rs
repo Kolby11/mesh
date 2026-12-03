@@ -2263,6 +2263,50 @@ fn d9_report(metric: &str, mut samples: Vec<Duration>) {
     );
 }
 
+#[test]
+fn dashboard_inbox_distinguishes_unavailable_empty_and_populated_states() {
+    let mut component = host("glass-dashboard");
+    let notification = serde_json::json!({
+        "id": 1, "summary": "Build complete", "body": "", "app_name": "Builder",
+        "app_icon": "", "image": "", "actions": [], "urgency": 1, "time": 0.0, "popup": false
+    });
+    for (available, has_item) in [(true, true), (false, true), (false, false), (true, false)] {
+        let items: Vec<_> = has_item.then_some(&notification).into_iter().collect();
+        update(
+            &mut component,
+            "mesh.notifications",
+            serde_json::json!({"available": available, "dnd": true, "notifications": items}),
+        );
+        paint(&mut component, 1280, 800);
+        let text = rendered_text(&component);
+        for (label, visible) in [
+            ("Build complete", has_item),
+            ("You're all caught up", available && !has_item),
+            ("Notifications unavailable", !available),
+        ] {
+            assert_eq!(text.iter().any(|entry| entry == label), visible, "{text:?}");
+        }
+        let tree = component.last_tree.as_ref().unwrap();
+        let mut controls = vec![
+            ("Do not disturb", !available),
+            ("Clear all", !available || !has_item),
+        ];
+        if has_item {
+            controls.extend([("Build complete", !available), ("Dismiss", !available)]);
+        }
+        for (label, disabled) in controls {
+            let button = first_node_with_attr(tree, "aria-label", label).unwrap();
+            assert_eq!(
+                button
+                    .state
+                    .contains(mesh_core_elements::NodeState::DISABLED),
+                disabled,
+                "{label} with notifications available={available}, present={has_item}"
+            );
+        }
+    }
+}
+
 fn dashboard_payloads(component: &mut FrontendSurfaceComponent) {
     update(
         component,

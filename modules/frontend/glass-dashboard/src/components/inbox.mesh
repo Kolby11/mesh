@@ -7,35 +7,35 @@
                     <text class="inbox-count-text">{count_label}</text>
                 </row>
                 <box class="inbox-spacer" />
-                <button class="chip" class:chip-on={dnd} onclick={onDnd} aria-pressed={dnd} aria-label={t("inbox.dnd")} title={t("inbox.dnd")}>
+                <button class="chip" class:chip-on={dnd} onclick={onDnd} disabled={not available} aria-pressed={dnd} aria-label={t("inbox.dnd")} title={t("inbox.dnd")}>
                     <icon class="chip-glyph" name={dnd and "notifications-disabled" or "notifications"} size="16" />
                 </button>
-                <button class="chip" onclick={onClear} disabled={count == 0} aria-label={t("inbox.clear")} title={t("inbox.clear")}>
+                <button class="chip" onclick={onClear} disabled={not available or count == 0} aria-label={t("inbox.clear")} title={t("inbox.clear")}>
                     <icon class="chip-glyph" name="edit-clear-all" size="16" />
                 </button>
             </row>
             <scroll class="list">
                 <column class="items">
+                    <column class="empty" class:empty-compact={count > 0} hidden={available and count > 0}>
+                        <icon class="empty-glyph" name="notifications" size="28" />
+                        <text class="empty-text">{available and t("inbox.empty") or t("inbox.unavailable")}</text>
+                    </column>
                     {#for item in items key={item.id}}
                         <row class="item">
                             <box class="item-art">
                                 <image class="item-image" src={item.picture} alt="" hidden={item.picture == ""} />
                                 <icon class="item-glyph" name="notifications" size="16" hidden={item.picture ~= ""} />
                             </box>
-                            <button class="item-copy" onclick={onOpen(item.id, item.default_action)} aria-label={item.summary}>
+                            <button class="item-copy" onclick={onOpen(item.id, item.default_action)} disabled={not available} aria-label={item.summary}>
                                 <text class="item-app">{item.app}</text>
                                 <text class="item-summary">{item.summary}</text>
                                 <text class="item-body" hidden={item.body == ""}>{item.body}</text>
                             </button>
-                            <button class="item-dismiss" onclick={onDismiss(item.id)} aria-label={t("inbox.dismiss")} title={t("inbox.dismiss")}>
+                            <button class="item-dismiss" onclick={onDismiss(item.id)} disabled={not available} aria-label={t("inbox.dismiss")} title={t("inbox.dismiss")}>
                                 <icon class="item-dismiss-glyph" name="window-close" size="14" />
                             </button>
                         </row>
                     {/for}
-                    <column class="empty" hidden={count > 0}>
-                        <icon class="empty-glyph" name="notifications" size="28" />
-                        <text class="empty-text">{t("inbox.empty")}</text>
-                    </column>
                 </column>
             </scroll>
         </column>
@@ -70,6 +70,7 @@ local GLYPHS = {
     storm = "weather-storm",
 }
 
+available = false
 items = {}
 count = 0
 count_label = "0"
@@ -81,6 +82,7 @@ weather_location = ""
 weather_feels = ""
 
 effect(function()
+    available = notifications.available == true
     local list = {}
     for _, item in notifications.notifications or {} do
         local default_action = nil
@@ -124,21 +126,21 @@ effect(function()
 end)
 
 function onOpen(id, action)
-    if action then
+    if available and action then
         notifications.invoke(id, action)
     end
 end
 
 function onDismiss(id)
-    notifications.dismiss(id)
+    if available then notifications.dismiss(id) end
 end
 
 function onClear()
-    notifications.clear()
+    if available and count > 0 then notifications.clear() end
 end
 
 function onDnd()
-    notifications.set_dnd(not dnd)
+    if available then notifications.set_dnd(not dnd) end
 end
 </script>
 
@@ -199,6 +201,11 @@ end
         border-radius: 999px;
         border: 1px solid var(--glass-rim-control);
         background-image: var(--glass-surface-control);
+    }
+
+    .chip:disabled,
+    .item-dismiss:disabled {
+        opacity: 0.55;
     }
 
     .chip-on {
@@ -311,6 +318,11 @@ end
         gap: 10px;
         justify-content: center;
         align-items: center;
+    }
+
+    .empty-compact {
+        height: auto;
+        flex-direction: row;
     }
 
     .empty-glyph {

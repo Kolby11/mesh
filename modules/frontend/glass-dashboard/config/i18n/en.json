@@ -24,6 +24,7 @@
   "inbox.title": "Notifications",
   "inbox.clear": "Clear all",
   "inbox.empty": "You're all caught up",
+  "inbox.unavailable": "Notifications unavailable",
   "inbox.dismiss": "Dismiss",
   "inbox.dnd": "Do not disturb",
   "weather.title": "Weather",

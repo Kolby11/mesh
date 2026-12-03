@@ -120,7 +120,7 @@ clears pending display state, and failures show a localized notice.
 | `@mesh/mpris-media` | backend | `src/main.luau` | `mesh.media` through `playerctl`, with cached cover art |
 | `@mesh/open-meteo-weather` | backend | `src/main.luau` | `mesh.weather` from Open-Meteo, located by settings or IP |
 | `@mesh/networkmanager-network` | backend | `src/main.luau` | `mesh.network` through `nmcli` |
-| `@mesh/hyprland-apps` | backend | `src/main.luau` | `mesh.apps`: desktop entries joined with Hyprland clients |
+| `@mesh/hyprland-apps` | backend | `src/main.luau` | `mesh.apps`: desktop entries joined with Hyprland clients, including pinned status in the installed app list. Activation uses the latest accepted window list |
 | `@mesh/wf-recorder` | backend | `src/main.luau` | `mesh.recorder` through `wf-recorder`. Each attempt reserves a unique `Recordings/recording-XXXXXXXX/` folder in the videos directory and writes `recording.mp4` there. |
 | `@mesh/systemd-session` | backend | `src/main.luau` | `mesh.session` suspend, power off and reboot through `systemctl` |
 | `@mesh/status-notifier-tray` | backend | `src/main.luau` | `mesh.tray`: StatusNotifier watcher/host, item state and controls |
@@ -174,7 +174,7 @@ stale artwork requests are cancelled when the track's art URL changes.
 | `@mesh/power-profiles-daemon`, `@mesh/timedatectl-time`, `@mesh/bluetoothctl-bluetooth` | backend | `src/main.luau` | `powerprofilesctl`, `timedatectl` and BlueZ `bluetoothctl` providers; power profiles and Bluetooth refresh on D-Bus signals |
 | `@mesh/hypridle-idle` | backend | `src/main.luau` | Runs a MESH-owned hypridle while "Let MESH manage idle" is on. If a timer changes during a config write, the daemon starts with the latest settings. Turn off any other hypridle first |
 | `@mesh/network-details-interface`, `@mesh/hardware-interface`, `@mesh/audio-devices-interface` | interface | `module.json` | `mesh.network-details` (connection details, scan results, saved networks, VPN, hotspot), `mesh.hardware` (model, processor, memory, graphics, disks), `mesh.audio-devices` (outputs, inputs and per-application streams) |
-| `@mesh/nmcli-network-details`, `@mesh/sysfs-hardware`, `@mesh/wpctl-audio-devices` | backend | `src/main.luau` | `nmcli`, `/sys` + `/proc` + `df` + `lspci`, and `wpctl` providers |
+| `@mesh/nmcli-network-details`, `@mesh/sysfs-hardware`, `@mesh/wpctl-audio-devices` | backend | `src/main.luau` | Network details reads NetworkManager’s cached access points and requests a Wi-Fi scan on explicit refresh. Hardware reads `/sys`, `/proc`, `df` and `lspci`. Audio devices uses `wpctl` |
 | `@mesh/volume-presentation` | library | Luau `require("@mesh/volume-presentation/volume")`: level normalization, scroll steps and the semantic volume icon shared by every audio frontend |
 | `@mesh/drawing` | library | Luau path helpers and drawing command validation for `@mesh/drawing-canvas` |
 | `@mesh/glass-material` | library | Shared surface gradients, translucent fills, text, accents, rims, hovers, shadows and `--glass-backdrop-{pill,card,dock,panel,flare,lens}` blur/refraction materials; defaults derive from any theme, with Liquid Glass and Frutiger Aero tuning them |

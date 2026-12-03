@@ -59,12 +59,12 @@ local function locate(config)
     return located
 end
 
-local function refresh()
+local function fetch_forecast()
     local config = settings()
     local place = locate(config)
     if not place then
         mesh.log.warn("[open-meteo-weather] no location; set latitude/longitude in settings")
-        return false
+        return nil
     end
     local unit = config.unit == "F" and "F" or "C"
     local step = math.clamp(math.floor(tonumber(config.forecast_step_hours) or 3), 1, 6)
@@ -80,7 +80,7 @@ local function refresh()
     local current = data and data.current
     if type(current) ~= "table" then
         mesh.log.warn("[open-meteo-weather] forecast request failed")
-        return false
+        return nil
     end
 
     local offset = tonumber(data.utc_offset_seconds) or 0
@@ -99,7 +99,7 @@ local function refresh()
         end
     end
 
-    state = {
+    return {
         available = true,
         location = place.name,
         temperature = tonumber(current.temperature_2m) or 0,
@@ -110,24 +110,32 @@ local function refresh()
         hourly = hourly,
         updated_at = os.time(),
     }
-    return true
 end
 
-local function schedule(ok)
-    local minutes = math.max(5, tonumber(settings().interval_minutes) or 15)
-    mesh.service.set_poll_interval(ok and minutes * 60000 or RETRY_MS)
+local latest_request = 0
+
+local function refresh()
+    latest_request += 1
+    local request = latest_request
+    local forecast = fetch_forecast()
+    -- A manual refresh and a settings-triggered poll can await HTTP concurrently.
+    if request == latest_request then
+        if forecast then state = forecast end
+        local minutes = math.max(5, tonumber(settings().interval_minutes) or 15)
+        mesh.service.set_poll_interval(forecast and minutes * 60000 or RETRY_MS)
+    end
+    return forecast ~= nil
 end
 
 function start(self)
-    schedule(refresh())
+    refresh()
 end
 
 function on_poll(self)
-    schedule(refresh())
+    refresh()
 end
 
 function on_command_refresh(self)
     local ok = refresh()
-    schedule(ok)
     return { ok = ok, error = ok and "" or "forecast request failed" }
 end

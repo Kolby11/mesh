@@ -18,7 +18,8 @@ local entries = {}
 -- Lowercased window class -> desktop id.
 local class_index = {}
 local socket_dir = nil
--- App id -> addresses of its windows, most recently focused first.
+-- Matches the published snapshot while a refresh is waiting for Hyprland.
+-- Each app's addresses are ordered by most recently focused window.
 local windows_by_app = {}
 
 local function shell_value(script)
@@ -169,7 +170,11 @@ local function index_installed()
     installed_index = list
 end
 
-local function installed_with(running)
+local function installed_with(running, pins)
+    local pinned = {}
+    for _, id in pins do
+        pinned[id] = true
+    end
     local list = {}
     for _, app in installed_index do
         local run = running[app.id]
@@ -177,7 +182,7 @@ local function installed_with(running)
             id = app.id,
             name = app.name,
             icon = app.icon,
-            pinned = false,
+            pinned = pinned[app.id] == true,
             running = run ~= nil,
             focused = run ~= nil and run.focused,
             windows = run and run.windows or 0,
@@ -187,19 +192,21 @@ local function installed_with(running)
 end
 
 local function refresh()
+    local pins = pinned_ids()
     local clients = decode(query("clients"))
     if clients == nil then
-        state = { available = false, apps = {}, installed = installed_with({}) }
+        windows_by_app = {}
+        state = { available = false, apps = {}, installed = installed_with({}, pins) }
         return
     end
     local active = decode(query("activewindow")) or {}
 
     local running = {}
+    local next_windows = {}
     local order = {}
     table.sort(clients, function(a, b)
         return (a.focusHistoryID or 1e9) < (b.focusHistoryID or 1e9)
     end)
-    windows_by_app = {}
     for _, client in clients do
         local id = app_id_for_class(client.class)
         if id and client.mapped ~= false then
@@ -211,9 +218,9 @@ local function refresh()
             end
             record.windows += 1
             record.focused = record.focused or client.address == active.address
-            local addresses = windows_by_app[id] or {}
+            local addresses = next_windows[id] or {}
             addresses[#addresses + 1] = client.address
-            windows_by_app[id] = addresses
+            next_windows[id] = addresses
         end
     end
 
@@ -238,14 +245,15 @@ local function refresh()
             windows = run and run.windows or 0,
         }
     end
-    for _, id in pinned_ids() do
+    for _, id in pins do
         push(tostring(id), true)
     end
     table.sort(order)
     for _, id in order do
         push(id, false)
     end
-    state = { available = true, apps = apps, installed = installed_with(running) }
+    windows_by_app = next_windows
+    state = { available = true, apps = apps, installed = installed_with(running, pins) }
 end
 
 local function try_stream()

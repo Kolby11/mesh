@@ -1596,6 +1596,126 @@ end
 }
 
 #[test]
+fn hyprland_apps_keeps_indexed_pins_and_activates_current_windows() {
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-apps/src/main.luau");
+    let mut ctx = BackendScriptContext::new("@mesh/hyprland-apps");
+    ctx.load_script(&script).unwrap();
+    let lua = ctx.ensure_lua().unwrap();
+    lua.load(r#"
+local clients = '[{"class":"editor","address":"0x2","focusHistoryID":2},{"class":"editor","address":"0x1","focusHistoryID":0}]'
+active = "{}"
+online = true
+pins = { "editor" }
+mesh.config = function() return { pinned = pins } end
+mesh.read_file = function(path)
+    local id = path:match("/applications/([%w]+)%.desktop$")
+    assert(id == "editor" or id == "viewer")
+    return { success = true, contents = "[Desktop Entry]\nExec=" .. id .. "\nIcon=/icons/" .. id }
+end
+mesh.exec = function(program, args)
+    if program == "hyprctl" then
+        if args[1] == "clients" and pause_query then
+            pause_query = false
+            coroutine.yield()
+        end
+        if args[1] == "dispatch" then
+            last_action = args[2]
+            return { success = true, stderr = "" }
+        end
+        return { success = online, stdout = args[1] == "clients" and clients or active }
+    end
+    local output = ""
+    if args[2]:find("ls ", 1, true) then
+        task.sleep(0)
+        output = "viewer.desktop\neditor.desktop"
+    elseif args[2]:find("XDG_DATA_HOME", 1, true) then output = "/share" end
+    return { success = true, stdout = output }
+end
+mesh.launch_app = function(id)
+    last_action = "launch " .. id
+    return { ok = true }
+end
+"#).exec().unwrap();
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["apps"][0]["pinned"], true);
+    let indexed = ctx.run_due_tasks(std::time::Instant::now());
+    assert!(indexed.errors.is_empty(), "{:?}", indexed.errors);
+    let indexed = indexed.state.unwrap();
+    let editor = &indexed["installed"][0];
+    let viewer = &indexed["installed"][1];
+    assert_eq!(editor["id"], "editor");
+    assert_eq!(editor["pinned"], true);
+    assert_eq!(editor["running"], true);
+    assert_eq!(editor["windows"], 2);
+    assert_eq!(viewer["id"], "viewer");
+    assert_eq!(viewer["pinned"], false);
+    assert_eq!(viewer["running"], false);
+
+    fn activate(ctx: &mut BackendScriptContext, id: &str, expected: &str) {
+        let outcome = ctx
+            .run_command_finished("activate", &serde_json::json!({ "id": id }))
+            .unwrap();
+        assert_eq!(outcome.result["ok"], true);
+        let action: String = ctx
+            .ensure_lua()
+            .unwrap()
+            .globals()
+            .get("last_action")
+            .unwrap();
+        assert_eq!(action, expected);
+    }
+    let refresh = ctx
+        .ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+pause_query = true
+local thread = coroutine.create(on_poll)
+assert(coroutine.resume(thread))
+assert(coroutine.status(thread) == "suspended")
+return function()
+    assert(coroutine.resume(thread))
+    assert(coroutine.status(thread) == "dead")
+end
+"#,
+        )
+        .eval::<Function>()
+        .unwrap();
+    activate(
+        &mut ctx,
+        "editor",
+        r#"hl.dsp.focus({ window = "address:0x1" })"#,
+    );
+    refresh.call::<()>(()).unwrap();
+    activate(&mut ctx, "viewer", "launch viewer");
+    ctx.ensure_lua()
+        .unwrap()
+        .load(r#"active = '{"address":"0x1"}'; pins = { "viewer" }"#)
+        .exec()
+        .unwrap();
+    let focused = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(focused["installed"][0]["focused"], true);
+    assert_eq!(focused["installed"][0]["pinned"], false);
+    assert_eq!(focused["installed"][1]["pinned"], true);
+    activate(
+        &mut ctx,
+        "editor",
+        r#"hl.dsp.focus({ window = "address:0x2" })"#,
+    );
+
+    ctx.ensure_lua()
+        .unwrap()
+        .globals()
+        .set("online", false)
+        .unwrap();
+    let disconnected = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(disconnected["available"], false);
+    assert_eq!(disconnected["installed"][0]["running"], false);
+    assert_eq!(disconnected["installed"][1]["pinned"], true);
+    activate(&mut ctx, "editor", "launch editor");
+}
+
+#[test]
 fn hyprland_workspace_command_waits_for_event_state_instead_of_rereading() {
     let script = bundled_backend_script("../../../../modules/backend/hyprland-wm/src/main.luau");
     let mut ctx = BackendScriptContext::new("@mesh/hyprland-wm");
@@ -4901,6 +5021,56 @@ async fn http_yields_the_backend_until_the_bounded_worker_completes() {
 }
 
 #[test]
+fn weather_refresh_with_older_settings_cannot_replace_the_latest_forecast() {
+    let config = |unit| serde_json::json!({"unit": unit, "latitude": 1, "longitude": 2});
+    let (settings, updates) = tokio::sync::watch::channel(config("C"));
+    let mut ctx = BackendScriptContext::new_with_live_settings_and_capabilities(
+        "@mesh/open-meteo-weather",
+        updates,
+        mesh_core_capability::CapabilitySet::default(),
+    );
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/open-meteo-weather/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+        hold_celsius = false
+        mesh.http_request = function(request)
+            local fahrenheit = request.url:find("temperature_unit=fahrenheit", 1, true)
+            if hold_celsius and not fahrenheit then task.sleep(0) end
+            return { success = true, body = fahrenheit and '{"current":{"temperature_2m":68}}'
+                or '{"current":{"temperature_2m":20}}' }
+        end
+    "#,
+        )
+        .exec()
+        .unwrap();
+    assert_eq!(ctx.call_init().unwrap().unwrap()["unit"], "C");
+    ctx.ensure_lua()
+        .unwrap()
+        .globals()
+        .set("hold_celsius", true)
+        .unwrap();
+    assert!(matches!(
+        ctx.run_command_with_result("refresh", &serde_json::json!({}))
+            .unwrap(),
+        BackendCommandRun::Suspended { .. }
+    ));
+    settings.send_replace(config("F"));
+    let updated = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(updated["temperature"], 68);
+    assert_eq!(updated["unit"], "F");
+    let completed = ctx.run_due_tasks(std::time::Instant::now());
+    assert_eq!(completed.commands.len(), 1);
+    let response = completed.commands.into_iter().next().unwrap().1.unwrap();
+    assert_eq!(response.result["ok"], true);
+    assert_eq!(completed.state.unwrap()["unit"], "F");
+}
+
+#[test]
 fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
     let script = bundled_backend_script("../../../../modules/backend/mpris-media/src/main.luau");
     let mut ctx =
@@ -5085,6 +5255,63 @@ async fn live_power_profiles_idle_on_daemon_signals() {
     println!("live power profiles initial: {state:?}");
     assert_eq!(state["available"], true);
     assert_eq!(poll_ms, 60_000, "the signal subscription must replace polling");
+}
+
+#[test]
+fn network_details_reads_cached_access_points_and_reports_explicit_scan_failures() {
+    let mut ctx = BackendScriptContext::new("@mesh/nmcli-network-details");
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/nmcli-network-details/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+        scans = 0
+        mesh.dbus_subscribe = function() return { program = "monitor" } end
+        mesh.exec = function(_, args)
+            if args[3] == "rescan" then
+                scans += 1
+                return { success = false, stderr = "scan unavailable" }
+            end
+            if args[7] == "wifi" and args[8] == "list" then
+                assert(args[9] == "--rescan" and args[10] == "no")
+                return { success = true, stdout = "*:Home:ap:1:2412:54:80:WPA2" }
+            end
+            return { success = true, stdout = "" }
+        end
+    "#,
+        )
+        .exec()
+        .unwrap();
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["networks"][0]["ssid"], "Home");
+    assert_eq!(
+        ctx.run_poll().unwrap().unwrap()["networks"][0]["active"],
+        true
+    );
+    assert_eq!(
+        ctx.ensure_lua()
+            .unwrap()
+            .globals()
+            .get::<u32>("scans")
+            .unwrap(),
+        0
+    );
+    let response = ctx
+        .run_command_finished("refresh", &serde_json::json!({}))
+        .unwrap();
+    assert_eq!(response.result["ok"], false);
+    assert_eq!(response.result["error"], "scan unavailable");
+    assert_eq!(
+        ctx.ensure_lua()
+            .unwrap()
+            .globals()
+            .get::<u32>("scans")
+            .unwrap(),
+        1
+    );
 }
 
 #[tokio::test]

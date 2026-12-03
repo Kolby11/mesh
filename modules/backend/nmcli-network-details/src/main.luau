@@ -105,7 +105,7 @@ end
 
 local function read_networks(by_name)
     local networks, seen = {}, {}
-    local result = nmcli({ "-t", "-e", "yes", "-f", "IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY", "device", "wifi", "list" })
+    local result = nmcli({ "-t", "-e", "yes", "-f", "IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no" })
     if not result.success then return networks end
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         local f = split_terse(line)
@@ -268,9 +268,7 @@ function on_stream_closed(self, program, _success)
 end
 
 function on_command_refresh(self)
-    nmcli({ "device", "wifi", "rescan" })
-    refresh()
-    return { ok = true }
+    return finish(nmcli({ "device", "wifi", "rescan" }))
 end
 
 function on_command_connect(self)

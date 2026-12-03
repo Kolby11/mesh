@@ -2,13 +2,14 @@ use super::*;
 use std::collections::VecDeque;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::{Duration, Instant};
 
 struct Item {
     icon: Arc<Mutex<String>>,
     title: Arc<Mutex<String>>,
+    first_title_read: AtomicBool,
     activations: Arc<AtomicUsize>,
 }
 
@@ -20,6 +21,11 @@ impl Item {
     }
     #[zbus(property)]
     fn title(&self) -> String {
+        // A change between the initial GetAll and the bus match becoming active
+        // produces no signal for this subscriber.
+        if self.first_title_read.swap(false, Ordering::Relaxed) {
+            return "Registering".into();
+        }
         self.title.lock().unwrap().clone()
     }
     #[zbus(property)]
@@ -188,6 +194,7 @@ async fn tray_provider_registers_updates_activates_and_reuses_an_existing_watche
             Item {
                 icon: Arc::clone(&icon),
                 title: Arc::clone(&title),
+                first_title_read: AtomicBool::new(true),
                 activations: Arc::clone(&activations),
             },
         )
@@ -231,6 +238,7 @@ async fn tray_provider_registers_updates_activates_and_reuses_an_existing_watche
     registration.await.unwrap().unwrap();
     harness.until(|h| h.item().is_some()).await;
     assert_eq!(harness.item().unwrap()["icon_name"], "test-logo");
+    harness.until(|h| h.item().is_some_and(|item| item["title"] == "Test application")).await;
     for suffix in ["é", "€", "😀"] {
         *title.lock().unwrap() = format!("{}{suffix}", "a".repeat(127));
         peer.emit_signal(
