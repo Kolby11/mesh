@@ -59,7 +59,7 @@ pub(crate) fn resolve(image: &Image) -> (Image, Option<Rect>) {
             };
             return pages.pages.image(slot).map_or_else(
                 || (image.clone(), None),
-                |page| (page.clone(), Some(Rect::from(slot.src))),
+                |(page, src)| (page.clone(), Some(Rect::from(src))),
             );
         }
         let color = image.color_type() != ColorType::Alpha8;

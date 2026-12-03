@@ -8,7 +8,7 @@
 
 pub mod scene;
 #[cfg(test)]
-mod upload_probe;
+pub(crate) mod upload_probe;
 
 use std::ffi::c_void;
 use std::fmt;

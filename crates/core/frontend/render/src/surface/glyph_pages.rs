@@ -6,11 +6,11 @@
 //! into a few pages lets consecutive glyph draws share one texture.
 //!
 //! Placed pixels never move or change, so a page snapshot stays valid for
-//! every glyph placed before it. A glyph placed after the latest snapshot
-//! draws from its own image until [`GlyphPages::refresh`] snapshots the page
-//! again, which bounds snapshot copies to one per dirty page per text node.
+//! every glyph it contains. Each refresh publishes one immutable rectangle
+//! per dirty page, coalescing older batches of comparable size. New glyphs
+//! draw from standalone images until their rectangle is published.
 
-use skia_safe::{AlphaType, ColorType, Data, IRect, Image, ImageInfo, images};
+use skia_safe::{AlphaType, ColorType, IRect, Image, ImageInfo, surfaces};
 
 const PAGE_SIZE: u32 = 1024;
 /// One pixel of transparent gutter keeps filtered or transformed draws from
@@ -25,7 +25,14 @@ const MAX_COLOR_PAGES: usize = 2;
 pub(super) struct PageSlot {
     page: usize,
     sequence: u64,
-    pub(super) src: IRect,
+    src: IRect,
+}
+
+struct PageSnapshot {
+    through: u64,
+    count: u64,
+    bounds: IRect,
+    image: Image,
 }
 
 struct GlyphPage {
@@ -35,8 +42,8 @@ struct GlyphPage {
     cursor_y: u32,
     row_height: u32,
     placed: u64,
-    snapshot: Option<Image>,
-    snapshot_placed: u64,
+    snapshots: Vec<PageSnapshot>,
+    pending: IRect,
 }
 
 impl GlyphPage {
@@ -48,8 +55,8 @@ impl GlyphPage {
             cursor_y: 0,
             row_height: 0,
             placed: 0,
-            snapshot: None,
-            snapshot_placed: 0,
+            snapshots: Vec::new(),
+            pending: IRect::new_empty(),
         }
     }
 
@@ -75,18 +82,37 @@ impl GlyphPage {
         Some((x, y))
     }
 
-    fn used_height(&self) -> u32 {
-        (self.cursor_y + self.row_height).min(PAGE_SIZE)
-    }
-
-    fn snapshot_if_stale(&mut self) {
-        if self.snapshot_placed == self.placed {
-            return;
+    fn snapshot_if_stale(&mut self) -> bool {
+        if self.pending.is_empty() {
+            return false;
         }
-        let height = self.used_height().max(1);
-        let row_bytes = (PAGE_SIZE * bytes_per_pixel(self.color)) as usize;
+        let mut keep = self.snapshots.len();
+        let mut bounds = self.pending;
+        let mut count = self.placed - self.snapshots.last().map_or(0, |s| s.through);
+        // Keep at most one snapshot in each power-of-two glyph-count range.
+        // Old cells can keep their texture while a smaller batch arrives.
+        while let Some(previous) = keep.checked_sub(1).map(|i| &self.snapshots[i]) {
+            if previous.count.ilog2() > count.ilog2() {
+                break;
+            }
+            keep -= 1;
+            count += previous.count;
+            bounds = IRect::join(&bounds, &previous.bounds);
+        }
+        let pixels = |r: IRect| i64::from(r.width()) * i64::from(r.height());
+        let retained: i64 = self.snapshots[..keep]
+            .iter()
+            .map(|s| pixels(s.bounds))
+            .sum();
+        if retained + pixels(bounds) > i64::from(PAGE_SIZE).pow(2) {
+            for snapshot in &self.snapshots[..keep] {
+                bounds = IRect::join(&bounds, &snapshot.bounds);
+            }
+            keep = 0;
+            count = self.placed;
+        }
         let info = ImageInfo::new(
-            (PAGE_SIZE as i32, height as i32),
+            bounds.size(),
             if self.color {
                 ColorType::RGBA8888
             } else {
@@ -95,11 +121,27 @@ impl GlyphPage {
             AlphaType::Premul,
             None,
         );
-        let data = Data::new_copy(&self.pixels[..row_bytes * height as usize]);
-        if let Some(image) = images::raster_from_data(&info, data, row_bytes) {
-            self.snapshot = Some(image);
-            self.snapshot_placed = self.placed;
+        let bpp = bytes_per_pixel(self.color) as usize;
+        let page_row = PAGE_SIZE as usize * bpp;
+        let start = bounds.top as usize * page_row + bounds.left as usize * bpp;
+        let Some(mut surface) = surfaces::raster(&info, None, None) else {
+            return false;
+        };
+        if !surface
+            .canvas()
+            .write_pixels(&info, &self.pixels[start..], page_row, (0, 0))
+        {
+            return false;
         }
+        self.snapshots.truncate(keep);
+        self.snapshots.push(PageSnapshot {
+            through: self.placed,
+            count,
+            bounds,
+            image: surface.image_snapshot(),
+        });
+        self.pending = IRect::new_empty();
+        true
     }
 }
 
@@ -162,31 +204,41 @@ impl GlyphPages {
                 .copy_from_slice(&pixels[row * glyph_row..(row + 1) * glyph_row]);
         }
         target.placed += 1;
+        let src = IRect::from_xywh(x as i32, y as i32, width as i32, height as i32);
+        let buffered = IRect::from_ltrb(
+            (src.left - 1).max(0),
+            (src.top - 1).max(0),
+            (src.right + 1).min(PAGE_SIZE as i32),
+            (src.bottom + 1).min(PAGE_SIZE as i32),
+        );
+        target.pending = IRect::join(&target.pending, &buffered);
         Some(PageSlot {
             page,
             sequence: target.placed,
-            src: IRect::from_xywh(x as i32, y as i32, width as i32, height as i32),
+            src,
         })
     }
 
     /// The page image holding `slot`, or `None` when the slot was placed after
     /// the page's latest snapshot.
-    pub(super) fn image(&self, slot: PageSlot) -> Option<&Image> {
+    pub(super) fn image(&self, slot: PageSlot) -> Option<(&Image, IRect)> {
         let page = self.pages.get(slot.page)?;
-        if slot.sequence > page.snapshot_placed {
-            return None;
-        }
-        page.snapshot.as_ref()
+        let index = page
+            .snapshots
+            .partition_point(|s| s.through < slot.sequence);
+        let snapshot = page.snapshots.get(index)?;
+        Some((
+            &snapshot.image,
+            slot.src
+                .with_offset((-snapshot.bounds.left, -snapshot.bounds.top)),
+        ))
     }
 
-    /// Snapshot every page that gained glyphs since its last snapshot.
-    /// Returns whether any new snapshot was published.
+    /// Publish cells added since the last snapshot. Returns whether any page changed.
     pub(super) fn refresh(&mut self) -> bool {
         let mut changed = false;
         for page in &mut self.pages {
-            let previous = page.snapshot_placed;
-            page.snapshot_if_stale();
-            changed |= previous != page.snapshot_placed;
+            changed |= page.snapshot_if_stale();
         }
         changed
     }
@@ -211,7 +263,7 @@ mod tests {
         let first = pages.place(false, 2, 2, &[1, 2, 3, 4]).unwrap();
         assert!(pages.image(first).is_none(), "not snapshotted yet");
         pages.refresh();
-        let snapshot = pages.image(first).unwrap().clone();
+        let snapshot = pages.image(first).unwrap().0.clone();
         let second = pages.place(false, 3, 1, &[5, 6, 7]).unwrap();
         assert!(pages.image(second).is_none());
         assert!(
@@ -219,24 +271,167 @@ mod tests {
             "earlier snapshot still covers it"
         );
         pages.refresh();
-        let image = pages.image(second).unwrap();
+        let (image, second_src) = pages.image(second).unwrap();
+        let (_, first_src) = pages.image(first).unwrap();
         let pixmap = image.peek_pixels().unwrap();
         let bytes = pixmap.bytes().unwrap();
-        let at = |x: i32, y: i32| bytes[(y as usize) * PAGE_SIZE as usize + x as usize];
+        let at = |x: i32, y: i32| bytes[(y as usize) * pixmap.row_bytes() + x as usize];
         assert_eq!(
             [
-                at(first.src.left, first.src.top),
-                at(first.src.left + 1, first.src.top + 1)
+                at(first_src.left, first_src.top),
+                at(first_src.left + 1, first_src.top + 1)
             ],
             [1, 4]
         );
-        assert_eq!(at(second.src.left + 2, second.src.top), 7);
+        assert_eq!(at(second_src.left + 2, second_src.top), 7);
         assert_eq!(
-            at(first.src.right(), first.src.top),
+            at(first_src.right(), first_src.top),
             0,
             "gutter stays clear"
         );
         drop(snapshot);
+    }
+
+    #[test]
+    fn small_batches_reuse_older_images_and_keep_source_rects_in_bounds() {
+        let mut pages = GlyphPages::default();
+        let mut slots = Vec::new();
+        for n in 0..127u8 {
+            let slot = pages.place(true, 20, 32, &vec![n; 20 * 32 * 4]).unwrap();
+            slots.push(slot);
+            if n == 63 {
+                pages.refresh();
+            }
+        }
+        let original = pages.image(slots[0]).unwrap().0.clone();
+        assert!(pages.refresh());
+        assert_eq!(
+            pages.image(slots[0]).unwrap().0.unique_id(),
+            original.unique_id()
+        );
+        for (n, slot) in slots.into_iter().enumerate() {
+            let (image, src) = pages.image(slot).unwrap();
+            let pixmap = image.peek_pixels().unwrap();
+            let bytes = pixmap.bytes().unwrap();
+            for y in src.top..src.bottom {
+                let left = y as usize * pixmap.row_bytes() + 4 * src.left as usize;
+                assert!(
+                    bytes[left..left + 4 * src.width() as usize]
+                        .iter()
+                        .all(|&b| b == n as u8)
+                );
+            }
+        }
+        assert!(!pages.refresh());
+    }
+
+    #[test]
+    #[ignore = "release measurement of incremental glyph atlas publication"]
+    fn glyph_atlas_growth_profile() {
+        for color in [false, true] {
+            for _ in 0..3 {
+                let mut pages = GlyphPages::default();
+                let mut bytes = 0usize;
+                let glyph = vec![255; 16 * 24 * bytes_per_pixel(color) as usize];
+                let start = std::time::Instant::now();
+                for _ in 0..512 {
+                    let slot = pages.place(color, 16, 24, &glyph).unwrap();
+                    pages.refresh();
+                    let (image, _) = pages.image(slot).unwrap();
+                    bytes += image.image_info().compute_min_byte_size();
+                    std::hint::black_box(image);
+                }
+                eprintln!(
+                    "512 incremental glyphs color={color} published={bytes} elapsed={:?}",
+                    start.elapsed()
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "renderer-gpu")]
+    #[test]
+    #[ignore = "release GPU gate for incremental atlas transfers"]
+    fn glyph_atlas_upload_gate() {
+        use crate::gpu::{GpuContext, upload_probe};
+        use skia_safe::{BlendMode, Data, Paint, RSXform, Rect, SamplingOptions, images};
+        let mut context = GpuContext::headless().unwrap();
+        let mut target = context.offscreen_target(64, 64).unwrap();
+        for color in [false, true] {
+            let paint = Paint::default();
+            let glyph = vec![255; 16 * 24 * bytes_per_pixel(color) as usize];
+            let mut transferred = Vec::new();
+            let mut reference = None;
+            for whole_page in [true, false] {
+                target.canvas().clear(skia_safe::Color::TRANSPARENT);
+                let mut pages = GlyphPages::default();
+                let start = std::time::Instant::now();
+                let (calls, texels) = (upload_probe::count(), upload_probe::texels());
+                for _ in 0..512 {
+                    let slot = pages.place(color, 16, 24, &glyph).unwrap();
+                    let (image, src) = if whole_page {
+                        let page = &pages.pages[slot.page];
+                        let height = (page.cursor_y + page.row_height) as usize;
+                        let row = PAGE_SIZE as usize * bytes_per_pixel(color) as usize;
+                        let info = ImageInfo::new(
+                            (PAGE_SIZE as i32, height as i32),
+                            if color {
+                                ColorType::RGBA8888
+                            } else {
+                                ColorType::Alpha8
+                            },
+                            AlphaType::Premul,
+                            None,
+                        );
+                        (
+                            images::raster_from_data(
+                                &info,
+                                Data::new_copy(&page.pixels[..row * height]),
+                                row,
+                            )
+                            .unwrap(),
+                            slot.src,
+                        )
+                    } else {
+                        pages.refresh();
+                        let (image, src) = pages.image(slot).unwrap();
+                        (image.clone(), src)
+                    };
+                    target.canvas().draw_atlas(
+                        &image,
+                        &[RSXform::new(1.0, 0.0, (0.0, 0.0))],
+                        &[Rect::from(src)],
+                        None,
+                        BlendMode::Modulate,
+                        SamplingOptions::default(),
+                        None,
+                        &paint,
+                    );
+                    context.flush();
+                }
+                context.finish();
+                let texels = upload_probe::texels() - texels;
+                transferred.push(texels);
+                let elapsed = start.elapsed();
+                let result = target.read_back(&mut context).unwrap();
+                assert_eq!(result.get_pixel(8, 12).a, 255);
+                if let Some(expected) = &reference {
+                    assert_eq!(result.data(), expected);
+                } else {
+                    reference = Some(result.data().to_vec());
+                }
+                eprintln!(
+                    "{} 512 glyphs color={color} whole={whole_page} transfers={} texels={texels} elapsed={:?}",
+                    context.renderer(),
+                    upload_probe::count() - calls,
+                    elapsed
+                );
+            }
+            assert!(
+                transferred[0] > 0 && transferred[1] > 0 && transferred[1] < transferred[0] / 4,
+                "{transferred:?}"
+            );
+        }
     }
 
     #[test]

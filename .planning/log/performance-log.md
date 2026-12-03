@@ -11135,3 +11135,40 @@ independent full alpha-mask raster within two channel levels on CPU, RTX
 and mixed corners in all four orientations. Sparse pixels matched full paint
 exactly. Combined-feature debug passed 458 active tests, release passed 451,
 and all three release GPU workload gates passed.
+
+## 2026-12-03 — Incremental immutable glyph and asset atlas snapshots
+
+A growing page publishes the changed rectangle, including its one-pixel
+gutter. It merges preceding batches in the same or smaller glyph-count size
+class to bound texture identities. Unmerged cells retain their previous
+image and coordinates. Overlapping snapshot bounds share the page's area
+budget. Text, icons and image assets resolve source rectangles against the
+matching immutable snapshot. Previously submitted pictures retain their
+images across a merge or page reset.
+
+Release, Ryzen 7 7840HS, 512 consecutive 16×24 glyph additions with a
+refresh after each. Nine CPU samples per format, alternating binaries.
+The alpha path published 1,637,774 bytes instead of 62,668,800 and took
+0.677–1.387 ms instead of 1.484–3.535 ms. RGBA published 6,551,096 bytes
+instead of 250,675,200 and took 1.108–2.128 ms instead of 6.276–7.202 ms
+(`glyph_atlas_growth_profile`).
+
+`glyph_atlas_upload_gate` drew each new glyph, flushed per publication and
+waited for GPU completion after the sequence. Three runs per device. The
+GLES probe counted the same 512 transfers, carrying 1,637,774 texels instead
+of 62,668,800. Both versions produced the same target pixels.
+
+| 512 draws and uploads | Whole-page (ms) | Incremental (ms) |
+| --- | ---: | ---: |
+| RTX 4060 Laptop, A8 | 27.666–34.626 | 9.241–9.715 |
+| RTX 4060 Laptop, RGBA | 50.435–80.199 | 10.172–12.486 |
+| Radeon 780M, A8 | 42.455–51.282 | 10.978–16.981 |
+| Radeon 780M, RGBA | 45.199–60.527 | 12.962–14.499 |
+
+Warm `gpu_workload_frame_cost_gate`, 920×900 logical at 2×, three alternating
+runs with three 20-frame samples each. The 40-line text scene remained at
+0.595–0.677 to 0.589–0.678 ms/frame on RTX and 0.850–1.262 to 0.844–1.181 on
+Radeon. The asset scene ranged from 0.567–0.680 to 0.577–0.764 on RTX and
+1.288–1.583 to 1.133–1.689 on Radeon. All recorded zero warm GLES bitmap
+transfers. The three release GPU workload gates and 452 active release
+renderer tests passed.

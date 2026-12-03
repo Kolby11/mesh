@@ -1264,7 +1264,8 @@ impl Renderer for SkiaGlyphRenderer<'_> {
         let dest = Rect::from_xywh(dest_x, dest_y, img_w, img_h);
         let paged = entry
             .slot
-            .and_then(|slot| Some((self.pages.image(slot)?, Rect::from(slot.src))));
+            .and_then(|slot| self.pages.image(slot))
+            .map(|(image, src)| (image, Rect::from(src)));
 
         // Color emoji: image carries its own RGB, so only alpha modulates.
         // Monochrome mask: paint color becomes the glyph color and the

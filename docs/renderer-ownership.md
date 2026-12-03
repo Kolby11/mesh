@@ -104,8 +104,10 @@ On the scene path, icons, icon-font masks and images up to 128×128 pixels share
 1024-wide RGBA or A8 atlas pages. The atlas uses the existing bounded glyph-page
 allocator (two color pages and four mask pages) and a 16 MiB source-identity
 cache. Pages refresh once at the next scene boundary; new cells use their own
-image until that snapshot exists. Strict source rectangles prevent sampling
-neighbors. Full atlases keep existing cells and draw overflow assets from their
+image until that snapshot exists. Glyphs and assets publish updated rectangles with a gutter.
+The allocator merges older batches of comparable size to bound the number of
+texture identities. Current snapshot areas together fit within one backing
+page. Each draw uses the cell’s source rectangle within its own snapshot. Full atlases keep existing cells and draw overflow assets from their
 own images. Growth and resource-revision resets leave submitted snapshots immutable. Larger images retain dedicated image identities. CPU paint keeps its
 original raster images; text retains its existing glyph pages.
 

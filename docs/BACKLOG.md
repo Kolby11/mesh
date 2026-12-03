@@ -358,7 +358,7 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
 - [ ] Skia context: one flush plus fence per surface per frame instead of one per
       frame. A persistent Skia shader cache needs `GrContextOptions::PersistentCache`,
       which `skia-safe` 0.97 does not bind; driver GL program caches already persist.
-- [ ] Glyph pages re-upload the whole page when they grow; upload only the new cells.
+- [ ] Avoid retransferring older cells during glyph atlas batch merges if direct GPU subimage updates can preserve immutable scene playback and improve on measured batch publication.
 - [ ] Service updates run Lua per message, not per frame.
 - [ ] Measure and remove remaining full passes on sparse frames during batch
       index rebuild, topology checks, backdrop-region and layer-scope collection.
@@ -371,6 +371,7 @@ From the 2026-09-30 Settings scroll session profile; evidence and A/B numbers
 in the [performance log](../.planning/log/performance-log.md). Roughly in order
 of payoff.
 
+- [ ] Repair stale overlay and glass pixels copied away from their anchored positions during retained scroll shifts. Verify the replay bands against full paint at fractional scale.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
