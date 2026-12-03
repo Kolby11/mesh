@@ -253,6 +253,7 @@ pub(super) enum BufferSlot {
 pub(in crate::wayland_surface) struct SurfaceEntry {
     pub(in crate::wayland_surface) role: WaylandRole,
     pub(in crate::wayland_surface) cfg: SurfaceConfig,
+    pub(super) layer_namespace: Option<String>,
     pub(in crate::wayland_surface) applied_keyboard_mode: KeyboardMode,
     pub(in crate::wayland_surface) width: u32,
     pub(in crate::wayland_surface) height: u32,
@@ -322,6 +323,7 @@ impl SurfaceEntry {
             applied_keyboard_mode,
             configured: false,
             applied_window_identity_pending: true,
+            layer_namespace: None,
             shm_buffers: Vec::new(),
             shm_buffer_bytes: 0,
             shm_pool_config: None,

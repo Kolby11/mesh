@@ -69,6 +69,11 @@
         "exec.argv:bluetoothctl:[\"pairable\",\"*\"]",
         "exec.argv:bluetoothctl:[\"system-alias\",\"*\"]"
       ],
+      "@mesh/hyprland-surface-geometry": [
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
+        "net.socket"
+      ],
       "@mesh/hyprland-display": [
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",

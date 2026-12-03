@@ -1,0 +1,36 @@
+{
+  "name": "@mesh/hyprland-surface-geometry",
+  "version": "0.1.0",
+  "description": "Report compositor layer rectangles in output-local logical coordinates through Hyprland IPC.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
+        "net.socket"
+      ],
+      "modules": {
+        "@mesh/surface-geometry-interface": "^1.0.0"
+      }
+    },
+    "i18n": {
+      "defaultLocale": "en",
+      "supportedLocales": [
+        "en"
+      ]
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.surface-geometry",
+        "version": "1.0",
+        "provider": "hyprland-surface-geometry",
+        "label": "Hyprland layer geometry",
+        "priority": 100
+      }
+    ]
+  }
+}

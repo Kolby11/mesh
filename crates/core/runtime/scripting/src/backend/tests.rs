@@ -5152,3 +5152,76 @@ fn bundled_hyprland_provider_loads_with_its_glass_commands() {
         assert!(globals.get::<Function>(handler).is_ok(), "missing {handler}");
     }
 }
+
+#[test]
+fn hyprland_surface_geometry_reports_local_logical_pixels_and_coalesces_layer_events() {
+    let mut ctx = BackendScriptContext::new("@mesh/hyprland-surface-geometry");
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/hyprland-surface-geometry/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua().unwrap().load(r#"
+mesh.exec = function(_, args) return {success=true,stdout=args[2]:find("XDG_RUNTIME",1,true) and "/run/user/5" or "hypr"} end
+mesh.socket_stream = function(_) return {program="geometry"} end
+reads = 0
+mesh.socket_request = function(_, request)
+    reads += 1
+    if request == "j/monitors" then return {success=true,response='[{"name":"A","x":-640,"y":500,"scale":2},{"name":"B","x":0,"y":800}]'} end
+    return {success=true,response='{"A":{"levels":{"0":[{"namespace":"wall:blur","pid":14,"x":-647,"y":528,"w":360,"h":200},{"namespace":"invalid","w":0}]}},"B":{"levels":{"3":[{"namespace":"bar","pid":81,"x":0,"y":800,"w":640,"h":24}]}}}'}
+end
+"#).exec().unwrap();
+    let initial = ctx.call_init().unwrap().unwrap();
+    let rows = initial["surfaces"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0],
+        serde_json::json!({"output":"A","namespace":"wall:blur","pid":14,"x":-7,"y":28,"width":360,"height":200})
+    );
+    ctx.run_stream_batch("geometry", &["activewindow>>unused".into()])
+        .unwrap();
+    assert_eq!(ctx.poll_interval_ms(), 60000);
+    ctx.run_stream_batch(
+        "geometry",
+        &["openlayer>>bar".into(), "closelayer>>other".into()],
+    )
+    .unwrap();
+    assert_eq!(ctx.poll_interval_ms(), 100);
+    assert_eq!(
+        ctx.ensure_lua()
+            .unwrap()
+            .globals()
+            .get::<i64>("reads")
+            .unwrap(),
+        2
+    );
+    ctx.run_poll().unwrap();
+    assert_eq!(
+        ctx.ensure_lua()
+            .unwrap()
+            .globals()
+            .get::<i64>("reads")
+            .unwrap(),
+        4
+    );
+    assert_eq!(ctx.poll_interval_ms(), 60000);
+}
+
+#[tokio::test]
+#[ignore = "requires a running Hyprland compositor with a mapped layer"]
+async fn hyprland_surface_geometry_reads_live_layers_through_the_host() {
+    let (state, poll_ms) = start_live_backend(
+        "@mesh/hyprland-surface-geometry",
+        "hyprland-surface-geometry",
+    )
+    .await;
+    assert_eq!(poll_ms, 60000);
+    assert_eq!(state["available"], true);
+    let layers = state["surfaces"].as_array().unwrap();
+    assert!(!layers.is_empty());
+    assert!(
+        layers
+            .iter()
+            .all(|layer| layer["pid"].as_f64().unwrap() > 0.0
+                && !layer["output"].as_str().unwrap().is_empty())
+    );
+}

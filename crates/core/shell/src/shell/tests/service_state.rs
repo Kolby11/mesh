@@ -474,3 +474,80 @@ fn default_identity_does_not_match_a_live_provider_incarnation() {
     assert!(shell.latest_service_state.get("mesh.audio").is_none());
     assert!(shell.record_latest_service_state_at_identity(&event, identity));
 }
+
+#[test]
+fn compositor_geometry_matches_the_live_provider_output_process_and_layer_namespace() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
+    let id = "@test/glass";
+    let interface = crate::shell::surface_geometry::INTERFACE;
+    let provider = "@mesh/hyprland-surface-geometry";
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    let (slot, mut rx) = backend_runtime_slot(&runtime, interface, provider);
+    let identity = BackendIdentity::new(1, 7);
+    *slot.identity.write().unwrap() = identity;
+    shell.replace_backend_runtime(interface.into(), slot);
+    let cfg = mesh_core_presentation::SurfaceConfig {
+        namespace: id.into(),
+        blur: true,
+        ..Default::default()
+    };
+    shell.presentation_engine.configure(id, cfg).unwrap();
+    assert!(
+        shell
+            .presentation_engine
+            .testing_set_surface_output(id, 17, true)
+    );
+
+    shell
+        .presentation_engine
+        .testing_set_output_logical_size(17, (800, 600));
+    shell.surfaces.insert(
+        id.into(),
+        mesh_core_wayland::StubSurface {
+            layer: Some(mesh_core_wayland::Layer::Background),
+            edge: Some(mesh_core_wayland::Edge::Top),
+            ..Default::default()
+        },
+    );
+    let predicted = shell.backdrop_frame(id);
+    assert_eq!(predicted.origin, (0.0, 0.0));
+    shell.request_layer_geometry_refresh();
+    assert_eq!(
+        rx.try_recv().expect("typed geometry refresh").command,
+        "refresh"
+    );
+
+    let row = |output, namespace, pid, y| {
+        serde_json::json!({
+            "output":output, "namespace":namespace, "pid":pid, "x":-3, "y":y, "width":360, "height":200
+        })
+    };
+    let matched = row("17", "@test/glass:blur", std::process::id(), 38);
+    let mut rows = vec![
+        matched.clone(),
+        row("18", "@test/glass:blur", std::process::id(), 40),
+        row("17", id, std::process::id(), 42),
+        row("17", "@test/glass:blur", std::process::id() + 1, 45),
+    ];
+    let publish = |shell: &mut Shell, rows: &Vec<serde_json::Value>| {
+        let event = service_update(
+            interface,
+            provider,
+            serde_json::json!({"available":true,"surfaces":rows}),
+        );
+        assert!(shell.record_latest_service_state_at_identity(&event, identity));
+    };
+    publish(&mut shell, &rows);
+    assert_eq!(shell.backdrop_frame(id).origin, (-3.0, 38.0));
+    rows.push(matched);
+    publish(&mut shell, &rows);
+    assert_eq!(shell.backdrop_frame(id), predicted);
+    rows.pop();
+    publish(&mut shell, &rows);
+    *shell.backend_runtimes[interface].identity.write().unwrap() = BackendIdentity::new(1, 8);
+    assert_eq!(shell.backdrop_frame(id), predicted);
+}

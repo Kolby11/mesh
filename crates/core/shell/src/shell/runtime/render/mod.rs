@@ -125,6 +125,7 @@ impl Shell {
             .filter(|runtime| runtime.component.wants_render())
             .nth(1)
             .is_some();
+        let mut layer_placement_changed = false;
         let mut painted = Vec::new();
         'component: for index in 0..self.components.len() {
             let runtime = &mut self.components[index];
@@ -587,6 +588,13 @@ impl Shell {
                         .configure(&surface_id, cfg.clone())
                         .map_err(ShellRunError::Presentation)?;
                     let target = &mut self.components[index].parent;
+                    if cfg.role == SurfaceRole::Layer
+                        && let Some(previous) = &target.last_surface_config
+                    {
+                        layer_placement_changed |= previous
+                            .semantic_diff(previous.keyboard_mode, &cfg, cfg.keyboard_mode)
+                            .requires_fresh_configure();
+                    }
                     target.last_surface_config = Some(cfg);
                     // A successful configure may have recreated the Wayland
                     // role. Region state belongs to the compositor object, so
@@ -1040,6 +1048,9 @@ impl Shell {
                     return Err(error);
                 }
             }
+        }
+        if layer_placement_changed {
+            self.request_layer_geometry_refresh();
         }
         self.render_stalled = rendered_ready_component && !any_component_presented;
         Ok(())

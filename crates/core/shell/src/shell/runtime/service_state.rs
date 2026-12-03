@@ -214,6 +214,9 @@ impl Shell {
         let interface = canonical_interface_name_cow(service);
         if let Some(latest) = self.latest_service_state.get(interface.as_ref())
             && latest.provider_id == *source_module
+            && latest.identity == identity
+            && (interface != crate::shell::surface_geometry::INTERFACE
+                || latest.layer_origins.is_some())
             && latest.state.eq(payload)
         {
             return false;
@@ -231,16 +234,19 @@ impl Shell {
             .latest_service_state
             .get(&interface)
             .map_or(1, |latest| latest.generation.saturating_add(1));
-        self.latest_service_state.insert(
+        let mut latest = LatestServiceState::new_with_identity(
             interface.clone(),
-            LatestServiceState::new_with_identity(
-                interface,
-                source_module.clone(),
-                generation,
-                identity,
-                payload.clone(),
-            ),
+            source_module.clone(),
+            generation,
+            identity,
+            payload.clone(),
         );
+        if interface == crate::shell::surface_geometry::INTERFACE {
+            latest.layer_origins = Some(std::sync::Arc::new(
+                crate::shell::surface_geometry::LayerOrigins::from_snapshot(payload),
+            ));
+        }
+        self.latest_service_state.insert(interface, latest);
         true
     }
 

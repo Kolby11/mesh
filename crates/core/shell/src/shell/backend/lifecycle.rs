@@ -585,16 +585,22 @@ impl Shell {
                 .latest_service_state
                 .get(interface)
                 .map_or(1, |latest| latest.generation.saturating_add(1));
-            self.latest_service_state.insert(
+            let mut latest = LatestServiceState::new_with_identity(
                 interface.to_string(),
-                LatestServiceState::new_with_identity(
-                    interface.to_string(),
-                    provider_id.to_string(),
-                    generation,
-                    identity,
-                    payload,
-                ),
+                provider_id.to_string(),
+                generation,
+                identity,
+                payload,
             );
+            if available
+                && let Some(previous) = self.latest_service_state.get(interface)
+                && previous.provider_id == provider_id
+                && previous.identity == identity
+            {
+                latest.layer_origins = previous.layer_origins.clone();
+            }
+            self.latest_service_state
+                .insert(interface.to_string(), latest);
             if deliver && state_changed {
                 match self.deliver_service_event(&event) {
                     Ok(requests) => self.enqueue_effects(requests),

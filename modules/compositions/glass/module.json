@@ -96,6 +96,7 @@
         }
       },
       "providers": {
+        "mesh.surface-geometry": "@mesh/hyprland-surface-geometry",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.media": "@mesh/mpris-media",
@@ -118,6 +119,7 @@
       },
       "backgroundServices": [
         "@mesh/hyprland-display",
+        "@mesh/hyprland-surface-geometry",
         "@mesh/hyprland-input",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",

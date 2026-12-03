@@ -636,6 +636,14 @@ Hyprland's [workspace selectors](https://wiki.hypr.land/Configuring/Basics/Dispa
 require named workspaces to be addressed by name rather than their negative
 internal IDs.
 
+The optional `mesh.surface-geometry` 1.0 service reports layer rectangles in
+output-local logical pixels, with an output connector, layer namespace and
+client PID. Readers use `service.surface-geometry.read` to observe the latest
+snapshot or request a refresh. The glass composition selects the Hyprland
+provider. It listens for layer and monitor events and converts Hyprland global
+coordinates using each monitor’s logical origin. Wallpaper placement uses this
+service as described in [04 §11](04-styling.md#11-liquid-glass-backdrop-filter-refract).
+
 ### 4.1 Versioning
 
 Interfaces follow semver. Major = breaking (prefer a new name, `mesh.audio.v2`,

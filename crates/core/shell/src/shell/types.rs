@@ -442,6 +442,7 @@ pub(super) struct LatestServiceState {
     pub(super) generation: u64,
     pub(super) identity: BackendIdentity,
     pub(super) state: serde_json::Value,
+    pub(super) layer_origins: Option<std::sync::Arc<super::surface_geometry::LayerOrigins>>,
 }
 
 impl LatestServiceState {
@@ -458,6 +459,7 @@ impl LatestServiceState {
             generation,
             identity,
             state,
+            layer_origins: None,
         }
     }
 }

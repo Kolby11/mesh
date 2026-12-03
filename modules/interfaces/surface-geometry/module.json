@@ -1,0 +1,55 @@
+{
+  "name": "@mesh/surface-geometry-interface",
+  "version": "1.0.0",
+  "description": "Output-local placement of compositor layer surfaces.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.surface-geometry",
+      "version": "1.0",
+      "domain": "surface-geometry",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the compositor supplied the current layer layout"
+          },
+          "surfaces": {
+            "type": "LayerRect[]",
+            "description": "Layer rectangles in output-local logical coordinates"
+          }
+        },
+        "methods": {
+          "refresh": "() -> Result"
+        },
+        "events": {},
+        "types": {
+          "LayerRect": {
+            "output": "string",
+            "namespace": "string",
+            "pid": "int",
+            "x": "int",
+            "y": "int",
+            "width": "int",
+            "height": "int"
+          }
+        },
+        "capabilities": {
+          "required": [
+            "service.surface-geometry.read"
+          ],
+          "methods": {
+            "refresh": [
+              "service.surface-geometry.read"
+            ]
+          },
+          "permissions": {
+            "service.surface-geometry.read": "standard"
+          }
+        }
+      }
+    }
+  }
+}

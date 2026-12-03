@@ -1582,6 +1582,29 @@ impl PresentationEngine {
         }
     }
 
+    /// Look up a mapped layer by the active output connector and the namespace
+    /// originally sent to layer-shell. Both identifiers must be available.
+    pub fn with_layer_placement_identity<T>(
+        &self,
+        surface_id: &str,
+        lookup: impl FnOnce(&str, &str) -> Option<T>,
+    ) -> Option<T> {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => {
+                bridge.with_layer_placement_identity(surface_id, lookup)
+            }
+            Backend::Testing(backend) => {
+                let cfg = backend.surface_configs.get(surface_id)?;
+                if cfg.role != mesh_core_wayland::SurfaceRole::Layer {
+                    return None;
+                }
+                let output = backend.surface_outputs.get(surface_id)?.active()?;
+                lookup(&output.to_string(), &cfg.wayland_namespace(""))
+            }
+            Backend::DevWindow(_) => None,
+        }
+    }
+
     /// Connection-local identity of the output currently used for surface geometry.
     /// Returns `None` until the surface has received an output enter event.
     pub fn active_output_id(&self, surface_id: &str) -> Option<u32> {

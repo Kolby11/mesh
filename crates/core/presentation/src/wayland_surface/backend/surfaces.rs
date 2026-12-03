@@ -271,10 +271,11 @@ impl WaylandSurfaceBackend {
         effective_keyboard_mode: KeyboardMode,
         object_generation: u64,
     ) {
-        self.state.insert_surface(
-            surface_id.to_string(),
-            SurfaceEntry::new(role, cfg, effective_keyboard_mode, object_generation),
-        );
+        let namespace = matches!(&role, WaylandRole::Layer(_))
+            .then(|| cfg.wayland_namespace(&self.namespace_suffix));
+        let mut entry = SurfaceEntry::new(role, cfg, effective_keyboard_mode, object_generation);
+        entry.layer_namespace = namespace;
+        self.state.insert_surface(surface_id.to_string(), entry);
         if let Some(entry) = self.state.surfaces.get_mut(surface_id) {
             let cfg = entry.cfg.clone();
             entry.apply_config(cfg, effective_keyboard_mode);
@@ -790,6 +791,20 @@ impl WaylandSurfaceBackend {
 
     fn clamp_surface_config(&self, surface_id: &str, cfg: SurfaceConfig) -> SurfaceConfig {
         clamp_surface_config_to_output(cfg, self.output_logical_size_for_surface(surface_id))
+    }
+
+    pub(crate) fn with_layer_placement_identity<T>(
+        &self,
+        surface_id: &str,
+        lookup: impl FnOnce(&str, &str) -> Option<T>,
+    ) -> Option<T> {
+        let entry = self.state.surfaces.get(surface_id)?;
+        let namespace = entry.layer_namespace.as_deref()?;
+        let data = entry
+            .active_output()?
+            .data::<smithay_client_toolkit::output::OutputData>()?;
+        let connector = data.with_output_info(|info| info.name.clone())?;
+        lookup(&connector, namespace)
     }
 
     pub(crate) fn active_output_id(&self, surface_id: &str) -> Option<u32> {

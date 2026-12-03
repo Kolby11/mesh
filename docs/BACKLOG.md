@@ -402,9 +402,8 @@ of payoff.
 
 ### Rendering and paint
 
-- [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
-      cross-surface refraction needs trusted placement and sources. Same-surface glass already samples earlier MESH paints.
-      Add a trusted live source and optional compositor glass protocol. Phases 2–4 of the [design](../.planning/todos/pending/2026-10-23-live-glass-backdrop.md).
+- [ ] Replace the static wallpaper input with eligible presented MESH surface content and its damage dependencies.
+      Cross-surface refraction over foreign content still needs compositor support. Phases 2 and 4 of the [design](../.planning/todos/pending/2026-10-23-live-glass-backdrop.md).
 - [ ] Complete paint semantics for opacity layers, four-edge borders,
       four-corner radii, text physical scaling, and stable equal-z ordering;
       add retained and pixel regressions. [Section 12 audit](../.planning/log/sections/12-rendering-and-paint/improvements.md).

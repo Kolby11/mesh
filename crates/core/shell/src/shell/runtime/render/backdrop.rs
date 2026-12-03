@@ -113,7 +113,10 @@ impl Shell {
         })
     }
 
-    pub(super) fn backdrop_frame(&self, surface_id: &str) -> mesh_core_render::BackdropFrame {
+    pub(in crate::shell) fn backdrop_frame(
+        &self,
+        surface_id: &str,
+    ) -> mesh_core_render::BackdropFrame {
         let Some(surface) = self.surfaces.get(surface_id) else {
             return mesh_core_render::BackdropFrame::default();
         };
@@ -132,8 +135,11 @@ impl Shell {
             .iter()
             .filter(|(id, _)| id.as_str() != surface_id)
             .map(|(id, other)| placement(id, other));
+        let origin = self
+            .reported_layer_origin(surface_id)
+            .unwrap_or_else(|| predicted_origin(placement(surface_id, surface), others, output));
         mesh_core_render::BackdropFrame {
-            origin: predicted_origin(placement(surface_id, surface), others, output),
+            origin,
             output,
             source_beneath: true,
         }

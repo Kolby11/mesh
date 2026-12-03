@@ -25,6 +25,13 @@ bottom-layer shortcut that sampled the wallpaper image for desktop widgets was
 tried and reverted the same day: with the wallpaper surface not showing that
 image, the widgets refracted a picture that was not on screen.
 
+2026-12-03: Phase 3 shipped through the optional `mesh.surface-geometry`
+interface. The Hyprland provider reports output-local layer rectangles. The
+shell verifies client PID, output connector, mapped namespace and active
+provider identity. Ambiguous or unavailable geometry falls back to prediction.
+Same-surface glass also samples earlier MESH paints. The owned cross-surface
+scene source in phase 2 remains open.
+
 ## Problem
 
 `backdrop-filter: blur() refract()` (04 §11) samples one static image: the

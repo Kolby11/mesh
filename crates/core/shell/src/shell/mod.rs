@@ -102,6 +102,7 @@ mod runtime;
 mod service;
 mod signals;
 mod sounds;
+mod surface_geometry;
 mod surface_layout;
 mod types;
 

@@ -417,7 +417,7 @@ impl SurfaceConfig {
     /// stays when a protocol is bound: the namespace is a stable name for
     /// compositor rules, and changing it would recreate the surface.
     /// `suffix` follows the namespace and precedes `:blur`.
-    pub(in crate::wayland_surface) fn wayland_namespace(&self, suffix: &str) -> String {
+    pub(crate) fn wayland_namespace(&self, suffix: &str) -> String {
         if self.blur {
             format!("{}{suffix}:blur", self.namespace)
         } else {
