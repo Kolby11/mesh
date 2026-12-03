@@ -325,6 +325,42 @@ fn surfaces_painting_in_one_frame_rasterize_after_the_vm_phase() {
 }
 
 #[test]
+fn placement_change_repaints_an_idle_wallpaper_once() {
+    let (mut shell, paints) = solid_surface_shell(&[Color::WHITE, Color::WHITE]);
+    let id = "@test/solid-0";
+    shell.render_components().unwrap();
+    shell.surfaces.get_mut(id).unwrap().layer = Some(Layer::Background);
+    shell
+        .presentation_engine
+        .testing_set_output_logical_size(7, (800, 600));
+    assert!(
+        shell
+            .presentation_engine
+            .testing_set_surface_output(id, 7, true)
+    );
+    shell.render_components().unwrap();
+    let previous = shell.components[0].parent.last_wallpaper_frame.unwrap();
+    assert!(previous.source_beneath);
+    let before = [0, 1].map(|i| paints[i].lock().unwrap().len());
+    shell.surfaces.get_mut(id).unwrap().margin_left += 32;
+    assert!(shell.components_have_ready_render_work());
+    shell.render_components().unwrap();
+    let after = [0, 1].map(|i| paints[i].lock().unwrap().len());
+    assert_eq!(after, [before[0] + 1, before[1]]);
+    assert_ne!(
+        shell.components[0]
+            .parent
+            .last_wallpaper_frame
+            .unwrap()
+            .origin,
+        previous.origin
+    );
+    assert!(!shell.components_have_ready_render_work());
+    shell.render_components().unwrap();
+    assert_eq!(paints[0].lock().unwrap().len(), after[0]);
+}
+
+#[test]
 fn a_lone_painting_surface_rasterizes_in_place() {
     let color = Color {
         r: 40,

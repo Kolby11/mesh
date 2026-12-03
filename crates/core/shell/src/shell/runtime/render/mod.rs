@@ -178,7 +178,12 @@ impl Shell {
             });
             // A scale event can arrive after reload's last paint, while the
             // component itself has no dirty state.
-            if resource_revision_changed || self.compositor_redraw_ready(&self.components[index]) {
+            if resource_revision_changed
+                || self.compositor_redraw_ready(&self.components[index])
+                || ((!self.components[index].component.wants_render()
+                    || !self.components[index].component.wants_parent_render())
+                    && self.wallpaper_placement_changed(&self.components[index].parent))
+            {
                 self.components[index].component.request_paint();
             }
             if !self.components[index].component.wants_render() {
@@ -865,10 +870,23 @@ impl Shell {
                         .font_registry
                         .shared_reference_aliases_for_module(self.components[index].component.id()),
                 );
+                let backdrop = self.backdrop_frame(&surface_id);
+                let tracks_wallpaper = self
+                    .surfaces
+                    .get(&surface_id)
+                    .is_some_and(|s| s.layer == Some(Layer::Background));
+                if self.components[index]
+                    .parent
+                    .last_wallpaper_frame
+                    .unwrap_or_default()
+                    != backdrop
+                {
+                    self.components[index].component.request_paint();
+                }
                 let paint_context = mesh_core_render::PaintContext {
                     blur_quality: blur_quality_from_settings(&self.settings.render.blur),
                     backdrop_policy,
-                    backdrop: self.backdrop_frame(&surface_id),
+                    backdrop,
                     ..Default::default()
                 };
                 self.components[index]
@@ -917,6 +935,7 @@ impl Shell {
                     self.components[index].parent.force_full_present = true;
                     continue 'component;
                 }
+                runtime.parent.last_wallpaper_frame = tracks_wallpaper.then_some(backdrop);
                 runtime.parent.last_paint_resource_revision =
                     Some(mesh_core_resources::resource_revision());
                 runtime.painted = true;

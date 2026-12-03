@@ -931,7 +931,8 @@ shell predicts each surface's origin from its anchor, margins and the
 exclusive zones of MESH's own higher-layer surfaces on the same edge and
 active Wayland output. Surfaces awaiting output placement contribute no zone. The
 prediction is exact when MESH owns every exclusive zone on that edge; another
-client's panel shifts the real surface and misaligns the sampled image.
+client's panel shifts the real surface and misaligns the sampled image. A change
+to the sampling origin or output dimensions repaints an idle wallpaper surface.
 
 **Full-output surfaces.** A top/bottom surface whose root is `height: 100%`
 spans the output (anchored to all four edges), and `exclusive-zone: ignore`

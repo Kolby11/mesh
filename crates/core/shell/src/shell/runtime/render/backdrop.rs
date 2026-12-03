@@ -103,6 +103,16 @@ pub(super) fn predicted_origin(
 }
 
 impl Shell {
+    pub(in crate::shell) fn wallpaper_placement_changed(
+        &self,
+        target: &types::SurfaceTarget,
+    ) -> bool {
+        target.last_wallpaper_frame.is_some_and(|previous| {
+            let id = target.surface_id.as_str();
+            self.surface_is_effectively_visible(id) && previous != self.backdrop_frame(id)
+        })
+    }
+
     pub(super) fn backdrop_frame(&self, surface_id: &str) -> mesh_core_render::BackdropFrame {
         let Some(surface) = self.surfaces.get(surface_id) else {
             return mesh_core_render::BackdropFrame::default();

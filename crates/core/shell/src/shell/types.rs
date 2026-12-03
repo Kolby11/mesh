@@ -73,6 +73,7 @@ pub(super) struct SurfaceTarget {
     /// resource replacement can require a new raster even when the tree and
     /// region geometry are unchanged.
     pub(super) last_paint_resource_revision: Option<u64>,
+    pub(super) last_wallpaper_frame: Option<mesh_core_render::BackdropFrame>,
 }
 
 impl SurfaceTarget {
@@ -92,6 +93,7 @@ impl SurfaceTarget {
             last_popup_size: None,
             last_region_state: None,
             last_paint_resource_revision: None,
+            last_wallpaper_frame: None,
         }
     }
 }

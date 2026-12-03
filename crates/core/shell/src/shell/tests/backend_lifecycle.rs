@@ -1638,11 +1638,9 @@ fn frontend_module_activation_mounts_shipped_surface_live() {
         .last_surface_config
         .as_ref()
         .expect("settings surface should be configured through the shell renderer");
-    assert_eq!(config.surface_size().0, 920);
-    // `@mesh/settings` starts as chrome: the layer surface is its 700px
-    // CSS-measured root. This backend supports popups, so tooltips that leave
-    // the root are promoted and no tooltip overlay reserve pads the layer.
-    assert_eq!(config.surface_size().1, 700);
+    // Before an output is reported, Settings requests its default CSS extent.
+    // Tooltips use separate popups on this backend and need no overlay reserve.
+    assert_eq!(config.surface_size(), (1280, 880));
     assert_eq!(config.role, mesh_core_wayland::SurfaceRole::Layer);
 }
 

@@ -475,8 +475,12 @@ impl Shell {
                         .last_paint_resource_revision
                         .is_some_and(|seen| seen != resource_revision)
             });
-            let compositor_redraw = self.compositor_redraw_ready(runtime);
-            let resource_paint_ready = runtime.targets().any(|target| target.resource_paints.is_ready());
+            let compositor_redraw = self.compositor_redraw_ready(runtime)
+                || (self.wallpaper_placement_changed(&runtime.parent)
+                    && self.surface_has_present_slot(runtime.parent.surface_id.as_str()));
+            let resource_paint_ready = runtime
+                .targets()
+                .any(|target| target.resource_paints.is_ready());
             if !runtime.component.wants_render()
                 && !resource_paint_ready
                 && !resource_revision_changed

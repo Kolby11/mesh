@@ -398,6 +398,7 @@ struct TestingBackend {
     full_redraw_surfaces: HashSet<String>,
     surface_outputs: HashMap<String, OutputMembership<u32>>,
     surface_output_generations: HashMap<String, u64>,
+    output_sizes: HashMap<u32, (u32, u32)>,
     text_input_state: Option<(String, TextInputState)>,
     text_input_surface: Option<String>,
     text_input_pending: TestingPendingTextInput,
@@ -723,6 +724,13 @@ impl PresentationEngine {
         *generation = generation.saturating_add(1);
         backend.full_redraw_surfaces.insert(surface_id.to_string());
         true
+    }
+
+    #[doc(hidden)]
+    pub fn testing_set_output_logical_size(&mut self, output: u32, size: (u32, u32)) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.output_sizes.insert(output, size);
+        }
     }
 
     #[doc(hidden)]
@@ -1589,7 +1597,11 @@ impl PresentationEngine {
     pub fn output_logical_size(&self, surface_id: &str) -> Option<(u32, u32)> {
         match &self.backend {
             Backend::WaylandSurface(bridge) => bridge.output_logical_size(surface_id),
-            Backend::DevWindow(_) | Backend::Testing(_) => None,
+            Backend::Testing(backend) => backend
+                .output_sizes
+                .get(backend.surface_outputs.get(surface_id)?.active()?)
+                .copied(),
+            Backend::DevWindow(_) => None,
         }
     }
 
