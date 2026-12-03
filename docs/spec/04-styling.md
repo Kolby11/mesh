@@ -790,8 +790,8 @@ when solid fills cover the entire sampling area with one color inside the
 backdrop root. The compositor region and client-painted rim still apply.
 A procedural material can supply a backdrop even when its box is transparent.
 
-Opacity applies once to the element and its descendants. A leaf with only a
-solid background can apply opacity to that fill directly. Overlapping paints,
+Opacity applies once to the element and its descendants. A leaf can apply
+opacity directly to a single solid fill or a single background image. Overlapping paints,
 filters and blend modes keep their group.
 
 Inside an opacity, blend or foreground-filter group, a descendant reads earlier

@@ -516,6 +516,7 @@ fn push_scroll_part_commands(
         super::tree::push_background_paint_command(
             commands,
             &style.background_paint,
+            255,
             rect,
             radii,
             clip,

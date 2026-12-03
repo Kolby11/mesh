@@ -655,30 +655,32 @@ fn damage_that_overlaps_after_device_rounding_repaints_translucent_content_once(
 #[test]
 #[ignore = "release retained leaf opacity workload"]
 fn leaf_fill_opacity_cost() {
+    measure_leaf_opacity(None);
+}
+
+#[test]
+#[ignore = "release retained image opacity workload"]
+fn leaf_image_opacity_cost() {
+    let (_directory, path) = opacity_tile_image();
+    measure_leaf_opacity(path.to_str());
+}
+
+fn opacity_tile_image() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tile.png");
+    image::RgbaImage::from_fn(48, 48, |x, y| {
+        image::Rgba([(x * 5) as u8, (y * 3) as u8, 120, (x * 2 + 128) as u8])
+    })
+    .save(&path)
+    .unwrap();
+    (dir, path)
+}
+
+fn measure_leaf_opacity(image_path: Option<&str>) {
     let engine = FrontendRenderEngine::new();
     let mut buffer = PixelBuffer::new(512, 512);
     for corner in [0.0, 7.0] {
-        let bounds = LayoutRect {
-            x: 0.0,
-            y: 0.0,
-            width: 512.0,
-            height: 512.0,
-        };
-        let mut root = node("box", bounds, Color::from_hex("#203040").unwrap());
-        root.id = 1;
-        for i in 0..256 {
-            let rect = LayoutRect {
-                x: ((i % 16) * 32) as f32,
-                y: ((i / 16) * 32) as f32,
-                width: 30.0,
-                height: 30.0,
-            };
-            let mut cell = node("box", rect, Color::from_hex("#e87849d0").unwrap());
-            cell.id = i + 2;
-            cell.computed_style.opacity = 0.625;
-            cell.computed_style.border_radius = mesh_core_elements::style::Corners::all(corner);
-            root.children.push(cell);
-        }
+        let root = leaf_opacity_grid(image_path, corner);
         let mut list = RetainedDisplayList::default();
         list.update(&root, 512, 512, true, true);
         let selected = list.select_paint_commands(
@@ -712,9 +714,101 @@ fn leaf_fill_opacity_cost() {
         sample(2);
         for _ in 0..3 {
             eprintln!(
-                "256 leaf fills radius={corner} group_layers={layers} 30 frames {:?}",
+                "256 leaves radius={corner} group_layers={layers} 30 frames {:?}",
                 sample(30)
             );
+        }
+    }
+}
+
+fn leaf_opacity_grid(image_path: Option<&str>, corner: f32) -> mesh_core_elements::WidgetNode {
+    let bounds = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 512.0,
+        height: 512.0,
+    };
+    let mut root = node("box", bounds, Color::from_hex("#203040").unwrap());
+    root.id = 1;
+    for i in 0..256 {
+        let rect = LayoutRect {
+            x: ((i % 16) * 32) as f32,
+            y: ((i / 16) * 32) as f32,
+            width: 30.0,
+            height: 30.0,
+        };
+        let mut cell = node("box", rect, Color::from_hex("#e87849d0").unwrap());
+        if let Some(path) = image_path {
+            cell.computed_style.background_color = Color::TRANSPARENT;
+            cell.computed_style.background_paint =
+                mesh_core_elements::style::BackgroundPaint::Image(
+                    mesh_core_elements::style::StyleImageSource { path: path.into() },
+                );
+        }
+        cell.id = i + 2;
+        cell.computed_style.opacity = 0.625;
+        cell.computed_style.border_radius = mesh_core_elements::style::Corners::all(corner);
+        root.children.push(cell);
+    }
+    root
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+#[ignore = "release synchronized GPU image opacity workload"]
+fn gpu_image_leaf_opacity_cost() {
+    let (_directory, path) = opacity_tile_image();
+    let engine = FrontendRenderEngine::new();
+    let mut context = crate::gpu::GpuContext::headless().unwrap();
+    let mut target = context.offscreen_target(512, 512).unwrap();
+    for corner in [0.0, 7.0] {
+        let direct = leaf_opacity_grid(path.to_str(), corner);
+        let mut grouped = direct.clone();
+        for cell in &mut grouped.children {
+            let mut child = node("box", LayoutRect::default(), Color::TRANSPARENT);
+            child.id = cell.id + 256;
+            cell.children.push(child);
+        }
+        let lists = [direct, grouped].map(|root| {
+            let mut list = RetainedDisplayList::default();
+            list.update(&root, 512, 512, true, true);
+            list
+        });
+        let selections = lists.each_ref().map(|list| {
+            list.select_paint_commands(
+                Some(DamageRect {
+                    x: 0,
+                    y: 0,
+                    width: 512,
+                    height: 512,
+                }),
+                DisplayListRepaintPolicy::FullSurface,
+            )
+        });
+        for trial in 0..3 {
+            for grouped in [trial % 2 == 0, trial % 2 != 0] {
+                let mut frame = || {
+                    engine.render_selected_display_list_for_module_in_session(
+                        &selections[grouped as usize],
+                        &mut target.session(),
+                        1.0,
+                        None,
+                        None,
+                        None,
+                    );
+                    context.finish();
+                };
+                frame();
+                let start = std::time::Instant::now();
+                for _ in 0..30 {
+                    frame();
+                }
+                eprintln!(
+                    "{} radius={corner} grouped={grouped} 30 frames {:?}",
+                    context.renderer(),
+                    start.elapsed()
+                );
+            }
         }
     }
 }

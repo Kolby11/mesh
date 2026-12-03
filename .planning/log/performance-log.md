@@ -11370,3 +11370,29 @@ object after three live compositor round trips. The live scene presentation
 test also rendered and committed six frames. All 121 active GPU presentation
 library tests, all 472 release renderer tests, and both GPUs’ three workload
 gates passed.
+
+## 2026-12-03 — Apply opacity directly to image-only leaves
+
+A background image over a transparent leaf can take opacity in its image draw.
+The renderer keeps group compositing when another paint overlaps the image.
+The retained-list regression switches between an image and a solid fill behind
+the same image. Direct and grouped pixels across five opacity values at 1×,
+1.5× and 2× differed by at most two channel levels on CPU, RTX and Radeon.
+
+Release `leaf_image_opacity_cost` and `gpu_image_leaf_opacity_cost`: 256
+30×30 tiles on a 512×512 surface, each sampling a translucent 48×48 PNG at
+opacity 0.625. Each sample paints 30 complete frames. CPU results cover nine
+samples in three alternating process pairs. Each GPU ran three trials in
+alternating order with a finish after every frame. The GPU reference adds an
+empty child to retain group compositing. Times are milliseconds per 30 frames.
+
+| Target | Corner radius | With groups | Direct |
+| --- | ---: | ---: | ---: |
+| CPU Ryzen 7 7840HS | 0 | 213.900–398.122 | 201.050–203.180 |
+| CPU Ryzen 7 7840HS | 7 | 289.037–298.321 | 249.493–267.654 |
+| RTX 4060 Laptop | 0 | 149.539–192.794 | 25.815–26.669 |
+| RTX 4060 Laptop | 7 | 159.193–166.279 | 50.359–50.708 |
+| Radeon 780M | 0 | 206.733–238.930 | 62.292–81.982 |
+| Radeon 780M | 7 | 219.386–258.644 | 97.488–158.958 |
+
+The optimized list emits zero offscreen opacity groups for these tiles, down from 256.

@@ -6,8 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Measuring direct opacity on image-backed leaves. Parent-backdrop sampling for blend and foreground-filter groups remains open.
-- Glass verification covers CPU, RTX 4060 Laptop and Radeon 780M. Recent measurements cover software backdrop reuse, native-size wallpaper, refraction math and rim repaint. [Rendering measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
+- The rendering sweep has stopped. Same-surface glass, compositor-reported wallpaper placement, released popup buffer reuse and direct image opacity are in the tree. [Rendering measurements](log/performance-log.md#2026-12-03--apply-opacity-directly-to-image-only-leaves).
 
 ## Next
 

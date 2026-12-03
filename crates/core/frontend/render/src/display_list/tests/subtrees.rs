@@ -1545,7 +1545,7 @@ fn sparse_fill_opacity_transitions_match_a_fresh_list() {
     objects.update(&root);
     let mut retained = RetainedDisplayList::default();
     retained.update(&root, 120, 40, true, true);
-    for step in 0..7 {
+    for step in 0..10 {
         let cell = &mut root.children[0];
         match step {
             0 => cell.computed_style.opacity = 0.3,
@@ -1557,7 +1557,18 @@ fn sparse_fill_opacity_transitions_match_a_fresh_list() {
             }
             4 => cell.computed_style.opacity = 1.0,
             5 => cell.computed_style.border_color = Color::TRANSPARENT,
-            _ => cell.computed_style.opacity = 0.625,
+            6 => cell.computed_style.opacity = 0.625,
+            7 => {
+                cell.computed_style.background_color = Color::TRANSPARENT;
+                cell.computed_style.background_paint =
+                    mesh_core_elements::style::BackgroundPaint::Image(
+                        mesh_core_elements::style::StyleImageSource {
+                            path: "tile.png".into(),
+                        },
+                    );
+            }
+            8 => cell.computed_style.background_color = Color::WHITE,
+            _ => cell.computed_style.background_color = Color::TRANSPARENT,
         }
         let dirty = objects.update(&root);
         retained.update_with_dirty_nodes(
@@ -1580,6 +1591,7 @@ fn sparse_fill_opacity_transitions_match_a_fresh_list() {
                         cmd.node.id,
                         cmd.node.style.opacity,
                         cmd.node.style.background_color,
+                        cmd.node.style.background_image_alpha,
                     )
                 })
                 .collect::<Vec<_>>()
@@ -1589,7 +1601,7 @@ fn sparse_fill_opacity_transitions_match_a_fresh_list() {
             .paint_commands()
             .iter()
             .any(|cmd| cmd.kind == DisplayPaintCommandKind::PushCompositingLayer);
-        assert_eq!(group, matches!(step, 1 | 3), "step={step}");
+        assert_eq!(group, matches!(step, 1 | 3 | 8), "step={step}");
     }
 }
 

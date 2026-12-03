@@ -214,6 +214,7 @@ mod tests {
             resource_revision: 0,
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
+            background_image_alpha: 255,
             border_color: Color::TRANSPARENT,
             border_width: Edges::zero(),
             border_radius: mesh_core_elements::style::Corners::zero(),

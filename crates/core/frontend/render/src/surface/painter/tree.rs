@@ -1639,6 +1639,7 @@ fn push_box_commands(
     push_background_paint_command(
         commands,
         &style.background_paint,
+        style.background_image_alpha,
         bounds,
         paint_radii,
         node_clip,
@@ -1876,7 +1877,12 @@ fn shape_commands(
         if style.background_paint != BackgroundPaint::None {
             commands.push(PainterCommand::PushPathClip { path: path.clone(), clip: node_clip });
             push_background_paint_command(
-                commands, &style.background_paint, bounds, Corners::zero(), node_clip,
+                commands,
+                &style.background_paint,
+                style.background_image_alpha,
+                bounds,
+                Corners::zero(),
+                node_clip,
             );
             commands.push(PainterCommand::PopClip);
         }
@@ -2003,6 +2009,7 @@ fn push_fill_shape_command(
 pub(super) fn push_background_paint_command(
     commands: &mut Vec<PainterCommand>,
     paint: &BackgroundPaint,
+    image_alpha: u8,
     rect: ClipRect,
     radii: Corners,
     clip: ClipRect,
@@ -2022,7 +2029,10 @@ pub(super) fn push_background_paint_command(
                     source: PainterImageSource::Path(source.path.clone()),
                 },
                 rect,
-                paint: PainterPaint::fill(Color::WHITE),
+                paint: PainterPaint::fill(Color {
+                    a: image_alpha,
+                    ..Color::WHITE
+                }),
                 clip,
             });
             if corners_have_radius(radii) {

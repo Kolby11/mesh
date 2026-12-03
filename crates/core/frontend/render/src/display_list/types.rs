@@ -702,6 +702,7 @@ pub struct DisplayPaintStyle {
     pub resource_revision: u64,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
+    pub background_image_alpha: u8,
     pub border_color: Color,
     pub border_width: Edges,
     pub border_radius: Corners,

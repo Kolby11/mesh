@@ -1924,6 +1924,22 @@ fn rotated_rim_and_in_surface_blur_stay_inside_the_pane() {
 
 #[test]
 fn single_fill_opacity_matches_an_isolated_group() {
+    check_single_background_opacity(None);
+}
+
+#[test]
+fn single_image_opacity_matches_an_isolated_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("alpha.png");
+    image::RgbaImage::from_fn(24, 24, |x, y| {
+        image::Rgba([(x * 10) as u8, (y * 9) as u8, 201, (x * 8) as u8])
+    })
+    .save(&path)
+    .unwrap();
+    check_single_background_opacity(path.to_str());
+}
+
+fn check_single_background_opacity(image_path: Option<&str>) {
     let engine = FrontendRenderEngine::new();
     let bounds = LayoutRect {
         x: 0.0,
@@ -1946,6 +1962,13 @@ fn single_fill_opacity_matches_an_isolated_group() {
                 rect,
                 Color::from_hex(if j == 0 { "#e87849" } else { "#e87849d0" }).unwrap(),
             );
+            if let Some(path) = image_path {
+                cell.computed_style.background_paint =
+                    mesh_core_elements::style::BackgroundPaint::Image(
+                        mesh_core_elements::style::StyleImageSource { path: path.into() },
+                    );
+                cell.computed_style.background_color = Color::TRANSPARENT;
+            }
             cell.id = (2 + 3 * i + j) as _;
             cell.computed_style.opacity = opacity;
             if j == 2 {

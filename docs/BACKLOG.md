@@ -349,7 +349,7 @@ Verify each against `navigation_hover_profile`, `appearance_frame_cost_profile`
 or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
 
 - [ ] Measure direct opacity for other single primitives and raster reuse for
-      animated opacity/transform groups. Solid-fill leaves already draw directly.
+      animated opacity/transform groups. Single solid fills and image-only leaves already draw directly.
 - [ ] Skia context: one flush plus fence per surface per frame instead of one per
       frame. A persistent Skia shader cache needs `GrContextOptions::PersistentCache`,
       which `skia-safe` 0.97 does not bind; driver GL program caches already persist.

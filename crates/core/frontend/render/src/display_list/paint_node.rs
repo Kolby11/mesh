@@ -63,6 +63,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
             resource_revision: mesh_core_resources::resource_revision(),
             background_color: node.computed_style.background_color,
             background_paint: node.computed_style.background_paint.clone(),
+            background_image_alpha: 255,
             border_color: node.computed_style.border_color,
             border_width: node.computed_style.border_width,
             border_radius: node.computed_style.border_radius,
@@ -122,8 +123,12 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
     };
     if node.children.is_empty() && can_fold_fill_opacity(&paint) {
         let style = &mut paint.style;
-        style.background_color.a =
-            (f32::from(style.background_color.a) * style.opacity).round() as u8;
+        let alpha = if matches!(style.background_paint, BackgroundPaint::Image(_)) {
+            &mut style.background_image_alpha
+        } else {
+            &mut style.background_color.a
+        };
+        *alpha = (f32::from(*alpha) * style.opacity).round() as u8;
         style.opacity = 1.0;
     }
     paint
@@ -134,7 +139,9 @@ fn can_fold_fill_opacity(node: &DisplayPaintNode) -> bool {
     style.opacity < 1.0
         && style.mix_blend_mode == BlendMode::Normal
         && matches!(node.content, DisplayPaintContent::None)
-        && matches!(style.background_paint, BackgroundPaint::None)
+        && (matches!(style.background_paint, BackgroundPaint::None)
+            || (style.background_color.a == 0
+                && matches!(style.background_paint, BackgroundPaint::Image(_))))
         && (style.border_color.a == 0 || style.border_width == Edges::zero())
         && style.box_shadow.is_none()
         && style.additional_box_shadows.is_empty()
