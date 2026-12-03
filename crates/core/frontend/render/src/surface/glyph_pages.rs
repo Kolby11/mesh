@@ -56,18 +56,23 @@ impl GlyphPage {
     /// Reserve a `width`×`height` cell on the current or next shelf.
     fn reserve(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
         let (cell_width, cell_height) = (width + GUTTER, height + GUTTER);
-        if self.cursor_x + cell_width > PAGE_SIZE {
-            self.cursor_x = 0;
-            self.cursor_y += self.row_height;
-            self.row_height = 0;
-        }
-        if self.cursor_y + cell_height > PAGE_SIZE {
+        let wrap = self.cursor_x + cell_width > PAGE_SIZE;
+        let (x, y) = if wrap {
+            (0, self.cursor_y + self.row_height)
+        } else {
+            (self.cursor_x, self.cursor_y)
+        };
+        if y + cell_height > PAGE_SIZE {
             return None;
         }
-        let origin = (self.cursor_x, self.cursor_y);
-        self.cursor_x += cell_width;
-        self.row_height = self.row_height.max(cell_height);
-        Some(origin)
+        self.cursor_x = x + cell_width;
+        self.cursor_y = y;
+        self.row_height = if wrap {
+            cell_height
+        } else {
+            self.row_height.max(cell_height)
+        };
+        Some((x, y))
     }
 
     fn used_height(&self) -> u32 {
@@ -232,6 +237,19 @@ mod tests {
             "gutter stays clear"
         );
         drop(snapshot);
+    }
+
+    #[test]
+    fn failed_fit_leaves_room_for_smaller_glyphs_on_the_last_shelf() {
+        let mut page = GlyphPage::new(false);
+        for _ in 0..8 {
+            for _ in 0..8 {
+                assert!(page.reserve(125, 125).is_some());
+            }
+        }
+        let cursor = (page.cursor_x, page.cursor_y);
+        assert!(page.reserve(40, 40).is_none());
+        assert_eq!(page.reserve(8, 8), Some(cursor));
     }
 
     #[test]
