@@ -21,9 +21,9 @@
 //! A fractional device translation is part of the cached coverage (its
 //! phase), so a shape scrolled by whole pixels keeps its pixels. Any other
 //! canvas matrix, or an overlapping shape too large to rasterize whole,
-//! returns `false` so the caller can draw it directly. Clipping masks instead record a
-//! complete shape as a picture shader and keep its evaluation on the runtime
-//! pipeline, independently of the destination damage rectangle.
+//! returns `false` so the caller can draw it directly. Clipping masks retain their
+//! complete curved boundaries. Oversized panes share the straight interior of
+//! a compact alpha mask. Coverage is independent of the damage rectangle.
 
 use crate::shape_geometry::{normalize_corners, scooped_path};
 use std::cell::RefCell;
@@ -52,13 +52,17 @@ thread_local! {
         RefCell::new(ByteLruCache::new(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES));
     static GRADIENT_MASKS: RefCell<ByteLruCache<ShapeKey, skia_safe::Image>> =
         RefCell::new(ByteLruCache::new(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES));
-    static CLIP_SHADERS: RefCell<ByteLruCache<ClipKey, Shader>> =
+    static CLIP_SHADERS: RefCell<ByteLruCache<ClipKey, (Shader, Option<skia_safe::Image>)>> =
         RefCell::new(ByteLruCache::new(CLIP_CACHE_ENTRIES, CLIP_CACHE_BYTES));
     // Runtime evaluation keeps mask composition on Skia's high-precision
     // pipeline; the bitmap fast path rounds differently for narrow spans.
     static MASK_EFFECT: skia_safe::RuntimeEffect = skia_safe::RuntimeEffect::make_for_shader(
         "uniform shader mask; half4 main(float2 p) { return half4(mask.eval(p).a); }", None
     ).expect("valid rounded coverage shader");
+    static COMPACT_MASK_EFFECT: skia_safe::RuntimeEffect = skia_safe::RuntimeEffect::make_for_shader(
+        "uniform shader mask; uniform float2 seam; uniform float2 removed;
+         half4 main(float2 p) { return half4(mask.eval(p - clamp(p - seam, float2(0), removed)).a); }", None
+    ).expect("valid compact rounded coverage shader");
 }
 
 /// Small rounded gradients reuse the raster coverage mask. Larger gradients
@@ -119,6 +123,90 @@ pub(super) fn clip_gradient(canvas: &Canvas, rect: ClipRect, radii: Corners) {
     );
 }
 
+struct CompactClip {
+    bounds: Rect,
+    pixels: (i32, i32),
+    mapping: [f32; 4],
+}
+
+impl CompactClip {
+    fn for_shape(canvas: &Canvas, shape: &RoundedShape) -> Option<Self> {
+        let rect = shape.rect;
+        if i64::from(rect.width) * i64::from(rect.height) <= (CLIP_CACHE_BYTES / 4) as i64 {
+            return None;
+        }
+        let outer = shape.outer;
+        let span = |extent: i32, leading: f32, trailing: f32| {
+            let left = leading.ceil() as i32;
+            let right = trailing.ceil() as i32;
+            // Keep straight pixels on both sides of the seam. Removing whole
+            // 8px blocks preserves the edge phase at eighth-step display scales.
+            let smallest = left.saturating_add(right).saturating_add(4);
+            let removed = extent.saturating_sub(smallest).max(0) / 8 * 8;
+            (extent - removed, left as f32 + 2.0, removed as f32)
+        };
+        let (width, sx, dx) = span(
+            rect.width,
+            outer.top_left.max(outer.bottom_left),
+            outer.top_right.max(outer.bottom_right),
+        );
+        let (height, sy, dy) = span(
+            rect.height,
+            outer.top_left.max(outer.top_right),
+            outer.bottom_left.max(outer.bottom_right),
+        );
+        if dx == 0.0 && dy == 0.0 {
+            return None;
+        }
+        let scale = canvas.local_to_device_as_3x3().decompose_scale(None)?;
+        let bounds = Rect::from_wh(width as f32, height as f32);
+        let pixels = (
+            (bounds.width() * scale.width).ceil() as i32,
+            (bounds.height() * scale.height).ceil() as i32,
+        );
+        if pixels.0 <= 0
+            || pixels.1 <= 0
+            || i64::from(pixels.0) * i64::from(pixels.1) > CLIP_CACHE_BYTES as i64
+        {
+            return None;
+        }
+        Some(Self {
+            bounds,
+            pixels,
+            mapping: [sx, sy, dx, dy],
+        })
+    }
+
+    fn shader(
+        &self,
+        draw: impl FnOnce(&Canvas),
+    ) -> Option<(Shader, Option<skia_safe::Image>, usize)> {
+        let info = ImageInfo::new(self.pixels, ColorType::Alpha8, AlphaType::Premul, None);
+        let mut raster = surfaces::raster(&info, None, None)?;
+        let scale = (
+            self.pixels.0 as f32 / self.bounds.width(),
+            self.pixels.1 as f32 / self.bounds.height(),
+        );
+        raster.canvas().scale(scale);
+        draw(raster.canvas());
+        let image = raster.image_snapshot();
+        let shader = image.to_shader(
+            (TileMode::Decal, TileMode::Decal),
+            SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
+            &Matrix::scale((1.0 / scale.0, 1.0 / scale.1)),
+        )?;
+        let bytes = self.mapping.map(f32::to_ne_bytes);
+        let shader = COMPACT_MASK_EFFECT.with(|effect| {
+            effect.make_shader(
+                Data::new_copy(bytes.as_flattened()),
+                &[skia_safe::runtime_effect::ChildPtr::Shader(shader)],
+                None,
+            )
+        })?;
+        Some((shader, Some(image), info.compute_min_byte_size()))
+    }
+}
+
 /// Intersect with coverage rasterized independently of the damage clip.
 /// Corners that `shapes` marks as scooped curve inward instead of outward.
 pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: CornerShapes) {
@@ -127,69 +215,79 @@ pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: Corn
         outer: normalize_corners(rect.width as f32, rect.height as f32, radii),
         ring: None,
     };
-    let scooped = shapes.scoops(shape.outer).then(|| {
-        scooped_path(
-            Rect::from_wh(rect.width as f32, rect.height as f32),
-            shape.outer,
-            shapes,
-        )
-    });
+    let scooped = shapes.scoops(shape.outer);
+    let compact = CompactClip::for_shape(canvas, &shape);
     let key = ClipKey {
         shape: shape.key(Phase::ZERO),
-        shapes: if scooped.is_some() {
+        shapes: if scooped {
             shapes
         } else {
             CornerShapes::default()
         },
+        raster_size: compact.as_ref().map(|mask| mask.pixels),
     };
     let shader = CLIP_SHADERS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(shader) = cache.get(&key) {
-            return Some(shader.clone());
+        if let Some(cached) = cache.get(&key) {
+            return Some(cached.clone());
         }
         if rect.width <= 0 || rect.height <= 0 {
             return None;
         }
-        let bounds = Rect::from_wh(rect.width as f32, rect.height as f32);
-        let mut recorder = PictureRecorder::new();
-        let recording = recorder.begin_recording(bounds, false);
-        let mut paint = solid_paint(Color::WHITE, 1.0);
-        paint.set_anti_alias(true);
-        // A picture shader rasterizes its complete intrinsic bounds, so the
-        // destination damage never cuts the shape during coverage generation.
-        match &scooped {
-            Some(path) => {
-                recording.draw_path(path, &paint);
-            }
-            None => draw_shape(recording, bounds, shape.outer, None, &paint),
-        }
-        let picture = recorder.finish_recording_as_picture(None)?;
-        let shader = picture.to_shader(
-            (TileMode::Decal, TileMode::Decal),
-            FilterMode::Nearest,
-            None,
-            &bounds,
+        let bounds = compact.as_ref().map_or_else(
+            || Rect::from_wh(rect.width as f32, rect.height as f32),
+            |mask| mask.bounds,
         );
-        let shader = MASK_EFFECT.with(|effect| {
-            effect.make_shader(
-                Data::new_empty(),
-                &[skia_safe::runtime_effect::ChildPtr::Shader(shader)],
+        let draw = |canvas: &Canvas| {
+            let mut paint = solid_paint(Color::WHITE, 1.0);
+            paint.set_anti_alias(true);
+            if scooped {
+                canvas.draw_path(&scooped_path(bounds, shape.outer, shapes), &paint);
+            } else {
+                draw_shape(canvas, bounds, shape.outer, None, &paint);
+            }
+        };
+        let (shader, image, bytes) = if let Some(mask) = compact {
+            mask.shader(draw)?
+        } else {
+            let mut recorder = PictureRecorder::new();
+            draw(recorder.begin_recording(bounds, false));
+            let picture = recorder.finish_recording_as_picture(None)?;
+            let child = picture.to_shader(
+                (TileMode::Decal, TileMode::Decal),
+                FilterMode::Nearest,
                 None,
-            )
-        })?;
-        // Picture shaders may retain a full RGBA raster, in addition to the
-        // recorded shape.
-        let bytes = (rect.width as usize)
-            .saturating_mul(rect.height as usize)
-            .saturating_mul(4)
-            .saturating_add(picture.approximate_bytes_used());
-        cache.insert(key, shader.clone(), bytes.max(1));
-        Some(shader)
+                &bounds,
+            );
+            let shader = MASK_EFFECT.with(|effect| {
+                effect.make_shader(
+                    Data::new_empty(),
+                    &[skia_safe::runtime_effect::ChildPtr::Shader(child)],
+                    None,
+                )
+            })?;
+            let bytes = (rect.width as usize)
+                .saturating_mul(rect.height as usize)
+                .saturating_mul(4)
+                .saturating_add(picture.approximate_bytes_used());
+            (shader, None, bytes)
+        };
+        let cached = (shader, image);
+        cache.insert(key, cached.clone(), bytes.max(1));
+        Some(cached)
     });
-    if let Some(shader) = shader {
+    if let Some((shader, image)) = shader {
+        if let Some(image) = image {
+            crate::prepared_scene::retain_image(&image);
+        }
         let matrix = Matrix::translate((rect.x as f32, rect.y as f32));
         canvas.clip_shader(shader.with_local_matrix(&matrix), None);
-    } else if let Some(path) = scooped {
+    } else if scooped {
+        let path = scooped_path(
+            Rect::from_wh(rect.width as f32, rect.height as f32),
+            shape.outer,
+            shapes,
+        );
         canvas.clip_path(
             &path.make_offset((rect.x as f32, rect.y as f32)),
             None,
@@ -239,6 +337,7 @@ pub(super) fn clip_out_scoops(canvas: &Canvas, rect: ClipRect, radii: Corners, s
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct ClipKey {
+    raster_size: Option<(i32, i32)>,
     shape: ShapeKey,
     shapes: CornerShapes,
 }

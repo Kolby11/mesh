@@ -674,3 +674,165 @@ fn oversized_analytic_effect_matches_cacheable_corner() {
         assert!(worst <= 2, "case={case} max channel delta={worst}");
     }
 }
+
+#[test]
+#[ignore = "release measurement of sparse large-pane clip coverage"]
+fn oversized_clip_mask_repaint_cost() {
+    let mut surface = skia_safe::surfaces::raster_n32_premul((128, 96)).unwrap();
+    let canvas = surface.canvas();
+    let radii = Corners::all(40.0);
+    for scoop in [false, true] {
+        let shapes = if scoop {
+            mesh_core_elements::style::CornerShapes::from_css("scoop")
+        } else {
+            Default::default()
+        };
+        let draw = || {
+            let restore = canvas.save();
+            canvas.clip_rect(
+                skia_safe::Rect::from_xywh(8.0, 8.0, 32.0, 32.0),
+                None,
+                false,
+            );
+            rounded::clip(canvas, ClipRect::new(0, 0, 4096, 2160), radii, shapes);
+            canvas.draw_paint(&skia_safe::Paint::default());
+            canvas.restore_to_count(restore);
+        };
+        draw();
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            for _ in 0..10 {
+                draw();
+            }
+            eprintln!(
+                "4096x2160 clip mask scoop={scoop} 10 sparse paints {:?}",
+                start.elapsed()
+            );
+        }
+    }
+}
+
+#[test]
+fn oversized_clip_mask_matches_reference_corners_and_sparse_paint() {
+    let radii = Corners {
+        top_left: 40.0,
+        top_right: 31.5,
+        bottom_right: 22.75,
+        bottom_left: 13.0,
+    };
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = std::env::var_os("MESH_REQUIRE_GPU").map(|_| {
+        let mut context = crate::gpu::GpuContext::headless().unwrap();
+        let target = context.offscreen_target(64, 64).unwrap();
+        (context, target)
+    });
+    let enabled_gpu =
+        cfg!(feature = "renderer-gpu") && std::env::var_os("MESH_REQUIRE_GPU").is_some();
+    for hardware in std::iter::once(false).chain(enabled_gpu.then_some(true)) {
+        for shapes in ["round", "scoop round scoop round"] {
+            let shapes = mesh_core_elements::style::CornerShapes::from_css(shapes);
+            for (right, bottom) in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut render = |w: i32, h: i32, scale: f32, sparse: bool, hardware: bool| {
+                    let x = if right { 49 - w } else { 6 };
+                    let y = if bottom { 49 - h } else { 6 };
+                    let draw = |canvas: &skia_safe::Canvas| {
+                        canvas.clear(skia_safe::Color::TRANSPARENT);
+                        let save = canvas.save();
+                        if sparse {
+                            canvas.clip_rect(skia_safe::Rect::new(9., 7., 52., 55.), None, false);
+                        }
+                        canvas.translate((0.25, 0.375));
+                        canvas.scale((scale, scale));
+                        if w == 160 {
+                            // Rasterize the entire reference silhouette at device density
+                            // and translate its filtered alpha image into the target.
+                            let mut reference = skia_safe::surfaces::raster_n32_premul((
+                                (w as f32 * scale) as i32,
+                                (h as f32 * scale) as i32,
+                            ))
+                            .unwrap();
+                            reference.canvas().scale((scale, scale));
+                            let mut paint = skia_safe::Paint::default();
+                            paint.set_anti_alias(true);
+                            let bounds = skia_safe::Rect::from_wh(w as f32, h as f32);
+                            if shapes.scoops(radii) {
+                                reference.canvas().draw_path(
+                                    &crate::shape_geometry::scooped_path(bounds, radii, shapes),
+                                    &paint,
+                                );
+                            } else {
+                                let corners = [
+                                    radii.top_left,
+                                    radii.top_right,
+                                    radii.bottom_right,
+                                    radii.bottom_left,
+                                ]
+                                .map(|r| skia_safe::Vector::new(r, r));
+                                reference.canvas().draw_rrect(
+                                    skia_safe::RRect::new_rect_radii(bounds, &corners),
+                                    &paint,
+                                );
+                            }
+                            let image = reference.image_snapshot();
+                            canvas.translate((x as f32, y as f32));
+                            canvas.scale((1.0 / scale, 1.0 / scale));
+                            paint.set_shader(
+                                image
+                                    .to_shader(
+                                        (skia_safe::TileMode::Decal, skia_safe::TileMode::Decal),
+                                        skia_safe::SamplingOptions::new(
+                                            skia_safe::FilterMode::Linear,
+                                            skia_safe::MipmapMode::None,
+                                        ),
+                                        None,
+                                    )
+                                    .unwrap(),
+                            );
+                            canvas.draw_paint(&paint);
+                        } else {
+                            rounded::clip(canvas, ClipRect::new(x, y, w, h), radii, shapes);
+                            canvas.draw_paint(&skia_safe::Paint::default());
+                        }
+                        canvas.restore_to_count(save);
+                    };
+                    #[cfg(feature = "renderer-gpu")]
+                    if hardware {
+                        let (context, target) = gpu.as_mut().unwrap();
+                        draw(target.canvas());
+                        return target.read_back(context).unwrap();
+                    }
+                    assert!(!hardware);
+                    let mut pixels = PixelBuffer::new(64, 64);
+                    PixelCanvasSession::new(&mut pixels).with_canvas(draw);
+                    pixels
+                };
+                for scale in [1.0, 1.25, 1.5, 2.0] {
+                    let reference = render(160, 120, scale, false, false);
+                    let full = render(4096, 2160, scale, false, hardware);
+                    let sparse = render(4096, 2160, scale, true, hardware);
+                    let (idx, worst) = full
+                        .data()
+                        .iter()
+                        .zip(reference.data())
+                        .enumerate()
+                        .map(|(i, (a, b))| (i, a.abs_diff(*b)))
+                        .max_by_key(|(_, d)| *d)
+                        .unwrap();
+                    assert!(
+                        worst <= 2,
+                        "corner ({right},{bottom}) scale {scale} shapes {shapes:?} gpu {hardware} delta {worst} x={} y={} actual={} expected={}",
+                        idx / 4 % 64,
+                        idx / 256,
+                        full.data()[idx],
+                        reference.data()[idx]
+                    );
+                    for y in 7..55 {
+                        for x in 9..52 {
+                            assert_eq!(full.get_pixel(x, y), sparse.get_pixel(x, y));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

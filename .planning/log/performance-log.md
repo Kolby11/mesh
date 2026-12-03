@@ -11106,3 +11106,32 @@ Nine samples from three alternating old/new processes, milliseconds per batch.
 The grain-free software rim already skipped the interior and stayed below
 0.14 ms per batch in both versions. All 443 active release tests, 450
 combined-feature debug tests and the three GPU workload gates passed.
+
+## 2026-12-03 — Compact clip masks for oversized rounded and scooped panes
+
+An oversized picture shader exceeded the clip cache's estimated 32 MiB
+admission budget and regenerated the whole shape on a subsequent sparse
+paint. The renderer now rasterizes the curved boundaries at device density
+into an immutable A8 image. A SkSL mask collapses straight interior spans in
+8px blocks. A 4096×2160 pane with four 40px radii uses an 88×88 alpha tile
+at 1× (7,744 bytes). Linear sampling preserves subpixel coverage when a pane
+moves. The cache key includes the raster dimensions, and prepared scenes
+retain the backing image.
+
+Release on Ryzen 7 7840HS, `oversized_clip_mask_repaint_cost`. Each sample
+paints a warm 32×32 corner clip ten times on a 128×96 raster target. Nine
+samples per shape, alternating old and new binaries across three runs.
+
+| 4096×2160 pane | Previous (ms) | Compact (ms) |
+| --- | ---: | ---: |
+| Rounded | 6.655–18.332 | 0.278–0.321 |
+| Scooped | 7.024–16.006 | 0.281–0.537 |
+
+A compact picture-shader prototype still let Ganesh choose different
+multisample coverage on mixed arcs. Nearest sampling also shifted an edge by
+a pixel at a fractional translation. The retained A8 result matched an
+independent full alpha-mask raster within two channel levels on CPU, RTX
+4060 Laptop and Radeon 780M at 1×, 1.25×, 1.5× and 2×, for asymmetric round
+and mixed corners in all four orientations. Sparse pixels matched full paint
+exactly. Combined-feature debug passed 458 active tests, release passed 451,
+and all three release GPU workload gates passed.
