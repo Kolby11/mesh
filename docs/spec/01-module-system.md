@@ -1363,6 +1363,10 @@ identified compositor/host mechanism; ordinary management UI stays in components
 **Status: shipped in outline** (discovery, load, run, error placeholders,
 hot-reload of settings/sources); suspension is best-effort.
 
+The Luau runtime charges each callback for CPU time on its executing thread.
+Time spent waiting for the OS to schedule the thread is excluded. Blocking
+host operations with their own timeouts pause this budget.
+
 ```
 Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended → Unloaded
                                       └────────────→ Errored

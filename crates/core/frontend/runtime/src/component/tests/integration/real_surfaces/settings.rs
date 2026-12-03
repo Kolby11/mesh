@@ -1023,6 +1023,19 @@ fn settings_navigation_is_one_tab_stop_with_arrow_keys_inside() {
     assert!(active_page(&settings).contains("showBluetooth"));
     assert!(focused_class(&settings).0.contains("settings-nav-item"));
     let bluetooth_tab = settings.focused_key.clone();
+    let tree = settings.last_tree.as_ref().unwrap();
+    let tab =
+        mesh_core_interaction::find_node_by_key(tree, bluetooth_tab.as_deref().unwrap()).unwrap();
+    let scroll = first_node_with_class_token(tree, "sidebar-scroll").unwrap();
+    let ring = tab.computed_style.outline.extent();
+    assert!(ring > 0.0, "keyboard navigation paints a focus ring");
+    assert!(
+        tab.layout.x - ring >= scroll.layout.x
+            && tab.layout.x + tab.layout.width + ring <= scroll.layout.x + scroll.layout.width,
+        "focus ring must fit inside the scroll viewport: {:?}, ring {ring}, viewport {:?}",
+        tab.layout,
+        scroll.layout
+    );
 
     key(&mut settings, "Tab", false);
     paint(&mut settings);

@@ -133,7 +133,7 @@ pub struct SandboxConfig {
     /// execution. Luau checkpoints at loop back-edges and call/return
     /// boundaries, so this bounds iterations and calls, not raw opcodes.
     pub instruction_budget: u64,
-    /// Maximum wall-clock time per callback (microseconds), excluding time
+    /// Maximum thread CPU time per callback (microseconds), excluding time
     /// paused for blocking host calls that carry their own timeout (see
     /// `child_process_timeout_ms`). Backstops the instruction budget against
     /// a single checkpoint interval that does unbounded work between loop
@@ -166,7 +166,7 @@ impl Default for SandboxConfig {
         Self {
             memory_limit: 64 * 1024 * 1024, // 64 MB
             instruction_budget: 1_000_000,
-            frame_budget_us: 50_000, // 50ms; tolerant of scheduler jitter under load
+            frame_budget_us: 50_000, // 50 ms of callback CPU time
             output_budget: 1024 * 1024, // 1 MiB per callback
             queue_budget: 1024,
             event_budget: 256,

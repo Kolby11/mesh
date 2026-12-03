@@ -461,7 +461,7 @@ end
         width: 100%;
         flex-direction: column;
         gap: 2px;
-        padding: 0 4px 4px 0;
+        padding: 0 4px 4px;
     }
 
     .nav-group-heading {

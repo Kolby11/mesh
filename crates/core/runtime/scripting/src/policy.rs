@@ -6,6 +6,8 @@
 
 use mesh_core_runtime::SandboxConfig;
 use mlua::{Compiler, Lua, VmState};
+use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
@@ -62,10 +64,9 @@ struct ResourceCounters {
     active_children: AtomicU64,
     callback_depth: AtomicU32,
     remaining_instructions: AtomicU64,
-    /// [`coarse_now_us`] when the frame-time window opened, or
-    /// [`FRAME_CLOCK_PAUSED`] while it is paused for a blocking host call
-    /// (see [`ResourceBudget::pause_frame_clock`]).
-    frame_window_start: AtomicU64,
+    /// Earliest coarse wall time at which this window could exhaust its CPU budget.
+    frame_check_after: AtomicU64,
+    frame_cpu_start: AtomicU64,
     /// Frame time banked from windows that already ended, in microseconds.
     frame_accumulated_us: AtomicU64,
     frame_pause_depth: AtomicU32,
@@ -82,7 +83,8 @@ impl Default for ResourceCounters {
             active_children: AtomicU64::new(0),
             callback_depth: AtomicU32::new(0),
             remaining_instructions: AtomicU64::new(0),
-            frame_window_start: AtomicU64::new(FRAME_CLOCK_PAUSED),
+            frame_check_after: AtomicU64::new(FRAME_CLOCK_PAUSED),
+            frame_cpu_start: AtomicU64::new(0),
             frame_accumulated_us: AtomicU64::new(0),
             frame_pause_depth: AtomicU32::new(0),
         }
@@ -143,13 +145,30 @@ impl ResourceBudget {
                 .frame_accumulated_us
                 .store(0, Ordering::Release);
             self.counters.frame_pause_depth.store(0, Ordering::Release);
-            self.counters
-                .frame_window_start
-                .store(coarse_now_us(), Ordering::Release);
+            self.open_frame_window(0);
         }
         ExecutionGuard {
             budget: self.clone(),
+            _thread_bound: PhantomData,
         }
+    }
+
+    fn open_frame_window(&self, accumulated_us: u64) {
+        self.counters
+            .frame_cpu_start
+            .store(thread_cpu_us(), Ordering::Release);
+        self.schedule_frame_check(accumulated_us);
+    }
+
+    fn schedule_frame_check(&self, elapsed_us: u64) {
+        let remaining = self.config.frame_budget_us.saturating_sub(elapsed_us);
+        self.counters
+            .frame_check_after
+            .store(coarse_now_us().saturating_add(remaining), Ordering::Release);
+    }
+
+    fn frame_window_cpu_us(&self) -> u64 {
+        thread_cpu_us().saturating_sub(self.counters.frame_cpu_start.load(Ordering::Acquire))
     }
 
     /// Pause the frame-time clock for the duration of a blocking host
@@ -164,18 +183,19 @@ impl ResourceBudget {
             .fetch_add(1, Ordering::AcqRel)
             == 0
         {
-            let start = self
+            let deadline = self
                 .counters
-                .frame_window_start
+                .frame_check_after
                 .swap(FRAME_CLOCK_PAUSED, Ordering::AcqRel);
-            if start != FRAME_CLOCK_PAUSED {
+            if deadline != FRAME_CLOCK_PAUSED {
                 self.counters
                     .frame_accumulated_us
-                    .fetch_add(coarse_now_us().saturating_sub(start), Ordering::AcqRel);
+                    .fetch_add(self.frame_window_cpu_us(), Ordering::AcqRel);
             }
         }
         FramePause {
             budget: self.clone(),
+            _thread_bound: PhantomData,
         }
     }
 
@@ -208,16 +228,17 @@ impl ResourceBudget {
                 limit: self.config.instruction_budget,
             });
         }
-        let start = self.counters.frame_window_start.load(Ordering::Acquire);
-        if start != FRAME_CLOCK_PAUSED {
+        let deadline = self.counters.frame_check_after.load(Ordering::Acquire);
+        if deadline != FRAME_CLOCK_PAUSED && coarse_now_us() >= deadline {
             let elapsed_us = self.counters.frame_accumulated_us.load(Ordering::Acquire)
-                + coarse_now_us().saturating_sub(start);
+                + self.frame_window_cpu_us();
             if elapsed_us > self.config.frame_budget_us {
                 return Err(ResourceLimit {
                     kind: ResourceKind::FrameTime,
                     limit: self.config.frame_budget_us,
                 });
             }
+            self.schedule_frame_check(elapsed_us);
         }
         Ok(())
     }
@@ -354,6 +375,7 @@ impl ResourceBudget {
 #[derive(Debug)]
 pub(crate) struct FramePause {
     budget: ResourceBudget,
+    _thread_bound: PhantomData<Rc<()>>,
 }
 
 impl Drop for FramePause {
@@ -365,10 +387,12 @@ impl Drop for FramePause {
             .fetch_sub(1, Ordering::AcqRel)
             == 1
         {
-            self.budget
+            let accumulated = self
+                .budget
                 .counters
-                .frame_window_start
-                .store(coarse_now_us(), Ordering::Release);
+                .frame_accumulated_us
+                .load(Ordering::Acquire);
+            self.budget.open_frame_window(accumulated);
         }
     }
 }
@@ -381,12 +405,20 @@ const FRAME_CLOCK_PAUSED: u64 = u64::MAX;
 /// access; resolution one tick) replaces a precise read that costs about a
 /// microsecond on HPET-clocked machines.
 fn coarse_now_us() -> u64 {
+    clock_us(libc::CLOCK_MONOTONIC_COARSE)
+}
+
+fn thread_cpu_us() -> u64 {
+    clock_us(libc::CLOCK_THREAD_CPUTIME_ID)
+}
+
+fn clock_us(clock: libc::clockid_t) -> u64 {
     let mut now = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
     // SAFETY: `now` is a valid, writable timespec for the duration of the call.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_COARSE, &mut now) };
+    unsafe { libc::clock_gettime(clock, &mut now) };
     (now.tv_sec as u64)
         .saturating_mul(1_000_000)
         .saturating_add(now.tv_nsec as u64 / 1_000)
@@ -414,6 +446,7 @@ fn reserve_counter(
 #[derive(Debug)]
 pub(crate) struct ExecutionGuard {
     budget: ResourceBudget,
+    _thread_bound: PhantomData<Rc<()>>,
 }
 
 impl Drop for ExecutionGuard {
@@ -564,19 +597,33 @@ mod tests {
     }
 
     #[test]
+    fn descheduled_callback_keeps_its_cpu_budget() {
+        let mut config = SandboxConfig::default();
+        config.frame_budget_us = 10_000;
+        let policy = RuntimePolicy::new(config);
+        let lua = Lua::new();
+        policy.install(&lua).unwrap();
+        let callback = lua
+            .load("local n = 0 for i = 1, 42 do n += 1 end return n")
+            .into_function()
+            .unwrap();
+        let _guard = policy.begin_callback();
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(callback.call::<u32>(()).unwrap(), 42);
+    }
+
+    #[test]
     fn frame_budget_aborts_a_long_running_callback_before_the_instruction_budget() {
         let mut config = SandboxConfig::default();
         config.instruction_budget = u64::MAX;
-        config.frame_budget_us = 1;
+        config.frame_budget_us = 1_000;
         let policy = RuntimePolicy::new(config);
         let lua = Lua::new();
         policy.install(&lua).unwrap();
         let _guard = policy.begin_callback();
 
-        std::thread::sleep(Duration::from_millis(5));
-
         let error = lua
-            .load("local total = 0 for _ = 1, 10 do total = total + 1 end")
+            .load("while true do end")
             .exec()
             .expect_err("a callback that overruns the frame budget still aborts");
         assert!(error.to_string().contains("frame-time"));
