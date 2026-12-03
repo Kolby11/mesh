@@ -10868,3 +10868,17 @@ The six draws took 84.851–99.060 ms versus 0.293–0.382 ms on the RTX 4060
 Laptop and 57.120–63.144 ms versus 0.775–1.037 ms on the Radeon 780M.
 The 421 active release renderer tests and three production GPU workload
 gates passed with system EGL device selection.
+
+## 2026-12-03 — Crop compositor glass bands in their original coordinates
+
+Rounded panels extending past the top or left edge lost parts of their blur
+because clipping moved the corner centers. Both region builders now clip the
+original shape, evaluate only visible rows, and emit the straight middle as
+one band. The regression compares every pixel of translated 32×32 panels
+against the original mask for four offsets and mixed round/scoop corners.
+The old implementation first disagreed at (1,0) for a nine-pixel left shift.
+
+Release on Ryzen 7 7840HS, 100 tree region builds for a 600×100,000 panel,
+24px rounded corners and a 600×1080 visible viewport. Three samples of
+`clipped_compositor_blur_band_cost` took 65.117–67.677 ms before and
+0.146–0.184 ms after. All 422 active release renderer tests passed.

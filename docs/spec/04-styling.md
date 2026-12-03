@@ -1006,7 +1006,8 @@ border and `backdrop-filter`. The border follows the scoop's inward arc, with
 the mean width of the two edges that meet there. With `overflow: hidden`,
 descendants are clipped to the scooped shape, and pointer hit testing through
 that clip excludes the scoop. Outer `box-shadow`s are kept out of the scoop,
-and compositor blur regions leave it out.
+and compositor blur regions leave it out. A panel that extends beyond the
+surface keeps its original corner positions in the visible part of the blur region.
 
 ```css
 /* A concave foot: the shelf's glass sweeps out into the screen edge. */

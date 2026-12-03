@@ -1438,10 +1438,10 @@ fn compositor_blur_bands_leave_scooped_corners_out() {
         ..Corners::zero()
     };
     let bands = rounded_region_bands(
-        bounds,
+        DeviceRect::from_damage_rect(bounds),
         radii,
         CornerShapes::from_css("scoop round round round"),
-        bounds,
+        DeviceRect::from_damage_rect(bounds),
     );
     let covers = |x: u32, y: u32| {
         bands
@@ -1451,4 +1451,68 @@ fn compositor_blur_bands_leave_scooped_corners_out() {
     assert!(!covers(1, 1), "inside the scoop: {bands:?}");
     assert!(!covers(6, 6), "inside the scoop: {bands:?}");
     assert!(covers(11, 1) && covers(1, 11) && covers(10, 10));
+}
+
+#[test]
+fn compositor_blur_crops_the_original_rounded_panel() {
+    use mesh_core_elements::style::{CornerShapes, Corners};
+    let mut root = node(1, "box", 0.0, 0.0, 32.0, 32.0);
+    root.computed_style.border_radius = Corners::all(13.0);
+    root.computed_style.backdrop_filter = VisualFilter::blur(5.0);
+    let surface = DamageRect {
+        x: 0,
+        y: 0,
+        width: 32,
+        height: 32,
+    };
+    for shape in ["round", "scoop round scoop round"] {
+        root.computed_style.corner_shape = CornerShapes::from_css(shape);
+        let full = backdrop_blur_regions_from_tree(&root, 0.0, 0.0, surface, false);
+        for (dx, dy) in [(-9, 0), (0, -7), (-9, -7), (6, 9)] {
+            let shifted =
+                backdrop_blur_regions_from_tree(&root, dx as f32, dy as f32, surface, false);
+            let mut list = RetainedDisplayList::default();
+            list.update_at(&root, dx as f32, dy as f32, 32, 32, true, true);
+            assert_eq!(backdrop_blur_regions(list.paint_commands()), shifted);
+            let covers = |regions: &[DamageRect], x: i32, y: i32| {
+                regions.iter().any(|r| {
+                    (r.x as i32..(r.x + r.width) as i32).contains(&x)
+                        && (r.y as i32..(r.y + r.height) as i32).contains(&y)
+                })
+            };
+            for y in 0..32 {
+                for x in 0..32 {
+                    assert_eq!(
+                        covers(&shifted, x, y),
+                        covers(&full, x - dx, y - dy),
+                        "{shape} at ({dx},{dy}), pixel ({x},{y})"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "release compositor blur region measurement"]
+fn clipped_compositor_blur_band_cost() {
+    use mesh_core_elements::style::Corners;
+    let mut root = node(1, "box", 0.0, 0.0, 600.0, 100000.0);
+    root.computed_style.border_radius = Corners::all(24.0);
+    root.computed_style.backdrop_filter = VisualFilter::blur(5.0);
+    let surface = DamageRect {
+        x: 0,
+        y: 0,
+        width: 600,
+        height: 1080,
+    };
+    for _ in 0..3 {
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(backdrop_blur_regions_from_tree(
+                &root, 0.0, 0.0, surface, false,
+            ));
+        }
+        eprintln!("100 clipped compositor regions: {:?}", start.elapsed());
+    }
 }

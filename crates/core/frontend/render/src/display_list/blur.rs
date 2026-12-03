@@ -9,7 +9,7 @@ use super::build::*;
 use super::paint_node::intersect_display_clip;
 use super::signature::*;
 use super::types::*;
-use crate::{FractionalScale, RenderObjectDirtySummary};
+use crate::{DeviceRect, FractionalScale, RenderObjectDirtySummary};
 
 /// Compositor blur regions read off the widget tree, not `paint_commands`: a
 /// scoped update rebuilds only the dirty subtree, so deriving from commands
@@ -62,18 +62,12 @@ fn collect_backdrop_blur_regions_with_transform(
         && node.layout.height > 0.0
         && clip.width > 0
         && clip.height > 0
-        && let Some(bounds) = blur_bounds_from_layout(layout)
     {
         for rect in rounded_region_bands(
-            bounds,
+            FractionalScale::identity().device_layout_rect(layout),
             node.computed_style.border_radius,
             node.computed_style.corner_shape,
-            DamageRect {
-                x: clip.x as u32,
-                y: clip.y as u32,
-                width: clip.width as u32,
-                height: clip.height as u32,
-            },
+            DeviceRect::new(clip.x, clip.y, clip.width, clip.height),
         ) {
             if !regions.contains(&rect) {
                 regions.push(rect);
@@ -132,54 +126,54 @@ pub fn backdrop_blur_regions(commands: &[DisplayPaintCommand]) -> Vec<DamageRect
     regions
 }
 
-/// Clamp a layout rect to integer `wl_region` bounds using the shared device
-/// coverage policy. `None` for degenerate rects.
-pub(super) fn blur_bounds_from_layout(layout: LayoutRect) -> Option<DamageRect> {
-    FractionalScale::identity()
-        .device_layout_rect(layout)
-        .to_nonnegative_damage_rect()
-}
-
 /// Approximate a rounded painted shape with `wl_region` rectangles, so a fully
 /// rounded 36×36 node masks as a circle. Rectangular nodes stay one rect.
 pub(super) fn rounded_blur_regions(command: &DisplayPaintCommand) -> Vec<DamageRect> {
-    let Some(bounds) = blur_bounds_from_layout(
-        command
-            .node
-            .transform
-            .transform_rect(command.node.local_layout),
-    ) else {
-        return Vec::new();
-    };
-    let clip = DamageRect {
-        x: command.clip.x.max(0) as u32,
-        y: command.clip.y.max(0) as u32,
-        width: command.clip.width.max(0) as u32,
-        height: command.clip.height.max(0) as u32,
-    };
+    let layout = command
+        .node
+        .transform
+        .transform_rect(command.node.local_layout);
+    let clip = command.clip;
     rounded_region_bands(
-        bounds,
+        FractionalScale::identity().device_layout_rect(layout),
         command.node.style.border_radius,
         command.node.style.corner_shape,
-        clip,
+        DeviceRect::new(clip.x, clip.y, clip.width, clip.height),
     )
 }
 
 /// Decompose a rounded rectangle into `clip`-bounded horizontal bands.
 pub(super) fn rounded_region_bands(
-    bounds: DamageRect,
+    bounds: DeviceRect,
     corners: Corners,
     shapes: CornerShapes,
-    clip: DamageRect,
+    clip: DeviceRect,
 ) -> Vec<DamageRect> {
+    let Some(visible) = bounds
+        .intersect(clip)
+        .and_then(DeviceRect::to_nonnegative_damage_rect)
+    else {
+        return Vec::new();
+    };
     let corners = normalize_corners(bounds.width as f32, bounds.height as f32, corners);
     if corners == Corners::zero() {
-        return intersect_damage_rect(bounds, clip).into_iter().collect();
+        return vec![visible];
     }
 
+    let flat_start = corners.top_left.max(corners.top_right).ceil() as i32;
+    let flat_end = bounds.height - corners.bottom_left.max(corners.bottom_right).ceil() as i32;
     let mut bands: Vec<DamageRect> = Vec::new();
-    for row in 0..bounds.height {
-        let center_y = row as f32 + 0.5;
+    let mut row = visible.y as i32 - bounds.y;
+    let end = row + visible.height as i32;
+    while row < end {
+        let start = row;
+        let height = if row >= flat_start && row < flat_end {
+            flat_end.min(end) - row
+        } else {
+            1
+        };
+        row += height;
+        let center_y = start as f32 + 0.5;
         let top_distance = center_y;
         let bottom_distance = bounds.height as f32 - center_y;
         let left_radius = if top_distance < corners.top_left {
@@ -196,26 +190,29 @@ pub(super) fn rounded_region_bands(
         } else {
             0.0
         };
-        let left_inset = left_radius.ceil() as u32;
-        let right_inset = right_radius.ceil() as u32;
-        if left_inset.saturating_add(right_inset) >= bounds.width {
+        let left = bounds
+            .x
+            .saturating_add(left_radius.ceil() as i32)
+            .max(visible.x as i32);
+        let right = bounds
+            .right()
+            .saturating_sub(right_radius.ceil() as i32)
+            .min((visible.x + visible.width) as i32);
+        if left >= right {
             continue;
         }
         let row_rect = DamageRect {
-            x: bounds.x + left_inset,
-            y: bounds.y + row,
-            width: bounds.width - left_inset - right_inset,
-            height: 1,
-        };
-        let Some(row_rect) = intersect_damage_rect(row_rect, clip) else {
-            continue;
+            x: left as u32,
+            y: (bounds.y + start) as u32,
+            width: (right - left) as u32,
+            height: height as u32,
         };
         if let Some(previous) = bands.last_mut()
             && previous.x == row_rect.x
             && previous.width == row_rect.width
             && previous.y + previous.height == row_rect.y
         {
-            previous.height += 1;
+            previous.height += row_rect.height;
         } else {
             bands.push(row_rect);
         }
