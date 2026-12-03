@@ -604,6 +604,7 @@ impl PainterClip {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PainterLayer {
     pub bounds: ClipRect,
+    pub backdrop_root: ClipRect,
     pub opacity: f32,
     pub blend_mode: PainterBlendMode,
     pub filter: PainterFilter,
@@ -617,6 +618,7 @@ impl PainterLayer {
     pub(crate) fn isolated(bounds: ClipRect, opacity: f32, blend_mode: PainterBlendMode) -> Self {
         Self {
             bounds,
+            backdrop_root: bounds,
             opacity,
             blend_mode,
             filter: PainterFilter::None,
@@ -634,6 +636,7 @@ impl PainterLayer {
     ) -> Self {
         Self {
             bounds,
+            backdrop_root: bounds,
             opacity: 1.0,
             blend_mode: PainterBlendMode::SrcOver,
             filter: PainterFilter::Blur(filter),
@@ -649,6 +652,7 @@ pub(crate) struct ActivePainterLayer {
     /// `None` when the backend declined the push; still recorded so the
     /// matching pop stays balanced.
     save_count: Option<usize>,
+    device_backdrop_root: Option<Rect>,
 }
 
 /// Layers opened by `PushLayer` and not yet closed. Owned by the render engine
@@ -1287,6 +1291,11 @@ impl SkiaPaintBackend {
                             *radii,
                             *filter,
                             effective_clip(*clip, &clip_stack),
+                            layer_stack
+                                .layers
+                                .iter()
+                                .rev()
+                                .find_map(|layer| layer.device_backdrop_root),
                         );
                     }
                 },
@@ -1306,7 +1315,10 @@ impl SkiaPaintBackend {
             .map(|clip| intersect_clip(layer.bounds, clip))
             .unwrap_or(layer.bounds);
         if bounds.width <= 0 || bounds.height <= 0 {
-            return ActivePainterLayer { save_count: None };
+            return ActivePainterLayer {
+                save_count: None,
+                device_backdrop_root: None,
+            };
         }
 
         if layer.opacity <= 0.0
@@ -1320,6 +1332,7 @@ impl SkiaPaintBackend {
             canvas.clip_rect(Rect::new_empty(), None, false);
             return ActivePainterLayer {
                 save_count: Some(save_count),
+                device_backdrop_root: None,
             };
         }
 
@@ -1370,6 +1383,17 @@ impl SkiaPaintBackend {
         let save_count = canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).paint(&paint));
         ActivePainterLayer {
             save_count: Some(mask_save.unwrap_or(save_count)),
+            device_backdrop_root: Some(
+                canvas
+                    .local_to_device_as_3x3()
+                    .map_rect(Rect::from_xywh(
+                        layer.backdrop_root.x as f32,
+                        layer.backdrop_root.y as f32,
+                        layer.backdrop_root.width as f32,
+                        layer.backdrop_root.height as f32,
+                    ))
+                    .0,
+            ),
         }
     }
 
@@ -1826,6 +1850,7 @@ impl SkiaPaintBackend {
         radii: Corners,
         filter: VisualFilter,
         clip: ClipRect,
+        device_backdrop_root: Option<Rect>,
     ) {
         if filter.is_none() {
             return;
@@ -1841,13 +1866,17 @@ impl SkiaPaintBackend {
         if clipped.width <= 0 || clipped.height <= 0 {
             return;
         }
+        let root_input = device_backdrop_root.and_then(|bounds| {
+            let inverse = canvas.local_to_device_as_3x3().invert()?;
+            image_filters::crop(inverse.map_rect(bounds).0, TileMode::Clamp, None)
+        });
         let Some(backdrop) = image_filters::blur(
             (
                 blur_radius_to_sigma(filter.blur_radius),
                 blur_radius_to_sigma(filter.blur_radius),
             ),
             Some(TileMode::Clamp),
-            None,
+            root_input,
             None,
         ) else {
             return;
@@ -2855,6 +2884,7 @@ mod tests {
         for save_count in 0..4 {
             layer_stack.push(ActivePainterLayer {
                 save_count: Some(save_count),
+                device_backdrop_root: None,
             });
         }
 

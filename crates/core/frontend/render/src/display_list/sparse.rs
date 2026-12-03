@@ -31,12 +31,14 @@ struct CommandLocation {
 pub(super) struct SparsePaintIndex {
     starts: HashMap<NodeId, CommandLocation>,
     pub(super) has_scroll_viewports: bool,
+    pub(super) has_backdrop_filters: bool,
 }
 
 impl SparsePaintIndex {
     pub(super) fn rebuild(&mut self, commands: &PaintSequence<DisplayPaintCommand>) {
         self.starts.clear();
         self.has_scroll_viewports = false;
+        self.has_backdrop_filters = false;
         for (index, command) in commands.iter().enumerate() {
             let location = self
                 .starts
@@ -46,6 +48,7 @@ impl SparsePaintIndex {
                     positions: Vec::new(),
                 });
             location.positions.push(index);
+            self.has_backdrop_filters |= command.kind.is_backdrop_filter();
             self.has_scroll_viewports |= command.kind == DisplayPaintCommandKind::PushScrollContent;
         }
     }

@@ -387,10 +387,10 @@ of payoff.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
+- [ ] Sample the parent backdrop for an element combining its own backdrop blur with an opacity, blend or foreground-filter group. Its own group currently starts empty.
 - [ ] In-surface blur re-blurs and repaints a frosted element's whole read
       region on any nearby change (a hover inside a frosted panel is ~7x a plain
-      repaint). Backdrop-root bounds, nested edge clamping and the blurred-backdrop/filter-layer
-      caches are phases 3–5 of the [in-surface blur engine](../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md),
+      repaint). The blurred-backdrop and filter-layer caches are phases 3–5 of the [in-surface blur engine](../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md),
       gated on the D6 renderer prototype.
 
 ### Style

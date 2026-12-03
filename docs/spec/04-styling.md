@@ -716,8 +716,8 @@ modal backdrop) over permanently blurred chrome, and see
 ## 10. Compositor background blur
 
 **Status: shipped (`ext-background-effect-v1`, `org_kde_kwin_blur`, namespace
-opt-in, per-element in-surface blur with surface-edge clamping); backdrop root and the
-blurred-backdrop cache are targets.**
+opt-in, per-element in-surface blur with clamping at surface and isolated group
+edges). The blurred-backdrop cache is a target.**
 
 Background ("frosted glass") blur behind a shell surface is a **compositor**
 effect: a Wayland client never sees the pixels behind its own surface. MESH
@@ -784,9 +784,13 @@ Partial and full repaints therefore produce identical pixels, and a change insid
 a large frosted panel costs a repaint of the panel. Frosted roots over an empty
 buffer have no read region and keep small repaints small.
 
-*Target:* the backdrop is bounded by a backdrop root (the nearest ancestor that
-paints through an offscreen), with clamping to its logical bounds. A cached
-blurred backdrop makes a change above an unchanged backdrop a blit instead of a region repaint. These follow the
+Inside an opacity, blend or foreground-filter group, a descendant reads earlier
+content in that group. The blur clamps at the group bounds even on a partial
+repaint. Content outside the group cannot supply its backdrop.
+
+*Target:* an element that establishes a group and applies its own backdrop blur
+samples its parent backdrop before compositing. A cached blurred backdrop lets
+a change above unchanged inputs reuse the filtered pixels, as described in the
 [in-surface blur engine](../../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md)
 plan, phases 3–5.
 

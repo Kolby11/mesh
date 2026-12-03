@@ -705,6 +705,58 @@ fn sparse_entry_patch_matches_full_collection_for_text_updates() {
 }
 
 #[test]
+fn sparse_sibling_moves_refresh_backdrop_dependencies() {
+    let mut root = node(1, "box", 0.0, 0.0, 128.0, 40.0);
+    root.computed_style.background_color = Color::TRANSPARENT;
+    let sibling = node(2, "box", 0.0, 0.0, 8.0, 8.0);
+    let mut pane = node(3, "box", 80.0, 0.0, 24.0, 24.0);
+    pane.computed_style.backdrop_filter.blur_radius = 4.0;
+    root.children.extend([sibling, pane]);
+    let mut retained = RetainedDisplayList::default();
+    retained.update(&root, 128, 40, false, true);
+    assert!(retained.backdrop_filter_regions().is_empty());
+    for x in [80.0, 0.0] {
+        root.children[0].layout.x = x;
+        retained.update_with_dirty_nodes(
+            &root,
+            RenderObjectDirtySummary {
+                geometry: 1,
+                ..Default::default()
+            },
+            &HashSet::from([2]),
+            128,
+            40,
+            false,
+            true,
+        );
+        let mut fresh = RetainedDisplayList::default();
+        fresh.update(&root, 128, 40, false, true);
+        assert_eq!(
+            fresh.backdrop_filter_regions().len(),
+            usize::from(x == 80.0)
+        );
+        assert_eq!(
+            retained.backdrop_filter_regions(),
+            fresh.backdrop_filter_regions()
+        );
+        if x == 0.0 {
+            assert!(
+                retained
+                    .damage_rects()
+                    .iter()
+                    .any(|rect| rect.intersects(DamageRect {
+                        x: 90,
+                        y: 10,
+                        width: 1,
+                        height: 1,
+                    })),
+                "repaint the old blur halo after its input leaves"
+            );
+        }
+    }
+}
+
+#[test]
 fn text_only_updates_preserve_cached_blur_metadata() {
     let mut root = display_entry_benchmark_tree(8, 12);
     root.children[3].children[6]

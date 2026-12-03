@@ -1095,14 +1095,16 @@ impl FrontendRenderEngine {
                 return;
             }
             DisplayPaintCommandKind::PushCompositingLayer => {
-                let bounds = intersect_clip(content_paint_clip, scaled_display_clip(command.clip, scale));
+                let root = scaled_display_clip(command.clip, scale);
+                let mut layer = PainterLayer::isolated(
+                    intersect_clip(content_paint_clip, root),
+                    command.node.style.opacity,
+                    PainterBlendMode::from_style(command.node.style.mix_blend_mode),
+                );
+                layer.backdrop_root = root;
                 self.execute_painter_commands_in_session(
                     session,
-                    &[PainterCommand::PushLayer(PainterLayer::isolated(
-                        bounds,
-                        command.node.style.opacity,
-                        PainterBlendMode::from_style(command.node.style.mix_blend_mode),
-                    ))],
+                    &[PainterCommand::PushLayer(layer)],
                 );
                 return;
             }
@@ -1111,12 +1113,14 @@ impl FrontendRenderEngine {
                 return;
             }
             DisplayPaintCommandKind::PushFilterLayer => {
-                let bounds = intersect_clip(paint_clip, scaled_display_clip(command.clip, scale));
+                let root = scaled_display_clip(command.clip, scale);
+                let bounds = intersect_clip(paint_clip, root);
                 let mut layer = PainterLayer::blurred(
                     bounds,
                     scaled_visual_filter(command.node.style.filter, scale),
                     self.blur_quality(),
                 );
+                layer.backdrop_root = root;
                 if command.node.ancestor_clips.iter().any(|clip| clip.mask.is_some()) {
                     layer.clip_masks = Some((std::sync::Arc::clone(&command.node.ancestor_clips), scale));
                 }

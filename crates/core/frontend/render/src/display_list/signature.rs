@@ -139,7 +139,6 @@ pub(super) fn visual_bounds_for_node_with_transform(
         &node.computed_style.additional_box_shadows,
         node.computed_style.outline.extent(),
         node.computed_style.filter.blur_radius,
-        node.computed_style.backdrop_filter.blur_radius,
     )
 }
 

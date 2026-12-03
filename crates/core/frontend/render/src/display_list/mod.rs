@@ -618,10 +618,11 @@ impl RetainedDisplayList {
         // A text change can share a frame with a visibility annotation the
         // summary does not classify as primitive; the command count catches
         // that topology change before blur regions are preserved.
-        // Command patches preserve backdrop nodes and descendant clip stacks;
-        // foreground filter layer regions are refreshed separately below.
+        // A sparse geometry patch can move earlier content into an otherwise
+        // empty backdrop kernel while preserving every command position.
         let can_reuse_blur_metadata = !resource_revision_changed
-            && (blur_metadata_reuse_candidate || patched_commands)
+            && (blur_metadata_reuse_candidate
+                || (patched_commands && !self.sparse_paint_index.has_backdrop_filters))
             && removed == 0
             && self.paint_commands.len() == paint_commands.len()
             && !policy_changed;
@@ -643,6 +644,22 @@ impl RetainedDisplayList {
                     .unwrap_or_default(),
             )
         });
+
+        if let Some((backdrop, _)) = &updated_blur_metadata {
+            if *backdrop != self.backdrop_regions
+                && self.built_backdrop_blur_policy != BackdropBlurPolicy::Rejected
+            {
+                // A former read region can still contain the previous frame's blur.
+                for old in self
+                    .backdrop_regions
+                    .iter()
+                    .filter(|old| !backdrop.contains(old))
+                {
+                    damage = union_damage(damage, old.region);
+                    push_sparse_damage_rect(&mut damage_rects, old.region, surface);
+                }
+            }
+        }
 
         let had_render_sources = !self.render_sources.is_empty();
         let mut render_sources_changed = false;
@@ -844,6 +861,12 @@ impl RetainedDisplayList {
             plan.topology.generation = self.generation;
             plan.topology.commands = Arc::clone(&self.paint_commands);
             plan.replay.spans = Arc::clone(&self.command_spans);
+            if plan.effects.backdrop_regions.as_ref() != self.backdrop_regions.as_slice() {
+                plan.effects.backdrop_regions = self.backdrop_regions.clone().into();
+            }
+            if plan.effects.blur_regions.as_ref() != self.blur_regions.as_slice() {
+                plan.effects.blur_regions = self.blur_regions.clone().into();
+            }
             if plan.effects.filter_layer_regions.as_ref() != self.filter_layer_regions.as_slice() {
                 plan.effects.filter_layer_regions = self.filter_layer_regions.clone().into();
             }

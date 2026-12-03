@@ -1085,7 +1085,6 @@ fn node_visual_bounds_at_with_transform(
                 &style.additional_box_shadows,
                 style.outline.extent(),
                 style.filter.blur_radius,
-                style.backdrop_filter.blur_radius,
             );
             FloatBounds {
                 left: visual.x,
@@ -1166,7 +1165,6 @@ pub(super) fn visual_clip_for(node: &DisplayPaintNode) -> DisplayListClip {
         &node.style.additional_box_shadows,
         node.style.outline.extent(),
         node.style.filter.blur_radius,
-        node.style.backdrop_filter.blur_radius,
     )
 }
 
@@ -1177,7 +1175,6 @@ fn visual_clip_from_parts(
     additional_shadows: &[BoxShadow],
     outline_extent: f32,
     filter_blur_radius: f32,
-    backdrop_blur_radius: f32,
 ) -> DisplayListClip {
     layout_to_display_clip(visual_layout_from_parts(
         transform,
@@ -1186,7 +1183,6 @@ fn visual_clip_from_parts(
         additional_shadows,
         outline_extent,
         filter_blur_radius,
-        backdrop_blur_radius,
     ))
 }
 
@@ -1197,7 +1193,6 @@ pub(super) fn visual_layout_from_parts(
     additional_shadows: &[BoxShadow],
     outline_extent: f32,
     filter_blur_radius: f32,
-    backdrop_blur_radius: f32,
 ) -> LayoutRect {
     let mut layout = transform.transform_rect(local_layout);
     if outline_extent > 0.0 {
@@ -1221,7 +1216,8 @@ pub(super) fn visual_layout_from_parts(
             layout = union_layout_rect(layout, shadow_layout);
         }
     }
-    let filter_pad = filter_blur_radius.max(backdrop_blur_radius) * 3.0;
+    // Backdrop kernels read beyond the node but only foreground filters extend its painted output.
+    let filter_pad = filter_blur_radius * 3.0;
     if filter_pad > 0.0 {
         layout.x -= filter_pad;
         layout.y -= filter_pad;

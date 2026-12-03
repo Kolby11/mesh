@@ -358,18 +358,39 @@ pub(super) fn compute_backdrop_regions(
     surface: DamageRect,
 ) -> Vec<BackdropRegion> {
     let mut regions = Vec::new();
+    let mut roots = Vec::new();
     for (index, command) in commands.iter().enumerate() {
+        match command.kind {
+            DisplayPaintCommandKind::PushCompositingLayer
+            | DisplayPaintCommandKind::PushFilterLayer => {
+                let clip = command.clip;
+                let bounds = crate::DeviceRect::new(clip.x, clip.y, clip.width, clip.height)
+                    .to_nonnegative_damage_rect()
+                    .and_then(|rect| intersect_damage_rect(rect, surface))
+                    .unwrap_or_default();
+                roots.push((index + 1, bounds));
+            }
+            DisplayPaintCommandKind::PopCompositingLayer
+            | DisplayPaintCommandKind::PopFilterLayer => {
+                roots.pop();
+            }
+            _ => {}
+        }
         if !command.kind.is_backdrop_filter() {
             continue;
         }
-        let Some(region) = backdrop_read_region(&command.node, surface) else {
+        let (start, root) = roots.last().copied().unwrap_or((0, surface));
+        let Some(region) = backdrop_read_region(&command.node, root) else {
             continue;
         };
-        let has_backdrop_content = commands.iter().take(index).any(|earlier| {
-            (display_command_paints_pixels(earlier)
-                || earlier.kind == DisplayPaintCommandKind::PushScrollContent)
-                && command_bounds(earlier).intersects(region)
-        });
+        let has_backdrop_content = commands
+            .iter_from(start)
+            .take(index - start)
+            .any(|earlier| {
+                (display_command_paints_pixels(earlier)
+                    || earlier.kind == DisplayPaintCommandKind::PushScrollContent)
+                    && command_bounds(earlier).intersects(region)
+            });
         if has_backdrop_content {
             regions.push(BackdropRegion {
                 node_id: command.node.id,

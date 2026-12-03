@@ -128,6 +128,81 @@ fn in_surface_blur_preserves_uniform_backdrop_alpha() {
 }
 
 #[test]
+fn nested_opacity_group_clamps_backdrop_blur_to_its_own_pixels() {
+    let full = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 48.0,
+        height: 48.0,
+    };
+    let inset = LayoutRect {
+        x: 8.0,
+        y: 8.0,
+        width: 32.0,
+        height: 32.0,
+    };
+    let mut root = node("box", full, Color::from_hex("#0000ff").unwrap());
+    root.id = 1;
+    let mut group = node("box", inset, Color::from_hex("#ff0000").unwrap());
+    group.id = 2;
+    group.computed_style.opacity = 0.5;
+    let mut pane = node("box", inset, Color::TRANSPARENT);
+    pane.id = 3;
+    pane.computed_style.backdrop_filter = VisualFilter::blur(6.0);
+    group.children.push(pane);
+    root.children.push(group);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 48, 48, true, true);
+    let [backdrop] = list.backdrop_filter_regions() else {
+        panic!("expected one backdrop region")
+    };
+    assert_eq!(
+        backdrop.region,
+        DamageRect {
+            x: 8,
+            y: 8,
+            width: 32,
+            height: 32
+        }
+    );
+    let selected = list.select_paint_commands(
+        Some(DamageRect {
+            x: 0,
+            y: 0,
+            width: 48,
+            height: 48,
+        }),
+        DisplayListRepaintPolicy::FullSurface,
+    );
+    let mut buffer = PixelBuffer::new(48, 48);
+    FrontendRenderEngine::new().render_selected_display_list_for_module(
+        &selected,
+        &mut buffer,
+        1.0,
+        None,
+        None,
+        None,
+    );
+    let center = pixel(&buffer, 24, 24);
+    assert!(
+        center.r.abs_diff(128) <= 1 && center.b.abs_diff(127) <= 1,
+        "{center:?}"
+    );
+    for y in 8..40 {
+        for x in 8..40 {
+            assert_eq!(pixel(&buffer, x, y), center, "at ({x}, {y})");
+        }
+    }
+
+    root.children[0].computed_style.background_color = Color::TRANSPARENT;
+    list.update(&root, 48, 48, true, true);
+    assert!(
+        list.backdrop_filter_regions().is_empty(),
+        "the outer blue surface must not supply a nested backdrop"
+    );
+}
+
+#[test]
 fn in_surface_backdrop_filter_uses_the_validated_renderer_fallback() {
     let red = Color {
         r: 255,
