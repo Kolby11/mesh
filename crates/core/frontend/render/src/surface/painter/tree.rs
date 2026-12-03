@@ -22,9 +22,36 @@ impl FrontendRenderEngine {
         module_id: Option<&str>,
     ) {
         session.render_sources.clear();
-        if commands.is_empty() {
+        if commands.render_sources.is_empty() || commands.is_empty() {
             return;
         }
+        let available: HashSet<_> = commands
+            .render_sources
+            .iter()
+            .filter_map(|source| match source {
+                NamedRenderSource::Capture { node, .. } => node.render_source.as_ref(),
+                NamedRenderSource::Alias { key, .. } => Some(key),
+            })
+            .collect();
+        let wanted: HashSet<_> = commands
+            .iter()
+            .filter(|cmd| cmd.kind == DisplayPaintCommandKind::PushFilterLayer)
+            .filter_map(|cmd| cmd.node.style.material.as_ref()?.input_source.as_ref())
+            .filter(|key| available.contains(key))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let imports: HashSet<_> = commands
+            .render_sources
+            .iter()
+            .filter_map(|source| match source {
+                NamedRenderSource::Alias { key, exported } if wanted.contains(key) => {
+                    Some(exported)
+                }
+                _ => None,
+            })
+            .collect();
         let surface_width = session.width();
         let surface_height = session.height();
         let mut pixel_budget = 8 * 1024 * 1024;
@@ -82,6 +109,12 @@ impl FrontendRenderEngine {
                     }
                     pixel_budget -= pixels;
                     command_budget -= commands.len();
+                    // Budget and collision handling are independent of damage. Only
+                    // recording the admitted picture depends on this pass's consumers.
+                    if !(wanted.contains(key) || node.render_export && imports.contains(key)) {
+                        slot.insert(None);
+                        continue;
+                    }
                     let rect = skia_safe::Rect::from_xywh(
                         bounds.x as f32,
                         bounds.y as f32,

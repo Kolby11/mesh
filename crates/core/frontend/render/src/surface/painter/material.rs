@@ -275,6 +275,247 @@ mod tests {
         assert_eq!(pixel(&buffer, 14, 8), [0; 4]);
     }
 
+    fn material_input_tree(children: u64) -> WidgetNode {
+        let node = |id, x, width| {
+            let mut n = WidgetNode::new("box");
+            n.id = id;
+            n.set_render_source_scope("fixture".into());
+            n.layout = LayoutRect {
+                x,
+                y: 0.0,
+                width,
+                height: 24.0,
+            };
+            n.computed_style.background_color = Color::WHITE;
+            n
+        };
+        let mut root = node(1, 0.0, 256.0);
+        for (i, name) in ["left", "right"].into_iter().enumerate() {
+            let mut sample = node(2 + i as u64, 32.0 * i as f32, 24.0);
+            sample
+                .attributes
+                .insert(Prop::Material, "return source.eval(p);".into());
+            sample.attributes.insert(Prop::MaterialSource, name.into());
+            let mut source = node(4 + i as u64, 128.0 + 48.0 * i as f32, 40.0);
+            source.attributes.insert(Prop::RenderSource, name.into());
+            for n in 0..children {
+                source.children.push(node(
+                    10 + children * i as u64 + n,
+                    source.layout.x + (n % 32) as f32,
+                    3.0,
+                ));
+            }
+            root.children.push(sample);
+            root.children.push(source);
+        }
+        root
+    }
+
+    fn two_material_inputs(children: u64) -> crate::display_list::RetainedDisplayList {
+        let root = material_input_tree(children);
+        let mut list = crate::display_list::RetainedDisplayList::default();
+        list.update(&root, 256, 24, false, true);
+        list
+    }
+
+    #[test]
+    fn sparse_material_repaint_records_only_its_sampled_source() {
+        let list = two_material_inputs(3);
+        let engine = FrontendRenderEngine::new();
+        let mut pixels = PixelBuffer::new(256, 24);
+        let mut session = crate::PixelCanvasSession::new(&mut pixels);
+        for (x, expected) in [(0, Some("left")), (32, Some("right")), (96, None)] {
+            let damage = crate::DamageRect {
+                x,
+                y: 0,
+                width: 8,
+                height: 8,
+            };
+            let commands = list.select_paint_commands_for_rects(
+                &[damage],
+                crate::DisplayListRepaintPolicy::MinimalDamage,
+            );
+            engine.render_selected_display_list_for_module_in_session(
+                &commands,
+                &mut session,
+                1.0,
+                Some((x, 0, 8, 8)),
+                None,
+                None,
+            );
+            let captured: Vec<_> = session
+                .render_sources
+                .iter()
+                .filter_map(|(key, value)| value.as_ref().map(|_| key.name.as_ref()))
+                .collect();
+            assert_eq!(
+                captured,
+                expected.into_iter().collect::<Vec<_>>(),
+                "damage x={x}"
+            );
+        }
+    }
+
+    #[test]
+    fn retained_material_damage_follows_changed_producer_descendants() {
+        let mut tree = material_input_tree(1);
+        let mut label = WidgetNode::new("box");
+        label.id = 8;
+        label.layout = LayoutRect {
+            x: 96.0,
+            y: 1.0,
+            width: 8.0,
+            height: 8.0,
+        };
+        label.computed_style.background_color = Color::WHITE;
+        tree.children.push(label);
+        let mut objects = crate::RenderObjectTree::default();
+        objects.update(&tree);
+        let mut list = crate::display_list::RetainedDisplayList::default();
+        list.update(&tree, 256, 24, true, true);
+        let engine = FrontendRenderEngine::new();
+        let mut pixels = PixelBuffer::new(256, 24);
+        let repaint = |list: &crate::display_list::RetainedDisplayList,
+                       pixels: &mut PixelBuffer| {
+            let rects = list.damage_rects();
+            let commands = list.select_paint_commands_for_rects(
+                rects,
+                crate::DisplayListRepaintPolicy::MinimalDamage,
+            );
+            let clips: Vec<_> = rects
+                .iter()
+                .map(|r| (r.x, r.y, r.width, r.height))
+                .collect();
+            for &(x, y, w, h) in &clips {
+                pixels.clear_rect(x, y, w, h, Color::TRANSPARENT);
+            }
+            engine.render_selected_display_list_regions_for_module(
+                &commands, pixels, 1.0, &clips, None, None,
+            );
+        };
+        repaint(&list, &mut pixels);
+        for change in ["producer color", "producer position", "unrelated color"] {
+            let source_changed = change != "unrelated color";
+            list.mark_painted();
+            let target = if source_changed {
+                &mut tree.children[1].children[0]
+            } else {
+                &mut tree.children[4]
+            };
+            if change == "producer position" {
+                target.layout.x += 8.0;
+            } else {
+                target.computed_style.background_color = Color::from_hex("#d04017").unwrap();
+            }
+            let dirty = objects.update(&tree);
+            list.update_with_dirty_nodes(
+                &tree,
+                dirty,
+                objects.dirty_node_ids(),
+                256,
+                24,
+                false,
+                true,
+            );
+            repaint(&list, &mut pixels);
+            let mut reference = PixelBuffer::new(256, 24);
+            engine.render_tree(&tree, &mut reference, 1.0);
+            assert_eq!(
+                pixels.get_pixel(0, 4),
+                reference.get_pixel(0, 4),
+                "producer's child must reach its consumer"
+            );
+            assert!(
+                pixels.data() == reference.data(),
+                "source_changed={source_changed}"
+            );
+            if !source_changed {
+                assert!(
+                    list.damage_rects()
+                        .iter()
+                        .all(|r| r.x >= 90 && r.right() <= 110),
+                    "unrelated damage {:?}",
+                    list.damage_rects()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn skipping_a_picture_preserves_the_named_input_pixel_budget() {
+        let list = two_material_inputs(0);
+        let engine = FrontendRenderEngine::new();
+        let mut pixels = PixelBuffer::new(256, 24);
+        let mut session = crate::PixelCanvasSession::new(&mut pixels);
+        let damage = crate::DamageRect {
+            x: 32,
+            y: 0,
+            width: 8,
+            height: 8,
+        };
+        let commands = list.select_paint_commands_for_rects(
+            &[damage],
+            crate::DisplayListRepaintPolicy::MinimalDamage,
+        );
+        // Each declared source costs 40 × 24 × 67² pixels; only the first fits.
+        engine.render_selected_display_list_for_module_in_session(
+            &commands,
+            &mut session,
+            67.0,
+            None,
+            None,
+            None,
+        );
+        let right = session
+            .render_sources
+            .iter()
+            .find(|(key, _)| key.name.as_ref() == "right")
+            .unwrap();
+        assert!(right.1.is_none());
+    }
+
+    #[test]
+    #[ignore = "release sparse material input workload"]
+    fn sparse_material_input_cost() {
+        let list = two_material_inputs(256);
+        let engine = FrontendRenderEngine::new();
+        let mut pixels = PixelBuffer::new(256, 24);
+        let mut session = crate::PixelCanvasSession::new(&mut pixels);
+        for x in [96, 0] {
+            let damage = crate::DamageRect {
+                x,
+                y: 0,
+                width: 8,
+                height: 8,
+            };
+            let commands = list.select_paint_commands_for_rects(
+                &[damage],
+                crate::DisplayListRepaintPolicy::MinimalDamage,
+            );
+            let mut draw = || {
+                engine.render_selected_display_list_for_module_in_session(
+                    &commands,
+                    &mut session,
+                    1.0,
+                    Some((x, 0, 8, 8)),
+                    None,
+                    None,
+                )
+            };
+            draw();
+            for _ in 0..3 {
+                let start = std::time::Instant::now();
+                for _ in 0..50 {
+                    draw();
+                }
+                eprintln!(
+                    "50 sparse material paints x={x}, two 256-child inputs: {:?}",
+                    start.elapsed()
+                );
+            }
+        }
+    }
+
     #[test]
     fn named_material_source_is_sized_to_the_consumer_and_updates_disjoint_damage() {
         use crate::display_list::{DisplayListRepaintPolicy, RetainedDisplayList};

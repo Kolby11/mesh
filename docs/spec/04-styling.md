@@ -1107,7 +1107,10 @@ damage clips. Sources and consumers can appear in either paint order.
 The producer still paints at its authored location. Its snapshot is limited
 to the producer's box and uses transparent pixels outside its visible
 content. Capture is bounded to 16 names per surface, with aggregate per-pass
-pixel and command limits. Source names must be unique within the owning
+pixel and command limits. Partial repaints record only inputs sampled by the
+selected materials. All producers still count toward admission in declaration
+order. Unchanged painted sources preserve damage local to unrelated edits.
+Source names must be unique within the owning
 component instance. A source cannot sample another named source or read a
 backdrop. Missing, ambiguous or unsupported sources emit a diagnostic and
 leave the consuming subtree unfiltered.

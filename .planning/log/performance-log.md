@@ -11225,3 +11225,20 @@ subpixel circle reference within four alpha levels on CPU, RTX 4060 Laptop
 and Radeon 780M. Partial paint reproduced full paint exactly in the tested
 region. The signed-width regression, 466 active combined debug tests, 459
 active release tests and the three release GPU workload gates passed.
+
+## 2026-12-03 — Record only named material inputs sampled by a repaint
+
+Release Ryzen 7 7840HS, software Skia, `sparse_material_input_cost`.
+A 256×24 surface contains two named 40×24 producers, each with 256 solid
+children, and disjoint sampling materials. Each sample paints the same 8×8
+region 50 times. Across three alternating runs with three samples each, an
+unrelated region took 6.964–8.455 ms before and 0.032–0.042 ms after.
+Repainting one consumer took 9.761–11.277 ms before and 6.176–7.586 ms
+after. Unused inputs still participate in ambiguity and resource admission.
+
+Stable painted producer commands and bindings now preserve unrelated damage.
+A separate regression moved a producer child by 8 px. The sparse frame plan
+kept sampling its former location until it published the updated source
+stream alongside the new display commands. Retained color, movement, and
+unrelated damage now reproduce a fresh render. The runtime fixtures for
+same-component sources and imported offscreen sources both passed.

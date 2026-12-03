@@ -693,12 +693,14 @@ impl RetainedDisplayList {
             );
             render_sources_changed =
                 !render_sources::same_sources(&self.render_sources, &next_sources);
-            self.render_sources = next_sources;
+            if render_sources_changed {
+                self.render_sources = next_sources;
+            }
         }
         // A changed source can influence disjoint consumers and arbitrary
         // samples within those consumers' boxes.
-        let named_source_damage = (had_render_sources || !self.render_sources.is_empty())
-            && (damage.is_some() || scroll_only || render_sources_changed);
+        let named_source_damage = render_sources_changed
+            || scroll_only && (had_render_sources || !self.render_sources.is_empty());
         let full_surface_damage = resource_revision_changed
             || policy_changed
             || force_full_damage
@@ -739,6 +741,7 @@ impl RetainedDisplayList {
         self.batch_index = batch_index;
 
         if resource_revision_changed
+            || render_sources_changed
             || rebuilt > 0
             || removed > 0
             || force_full_damage
@@ -885,6 +888,7 @@ impl RetainedDisplayList {
             plan.inputs.retained_tree_generation = self.retained_tree_generation;
             plan.topology.generation = self.generation;
             plan.topology.commands = Arc::clone(&self.paint_commands);
+            plan.effects.render_sources = Arc::clone(&self.render_sources);
             plan.effects.refraction_corners = Arc::clone(&self.refraction_corners);
             plan.replay.spans = Arc::clone(&self.command_spans);
             if plan.effects.backdrop_regions.as_ref() != self.backdrop_regions.as_slice() {

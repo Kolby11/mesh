@@ -405,10 +405,6 @@ of payoff.
 
 ### Rendering and paint
 
-- [ ] Keep unrelated frame damage local when painted material sources retain the same producer commands and bindings.
-- [ ] Avoid recording unused named material inputs on partial repaints while preserving source ambiguity, imports and per-pass budgets.
-
-
 - [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
       desktop and top-layer glass use compositor blur plus rim lighting without bending.
       Add a trusted live source and optional compositor glass protocol. Phases 2–4 of the [design](../.planning/todos/pending/2026-10-23-live-glass-backdrop.md).
