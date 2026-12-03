@@ -1561,3 +1561,111 @@ fn transformed_glass_grain_stays_on_surface_pixels() {
         }
     }
 }
+
+#[test]
+#[ignore = "release glass interior damage workload"]
+fn glass_interior_damage_cost() {
+    let source = source();
+    let mut surface = surfaces::raster_n32_premul((512, 320)).unwrap();
+    let rect = Rect::from_xywh(4.0, 4.0, 500.0, 310.0);
+    let radii = Corners::all(20.0);
+    let shader = backdrop(&source.image, (0.25, 0.75));
+    for size in [8.0, 32.0] {
+        let canvas = surface.canvas();
+        let saved = canvas.save();
+        canvas.clip_rect(Rect::from_xywh(120.0, 80.0, size, size), None, false);
+        for rim_only in [false, true] {
+            for grain in [0.0, 0.18] {
+                let filter = VisualFilter {
+                    refract_depth: 20.0,
+                    refract_edge: 10.0,
+                    dispersion: 4.0,
+                    grain,
+                    ..VisualFilter::NONE
+                };
+                let draw = || {
+                    if rim_only {
+                        assert!(draw_rim(canvas, rect, radii, filter));
+                    } else {
+                        assert!(draw_backdrop(canvas, rect, radii, filter, shader.clone()));
+                    }
+                };
+                draw();
+                for _ in 0..3 {
+                    let start = Instant::now();
+                    for _ in 0..500 {
+                        draw();
+                    }
+                    eprintln!(
+                        "interior {size}px rim={rim_only} grain={grain} 500 draws {:?}",
+                        start.elapsed()
+                    );
+                }
+            }
+        }
+        canvas.restore_to_count(saved);
+    }
+}
+
+#[test]
+fn glass_damage_inside_flat_interior_matches_full_paint() {
+    let source = source();
+    let shader = backdrop(&source.image, (0.25, 0.75));
+    let rect = Rect::from_xywh(3.0, 4.0, 118.0, 54.0);
+    let clip = skia_safe::IRect::from_xywh(37, 24, 21, 12);
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = std::env::var_os("MESH_REQUIRE_GPU").map(|_| {
+        let mut context = gpu_context().unwrap();
+        let target = context.offscreen_target(128, 64).unwrap();
+        (context, target)
+    });
+    let assert_region = |full: &[u8], partial: &[u8]| {
+        for y in clip.top..clip.bottom {
+            let start = (y as usize * 128 + clip.left as usize) * 4;
+            let end = start + clip.width() as usize * 4;
+            assert_eq!(&full[start..end], &partial[start..end]);
+        }
+    };
+    for rim in [false, true] {
+        for grain in [0.0, 0.18] {
+            let filter = VisualFilter {
+                grain,
+                refract_depth: 20.0,
+                refract_edge: 10.0,
+                dispersion: 4.0,
+                ..VisualFilter::NONE
+            };
+            let draw = |canvas: &Canvas, partial| {
+                canvas.clear(skia_safe::Color::from_argb(137, 83, 46, 175));
+                let saved = canvas.save();
+                if partial {
+                    canvas.clip_irect(clip, None);
+                }
+                if rim {
+                    assert!(draw_rim(canvas, rect, Corners::all(13.0), filter));
+                } else {
+                    assert!(draw_backdrop(
+                        canvas,
+                        rect,
+                        Corners::all(13.0),
+                        filter,
+                        shader.clone()
+                    ));
+                }
+                canvas.restore_to_count(saved);
+            };
+            let mut cpu = surfaces::raster_n32_premul((128, 64)).unwrap();
+            draw(cpu.canvas(), false);
+            let full = pixels(&mut cpu);
+            draw(cpu.canvas(), true);
+            assert_region(&full, &pixels(&mut cpu));
+            #[cfg(feature = "renderer-gpu")]
+            if let Some((context, target)) = gpu.as_mut() {
+                draw(target.canvas(), false);
+                let full = target.read_back(context).unwrap();
+                draw(target.canvas(), true);
+                assert_region(full.data(), target.read_back(context).unwrap().data());
+            }
+        }
+    }
+}

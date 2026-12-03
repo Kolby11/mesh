@@ -11080,3 +11080,29 @@ and positioned-stop gradients on CPU, RTX 4060 Laptop and Radeon 780M.
 The oversize shadow and horizontal gradient corners stayed within two channel
 levels of their cacheable software equivalents. All 441 active release tests,
 448 combined-feature debug tests and the three GPU workload gates passed.
+
+## 2026-12-03 — Skip the bezel when glass damage lies in its flat interior
+
+When the visible clip fits inside the proven flat rectangle, the lens draws
+its interior shader directly and the rim can draw only its grain tile.
+The software reference and both hardware adapters replayed the same
+translucent 21×12 region byte for byte with full and partial damage, both
+with and without grain.
+
+Release Ryzen 7 7840HS, `glass_interior_damage_cost`, 500 warm draws with a
+fixed 8×8 or 32×32 interior clip in a 500×310 pane. Source-backed lenses used
+a 20px depth, 10px edge, 4px dispersion and a fractional wallpaper origin.
+Nine samples from three alternating old/new processes, milliseconds per batch.
+
+| Clip and effect | Previous | Direct interior |
+| --- | ---: | ---: |
+| 8×8 lens | 1.121–1.354 | 0.553–0.701 |
+| 8×8 lens, 18% grain | 2.265–2.417 | 1.757–2.550 |
+| 32×32 lens | 4.895–5.666 | 4.246–8.044 |
+| 32×32 lens, 18% grain | 16.448–20.576 | 13.708–18.186 |
+| 8×8 rim, 18% grain | 0.621–0.696 | 0.483–0.888 |
+| 32×32 rim, 18% grain | 4.727–6.766 | 3.765–5.424 |
+
+The grain-free software rim already skipped the interior and stayed below
+0.14 ms per batch in both versions. All 443 active release tests, 450
+combined-feature debug tests and the three GPU workload gates passed.

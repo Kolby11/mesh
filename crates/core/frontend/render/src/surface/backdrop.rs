@@ -517,35 +517,48 @@ pub(crate) fn draw_rim(canvas: &Canvas, rect: Rect, radii: Corners, filter: Visu
 }
 
 fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) -> bool {
+    let interiors = band_interior(rect, radii, rim);
+    let clip = canvas.local_clip_bounds();
+    if grain <= 0.0 && clip.is_some_and(|clip| interiors.iter().any(|r| r.contains(clip))) {
+        return true;
+    }
+    let grain_interior = (grain > 0.0)
+        .then(|| {
+            let matrix = canvas.local_to_device_as_3x3();
+            if !matrix.is_translate()
+                || matrix.translate_x().fract() != 0.0
+                || matrix.translate_y().fract() != 0.0
+            {
+                return None;
+            }
+            let interior = larger_interior(interiors)?;
+            let mut paint = Paint::default();
+            paint.set_shader(grain_pattern(canvas, grain));
+            paint.set_alpha_f(grain);
+            Some((interior, paint))
+        })
+        .flatten();
+    if let Some((interior, paint)) = &grain_interior
+        && clip.is_some_and(|clip| interior.contains(clip))
+    {
+        canvas.draw_paint(paint);
+        return true;
+    }
     let Some(paint) = rim_paint(canvas, rect, radii, rim, grain) else {
         return false;
     };
-    // With no grain, the shader is zero where `dist <= -rim`. The raster backend
-    // interprets it per pixel, so a large panel would otherwise spend most of
-    // a partial repaint shading interior pixels that it leaves unchanged.
     let save_count = canvas.save();
-    if grain <= 0.0 {
-        for interior in band_interior(rect, radii, rim) {
+    if let Some((interior, grain_paint)) = grain_interior {
+        let saved = canvas.save();
+        canvas.clip_rect(interior, ClipOp::Intersect, false);
+        canvas.draw_paint(&grain_paint);
+        canvas.restore_to_count(saved);
+        canvas.clip_rect(interior, ClipOp::Difference, false);
+    } else if grain <= 0.0 {
+        for interior in interiors {
             if !interior.is_empty() {
                 canvas.clip_rect(interior, ClipOp::Difference, false);
             }
-        }
-    } else {
-        let matrix = canvas.local_to_device_as_3x3();
-        // Whole-pixel translations keep the two hard interior clips complementary.
-        if matrix.is_translate()
-            && matrix.translate_x().fract() == 0.0
-            && matrix.translate_y().fract() == 0.0
-            && let Some(interior) = largest_band_interior(rect, radii, rim)
-        {
-            let mut grain_paint = Paint::default();
-            grain_paint.set_shader(grain_pattern(canvas, grain));
-            grain_paint.set_alpha_f(grain);
-            let saved = canvas.save();
-            canvas.clip_rect(interior, ClipOp::Intersect, false);
-            canvas.draw_paint(&grain_paint);
-            canvas.restore_to_count(saved);
-            canvas.clip_rect(interior, ClipOp::Difference, false);
         }
     }
     canvas.draw_rect(rect.with_outset((1.0, 1.0)), &paint);
@@ -726,11 +739,10 @@ fn flat_lens_interior(
     if !canvas.local_to_device_as_3x3().is_translate() {
         return None;
     }
-    largest_band_interior(rect, radii, filter.refract_edge.max(1.0))
+    larger_interior(band_interior(rect, radii, filter.refract_edge.max(1.0)))
 }
 
-fn largest_band_interior(rect: Rect, radii: Corners, band: f32) -> Option<Rect> {
-    let [horizontal, vertical] = band_interior(rect, radii, band);
+fn larger_interior([horizontal, vertical]: [Rect; 2]) -> Option<Rect> {
     let area = |r: Rect| r.width().max(0.0) * r.height().max(0.0);
     let interior = if area(horizontal) >= area(vertical) {
         horizontal
@@ -748,19 +760,28 @@ fn draw_lens(
     backdrop: Shader,
     interior: Option<Rect>,
 ) -> bool {
-    let Some(lens) = lens_shader(canvas, rect, radii, filter, backdrop.clone()) else {
+    let interior = interior.and_then(|bounds| {
+        let shader = if filter.grain > 0.0 {
+            flat_grain_shader(canvas, backdrop.clone(), filter.grain)?
+        } else {
+            backdrop.clone()
+        };
+        Some((bounds, shader))
+    });
+    if let Some((bounds, shader)) = &interior
+        && canvas
+            .local_clip_bounds()
+            .is_some_and(|clip| bounds.contains(clip))
+    {
+        let mut paint = Paint::default();
+        paint.set_shader(shader.clone());
+        canvas.draw_paint(&paint);
+        return true;
+    }
+    let Some(lens) = lens_shader(canvas, rect, radii, filter, backdrop) else {
         return false;
     };
-    if let Some(interior) = interior {
-        let interior_shader = if filter.grain > 0.0 {
-            let Some(grain) = flat_grain_shader(canvas, backdrop, filter.grain) else {
-                draw_shader(canvas, rect, radii, lens);
-                return true;
-            };
-            grain
-        } else {
-            backdrop
-        };
+    if let Some((interior, interior_shader)) = interior {
         // Complementary hard clips composite each translucent pixel exactly once.
         let saved = canvas.save();
         canvas.clip_rect(interior, ClipOp::Intersect, false);
