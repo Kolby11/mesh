@@ -11242,3 +11242,23 @@ kept sampling its former location until it published the updated source
 stream alongside the new display commands. Retained color, movement, and
 unrelated damage now reproduce a fresh render. The runtime fixtures for
 same-component sources and imported offscreen sources both passed.
+
+## 2026-12-03 — Skip the lens for GPU repaints wholly inside flat glass
+
+Release `gpu_glass_interior_damage_cost`, 512×320 GPU target, one translucent
+500×310 rounded pane with a 10px bezel, 20px depth and dispersion 4. Each
+sample repainted an 8×8 interior 500 times with one flush per frame and a
+final finish. Five alternating samples after warm-up, full lens vs flat sample:
+
+| Adapter | Transform | Full lens | Flat sample |
+| --- | --- | ---: | ---: |
+| RTX 4060 Laptop | Identity | 5.691–6.623 ms | 4.015–4.554 ms |
+| RTX 4060 Laptop | 11° rotation | 6.047–6.668 ms | 4.008–4.626 ms |
+| Radeon 780M | Identity | 6.185–9.351 ms | 4.882–6.622 ms |
+| Radeon 780M | 11° rotation | 6.647–9.214 ms | 4.120–5.601 ms |
+
+The full and sparse test regions matched exactly with dispersion and with
+grain on both GPUs. Applying the same shortcut to rotated software paints
+shifted one channel by one level, so software and backend-independent
+recordings retain the full lens for transformed draws. The 461 active release
+renderer tests and three hardware workload gates passed.

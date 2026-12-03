@@ -1618,6 +1618,55 @@ fn glass_interior_damage_cost() {
     }
 }
 
+#[cfg(feature = "renderer-gpu")]
+#[test]
+#[ignore = "release sparse GPU glass timing"]
+fn gpu_glass_interior_damage_cost() {
+    let source = source();
+    let mut context = gpu_context().unwrap();
+    let mut target = context.offscreen_target(512, 320).unwrap();
+    let rect = Rect::from_wh(500.0, 310.0);
+    let radii = Corners::all(40.0);
+    let shader = backdrop(&source.image, (0.25, 0.75));
+    for rotated in [false, true] {
+        let saved = target.canvas().save();
+        target
+            .canvas()
+            .clip_irect(skia_safe::IRect::from_xywh(140, 80, 8, 8), None);
+        if rotated {
+            target.canvas().rotate(11.0, None);
+        }
+        let filter = VisualFilter {
+            refract_depth: 20.0,
+            refract_edge: 10.0,
+            dispersion: 4.0,
+            ..VisualFilter::NONE
+        };
+        for run in 0..6 {
+            for full_lens in [run % 2 == 0, run % 2 != 0] {
+                context.finish();
+                let start = Instant::now();
+                for _ in 0..500 {
+                    let canvas = target.canvas();
+                    if full_lens {
+                        assert!(draw_lens(canvas, rect, radii, filter, shader.clone(), None));
+                    } else {
+                        assert!(draw_backdrop(canvas, rect, radii, filter, shader.clone()));
+                    }
+                    context.flush();
+                }
+                context.finish();
+                eprintln!(
+                    "{} 500 sparse glass frames rotated={rotated} full_lens={full_lens} run={run} {:?}",
+                    context.renderer(),
+                    start.elapsed()
+                );
+            }
+        }
+        target.canvas().restore_to_count(saved);
+    }
+}
+
 #[test]
 fn glass_damage_inside_flat_interior_matches_full_paint() {
     let source = source();
@@ -1630,15 +1679,24 @@ fn glass_damage_inside_flat_interior_matches_full_paint() {
         let target = context.offscreen_target(128, 64).unwrap();
         (context, target)
     });
-    let assert_region = |full: &[u8], partial: &[u8]| {
+    let assert_region = |full: &[u8], partial: &[u8], backend, grain, rim, rotated| {
         for y in clip.top..clip.bottom {
             let start = (y as usize * 128 + clip.left as usize) * 4;
             let end = start + clip.width() as usize * 4;
-            assert_eq!(&full[start..end], &partial[start..end]);
+            let worst = full[start..end]
+                .iter()
+                .zip(&partial[start..end])
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert_eq!(
+                worst, 0,
+                "{backend} grain={grain} rim={rim} rotated={rotated} y={y}"
+            );
         }
     };
     for rim in [false, true] {
-        for grain in [0.0, 0.18] {
+        for (grain, rotated) in [(0.0, false), (0.18, false), (0.0, true), (0.18, true)] {
             let filter = VisualFilter {
                 grain,
                 refract_depth: 20.0,
@@ -1651,6 +1709,10 @@ fn glass_damage_inside_flat_interior_matches_full_paint() {
                 let saved = canvas.save();
                 if partial {
                     canvas.clip_irect(clip, None);
+                }
+                if rotated {
+                    canvas.rotate(7.5, Some((58.75, 29.5).into()));
+                    canvas.scale((1.05, 0.95));
                 }
                 if rim {
                     assert!(draw_rim(canvas, rect, Corners::all(13.0), filter));
@@ -1669,13 +1731,20 @@ fn glass_damage_inside_flat_interior_matches_full_paint() {
             draw(cpu.canvas(), false);
             let full = pixels(&mut cpu);
             draw(cpu.canvas(), true);
-            assert_region(&full, &pixels(&mut cpu));
+            assert_region(&full, &pixels(&mut cpu), "CPU", grain, rim, rotated);
             #[cfg(feature = "renderer-gpu")]
             if let Some((context, target)) = gpu.as_mut() {
                 draw(target.canvas(), false);
                 let full = target.read_back(context).unwrap();
                 draw(target.canvas(), true);
-                assert_region(full.data(), target.read_back(context).unwrap().data());
+                assert_region(
+                    full.data(),
+                    target.read_back(context).unwrap().data(),
+                    "GPU",
+                    grain,
+                    rim,
+                    rotated,
+                );
             }
         }
     }

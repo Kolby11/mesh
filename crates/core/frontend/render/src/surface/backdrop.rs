@@ -645,11 +645,10 @@ fn draw_backdrop(
     #[cfg(feature = "renderer-gpu")]
     let interior = interior.filter(|interior| {
         // Small Ganesh draws cost more to split than they save in fragment work.
-        let visible = canvas
-            .local_clip_bounds()
-            .and_then(|mut clip| clip.intersect(*interior).then_some(clip));
-        visible.is_some_and(|r| r.width() * r.height() >= 512.0 * 1024.0)
-            || !(crate::prepared_scene::recording_images() || canvas.recording_context().is_some())
+        canvas.local_clip_bounds().is_some_and(|mut clip| {
+            interior.contains(clip)
+                || clip.intersect(*interior) && clip.width() * clip.height() >= 512.0 * 1024.0
+        }) || !(crate::prepared_scene::recording_images() || canvas.recording_context().is_some())
     });
     draw_lens(canvas, rect, radii, filter, backdrop, interior)
 }
@@ -660,10 +659,25 @@ fn flat_lens_interior(
     radii: Corners,
     filter: VisualFilter,
 ) -> Option<Rect> {
-    if !canvas.local_to_device_as_3x3().is_translate() {
+    let translation = canvas.local_to_device_as_3x3().is_translate();
+    #[cfg(feature = "renderer-gpu")]
+    let gpu = canvas.recording_context().is_some();
+    #[cfg(not(feature = "renderer-gpu"))]
+    let gpu = false;
+    if !translation && !gpu {
         return None;
     }
-    larger_interior(band_interior(rect, radii, filter.refract_edge.max(1.0)))
+    let interiors = band_interior(rect, radii, filter.refract_edge.max(1.0));
+    if let Some(clip) = canvas.local_clip_bounds()
+        && let Some(interior) = interiors.iter().find(|interior| interior.contains(clip))
+    {
+        return Some(*interior);
+    }
+    if translation {
+        larger_interior(interiors)
+    } else {
+        None
+    }
 }
 
 fn larger_interior([horizontal, vertical]: [Rect; 2]) -> Option<Rect> {

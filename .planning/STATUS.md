@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Measuring flat-interior GPU glass repaints and checking transformed pane coverage. Parent-backdrop sampling for blend and foreground-filter groups remains open.
+- Testing refraction of previously painted content inside the same surface. Parent-backdrop sampling for blend and foreground-filter groups remains open.
 - Glass verification covers CPU, RTX 4060 Laptop and Radeon 780M. Recent measurements cover software backdrop reuse, native-size wallpaper, refraction math and rim repaint. [Rendering measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 ## Next
