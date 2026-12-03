@@ -210,6 +210,11 @@ step 5 is **target**):
 7. **Built-in missing-icon glyph** — embedded SVG; always renders; one
    warning per `(module, name)`.
 
+A user or author override of `pack/name` first looks up `name` in the named
+MESH pack, including mappings specific to the requesting module. If that lookup
+fails, the resolver tries the same target as an XDG theme and icon name.
+Absolute file paths are also supported.
+
 **Shipped rendering behavior:** cached targets and prepared glyph bindings can
 resolve without filesystem access. Cold host-theme lookups run through the
 resource worker against a snapshot of the committed binding chain. A pending

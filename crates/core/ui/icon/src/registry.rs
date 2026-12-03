@@ -717,36 +717,39 @@ impl IconRegistry {
         let mut tried = Vec::new();
         let frontend = self.frontends.get(module_id);
 
-        // 1. User override
         if let Some(frontend) = frontend {
-            if let Some(target) = frontend.user_overrides.get(semantic_name)
-                && let Some(found) = self.try_target(
+            for (overrides, stage) in [
+                (&frontend.user_overrides, "user-override"),
+                (&frontend.author_overrides, "author-override"),
+            ] {
+                let Some(target) = overrides.get(semantic_name) else {
+                    continue;
+                };
+                if let Some((pack_id, logical_name)) = parse_target(target)
+                    && let Some(found) = self.try_pack_lookup(
+                        pack_id,
+                        module_id,
+                        logical_name,
+                        semantic_name,
+                        size,
+                        &mut tried,
+                        stage,
+                    )
+                {
+                    return found;
+                }
+                if let Some(found) = self.try_target(
                     target,
                     None,
                     semantic_name,
                     size,
                     &mut tried,
-                    "user-override",
+                    stage,
                     None,
-                    "user-override",
-                )
-            {
-                return found;
-            }
-            // 2. Author override
-            if let Some(target) = frontend.author_overrides.get(semantic_name)
-                && let Some(found) = self.try_target(
-                    target,
-                    None,
-                    semantic_name,
-                    size,
-                    &mut tried,
-                    "author-override",
-                    None,
-                    "author-override",
-                )
-            {
-                return found;
+                    stage,
+                ) {
+                    return found;
+                }
             }
         }
 
@@ -1599,6 +1602,82 @@ mod tests {
             panic!("expected file target");
         };
         assert!(path.ends_with("user.svg"));
+    }
+
+    #[test]
+    fn qualified_overrides_resolve_the_named_packs_mapping_before_direct_assets() {
+        let temp = tempdir().unwrap();
+        let mut registry = registry_with_theme(temp.path(), "brands", &["logo", "other"]);
+        registry.set_icon_pack(IconPackBindings {
+            pack_id: "brands".into(),
+            module_id: "@mesh/brands".into(),
+            mappings: HashMap::from([("remote".into(), "brands/other".into())]),
+            vocabularies: HashMap::from([(
+                "frontend".into(),
+                HashMap::from([(
+                    "logo".into(),
+                    IconMapping {
+                        target: "font/mark".into(),
+                        multicolor: true,
+                    },
+                )]),
+            )]),
+            axes: SupportedAxes::default(),
+            font_aliases: HashMap::from([(
+                "font".into(),
+                FontAsset {
+                    family: "Test Icons".into(),
+                    glyph_map_path: None,
+                    resolved_font_path: Some(temp.path().join("prepared.ttf")),
+                    prepared_font: Some(Arc::from(&b"prepared font"[..])),
+                    font_fingerprint: None,
+                    prepared_glyphs: Some(Arc::new(HashMap::from([("mark".into(), 0xe000)]))),
+                },
+            )]),
+        });
+        registry.set_frontend_bindings(
+            "frontend",
+            FrontendIconBindings {
+                user_overrides: HashMap::from([
+                    ("user".into(), "brands/logo".into()),
+                    ("cold".into(), "brands/remote".into()),
+                ]),
+                author_overrides: HashMap::from([
+                    ("user".into(), "brands/other".into()),
+                    ("author".into(), "brands/logo".into()),
+                    ("cold".into(), "brands/logo".into()),
+                    ("direct".into(), "brands/other".into()),
+                ]),
+                ..Default::default()
+            },
+        );
+
+        for (name, stage) in [("user", "user-override"), ("author", "author-override")] {
+            let Some(IconResolution::Found {
+                target: ResolvedTarget::Glyph { codepoint, .. },
+                multicolor,
+                provenance,
+                ..
+            }) = registry.prepared_resolution("frontend", name, 24)
+            else {
+                panic!("{name} should resolve its prepared pack glyph");
+            };
+            assert_eq!(codepoint, 0xe000);
+            assert!(multicolor);
+            assert_eq!(provenance.owner_module.as_deref(), Some("@mesh/brands"));
+            assert_eq!(provenance.pack_id.as_deref(), Some("brands"));
+            assert_eq!(provenance.fallback_stage, stage);
+        }
+
+        assert!(
+            registry
+                .prepared_resolution("frontend", "cold", 24)
+                .is_none()
+        );
+        for name in ["cold", "direct"] {
+            let result = registry.resolve_for_module("frontend", name, 24);
+            assert!(result.path().unwrap().ends_with("other.svg"));
+        }
     }
 
     #[test]

@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- No backlog item is in flight.
+- Repairing Wi-Fi discovery, launcher state and Settings writes to providers.
 
 ## Next
 

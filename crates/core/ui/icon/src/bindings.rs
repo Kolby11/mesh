@@ -83,8 +83,8 @@ pub struct FrontendIconBindings {
     /// names).
     pub declared_pack_chain: Vec<String>,
     /// Author-side per-icon overrides from the frontend's canonical `module.json`
-    /// `icons.overrides`. Format: logical name → `<pack-id>/<asset-name>`
-    /// or absolute path.
+    /// `icons.overrides`. Targets may be a MESH `pack/logical-name`,
+    /// an XDG `theme/icon-name`, or an absolute path.
     pub author_overrides: HashMap<String, String>,
     /// User-side override for `declared_pack_chain` (from shell
     /// settings `modules.<id>.icons.use_packs`). When `Some`, this list
