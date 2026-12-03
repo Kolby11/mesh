@@ -1567,6 +1567,73 @@ impl Shell {
         })
     }
 
+    pub(in crate::shell) fn apply_provider_setting(
+        &mut self,
+        module_id: &str,
+        field: &str,
+        value: serde_json::Value,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let graph = self.load_installed_module_graph_cached()?;
+        let schema = graph
+            .settings_schemas()
+            .iter()
+            .find(|schema| {
+                schema.module_id == module_id
+                    && schema.namespace == module_id
+                    && schema.source.module_kind == mesh_core_module::package::ModuleKind::Backend
+            })
+            .and_then(|owner| {
+                let schema = &owner.schema;
+                let fields = if schema.get("type").and_then(|kind| kind.as_str()) == Some("object")
+                {
+                    schema.get("properties")?
+                } else {
+                    schema
+                };
+                fields.get(field)
+            })
+            .ok_or_else(|| {
+                ShellRunError::Package(format!(
+                    "{module_id} has no declared provider setting '{field}'"
+                ))
+            })?;
+        if !matches!(
+            value,
+            serde_json::Value::Bool(_)
+                | serde_json::Value::Number(_)
+                | serde_json::Value::String(_)
+        ) {
+            return Err(ShellRunError::Package(
+                "provider setting must be a scalar".into(),
+            ));
+        }
+        let mut diagnostics = Vec::new();
+        let value = mesh_core_config::validate_json_schema(
+            module_id,
+            field,
+            schema,
+            &value,
+            &mut diagnostics,
+        );
+        if let Some(issue) = diagnostics.first() {
+            return Err(ShellRunError::Package(format!(
+                "{module_id}.{field}: {}",
+                issue.message
+            )));
+        }
+        let patch = serde_json::json!({ (field): value });
+        let candidate = self.prepare_control_plane_settings(|shared, profile| {
+            if let Some(profile) = profile {
+                let namespace = profile.settings.entry(module_id.to_owned()).or_default();
+                mesh_core_config::merge_json(namespace, &patch);
+            } else {
+                shared.merge_namespace(module_id, &patch);
+            }
+            Ok(())
+        })?;
+        self.commit_control_plane_settings(candidate, None, None, false, false)
+    }
+
     pub(in crate::shell) fn apply_set_module_prop(
         &mut self,
         module_id: &str,

@@ -74,6 +74,12 @@ retain the 50 ms minimum. A provider may retain a slow safety poll while using
 native events for prompt changes. `stop(self)` can also yield; teardown cancels
 previous tasks and gives the stop hook a two-second deadline before cleanup.
 
+A committed change to the provider’s settings namespace updates `mesh.config()`
+in the running generation. An `on_poll(self)` handler runs once with the latest
+settings, including when periodic polling is off. If a poll is suspended, it
+finishes first. Providers without a poll handler can read the new settings in
+their next command or event callback.
+
 ## D-Bus filters
 
 `bus` is `"system"` or `"session"`. The filter requires `sender` and

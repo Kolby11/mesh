@@ -11,6 +11,55 @@ const AUDIO_SCRIPT: &str = "function start(self)
     state = { available = true, percent = 65, muted = false }
 end";
 
+#[test]
+fn namespace_updates_reach_active_and_staged_slots_with_their_ambient_context() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let (active, _) = backend_runtime_slot(&runtime, AUDIO_INTERFACE, AUDIO_PRIMARY);
+    let (staged, _) = backend_runtime_slot(&runtime, AUDIO_INTERFACE, AUDIO_PRIMARY);
+    let (other, _) = backend_runtime_slot(&runtime, "mesh.unrelated", "@test/unrelated");
+    let ambient = serde_json::json!({"theme": "dark", "theme_is_dark": true});
+    active
+        .settings_tx
+        .send_replace(serde_json::json!({"__shell": ambient}));
+    staged
+        .settings_tx
+        .send_replace(serde_json::json!({"__shell": {"locale":"sk"}}));
+    let mut active_settings = active.settings_tx.subscribe();
+    let mut staged_settings = staged.settings_tx.subscribe();
+    let other_settings = other.settings_tx.subscribe();
+    shell
+        .backend_runtimes
+        .insert(AUDIO_INTERFACE.into(), active);
+    shell
+        .backend_runtimes
+        .insert("mesh.unrelated".into(), other);
+    shell.stage_backend_runtime_activation(AUDIO_INTERFACE.into(), staged);
+    Arc::make_mut(&mut shell.settings_store).set_namespace(
+        AUDIO_PRIMARY,
+        serde_json::json!({"unit":"F", "__shell":{"theme":"forged"}}),
+    );
+    shell.apply_committed_backend_settings();
+    assert_eq!(
+        *active_settings.borrow_and_update(),
+        serde_json::json!({"unit":"F", "__shell":ambient})
+    );
+    assert_eq!(
+        *staged_settings.borrow_and_update(),
+        serde_json::json!({"unit":"F", "__shell":{"locale":"sk"}})
+    );
+    assert!(!other_settings.has_changed().unwrap());
+    shell.apply_committed_backend_settings();
+    assert!(!active_settings.has_changed().unwrap());
+    assert!(!staged_settings.has_changed().unwrap());
+    Arc::make_mut(&mut shell.settings_store).set_namespace(AUDIO_PRIMARY, serde_json::json!({}));
+    shell.apply_committed_backend_settings();
+    assert_eq!(
+        *active_settings.borrow(),
+        serde_json::json!({"__shell":ambient})
+    );
+}
+
 fn supervised_audio_shell(
     runtime: &Runtime,
 ) -> (

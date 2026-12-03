@@ -1,3 +1,4 @@
+use super::common::{graph_from_json, isolated_settings_file};
 use super::*;
 
 /// `drain_requests` must always terminate, even given a batch larger than any
@@ -62,6 +63,54 @@ fn drain_requests_processes_a_normal_batch_without_dropping_anything() {
             .flat_map(|instance| instance.issues.iter())
             .any(|issue| issue.issue_code.contains("request_drain_budget_exceeded"))
     );
+}
+
+#[test]
+fn provider_setting_is_validated_persisted_and_published_in_its_namespace() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = Shell::new();
+    let provider = "@mesh/open-meteo-weather";
+    shell.installed_module_graph = Some(graph_from_json(
+        r#"{"modulesDir":"modules","modules":{
+            "@mesh/open-meteo-weather":{"kind":"backend","path":"weather","enabled":true},
+            "@mesh/weather-interface":{"kind":"interface","path":"interface","enabled":true}
+        }}"#,
+        vec![
+            include_str!("../../../../../../modules/backend/open-meteo-weather/module.json"),
+            include_str!("../../../../../../modules/interfaces/weather/module.json"),
+        ],
+    ));
+    shell
+        .apply_provider_setting(provider, "location", "Oslo".into())
+        .unwrap();
+    let mut requests = VecDeque::from([CoreRequest::ServiceCall {
+        interface: "mesh.settings".into(),
+        command: "set_provider_setting".into(),
+        payload: serde_json::json!({"module_id":provider,"field":"unit","value":"F"}),
+        call_id: 17,
+        source_instance_id: "@mesh/settings#default".into(),
+        source_module_id: "@mesh/settings".into(),
+        source_capabilities: mesh_core_capability::CapabilitySet::from_ids([
+            "service.settings.control",
+        ]),
+    }]);
+    shell.drain_requests(&mut requests).unwrap();
+    let expected = serde_json::json!({"unit":"F","location":"Oslo"});
+    assert_eq!(
+        shell.latest_service_state["mesh.settings"].state["namespaces"][provider],
+        expected
+    );
+    for (field, invalid) in [("unit", "kelvin"), ("__shell", "injected")] {
+        assert!(
+            shell
+                .apply_provider_setting(provider, field, invalid.into())
+                .is_err()
+        );
+    }
+    let stored =
+        mesh_core_config::SettingsStore::load_from(&dir.path().join("settings.json")).unwrap();
+    assert_eq!(stored.namespace(provider), expected);
 }
 
 fn set_prop_call(call_id: u64, value: i64) -> CoreRequest {

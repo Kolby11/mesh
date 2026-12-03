@@ -66,6 +66,7 @@ pub struct BackendScriptContext {
     script_environment: Option<Table>,
     cached_self_table: Option<Table>,
     runtime: Arc<Mutex<BackendRuntime>>,
+    settings: tokio::sync::watch::Receiver<JsonValue>,
     builtin_globals: HashSet<String>,
     storage: Arc<Mutex<ScopedStorage>>,
     exec: ExecService,
@@ -151,7 +152,6 @@ struct BackendRuntime {
     pending_emit: Option<BackendState>,
     pending_events: Vec<BackendScriptEvent>,
     current_payload: JsonValue,
-    settings: JsonValue,
     storage_diagnostics: Vec<String>,
 }
 
@@ -247,6 +247,19 @@ impl BackendScriptContext {
         settings: JsonValue,
         capabilities: CapabilitySet,
     ) -> Self {
+        Self::new_with_live_settings_and_capabilities(
+            module_id,
+            tokio::sync::watch::channel(settings).1,
+            capabilities,
+        )
+    }
+
+    /// Reads the latest committed settings on every call to `mesh.config()`.
+    pub fn new_with_live_settings_and_capabilities(
+        module_id: impl Into<String>,
+        settings: tokio::sync::watch::Receiver<JsonValue>,
+        capabilities: CapabilitySet,
+    ) -> Self {
         Self::new_with_settings_capabilities_and_storage_root(
             module_id,
             settings,
@@ -262,7 +275,7 @@ impl BackendScriptContext {
     ) -> Self {
         Self::new_with_settings_capabilities_and_storage_root(
             module_id,
-            serde_json::json!({}),
+            tokio::sync::watch::channel(serde_json::json!({})).1,
             CapabilitySet::default(),
             storage_root,
         )
@@ -275,7 +288,7 @@ impl BackendScriptContext {
 
     fn new_with_settings_capabilities_and_storage_root(
         module_id: impl Into<String>,
-        settings: JsonValue,
+        settings: tokio::sync::watch::Receiver<JsonValue>,
         capabilities: CapabilitySet,
         storage_root: impl Into<PathBuf>,
     ) -> Self {
@@ -302,7 +315,6 @@ impl BackendScriptContext {
             pending_emit: None,
             pending_events: Vec::new(),
             current_payload: JsonValue::Null,
-            settings,
             storage_diagnostics,
         }));
 
@@ -313,6 +325,7 @@ impl BackendScriptContext {
             script_environment: None,
             cached_self_table: None,
             runtime,
+            settings,
             builtin_globals: HashSet::new(),
             storage: Arc::new(Mutex::new(storage)),
             exec: ExecService::new(policy.budget()),
@@ -2276,12 +2289,12 @@ impl BackendScriptContext {
     }
 
     fn install_config_api(&mut self, mesh: &Table) -> mlua::Result<()> {
-        let runtime = Arc::clone(&self.runtime);
+        let settings = self.settings.clone();
         let resources = self.policy.budget();
         mesh.set(
             "config",
             self.lua_ref()?.create_function(move |lua, ()| {
-                let settings = runtime.lock().unwrap().settings.clone();
+                let settings = settings.borrow().clone();
                 let output_bytes = mesh_core_runtime::json_encoded_len(&settings);
                 resources
                     .reserve_output(output_bytes)

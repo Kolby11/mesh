@@ -654,6 +654,11 @@ pub enum CoreRequest {
         module_id: String,
         force: bool,
     },
+    SetProviderSetting {
+        module_id: String,
+        field: String,
+        value: serde_json::Value,
+    },
     /// `instance_id = None` targets `props.global`; otherwise
     /// `props.instances.<instance-id>`.
     SetModuleProp {

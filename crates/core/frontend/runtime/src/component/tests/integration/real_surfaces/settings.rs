@@ -617,6 +617,56 @@ fn settings_preference_pages_render_without_script_errors() {
 }
 
 #[test]
+fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
+    let mut settings =
+        real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
+    let provider = "@mesh/freedesktop-notifications";
+    settings
+        .handle_service_event(&ServiceEvent::Updated {
+            service: "mesh.settings".into(),
+            source_module: "@mesh/shell".into(),
+            payload: serde_json::json!({"namespaces":{(provider):{"timeout_seconds":11}}}),
+        })
+        .unwrap();
+    settings
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showNotifications", &[])
+        .unwrap();
+    settings
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(920, 900),
+            &mut PixelBuffer::new(920, 900),
+            1.0,
+        )
+        .unwrap();
+    let button = first_node_with_attr(
+        settings.last_tree.as_ref().unwrap(),
+        "aria-label",
+        "Increase",
+    )
+    .unwrap();
+    let click = button.event_handlers["click"].clone();
+    let requests = settings.call_handler_target(&click, &[]).unwrap();
+    let [
+        CoreRequest::ServiceCall {
+            interface,
+            command,
+            payload,
+            ..
+        },
+    ] = requests.as_slice()
+    else {
+        panic!("expected a provider setting request, got {requests:?}");
+    };
+    assert_eq!(interface, "mesh.settings");
+    assert_eq!(command, "set_provider_setting");
+    assert_eq!(
+        payload,
+        &serde_json::json!({"module_id":provider,"field":"timeout_seconds","value":12})
+    );
+}
+
+#[test]
 fn reduce_transparency_switch_uses_a_separate_token_layer_and_recovers_legacy_strength() {
     use serde_json::{Value, json};
 

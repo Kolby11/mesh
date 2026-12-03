@@ -405,7 +405,7 @@ pub async fn spawn_backend_service(
         module_id,
         service_name,
         capabilities,
-        settings,
+        settings.into(),
         script_source,
         BackendEventSender::Unbounded(tx),
         CommandReceiver::Unbounded(cmd_rx),
@@ -467,7 +467,7 @@ pub async fn spawn_backend_service_bounded_with_events(
         module_id,
         service_name,
         capabilities,
-        settings,
+        settings.into(),
         script_source,
         BackendEventSender::Unbounded(tx),
         CommandReceiver::Bounded(cmd_rx),
@@ -516,6 +516,18 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue(
     .await;
 }
 
+/// Configuration supplied to a provider generation.
+pub enum BackendSettings {
+    Fixed(JsonValue),
+    Live(tokio::sync::watch::Receiver<JsonValue>),
+}
+
+impl From<JsonValue> for BackendSettings {
+    fn from(value: JsonValue) -> Self {
+        Self::Fixed(value)
+    }
+}
+
 /// Production backend entrypoint with a shared activation/provider identity.
 /// The shell updates the handle when an unchanged provider is retained across
 /// activation generations; queued output remains tagged with the identity it
@@ -524,7 +536,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
     module_id: String,
     service_name: String,
     capabilities: CapabilitySet,
-    settings: JsonValue,
+    settings: impl Into<BackendSettings>,
     script_source: String,
     tx: mpsc::Sender<BackendServiceEvent>,
     cmd_rx: mpsc::Receiver<BackendServiceCommand>,
@@ -538,7 +550,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
         module_id,
         service_name,
         capabilities,
-        settings,
+        settings.into(),
         script_source,
         BackendEventSender::Bounded(tx),
         CommandReceiver::Bounded(cmd_rx),
@@ -576,7 +588,7 @@ async fn spawn_backend_service_inner(
     module_id: String,
     service_name: String,
     capabilities: CapabilitySet,
-    settings: JsonValue,
+    settings: BackendSettings,
     script_source: String,
     tx: BackendEventSender,
     cmd_rx: CommandReceiver,
@@ -597,9 +609,13 @@ async fn spawn_backend_service_inner(
         tx.clone(),
         identity_handle.clone(),
     );
-    let mut ctx = BackendScriptContext::new_with_settings_and_capabilities(
+    let settings = match settings {
+        BackendSettings::Fixed(value) => tokio::sync::watch::channel(value).1,
+        BackendSettings::Live(receiver) => receiver,
+    };
+    let mut ctx = BackendScriptContext::new_with_live_settings_and_capabilities(
         module_id.as_ref(),
-        settings,
+        settings.clone(),
         capabilities,
     );
     ctx.set_generation(generation);
@@ -620,6 +636,7 @@ async fn spawn_backend_service_inner(
         script_source,
         tx,
         cmd_rx,
+        settings,
         generation,
         identity_handle,
     )
@@ -707,6 +724,7 @@ async fn run_backend_service(
     script_source: String,
     tx: BackendEventSender,
     mut cmd_rx: CommandReceiver,
+    mut settings: tokio::sync::watch::Receiver<JsonValue>,
     generation: u64,
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
 ) {
@@ -778,6 +796,8 @@ async fn run_backend_service(
     let mut suspended_commands: HashMap<u64, SuspendedCommand> = HashMap::new();
     let mut coalesced_command_index = HashMap::new();
     let poll_enabled = ctx.has_poll_handler();
+    let mut watch_settings = poll_enabled;
+    let mut refresh_requested = false;
 
     if let Some(payload) = init_payload {
         // The shell validates and stages this snapshot before treating the
@@ -823,6 +843,13 @@ async fn run_backend_service(
     loop {
         let task_deadline = ctx.next_task_deadline();
         tokio::select! {
+            result = settings.changed(), if watch_settings => {
+                if result.is_ok() {
+                    refresh_requested = true;
+                } else {
+                    watch_settings = false;
+                }
+            }
             _ = task_ready(&task_wakeup, task_deadline) => {
                 let cancelled: Vec<u64> = suspended_commands
                     .iter()
@@ -900,7 +927,14 @@ async fn run_backend_service(
             // it never needs a periodic wakeup.
             // A poll suspended on a host operation finishes before the next
             // one starts.
-            _ = tick.tick(), if poll_enabled && ctx.poll_interval_ms() != 0 && !ctx.poll_in_flight() => {
+            _ = async { if !refresh_requested { tick.tick().await; } },
+                if poll_enabled && (refresh_requested || ctx.poll_interval_ms() != 0) && !ctx.poll_in_flight() => {
+                if refresh_requested {
+                    refresh_requested = false;
+                    tick.reset();
+                }
+                // This poll already observes any commits queued before it starts.
+                settings.borrow_and_update();
                 let payload = match ctx.run_poll() {
                     Ok(payload) => {
                         if !ctx.poll_in_flight() {
@@ -2082,6 +2116,73 @@ mod tests {
                 return event;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn committed_settings_refresh_after_a_suspended_poll_without_restarting() {
+        let config = |unit| serde_json::json!({"unit": unit});
+        let (settings, updates) = tokio::sync::watch::channel(config("C"));
+        let (events, mut rx) = mpsc::unbounded_channel();
+        let (commands, command_rx) = mpsc::unbounded_channel();
+        let source = r#"
+            state = { polls = 0, unit = "" }
+            local polling = false
+            function start()
+                mesh.service.set_poll_interval(600000)
+            end
+            function on_command_probe() return { ok = true, polling = polling } end
+            function on_poll()
+                assert(not polling)
+                polling = true
+                local unit = mesh.config().unit
+                if unit == "C" then
+                    while mesh.config().unit == unit do task.sleep(1) end
+                end
+                state.polls += 1
+                state.unit = unit
+                polling = false
+            end
+        "#;
+        let identity = BackendIdentity::default();
+        let task = tokio::spawn(spawn_backend_service_inner(
+            "@test/weather".into(),
+            "weather".into(),
+            CapabilitySet::default(),
+            BackendSettings::Live(updates),
+            source.into(),
+            BackendEventSender::Unbounded(events),
+            CommandReceiver::Unbounded(command_rx),
+            None,
+            None,
+            0,
+            identity,
+            Arc::new(std::sync::RwLock::new(identity)),
+        ));
+        next_update(&mut rx, "initial state").await;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let (_, probe) = command("probe", serde_json::json!({}));
+                commands.send(probe).unwrap();
+                if next_command_result(&mut rx, "probe should run during poll")
+                    .await
+                    .result["polling"]
+                    == true
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("periodic poll should suspend");
+        settings.send_replace(config("F"));
+        let first = next_update(&mut rx, "in-flight poll completes").await;
+        assert_eq!(first.payload["unit"], "C");
+        let refreshed = next_update(&mut rx, "settings request one fresh poll").await;
+        assert_eq!(refreshed.payload["unit"], "F");
+        assert_eq!(refreshed.payload["polls"], 2);
+        drop(commands);
+        task.await.unwrap();
     }
 
     #[tokio::test]

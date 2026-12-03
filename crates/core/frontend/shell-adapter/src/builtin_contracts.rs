@@ -250,6 +250,14 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ],
             &[
                 (
+                    "set_provider_setting",
+                    &[
+                        ("module_id", "string"),
+                        ("field", "string"),
+                        ("value", "any"),
+                    ],
+                ),
+                (
                     "set_prop",
                     &[
                         ("module_id", "string"),

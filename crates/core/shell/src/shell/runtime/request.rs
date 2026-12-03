@@ -2024,6 +2024,11 @@ impl Shell {
             CoreRequest::UninstallModule { module_id, force } => {
                 self.apply_uninstall_module(&module_id, force)
             }
+            CoreRequest::SetProviderSetting {
+                module_id,
+                field,
+                value,
+            } => self.apply_provider_setting(&module_id, &field, value),
             CoreRequest::SetModuleProp {
                 module_id,
                 instance_id,
@@ -3645,6 +3650,11 @@ fn core_service_request(
     };
 
     match (interface, command) {
+        ("mesh.settings", "set_provider_setting") => Some(CoreRequest::SetProviderSetting {
+            module_id: text("module_id")?,
+            field: text("field")?,
+            value: payload.get("value")?.clone(),
+        }),
         ("mesh.settings", "set_prop") => Some(CoreRequest::SetModuleProp {
             module_id: text("module_id")?,
             instance_id: optional_text("instance_id"),
@@ -3749,6 +3759,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetModuleEnabled { .. } => "set_module_enabled",
         CoreRequest::InstallModule { .. } => "install_module",
         CoreRequest::UninstallModule { .. } => "uninstall_module",
+        CoreRequest::SetProviderSetting { .. } => "set_provider_setting",
         CoreRequest::SetModuleProp { .. } => "set_module_prop",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
         CoreRequest::ResetNodeSlot { .. } => "reset_node_slot",
@@ -3812,6 +3823,9 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
         CoreRequest::SetKeyboardSetting { field, .. } => format!("keyboard:{field}"),
         CoreRequest::SetBackdropImage { .. } => "backdrop_image".into(),
         CoreRequest::SetProvider { interface, .. } => format!("provider:{interface}"),
+        CoreRequest::SetProviderSetting {
+            module_id, field, ..
+        } => format!("provider_setting:{module_id}:{field}"),
         CoreRequest::SetModuleEnabled { module_id, .. } => format!("enabled:{module_id}"),
         CoreRequest::SetModuleProp {
             module_id,

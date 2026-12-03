@@ -962,6 +962,7 @@ struct BackendRuntimeSlot {
     identity: Arc<RwLock<mesh_core_backend::BackendIdentity>>,
     generation: u64,
     command_tx: mpsc::Sender<ServiceCommandMsg>,
+    settings_tx: tokio::sync::watch::Sender<serde_json::Value>,
     task: AbortHandle,
     tasks: Option<BackendRuntimeTasks>,
 }

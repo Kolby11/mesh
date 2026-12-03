@@ -574,6 +574,7 @@ impl Shell {
         let mut requests = VecDeque::new();
         // This is intentionally the first effect phase: settings-dependent
         // component state is ready before the appearance and locale signals.
+        self.apply_committed_backend_settings();
         self.apply_settings_to_components()?;
         #[cfg(test)]
         profile_commit_phase!("component_settings");

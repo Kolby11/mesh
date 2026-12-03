@@ -38,7 +38,7 @@ on one module page without copying them into `settings.json`.
 **Status: shipped** for the store itself (§1–§4), global/per-instance frontend-prop controls
 in the generated settings UI (§5), the current shell CLI (§7), and the
 `mesh.settings` service contract — reads are a revisioned state broadcast and
-writes are the capability-gated `set_prop`/`unset_prop` methods
+writes use the capability-gated `set_prop`, `unset_prop`, and `set_provider_setting` methods
 ([01 §5.4](01-module-system.md)); **target** for retiring the injected
 `settings` prop (components still receive their namespace as a prop rather than
 reading the service they declare) and the remaining service-backed CLI
@@ -143,6 +143,13 @@ when no raw namespace exists. Writes use typed operations (`set`, `unset`,
 to structured changes. Profile and package mutations use their own typed
 services/capabilities rather than arbitrary JSON paths, although the settings
 frontend presents them together.
+
+The shipped `mesh.settings.set_provider_setting(module_id, field, value)`
+method writes a scalar field declared in a backend’s own settings schema.
+It requires `service.settings.control`, validates the field against that
+schema, and persists the value in the provider namespace of the active
+profile, or shared settings when there is no profile. The committed snapshot
+is visible under `mesh.settings.namespaces[module_id]`.
 
 ### 1.1 Profile scope
 

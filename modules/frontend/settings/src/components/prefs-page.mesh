@@ -229,6 +229,16 @@ local function write_prop(module_id, name, value)
     end
 end
 
+local function provider_setting(module_id, field, fallback)
+    local namespace = settings and settings.namespaces and settings.namespaces[module_id]
+    if namespace and namespace[field] ~= nil then return namespace[field] end
+    return fallback
+end
+
+local function write_provider_setting(module_id, field, value)
+    if settings then settings.set_provider_setting(module_id, field, value) end
+end
+
 local function stored(id)
     return module_prop(SETTINGS_MODULE, id, DEFAULTS[id])
 end
@@ -374,18 +384,18 @@ PAGES.notifications = {
     { id = "banners", title = "pref.section.banners", copy = "", rows = {
         stepper("banner_duration_s", 1, 2, 30, {
             fmt = suffix(" s"),
-            get = function() return number(module_prop(NOTIFICATIONS_MODULE, "timeout_seconds", 6), 6) end,
-            set = function(value) write_prop(NOTIFICATIONS_MODULE, "timeout_seconds", value) end,
+            get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", 6), 6) end,
+            set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", value) end,
         }),
         stepper("max_banners", 1, 1, 8, {
-            get = function() return number(module_prop(NOTIFICATIONS_MODULE, "max_popups", 3), 3) end,
-            set = function(value) write_prop(NOTIFICATIONS_MODULE, "max_popups", value) end,
+            get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "max_popups", 3), 3) end,
+            set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "max_popups", value) end,
         }),
     } },
     { id = "centre", title = "pref.section.centre", copy = "", rows = {
         stepper("history", 10, 10, 200, {
-            get = function() return number(module_prop(NOTIFICATIONS_MODULE, "history", 50), 50) end,
-            set = function(value) write_prop(NOTIFICATIONS_MODULE, "history", value) end,
+            get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "history", 50), 50) end,
+            set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "history", value) end,
         }),
     } },
 }
@@ -569,8 +579,8 @@ PAGES.language = {
         sw("clock_24h"),
         choice("first_day", { "monday", "sunday", "saturday" }),
         choice("units", { "metric", "imperial" }, {
-            get = function() return module_prop("@mesh/open-meteo-weather", "unit", "C") == "F" and "imperial" or "metric" end,
-            set = function(value) write_prop("@mesh/open-meteo-weather", "unit", value == "imperial" and "F" or "C") end,
+            get = function() return provider_setting("@mesh/open-meteo-weather", "unit", "C") == "F" and "imperial" or "metric" end,
+            set = function(value) write_provider_setting("@mesh/open-meteo-weather", "unit", value == "imperial" and "F" or "C") end,
         }),
     } },
 }
@@ -1300,7 +1310,7 @@ end
 -- Applications that have posted a notification can be muted individually.
 local function muted_list()
     local list = {}
-    for name in tostring(module_prop(NOTIFICATIONS_MODULE, "muted_apps", "")):gmatch("[^,]+") do
+    for name in tostring(provider_setting(NOTIFICATIONS_MODULE, "muted_apps", "")):gmatch("[^,]+") do
         list[(name:gsub("^%s+", ""):gsub("%s+$", ""))] = true
     end
     return list
@@ -1310,7 +1320,7 @@ local function write_muted(list)
     local names = {}
     for name in pairs(list) do names[#names + 1] = name end
     table.sort(names)
-    write_prop(NOTIFICATIONS_MODULE, "muted_apps", table.concat(names, ","))
+    write_provider_setting(NOTIFICATIONS_MODULE, "muted_apps", table.concat(names, ","))
 end
 
 local function notification_app_rows()

@@ -137,6 +137,30 @@ impl Shell {
         }
     }
 
+    pub(in crate::shell) fn apply_committed_backend_settings(&self) {
+        for slot in self.backend_runtimes.values().chain(
+            self.pending_backend_runtimes.values().map(|pending| &pending.slot),
+        ) {
+            let mut fields = match self.settings_store.namespace(&slot.provider_id) {
+                serde_json::Value::Object(fields) => fields,
+                _ => serde_json::Map::new(),
+            };
+            fields.remove("__shell");
+            slot.settings_tx.send_if_modified(|current| {
+                // A namespace edit cannot replace the generation's ambient host context.
+                if let Some(ambient) = current.get("__shell") {
+                    fields.insert("__shell".into(), ambient.clone());
+                }
+                let namespace = serde_json::Value::Object(fields);
+                if *current == namespace {
+                    return false;
+                }
+                *current = namespace;
+                true
+            });
+        }
+    }
+
     pub(in crate::shell) fn spawn_backend_candidate(
         &mut self,
         runtime: &tokio::runtime::Handle,
@@ -354,12 +378,13 @@ impl Shell {
                 }
             }
         });
+        let (settings_tx, settings_rx) = tokio::sync::watch::channel(candidate.settings);
         let task = runtime.spawn(
             mesh_core_backend::spawn_backend_service_bounded_with_events_and_queue_with_identity(
                 candidate.module_id,
                 candidate.service_name,
                 candidate.capabilities,
-                candidate.settings,
+                mesh_core_backend::BackendSettings::Live(settings_rx),
                 candidate.script_source,
                 backend_tx,
                 cmd_rx,
@@ -377,6 +402,7 @@ impl Shell {
             identity: bridge_identity_handle,
             generation,
             command_tx: cmd_tx,
+            settings_tx,
             task: task.abort_handle(),
             tasks: Some(BackendRuntimeTasks::new(task, bridge_task)),
         }

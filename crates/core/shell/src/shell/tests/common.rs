@@ -403,6 +403,7 @@ pub(super) fn backend_runtime_slot(
             identity: Arc::new(std::sync::RwLock::new(BackendIdentity::default())),
             generation: 0,
             command_tx,
+            settings_tx: tokio::sync::watch::channel(serde_json::json!({})).0,
             task: task.abort_handle(),
             tasks: None,
         },

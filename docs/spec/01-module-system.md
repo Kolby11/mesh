@@ -1108,7 +1108,7 @@ the authoritative settings engine or transaction machinery. See
 | --- | --- | --- |
 | mesh.composition | apply_node_slot, reset_node_slot | service.composition.control |
 | `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile` | `service.packages.control` |
-| `mesh.settings` | `set_prop`, `unset_prop` | `service.settings.control` |
+| `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
 
@@ -1200,7 +1200,10 @@ default for a malformed argument.
   inotify watches and Unix socket streams use the bounded, generation-owned
   stream lifecycle. Sources register asynchronously, report readiness/failure,
   and are cancelled and awaited at shutdown; individual handles can be closed.
-  `mesh.service.set_poll_interval(0)` disables polling. Shipped NetworkManager,
+  `mesh.service.set_poll_interval(0)` disables periodic polling. A committed
+  edit to the provider namespace updates `mesh.config()` in the same generation
+  and requests a fresh `on_poll(self)` if present. A suspended poll finishes
+  before the refresh runs. Shipped NetworkManager,
   UPower and PipeWire providers prefer native subscriptions and retain monitor
   and safety-poll fallbacks. Domain state reads and controls remain module-owned.
   API filters, record formats, limits and fallback behavior are in
