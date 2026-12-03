@@ -780,7 +780,9 @@ A partial repaint that touches an in-surface frosted element's read region (its
 box inflated by three times the radius) repaints that whole region. The buffer
 under the element holds the previous frame's blurred output rather than the raw
 backdrop, so a smaller repaint would blur against stale or missing pixels.
-Partial and full repaints therefore produce identical pixels, and a change inside
+If that repaint reaches another blur or filter layer, it also includes that
+layer’s input until every affected region is covered. Partial and full repaints
+therefore produce identical pixels, and a change inside
 a large frosted panel costs a repaint of the panel. Frosted roots over an empty
 buffer have no read region and keep small repaints small.
 

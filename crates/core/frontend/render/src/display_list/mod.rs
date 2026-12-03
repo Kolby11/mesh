@@ -1177,62 +1177,34 @@ impl RetainedDisplayList {
     /// A `filter: blur()` layer is rasterized as a unit before compositing, so
     /// any damage inside it takes the whole layer region under every policy.
     pub fn expand_damage_for_blur_regions(&self, rects: &mut [DamageRect]) -> bool {
-        if (self.frame_plan.effects.backdrop_regions.is_empty()
-            && self.frame_plan.effects.filter_layer_regions.is_empty())
-            || rects.is_empty()
-        {
-            return false;
-        }
-        let mut expanded = self.expand_damage_for_filter_layers(rects);
-        // A read region exists only where in-surface content lies beneath a
-        // backdrop, and every policy but `Rejected` blurs that content in the
-        // surface. The blurred output overwrote the raw backdrop, and the blur
-        // near any clip edge samples beyond it, so a partial repaint is
-        // correct only if it repaints the whole read region. Regions run in
-        // paint order: a lower backdrop's changed output is an upper
-        // backdrop's changed input.
-        if self.frame_plan.inputs.backdrop_blur_policy != BackdropBlurPolicy::Rejected {
-            for backdrop in self.frame_plan.effects.backdrop_regions.iter() {
-                for rect in rects.iter_mut() {
-                    if !rect.intersects(backdrop.region) {
-                        continue;
-                    }
-                    let union = rect.union(backdrop.region);
-                    if union != *rect {
-                        *rect = union;
-                        expanded = true;
-                    }
-                }
-            }
-        }
-        // A backdrop-grown rect can reach into a filter layer it missed before.
-        expanded |= self.expand_damage_for_filter_layers(rects);
-        expanded
-    }
-
-    /// Whole-region growth for `filter: blur()` layers, to a fixpoint so
-    /// overlapping layers cascade. Unioning a region is idempotent, so the
-    /// fixpoint terminates as soon as no rect newly reaches a layer.
-    fn expand_damage_for_filter_layers(&self, rects: &mut [DamageRect]) -> bool {
+        let effects = &self.frame_plan.effects;
+        let backdrops =
+            if self.frame_plan.inputs.backdrop_blur_policy == BackdropBlurPolicy::Rejected {
+                &[]
+            } else {
+                effects.backdrop_regions.as_ref()
+            };
+        let regions = effects
+            .filter_layer_regions
+            .iter()
+            .copied()
+            .chain(backdrops.iter().map(|backdrop| backdrop.region));
         let mut expanded = false;
-        loop {
-            let mut changed = false;
-            for region in self.frame_plan.effects.filter_layer_regions.iter() {
-                for rect in rects.iter_mut() {
-                    if !rect.intersects(*region) {
-                        continue;
-                    }
-                    let union = rect.union(*region);
-                    if union != *rect {
-                        *rect = union;
-                        changed = true;
+        // Repainting a higher layer can expose part of a lower layer whose
+        // original blur input has already been overwritten in the buffer.
+        for rect in rects {
+            loop {
+                let previous = *rect;
+                for region in regions.clone() {
+                    if rect.intersects(region) {
+                        *rect = rect.union(region);
                     }
                 }
+                if previous == *rect {
+                    break;
+                }
+                expanded = true;
             }
-            if !changed {
-                break;
-            }
-            expanded = true;
         }
         expanded
     }

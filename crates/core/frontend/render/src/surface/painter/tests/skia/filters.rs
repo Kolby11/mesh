@@ -454,6 +454,69 @@ fn sparse_repaint_with_backdrop_damage_expansion_matches_full_repaint() {
     );
 }
 
+#[test]
+fn overlapping_backdrops_repaint_the_complete_lower_input() {
+    let rect = |x, width| LayoutRect {
+        x,
+        y: 0.0,
+        width,
+        height: 24.0,
+    };
+    let mut root = node("box", rect(0.0, 100.0), Color::from_hex("#0000ff").unwrap());
+    root.id = 1;
+    let mut stripe = node("box", rect(24.0, 5.0), Color::from_hex("#ff0000").unwrap());
+    stripe.id = 2;
+    root.children.push(stripe);
+    for (id, x) in [(3, 12.0), (4, 40.0)] {
+        let mut pane = node("box", rect(x, 28.0), Color::TRANSPARENT);
+        pane.id = id;
+        pane.computed_style.backdrop_filter = VisualFilter::blur(4.0);
+        root.children.push(pane);
+    }
+
+    let engine = FrontendRenderEngine::new();
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 100, 24, true, true);
+    let mut buffer = PixelBuffer::new(100, 24);
+    let full = list.select_paint_commands(
+        Some(DamageRect {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 24,
+        }),
+        DisplayListRepaintPolicy::FullSurface,
+    );
+    engine.render_selected_display_list_for_module(&full, &mut buffer, 1.0, None, None, None);
+    let expected = buffer.data().to_vec();
+
+    let mut damage = [DamageRect {
+        x: 65,
+        y: 8,
+        width: 1,
+        height: 1,
+    }];
+    list.expand_damage_for_blur_regions(&mut damage);
+    let selected =
+        list.select_paint_commands_for_rects(&damage, DisplayListRepaintPolicy::MinimalDamage);
+    let [area] = damage;
+    buffer.clear_rect(area.x, area.y, area.width, area.height, Color::TRANSPARENT);
+    engine.render_selected_display_list_for_module(
+        &selected,
+        &mut buffer,
+        1.0,
+        Some((area.x, area.y, area.width, area.height)),
+        None,
+        None,
+    );
+    let differences = expected
+        .chunks_exact(4)
+        .zip(buffer.data().chunks_exact(4))
+        .filter(|(full, partial)| full != partial)
+        .count();
+    assert_eq!(differences, 0, "partial repaint of {area:?}");
+}
+
 /// Navigation-bar shape: the surface ROOT carries `backdrop-filter` with a
 /// translucent background (its in-surface backdrop is empty — the compositor
 /// blurs behind the surface), and a child button's background changes on

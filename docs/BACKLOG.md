@@ -66,9 +66,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Connect Orbit's market, activity and usage cards to real data sources and complete their reference visuals; those sources and graph/grid views are not implemented yet.
 - [ ] Verify Orbit's desktop-card appearance and component interactions on a clear Wayland desktop, including narrow outputs; live activation and profile switching work, but the cards were obscured by windows.
 
-- [ ] Recorded-scene panel GPU parity exceeds its pixel budget on the available
-      driver; reproduced on unchanged `f6a68c5a` and the scene-retry candidate.
-
 - [ ] Investigate intermittent fractional retained-layout parity: the full shell matrix can disagree
       with full layout at `fractional/1024/1024/0`, while an isolated rerun passes.
       Also diagnose forced-reference collapse at `grow/1024/1024/0` in debug; release passes.
