@@ -651,3 +651,70 @@ fn damage_that_overlaps_after_device_rounding_repaints_translucent_content_once(
 
     assert_eq!(partial.data(), full.data());
 }
+
+#[test]
+#[ignore = "release retained leaf opacity workload"]
+fn leaf_fill_opacity_cost() {
+    let engine = FrontendRenderEngine::new();
+    let mut buffer = PixelBuffer::new(512, 512);
+    for corner in [0.0, 7.0] {
+        let bounds = LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 512.0,
+            height: 512.0,
+        };
+        let mut root = node("box", bounds, Color::from_hex("#203040").unwrap());
+        root.id = 1;
+        for i in 0..256 {
+            let rect = LayoutRect {
+                x: ((i % 16) * 32) as f32,
+                y: ((i / 16) * 32) as f32,
+                width: 30.0,
+                height: 30.0,
+            };
+            let mut cell = node("box", rect, Color::from_hex("#e87849d0").unwrap());
+            cell.id = i + 2;
+            cell.computed_style.opacity = 0.625;
+            cell.computed_style.border_radius = mesh_core_elements::style::Corners::all(corner);
+            root.children.push(cell);
+        }
+        let mut list = RetainedDisplayList::default();
+        list.update(&root, 512, 512, true, true);
+        let selected = list.select_paint_commands(
+            Some(DamageRect {
+                x: 0,
+                y: 0,
+                width: 512,
+                height: 512,
+            }),
+            DisplayListRepaintPolicy::FullSurface,
+        );
+        let layers = list
+            .paint_commands()
+            .iter()
+            .filter(|cmd| cmd.kind == crate::DisplayPaintCommandKind::PushCompositingLayer)
+            .count();
+        let mut sample = |frames| {
+            let now = std::time::Instant::now();
+            for _ in 0..frames {
+                engine.render_selected_display_list_for_module(
+                    &selected,
+                    &mut buffer,
+                    1.0,
+                    None,
+                    None,
+                    None,
+                );
+            }
+            now.elapsed()
+        };
+        sample(2);
+        for _ in 0..3 {
+            eprintln!(
+                "256 leaf fills radius={corner} group_layers={layers} 30 frames {:?}",
+                sample(30)
+            );
+        }
+    }
+}

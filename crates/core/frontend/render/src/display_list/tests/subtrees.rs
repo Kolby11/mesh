@@ -1533,3 +1533,62 @@ fn display_patch_profile(shrinking: bool, spans: bool) {
         }
     }
 }
+
+#[test]
+fn sparse_fill_opacity_transitions_match_a_fresh_list() {
+    let mut root = node(1, "box", 0.0, 0.0, 120.0, 40.0);
+    let mut cell = node(2, "box", 4.0, 4.0, 40.0, 32.0);
+    cell.computed_style.background_color = Color::from_hex("#c38440d0").unwrap();
+    cell.computed_style.opacity = 0.6;
+    root.children.push(cell);
+    let mut objects = crate::RenderObjectTree::default();
+    objects.update(&root);
+    let mut retained = RetainedDisplayList::default();
+    retained.update(&root, 120, 40, true, true);
+    for step in 0..7 {
+        let cell = &mut root.children[0];
+        match step {
+            0 => cell.computed_style.opacity = 0.3,
+            1 => cell.children.push(node(3, "box", 1.0, 1.0, 16.0, 12.0)),
+            2 => cell.children.clear(),
+            3 => {
+                cell.computed_style.border_width = mesh_core_elements::style::Edges::all(2.0);
+                cell.computed_style.border_color = Color::from_hex("#ff7080").unwrap();
+            }
+            4 => cell.computed_style.opacity = 1.0,
+            5 => cell.computed_style.border_color = Color::TRANSPARENT,
+            _ => cell.computed_style.opacity = 0.625,
+        }
+        let dirty = objects.update(&root);
+        retained.update_with_dirty_nodes(
+            &root,
+            dirty,
+            objects.dirty_node_ids(),
+            120,
+            40,
+            false,
+            true,
+        );
+        let mut fresh = RetainedDisplayList::default();
+        fresh.update(&root, 120, 40, true, true);
+        let commands = |list: &RetainedDisplayList| {
+            list.paint_commands()
+                .iter()
+                .map(|cmd| {
+                    (
+                        cmd.kind,
+                        cmd.node.id,
+                        cmd.node.style.opacity,
+                        cmd.node.style.background_color,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(commands(&retained), commands(&fresh), "step={step}");
+        let group = retained
+            .paint_commands()
+            .iter()
+            .any(|cmd| cmd.kind == DisplayPaintCommandKind::PushCompositingLayer);
+        assert_eq!(group, matches!(step, 1 | 3), "step={step}");
+    }
+}

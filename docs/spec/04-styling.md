@@ -786,6 +786,10 @@ therefore produce identical pixels, and a change inside
 a large frosted panel costs a repaint of the panel. Frosted roots over an empty
 buffer have no read region and keep small repaints small.
 
+Opacity applies once to the element and its descendants. A leaf with only a
+solid background can apply opacity to that fill directly. Overlapping paints,
+filters and blend modes keep their group.
+
 Inside an opacity, blend or foreground-filter group, a descendant reads earlier
 content in that group. The blur clamps at the group bounds even on a partial
 repaint. Content outside the group cannot supply its backdrop.

@@ -1803,3 +1803,75 @@ fn rotated_rim_and_in_surface_blur_stay_inside_the_pane() {
         }
     }
 }
+
+#[test]
+fn single_fill_opacity_matches_an_isolated_group() {
+    let engine = FrontendRenderEngine::new();
+    let bounds = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 90.0,
+        height: 54.0,
+    };
+    let mut root = node("box", bounds, Color::from_hex("#28405880").unwrap());
+    root.id = 1;
+    for (i, opacity) in [0.0, 0.25, 0.5, 0.625, 0.99].into_iter().enumerate() {
+        for j in 0..3 {
+            let rect = LayoutRect {
+                x: (18 * i) as f32 + 0.25,
+                y: (18 * j) as f32,
+                width: 16.0,
+                height: 17.0,
+            };
+            let mut cell = node(
+                "box",
+                rect,
+                Color::from_hex(if j == 0 { "#e87849" } else { "#e87849d0" }).unwrap(),
+            );
+            cell.id = (2 + 3 * i + j) as _;
+            cell.computed_style.opacity = opacity;
+            if j == 2 {
+                cell.computed_style.border_radius = mesh_core_elements::style::Corners::all(7.0);
+            }
+            root.children.push(cell);
+        }
+    }
+    let mut grouped = root.clone();
+    for cell in &mut grouped.children {
+        let mut child = node(
+            "box",
+            LayoutRect {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            },
+            Color::TRANSPARENT,
+        );
+        child.id = cell.id + 100;
+        cell.children.push(child);
+    }
+    for (scale, gpu) in affine_test_scales() {
+        let (direct, output) = affine_fixture_pixels(&engine, &root, scale, false, gpu);
+        let (isolated, reference) = affine_fixture_pixels(&engine, &grouped, scale, false, gpu);
+        let groups = |list: &RetainedDisplayList| {
+            list.paint_commands()
+                .iter()
+                .filter(|cmd| cmd.kind == crate::DisplayPaintCommandKind::PushCompositingLayer)
+                .count()
+        };
+        assert_eq!(groups(&direct), 0);
+        assert!(groups(&isolated) >= 12);
+        let worst = output
+            .data()
+            .iter()
+            .zip(reference.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(
+            worst <= 2,
+            "scale={scale} gpu={gpu} max channel delta={worst}"
+        );
+    }
+}

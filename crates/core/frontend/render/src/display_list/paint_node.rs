@@ -1,7 +1,7 @@
 use mesh_core_elements::Prop;
 use std::sync::Arc;
 
-use mesh_core_elements::style::Color;
+use mesh_core_elements::style::{BackgroundPaint, BlendMode, Color, Edges};
 use mesh_core_elements::{
     AffineClipStack, AffineTransform, LayoutRect, WidgetNode, node_layout_bounds,
 };
@@ -41,8 +41,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
     previous: Option<&DisplayPaintNode>,
     ancestor_clips: &AffineClipStack,
 ) -> DisplayPaintNode {
-    let opacity = node.computed_style.opacity;
-    DisplayPaintNode {
+    let mut paint = DisplayPaintNode {
         id: node.id,
         in_scroll_content: false,
         module_id: node.shared_module_id().cloned(),
@@ -60,9 +59,6 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
         style: DisplayPaintStyle {
             ui_scale: node.computed_style.ui_scale,
             paint_parts: node.computed_style.paint_parts.clone(),
-            // Opacity is applied once when the whole node subtree is
-            // composited. Keeping primitive colors untouched is important for
-            // overlapping descendants and for non-solid paint payloads.
             resource_revision: mesh_core_resources::resource_revision(),
             background_color: node.computed_style.background_color,
             background_paint: node.computed_style.background_paint.clone(),
@@ -94,7 +90,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
                 .get(Prop::FontFeatures)
                 .map(|value| Arc::from(value.as_str()))
                 .unwrap_or_default(),
-            opacity,
+            opacity: node.computed_style.opacity,
             box_shadow: node.computed_style.box_shadow,
             additional_box_shadows: node.computed_style.additional_box_shadows.clone(),
             outline: node.computed_style.outline,
@@ -122,7 +118,32 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
                 content_height: scroll.content_height,
             }
         },
+    };
+    if node.children.is_empty() && can_fold_fill_opacity(&paint) {
+        let style = &mut paint.style;
+        style.background_color.a =
+            (f32::from(style.background_color.a) * style.opacity).round() as u8;
+        style.opacity = 1.0;
     }
+    paint
+}
+
+fn can_fold_fill_opacity(node: &DisplayPaintNode) -> bool {
+    let style = &node.style;
+    style.opacity < 1.0
+        && style.mix_blend_mode == BlendMode::Normal
+        && matches!(node.content, DisplayPaintContent::None)
+        && matches!(style.background_paint, BackgroundPaint::None)
+        && (style.border_color.a == 0 || style.border_width == Edges::zero())
+        && style.box_shadow.is_none()
+        && style.additional_box_shadows.is_empty()
+        && style.outline.is_none()
+        && style.filter.is_none()
+        && style.backdrop_filter.is_none()
+        && style.material.is_none()
+        && node.render_source.is_none()
+        && !node.render_export
+        && !super::build::display_node_may_show_scrollbars(node)
 }
 
 fn build_material(node: &WidgetNode, previous: Option<&DisplayMaterial>) -> Option<DisplayMaterial> {

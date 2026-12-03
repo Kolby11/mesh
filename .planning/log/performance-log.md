@@ -11015,3 +11015,25 @@ alternating timed samples each, after warm-up. Times are milliseconds per batch.
 
 All 433 active release renderer tests, 440 combined-feature debug tests, and
 the three GPU workload gates passed.
+
+## 2026-12-03 — Apply leaf opacity to a single solid fill
+
+The retained painter now folds opacity into the background alpha for a childless
+solid fill. Borders, shadows, text, gradients, filters, blend modes, materials,
+named sources and scrollbars keep their existing compositing semantics. Full and
+sparse builds share the lowering. A retained tree matches fresh commands across
+opacity edits, child insertion/removal and border transitions.
+
+Release Ryzen 7 7840HS, `leaf_fill_opacity_cost`, 512×512 CPU raster, 256
+30×30 tiles at opacity 0.625 with a translucent fill, 30 full replays per
+sample. Three alternating old/new processes with three warmed samples each.
+The display list went from 256 compositing layers to zero. Square tiles took
+18.092–36.047 ms before and 5.263–17.696 ms after (medians 21.692 and
+7.165 ms). Tiles with 7px corners took 42.291–69.267 ms before and
+28.961–73.533 ms after (medians 45.531 and 36.005 ms).
+
+The direct fill and an isolated reference differed by at most two channel
+levels at scales 1, 1.5 and 2 on CPU, RTX 4060 Laptop and Radeon 780M.
+The release suite passed 435 active tests and the combined-feature debug suite
+passed 442. The three GPU workload gates and the dual-adapter
+`gpu_frame_cost_workload` passed.

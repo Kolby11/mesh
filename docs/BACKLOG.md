@@ -350,10 +350,8 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
 
 - [ ] Popover show rebuilds the retained GPU target and dmabuf ring. Keep the
       target while hidden and pool dmabuf slots per size in `GpuPresenter`.
-- [ ] Opacity: single-primitive leaves open a `save_layer`; fold alpha into the
-      paint instead, only for nodes whose fill, border, shadow and text cannot
-      overlap (a node command paints several primitives). Animated
-      opacity/transform layers have no raster cache.
+- [ ] Measure direct opacity for other single primitives and raster reuse for
+      animated opacity/transform groups. Solid-fill leaves already draw directly.
 - [ ] The GPU painter keeps CPU-tuned choices (A8 atlas rounded fills, shader
       clips, CPU-rastered shadows/gradients); try analytic `draw_rrect`/
       `clip_rrect` and mask-filter shadows on Ganesh behind a parity test.
