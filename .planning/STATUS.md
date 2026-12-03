@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Verifying GPU popup target and Wayland import reuse across surface teardown. Parent-backdrop sampling for blend and foreground-filter groups remains open.
+- Checking how the shell positions glass for compositor-reported surface geometry. Parent-backdrop sampling for blend and foreground-filter groups remains open.
 - Glass verification covers CPU, RTX 4060 Laptop and Radeon 780M. Recent measurements cover software backdrop reuse, native-size wallpaper, refraction math and rim repaint. [Rendering measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 ## Next

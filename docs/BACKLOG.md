@@ -348,8 +348,6 @@ From a read-only code sweep on 2026-10-19; nothing below is measured yet.
 Verify each against `navigation_hover_profile`, `appearance_frame_cost_profile`
 or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
 
-- [ ] Popover show rebuilds the retained GPU target and dmabuf ring. Keep the
-      target while hidden and pool dmabuf slots per size in `GpuPresenter`.
 - [ ] Measure direct opacity for other single primitives and raster reuse for
       animated opacity/transform groups. Solid-fill leaves already draw directly.
 - [ ] Skia context: one flush plus fence per surface per frame instead of one per
@@ -404,9 +402,8 @@ of payoff.
 
 ### Rendering and paint
 
-
 - [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
-      desktop and top-layer glass use compositor blur plus rim lighting without bending.
+      cross-surface refraction needs trusted placement and sources. Same-surface glass already samples earlier MESH paints.
       Add a trusted live source and optional compositor glass protocol. Phases 2–4 of the [design](../.planning/todos/pending/2026-10-23-live-glass-backdrop.md).
 - [ ] Complete paint semantics for opacity layers, four-edge borders,
       four-corner radii, text physical scaling, and stable equal-z ordering;

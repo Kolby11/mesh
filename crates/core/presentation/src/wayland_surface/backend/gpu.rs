@@ -11,7 +11,7 @@ use mesh_core_render::scene_thread::SceneRenderThread;
 use smallvec::SmallVec;
 use smithay_client_toolkit::dmabuf::{DmabufFeedback, DmabufHandler, DmabufState};
 use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::os::fd::AsFd;
 use std::sync::Arc;
 use wayland_client::globals::GlobalList;
@@ -29,6 +29,7 @@ pub(in crate::wayland_surface) struct DmabufProtocol {
     /// `wl_buffer`s attached and not yet released by the compositor.
     pub(in crate::wayland_surface) busy: HashSet<ObjectId>,
     releases: HashMap<ObjectId, GpuBufferRelease>,
+    idle_imports: VecDeque<(u64, ImportedBuffer)>,
     /// Whether `wp_viewporter` can crop an oversized buffer to the rendered
     /// extent, which lets the scene worker allocate in size classes.
     size_classes: bool,
@@ -48,6 +49,7 @@ impl DmabufProtocol {
             feedback: None,
             busy: HashSet::new(),
             releases: HashMap::new(),
+            idle_imports: VecDeque::new(),
             size_classes,
         }
     }
@@ -241,16 +243,24 @@ impl GpuPresenter {
     }
 }
 
+pub(super) struct ImportedBuffer(WlBuffer);
+
+impl Drop for ImportedBuffer {
+    fn drop(&mut self) {
+        self.0.destroy();
+    }
+}
+
 pub(super) struct DmabufSlot {
     generation: u64,
     output: GpuSceneOutput,
-    pub(super) buffer: WlBuffer,
+    buffer: ImportedBuffer,
     pending_damage: SmallVec<[DamageRect; MAX_PROTOCOL_DAMAGE_RECTS]>,
 }
 
-impl Drop for DmabufSlot {
-    fn drop(&mut self) {
-        self.buffer.destroy();
+impl DmabufSlot {
+    pub(super) fn buffer(&self) -> &WlBuffer {
+        &self.buffer.0
     }
 }
 
@@ -265,9 +275,21 @@ pub(in crate::wayland_surface) struct DmabufRing {
 impl DmabufRing {
     pub(in crate::wayland_surface) fn retire(&mut self, dmabuf: &mut DmabufProtocol) {
         for slot in self.slots.drain(..) {
-            dmabuf.busy.remove(&slot.buffer.id());
-            if let Some(release) = dmabuf.releases.remove(&slot.buffer.id()) {
+            let id = slot.buffer().id();
+            let busy = dmabuf.busy.remove(&id);
+            if let Some(release) = dmabuf.releases.remove(&id) {
                 release.retire();
+            } else if !busy
+                && u64::from(slot.output.width) * u64::from(slot.output.height) <= 2 * 1024 * 1024
+            {
+                // A protocol import can be attached to a different wl_surface once
+                // released. Keep the import by texture ID and drop this output’s descriptors.
+                if dmabuf.idle_imports.len() == 4 {
+                    dmabuf.idle_imports.pop_front();
+                }
+                dmabuf
+                    .idle_imports
+                    .push_back((slot.output.target, slot.buffer));
             }
         }
     }
@@ -294,7 +316,7 @@ impl DmabufRing {
     pub(super) fn has_free_slot(&self, busy: &HashSet<ObjectId>) -> bool {
         self.slots
             .iter()
-            .any(|slot| !busy.contains(&slot.buffer.id()))
+            .any(|slot| !busy.contains(&slot.buffer().id()))
     }
 
     /// Import only owned descriptors. Raster, copies, fences and texture
@@ -309,18 +331,13 @@ impl DmabufRing {
     {
         let size = (output.width, output.height);
         if self.size != Some(size) {
-            for slot in self.slots.drain(..) {
-                dmabuf.busy.remove(&slot.buffer.id());
-                if let Some(release) = dmabuf.releases.remove(&slot.buffer.id()) {
-                    release.retire();
-                }
-            }
+            self.retire(dmabuf);
             self.size = Some(size);
         }
         let index = self
             .slots
             .iter()
-            .position(|slot| !dmabuf.busy.contains(&slot.buffer.id()))
+            .position(|slot| !dmabuf.busy.contains(&slot.buffer().id()))
             .unwrap_or(self.slots.len());
         if index >= DMABUF_RING_MAX {
             return Ok(None);
@@ -336,7 +353,7 @@ impl DmabufRing {
         // released it, so its buffer can be attached again without a new
         // import.
         if let Some(index) = self.slots.iter().position(|slot| {
-            slot.output.target == output.target && !dmabuf.busy.contains(&slot.buffer.id())
+            slot.output.target == output.target && !dmabuf.busy.contains(&slot.buffer().id())
         }) {
             let generation = generations.allocate_buffer()?;
             let copied = output.damage.iter().copied().collect();
@@ -347,6 +364,13 @@ impl DmabufRing {
             return Ok(Some((index, copied)));
         }
         let generation = generations.allocate_buffer()?;
+        let buffer = if let Some(index) = dmabuf
+            .idle_imports
+            .iter()
+            .position(|(id, _)| *id == output.target)
+        {
+            dmabuf.idle_imports.remove(index).unwrap().1
+        } else {
         let params = dmabuf
             .state
             .create_params(qh)
@@ -368,6 +392,8 @@ impl DmabufRing {
             qh,
         );
         params.destroy();
+            ImportedBuffer(buffer)
+        };
         let copied = output.damage.iter().copied().collect();
         let slot = DmabufSlot {
             generation,
@@ -387,7 +413,7 @@ impl DmabufRing {
         let slot = &self.slots[index];
         dmabuf
             .releases
-            .insert(slot.buffer.id(), slot.output.attached());
+            .insert(slot.buffer().id(), slot.output.attached());
     }
 }
 
@@ -697,5 +723,63 @@ impl WaylandSurfaceBackend {
                 false
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "requires a live compositor with GPU dmabuf import"]
+fn reopened_scene_reuses_the_wayland_import_for_its_texture() {
+    let mut backend = WaylandSurfaceBackend::new().unwrap();
+    let worker = backend
+        .gpu
+        .worker(&backend.state.dmabuf)
+        .expect("GPU scene worker")
+        .clone();
+    let mut first = None;
+    for _ in 0..3 {
+        let mut canvas = backend.allocate_scene_canvas(56, 48).unwrap();
+        let key = canvas.surface;
+        let mut plan = mesh_core_render::RetainedDisplayList::default()
+            .frame_paint_plan()
+            .clone();
+        plan.inputs.surface_size = Some((56, 48));
+        canvas.begin(&plan);
+        canvas.session().with_canvas(|canvas| {
+            canvas.clear(skia_safe::Color::TRANSPARENT);
+        });
+        let commit = worker
+            .submit(
+                canvas
+                    .snapshot(mesh_core_render::FractionalScale::identity())
+                    .unwrap(),
+            )
+            .unwrap();
+        let output = worker
+            .wait_completed(key, Duration::from_secs(10))
+            .unwrap()
+            .output
+            .unwrap();
+        let target = output.target;
+        let qh = backend.event_queue.handle();
+        let mut ring = DmabufRing::default();
+        let (index, _) = ring
+            .prepare(
+                &mut backend.state.dmabuf,
+                &qh,
+                &mut SurfaceGenerations::new(1),
+                output,
+            )
+            .unwrap()
+            .unwrap();
+        backend.event_queue.roundtrip(&mut backend.state).unwrap();
+        let identity = (target, ring.slot(index).buffer().id());
+        if let Some(first) = &first {
+            assert_eq!(first, &identity);
+        } else {
+            first = Some(identity);
+        }
+        assert!(worker.acknowledge_presented(key, commit));
+        ring.retire(&mut backend.state.dmabuf);
+        drop(canvas);
     }
 }

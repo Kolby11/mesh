@@ -11344,3 +11344,29 @@ a one-pixel image repaint differed from a full software paint, and its GPU
 timing showed no consistent gain. Baking ordinary rotated clips blurred
 their silhouette in the rotated-rim fixture, so they keep their vector mask.
 Both GPUs passed the three rendering workload gates.
+
+## 2026-12-03 — Reuse released GPU popup targets and compositor imports
+
+Release `scene_worker_popup_allocation_cost`, Radeon 780M via Mesa EGL.
+Each batch creates and removes 24 separate 360×240 scene canvases, renders
+one complete frame each, reads it back, acknowledges it and returns its
+compositor lease. Size classes allocate 384×256 buffers. Across three
+alternating process pairs of five batches, the old worker exported 24
+different textures per batch and took 13.223–52.334ms (median 19.049).
+The pool used one texture and took 7.810–45.926ms (median 12.174).
+Excluding each process’s first batch, the ranges were 13.223–27.660ms and
+7.810–13.567ms. These timings include worker synchronization and readback.
+
+Only released exports enter the four-size, 32 MiB worker pool. Allocation
+pressure can reclaim it. On reassignment the complete retained texture
+and export padding are cleared. A two-slot test kept one compositor lease
+outstanding, reused the other texture for a smaller new surface, and checked
+transparent pixels both inside its viewport and outside it in the export.
+A retired lease stays retired after a late duplicate release.
+
+`reopened_scene_reuses_the_wayland_import_for_its_texture` made three
+independent scenes and observed the same exported target and protocol buffer
+object after three live compositor round trips. The live scene presentation
+test also rendered and committed six frames. All 121 active GPU presentation
+library tests, all 472 release renderer tests, and both GPUs’ three workload
+gates passed.

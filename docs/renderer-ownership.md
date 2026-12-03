@@ -124,6 +124,11 @@ to Wayland. Presentation checks the format/modifier before import, attaches the
 buffer and acknowledges its scene only after a successful commit. A
 `wl_buffer.release` returns its lease; dropping an output never calls GL. Leases
 carry independent identities, so an old release cannot unlock a reused texture.
+The worker can retain four idle allocation sizes within 32 MiB. Only released
+export textures enter that pool. Reassignment clears the retained canvas and
+export padding, and the first frame replays in full. An active allocation can
+reclaim the idle budget. Wayland keeps up to four idle imports of at most
+8 MiB each, matched by exported texture identity across surface lifetimes.
 When all scene export slots are leased, the worker retains that commit's
 immutable frame and raster target. Presentation waits for a native dmabuf
 release and retries export/copy with the same damage, without another scene

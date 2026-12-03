@@ -845,7 +845,7 @@ impl SurfaceEntry {
 
     #[cfg(feature = "gpu")]
     pub(super) fn dmabuf_buffer_id(&self, index: usize) -> ObjectId {
-        self.dmabuf_ring.slot(index).buffer.id()
+        self.dmabuf_ring.slot(index).buffer().id()
     }
 
     pub(super) fn attach_buffer(
@@ -876,7 +876,7 @@ impl SurfaceEntry {
             }
             #[cfg(feature = "gpu")]
             BufferSlot::Dmabuf(index) => {
-                wl_surface.attach(Some(&self.dmabuf_ring.slot(index).buffer), 0, 0);
+                wl_surface.attach(Some(self.dmabuf_ring.slot(index).buffer()), 0, 0);
                 self.dmabuf_ring.generation(index)
             }
         };

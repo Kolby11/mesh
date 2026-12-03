@@ -4,6 +4,7 @@ use super::{DmabufPlane, DmabufPlanes, DmabufTarget, GpuContext, GpuTarget};
 use crate::DamageRect;
 use crate::prepared_scene::PreparedScene;
 use crate::scene_thread::{SceneFrame, SceneRenderer, SceneSurface};
+use mesh_core_elements::lru::ByteLruCache;
 use std::collections::BTreeMap;
 use std::sync::{
     Arc,
@@ -33,7 +34,7 @@ struct SurfaceState {
     /// The extent last drawn, which may be smaller than `retained`.
     rendered: (u32, u32),
     slots: Vec<Slot>,
-    _reservation: mesh_core_resources::ResourceByteReservation,
+    reservation: mesh_core_resources::ResourceByteReservation,
 }
 
 /// Only descriptors and a release flag cross the thread boundary. Releasing
@@ -64,12 +65,22 @@ impl GpuBufferRelease {
     }
 
     pub fn release(self) {
-        self.0.store(AVAILABLE, Ordering::Release);
+        let _ = self.0.compare_exchange(
+            COMPOSITOR_OWNED,
+            AVAILABLE,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
     }
 }
 impl GpuSceneOutput {
     pub fn attached(&self) -> GpuBufferRelease {
-        self.leased.store(COMPOSITOR_OWNED, Ordering::Release);
+        let _ = self.leased.compare_exchange(
+            OUTPUT_OWNED,
+            COMPOSITOR_OWNED,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
         GpuBufferRelease(Arc::clone(&self.leased))
     }
 }
@@ -136,6 +147,7 @@ impl ImageResidency {
 
 pub struct GpuSceneRenderer {
     surfaces: BTreeMap<SceneSurface, SurfaceState>,
+    idle_targets: ByteLruCache<(u32, u32), SurfaceState>,
     residency: ImageResidency,
     context: GpuContext,
     budget: mesh_core_resources::ResourceByteBudget,
@@ -163,6 +175,7 @@ impl GpuSceneRenderer {
         let context = GpuContext::on_drm_device(device).map_err(GpuSceneError::Gpu)?;
         Ok(Self {
             surfaces: BTreeMap::new(),
+            idle_targets: ByteLruCache::new(4, 32 * 1024 * 1024),
             residency: ImageResidency::new(IMAGE_RESIDENCY_BYTES),
             context,
             budget: mesh_core_resources::ResourceByteBudget::new(512 * 1024 * 1024),
@@ -245,6 +258,20 @@ fn clone_planes(planes: &DmabufPlanes) -> Result<DmabufPlanes, GpuSceneError> {
     })
 }
 
+fn reserve_target(
+    budget: &mesh_core_resources::ResourceByteBudget,
+    idle: &mut ByteLruCache<(u32, u32), SurfaceState>,
+    bytes: usize,
+) -> Result<mesh_core_resources::ResourceByteReservation, GpuSceneError> {
+    budget
+        .try_reserve(bytes)
+        .or_else(|| {
+            idle.clear();
+            budget.try_reserve(bytes)
+        })
+        .ok_or(GpuSceneError::ResourceBudget)
+}
+
 impl SceneRenderer for GpuSceneRenderer {
     type Resources = PreparedScene;
     type Output = GpuSceneOutput;
@@ -275,23 +302,29 @@ impl SceneRenderer for GpuSceneRenderer {
             .ok_or(GpuSceneError::ResourceBudget)?;
         if reallocated {
             self.surfaces.remove(&snapshot.surface());
-            let reservation = self
-                .budget
-                .try_reserve(bytes)
-                .ok_or(GpuSceneError::ResourceBudget)?;
-            let retained = self
-                .context
-                .offscreen_target(allocation.0, allocation.1)
-                .map_err(GpuSceneError::Gpu)?;
-            self.surfaces.insert(
-                snapshot.surface(),
+            let state = if let Some(mut idle) = self.idle_targets.remove(&allocation) {
+                // Allocation padding is exported too. Clear it before a new surface
+                // can sample the retained target or attach an old export buffer.
+                idle.retained.canvas().clear(skia_safe::Color::TRANSPARENT);
+                for slot in &mut idle.slots {
+                    slot.target.canvas().clear(skia_safe::Color::TRANSPARENT);
+                    slot.pending.clear();
+                }
+                idle
+            } else {
+                let reservation = reserve_target(&self.budget, &mut self.idle_targets, bytes)?;
+                let retained = self
+                    .context
+                    .offscreen_target(allocation.0, allocation.1)
+                    .map_err(GpuSceneError::Gpu)?;
                 SurfaceState {
                     retained,
                     rendered: size,
                     slots: Vec::new(),
-                    _reservation: reservation,
-                },
-            );
+                    reservation,
+                }
+            };
+            self.surfaces.insert(snapshot.surface(), state);
         }
         let state = self
             .surfaces
@@ -370,7 +403,17 @@ impl SceneRenderer for GpuSceneRenderer {
     }
 
     fn remove_surface(&mut self, surface: SceneSurface) {
-        self.surfaces.remove(&surface);
+        if let Some(mut state) = self.surfaces.remove(&surface) {
+            state
+                .slots
+                .retain(|slot| slot.leased.load(Ordering::Acquire) == AVAILABLE);
+            let weight = state
+                .reservation
+                .bytes()
+                .saturating_mul(1 + state.slots.len());
+            let size = (state.retained.width(), state.retained.height());
+            self.idle_targets.insert(size, state, weight);
+        }
         if self.residency.images.max_bytes() > 0 {
             self.context.skia.set_resource_cache_limit(
                 self.budget
@@ -408,10 +451,7 @@ impl GpuSceneRenderer {
             if slots.len() == MAX_SLOTS {
                 return Err(GpuSceneError::BuffersBusy);
             }
-            let reservation = self
-                .budget
-                .try_reserve(bytes)
-                .ok_or(GpuSceneError::ResourceBudget)?;
+            let reservation = reserve_target(&self.budget, &mut self.idle_targets, bytes)?;
             slots.push(Slot {
                 id: NEXT_TARGET_ID.fetch_add(1, Ordering::Relaxed),
                 target: self
@@ -823,6 +863,114 @@ mod tests {
         worker.remove_surface(key);
         worker.shutdown().unwrap();
         first_release.retire();
+    }
+
+    #[test]
+    fn retired_buffer_cannot_be_reactivated_by_a_stale_release() {
+        let state = Arc::new(AtomicU8::new(COMPOSITOR_OWNED));
+        let release = GpuBufferRelease(state.clone());
+        release.clone().retire();
+        release.release();
+        assert_eq!(state.load(Ordering::Acquire), RETIRED);
+    }
+
+    #[test]
+    fn reopened_popup_reuses_only_released_targets_and_clears_the_allocation() {
+        let Some(worker) = worker_with(true) else {
+            return;
+        };
+        let mut old = SceneCanvas::new(56, 48).unwrap();
+        let key = old.surface;
+        let mut ids = Vec::new();
+        let mut leases = Vec::new();
+        for _ in 0..2 {
+            let commit = worker
+                .submit(record(&mut old, skia_safe::Color::BLUE, true))
+                .unwrap();
+            let (output, _) = worker
+                .wait_completed(key, Duration::from_secs(10))
+                .unwrap()
+                .output
+                .unwrap();
+            ids.push(output.target);
+            leases.push(output.attached());
+            assert!(worker.acknowledge_presented(key, commit));
+        }
+        assert_ne!(ids[0], ids[1]);
+        leases.pop().unwrap().release();
+        worker.remove_surface(key);
+
+        let mut new = SceneCanvas::new(24, 16).unwrap();
+        let key = new.surface;
+        let mut plan = FramePaintPlan::empty();
+        plan.inputs.surface_size = Some((24, 16));
+        new.begin(&plan);
+        new.session().with_canvas(|canvas| {
+            canvas.draw_rect(
+                skia_safe::Rect::from_xywh(4.0, 4.0, 2.0, 2.0),
+                skia_safe::Paint::default().set_color(skia_safe::Color::GREEN),
+            );
+        });
+        let commit = worker
+            .submit(new.snapshot(FractionalScale::identity()).unwrap())
+            .unwrap();
+        let (output, pixels) = worker
+            .wait_completed(key, Duration::from_secs(10))
+            .unwrap()
+            .output
+            .unwrap();
+        assert_eq!(output.target, ids[1]);
+        assert_eq!(
+            output.damage,
+            [DamageRect {
+                x: 0,
+                y: 0,
+                width: 24,
+                height: 16
+            }]
+        );
+        assert_eq!(pixels.get_pixel(4, 4).g, 255);
+        assert_eq!(pixels.get_pixel(10, 10).a, 0);
+        assert_eq!(pixels.get_pixel(44, 40).a, 0);
+        assert!(worker.acknowledge_presented(key, commit));
+        worker.remove_surface(key);
+        worker.shutdown().unwrap();
+        leases.pop().unwrap().release();
+    }
+
+    #[test]
+    #[ignore = "release GPU popup allocation workload"]
+    fn scene_worker_popup_allocation_cost() {
+        let Some(worker) = worker_with(true) else {
+            return;
+        };
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            let mut ids = std::collections::BTreeSet::new();
+            for _ in 0..24 {
+                let mut canvas = SceneCanvas::new(360, 240).unwrap();
+                let key = canvas.surface;
+                let commit = worker
+                    .submit(record(&mut canvas, skia_safe::Color::BLUE, true))
+                    .unwrap();
+                let (buffer, pixels) = worker
+                    .wait_completed(key, Duration::from_secs(10))
+                    .unwrap()
+                    .output
+                    .unwrap();
+                assert_eq!(pixels.get_pixel(6, 6).b, 255);
+                ids.insert(buffer.target);
+                buffer.attached().release();
+                assert!(worker.acknowledge_presented(key, commit));
+                worker.remove_surface(key);
+            }
+            eprintln!(
+                "24 popup openings {:?}, {} dmabuf targets",
+                start.elapsed(),
+                ids.len()
+            );
+        }
+        worker.shutdown().unwrap();
     }
 
     #[test]
