@@ -606,10 +606,21 @@ impl RetainedDisplayList {
         // anchored viewport explicitly when its owner's subtree was rebuilt;
         // viewports a layout change did not reach keep their pixels.
         let scoped_geometry_change = changed_layout_count(dirty_summary) > 0;
-        // Sparse patches damage only viewports on their replaced paths above;
-        // the general rebuild owns a complete subtree map.
+        let local_rebuild =
+            !patched_commands && decision == LocalReuseDecision::RebuildDirtySubtrees;
+        let retired = if local_rebuild {
+            retired_subtree_ids(&self.subtrees, &subtrees)
+        } else if scoped_geometry_change && !patched_commands {
+            self.subtrees
+                .keys()
+                .filter(|id| !subtrees.contains_key(id))
+                .copied()
+                .collect()
+        } else {
+            Vec::new()
+        };
         if scoped_geometry_change && !patched_commands {
-            for viewport in changed_scroll_viewports(&self.subtrees, &subtrees) {
+            for viewport in changed_scroll_viewports(&self.subtrees, &subtrees, &retired) {
                 damage = union_damage(damage, viewport);
                 push_sparse_damage_rect(&mut damage_rects, viewport, surface);
             }
@@ -770,9 +781,18 @@ impl RetainedDisplayList {
         if patched_commands {
             self.subtrees.extend(subtrees);
         } else {
-            let mut previous_subtrees = std::mem::replace(&mut self.subtrees, subtrees);
-            previous_subtrees.clear();
-            self.next_subtrees_scratch = previous_subtrees;
+            if local_rebuild {
+                for id in retired {
+                    self.subtrees.remove(&id);
+                }
+                let mut updates = subtrees;
+                self.subtrees.extend(updates.drain());
+                self.next_subtrees_scratch = updates;
+            } else {
+                let mut previous = std::mem::replace(&mut self.subtrees, subtrees);
+                previous.clear();
+                self.next_subtrees_scratch = previous;
+            }
             self.sparse_paint_index.rebuild(&paint_commands);
         }
         self.command_spans = command_spans;
@@ -1796,6 +1816,38 @@ pub fn visual_damage_rects_into(
     }
 }
 
+/// A rebuilt parent's immediate children are all present in the update, even
+/// when reused. Missing child roots have been clipped out, hidden or removed.
+/// Descendants of an intact reused child keep their previous index entries.
+fn retired_subtree_ids(
+    previous: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    updated: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+) -> Vec<NodeId> {
+    let mut retired = Vec::new();
+    let append_missing = |subtree: &RetainedPaintSubtree, retired: &mut Vec<NodeId>| {
+        subtree.child_coverage.for_each_child(|child| {
+            if !updated.contains_key(&child) {
+                retired.push(child);
+            }
+        });
+    };
+    for (id, subtree) in updated {
+        if let Some(old) = previous.get(id)
+            && !Arc::ptr_eq(old, subtree)
+        {
+            append_missing(old, &mut retired);
+        }
+    }
+    let mut index = 0;
+    while let Some(id) = retired.get(index) {
+        if let Some(old) = previous.get(id) {
+            append_missing(old, &mut retired);
+        }
+        index += 1;
+    }
+    retired
+}
+
 /// The previous and next viewports of every retained scroll owner whose
 /// subtree was rebuilt, appeared, or disappeared. A rebuilt owner may have
 /// moved, scrolled, or changed geometry inside its content; a reused owner
@@ -1803,17 +1855,22 @@ pub fn visual_damage_rects_into(
 fn changed_scroll_viewports<'a>(
     previous: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
     next: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    retired: &'a [NodeId],
 ) -> impl Iterator<Item = DamageRect> + 'a {
-    let rebuilt = |a: &Arc<RetainedPaintSubtree>, b: Option<&Arc<RetainedPaintSubtree>>| {
-        b.is_none_or(|b| !Arc::ptr_eq(a, b))
-    };
-    let changed_next = next.iter().filter_map(move |(id, subtree)| {
-        let viewport = subtree.scroll_viewport?;
-        rebuilt(subtree, previous.get(id)).then_some(viewport)
+    let changed = next.iter().flat_map(move |(id, subtree)| {
+        let old = previous.get(id);
+        let same = old.is_some_and(|old| Arc::ptr_eq(old, subtree));
+        [
+            old.and_then(|old| old.scroll_viewport),
+            subtree.scroll_viewport,
+        ]
+        .into_iter()
+        .flatten()
+        .filter(move |_| !same)
     });
-    let changed_previous = previous.iter().filter_map(move |(id, subtree)| {
-        let viewport = subtree.scroll_viewport?;
-        rebuilt(subtree, next.get(id)).then_some(viewport)
-    });
-    changed_next.chain(changed_previous)
+    changed.chain(
+        retired
+            .iter()
+            .filter_map(|id| previous.get(id)?.scroll_viewport),
+    )
 }

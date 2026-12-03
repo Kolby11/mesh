@@ -1592,3 +1592,124 @@ fn sparse_fill_opacity_transitions_match_a_fresh_list() {
         assert_eq!(group, matches!(step, 1 | 3), "step={step}");
     }
 }
+
+fn branch_index_fixture(branches: usize, leaves: usize) -> WidgetNode {
+    let mut root = node(1, "box", 0.0, 0.0, 640.0, 640.0);
+    for b in 0..branches {
+        let mut branch = node((2 + b) as _, "box", 0.0, (b * 12) as f32, 640.0, 12.0);
+        for l in 0..leaves {
+            branch.children.push(node(
+                (2 + branches + b * leaves + l) as _,
+                "box",
+                (l * 10) as f32,
+                0.0,
+                8.0,
+                8.0,
+            ));
+        }
+        root.children.push(branch);
+    }
+    root
+}
+
+#[test]
+fn dirty_rebuild_keeps_clean_descendant_generations_and_retires_removed_nodes() {
+    let mut root = branch_index_fixture(3, 5);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 640, 640, true, true);
+    let mut objects = crate::RenderObjectTree::default();
+    objects.update(&root);
+    let stable = root.children[1].children[2].id;
+    let original = Arc::clone(&list.subtrees[&stable]);
+    let stable_bounds = list.painted_subtree_bounds(stable).unwrap();
+    let doomed = root.children[2].children[0].id;
+    for step in 0..7 {
+        match step {
+            0 => root.children[0].children[2].computed_style.opacity = 0.75,
+            1 => {
+                root.children[2].computed_style.visibility =
+                    mesh_core_elements::style::Visibility::Hidden
+            }
+            2 => {
+                root.children[2].computed_style.visibility =
+                    mesh_core_elements::style::Visibility::Visible
+            }
+            3 | 4 => {
+                let dx = if step == 3 { 800.0 } else { -800.0 };
+                root.children[2].layout.x += dx;
+                for child in &mut root.children[2].children {
+                    child.layout.x += dx;
+                }
+            }
+            5 => {
+                root.children[2].children.remove(0);
+            }
+            _ => {
+                root.children.remove(2);
+            }
+        }
+        let dirty = objects.update(&root);
+        list.update_with_dirty_nodes(
+            &root,
+            dirty,
+            objects.dirty_node_ids(),
+            640,
+            640,
+            false,
+            true,
+        );
+        let mut fresh = RetainedDisplayList::default();
+        fresh.update(&root, 640, 640, true, true);
+        let keys =
+            |list: &RetainedDisplayList| list.subtrees.keys().copied().collect::<HashSet<_>>();
+        assert_eq!(keys(&list), keys(&fresh), "step={step}");
+        assert_eq!(list.painted_subtree_bounds(stable), Some(stable_bounds));
+        if step == 0 {
+            assert_eq!(list.subtree_generation(stable), Some(original.generation));
+            assert!(Arc::ptr_eq(&original, &list.subtrees[&stable]));
+        }
+        if matches!(step, 1 | 3 | 5 | 6) {
+            assert_eq!(list.subtree_generation(doomed), None, "step={step}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "release alternating dirty branch workload"]
+fn alternating_dirty_branch_update_cost() {
+    let mut root = branch_index_fixture(32, 48);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 640, 640, true, true);
+    let mut run = |frames| {
+        let start = std::time::Instant::now();
+        let mut rebuilt = 0;
+        for i in 0..frames {
+            let leaf = &mut root.children[i % 32].children[24];
+            leaf.computed_style.opacity = if leaf.computed_style.opacity == 1.0 {
+                0.5
+            } else {
+                1.0
+            };
+            let ids = HashSet::from([leaf.id]);
+            let metrics = list.update_with_dirty_nodes(
+                &root,
+                RenderObjectDirtySummary {
+                    opacity: 1,
+                    ..Default::default()
+                },
+                &ids,
+                640,
+                640,
+                false,
+                true,
+            );
+            rebuilt += metrics.subtree_segments_rebuilt;
+        }
+        (start.elapsed(), rebuilt)
+    };
+    run(32);
+    for _ in 0..3 {
+        let (elapsed, rebuilt) = run(64);
+        eprintln!("alternating 32x48 leaves 64 updates {elapsed:?} rebuilt={rebuilt}");
+    }
+}

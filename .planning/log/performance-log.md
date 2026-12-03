@@ -11037,3 +11037,23 @@ levels at scales 1, 1.5 and 2 on CPU, RTX 4060 Laptop and Radeon 780M.
 The release suite passed 435 active tests and the combined-feature debug suite
 passed 442. The three GPU workload gates and the dual-adapter
 `gpu_frame_cost_workload` passed.
+
+## 2026-12-03 — Preserve the index below clean paint branches
+
+A local subtree rebuild previously dropped ten untouched descendants from the
+19-node regression tree. Their public paint bounds and generations disappeared
+even though their commands remained visible. Local rebuilds now merge their
+changed paths and remove unreachable descendants using the previous direct-child
+coverage index. Layout damage includes removed scroll viewports and preserves
+the pixels of a retained owner in an untouched branch. Regression coverage
+compares the complete key set with a fresh build after opacity edits, hiding,
+showing, moving off/on screen, and removing children and parents.
+
+Release Ryzen 7 7840HS, `alternating_dirty_branch_update_cost`, 32 branches
+of 48 solid leaves on a 640×640 logical surface. Each update changes one leaf's
+opacity, cycling through the 32 branches. Across three alternating runs with
+three samples each, after 32 warm-up frames, 64 retained updates went from
+3,200 rebuilt segments to 192. Wall time was 88.282–177.058 ms before and
+82.081–96.081 ms after (medians 95.587 and 85.513 ms).
+All 436 active release tests, 443 combined-feature debug tests and the three
+GPU workload gates passed.

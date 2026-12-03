@@ -352,6 +352,10 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
       target while hidden and pool dmabuf slots per size in `GpuPresenter`.
 - [ ] Measure direct opacity for other single primitives and raster reuse for
       animated opacity/transform groups. Solid-fill leaves already draw directly.
+- [ ] Keep blur, shadow and outline bounds correct at signed device-coordinate
+      limits. Wallpaper downsampling also rounds extents with an overflowing sum.
+- [ ] Avoid allocating a full oversize shadow or rounded gradient on every small
+      repaint when the 32 MiB effect cache cannot retain it. Verify edge parity.
 - [ ] The GPU painter keeps CPU-tuned choices (A8 atlas rounded fills, shader
       clips, CPU-rastered shadows/gradients); try analytic `draw_rrect`/
       `clip_rrect` and mask-filter shadows on Ganesh behind a parity test.
@@ -360,9 +364,8 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
       which `skia-safe` 0.97 does not bind; driver GL program caches already persist.
 - [ ] Glyph pages re-upload the whole page when they grow; upload only the new cells.
 - [ ] Service updates run Lua per message, not per frame.
-- [ ] Sparse frames still pay ~10 full passes (batch index rebuild, topology
-      check, backdrop regions, layer-scope collection); the subtree reuse map
-      drops descendants of reused subtrees (`build.rs:433`) — add a regression.
+- [ ] Measure and remove remaining full passes on sparse frames during batch
+      index rebuild, topology checks, backdrop-region and layer-scope collection.
 - [ ] Hit testing visits the whole tree without bounds culling (needs retained
       subtree extents, since children may overflow); hover keys are re-parsed to `NodeId`s.
 

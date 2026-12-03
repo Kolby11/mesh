@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Checking whether rebuilding one branch discards retained paint bounds and generations in its clean siblings.
+- Checking blur, shadow and outline coverage at signed coordinate limits and measuring oversize effect rasters during small repaints.
 - Glass verification covers CPU, RTX 4060 Laptop and Radeon 780M. Recent measurements cover software backdrop reuse, native-size wallpaper, refraction math and rim repaint. [Rendering measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 ## Next

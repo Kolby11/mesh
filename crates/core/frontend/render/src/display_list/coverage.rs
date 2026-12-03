@@ -44,6 +44,20 @@ impl ChildCoverage {
             .map_or(DamageRect::default(), |root| root.bounds)
     }
 
+    pub(super) fn for_each_child(&self, mut visit: impl FnMut(NodeId)) {
+        fn walk(node: &CoverageNode, visit: &mut impl FnMut(NodeId)) {
+            if let Some((left, right)) = &node.children {
+                walk(left, visit);
+                walk(right, visit);
+            } else {
+                visit(node.last);
+            }
+        }
+        if let Some(root) = &self.0 {
+            walk(root, &mut visit);
+        }
+    }
+
     pub(super) fn set(&mut self, id: NodeId, bounds: DamageRect) -> Option<()> {
         fn replace(node: &mut Arc<CoverageNode>, id: NodeId, bounds: DamageRect) -> Option<()> {
             frame_work::visit(frame_work::Pass::BoundsIndex);
