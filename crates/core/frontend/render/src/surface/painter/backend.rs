@@ -1498,6 +1498,12 @@ impl SkiaPaintBackend {
             outer: normalize_corners(rect.width as f32, rect.height as f32, radii),
             ring: None,
         };
+        #[cfg(feature = "renderer-gpu")]
+        if (crate::prepared_scene::recording_images() || canvas.recording_context().is_some())
+            && rounded::draw_gpu_fill(canvas, &shape, color, clipped)
+        {
+            return;
+        }
         if rounded::draw(canvas, &shape, color, clip) {
             return;
         }

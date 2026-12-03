@@ -111,6 +111,11 @@ page. Each draw uses the cell’s source rectangle within its own snapshot. Full
 own images. Growth and resource-revision resets leave submitted snapshots immutable. Larger images retain dedicated image identities. CPU paint keeps its
 original raster images; text retains its existing glyph pages.
 
+Pixel-aligned GPU rounded fills can share an immutable alpha mask across
+colors and box sizes. The mask contains the software painter’s four corner
+coverages and a stretchable interior. Scene recording pins it for playback.
+Fractionally positioned shapes retain their phase-specific coverage.
+
 Only duplicated dmabuf descriptors, dimensions, damage and a release lease cross
 to Wayland. Presentation checks the format/modifier before import, attaches the
 buffer and acknowledges its scene only after a successful commit. A

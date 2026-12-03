@@ -352,9 +352,7 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
       target while hidden and pool dmabuf slots per size in `GpuPresenter`.
 - [ ] Measure direct opacity for other single primitives and raster reuse for
       animated opacity/transform groups. Solid-fill leaves already draw directly.
-- [ ] The GPU painter keeps CPU-tuned choices (A8 atlas rounded fills, shader
-      clips, CPU-rastered shadows/gradients); try analytic `draw_rrect`/
-      `clip_rrect` and mask-filter shadows on Ganesh behind a parity test.
+- [ ] Measure native GPU clipping for ordinary rounded overflow boxes against shader masks, with exact partial-repaint and cross-backend coverage checks.
 - [ ] Skia context: one flush plus fence per surface per frame instead of one per
       frame. A persistent Skia shader cache needs `GrContextOptions::PersistentCache`,
       which `skia-safe` 0.97 does not bind; driver GL program caches already persist.
@@ -406,6 +404,8 @@ of payoff.
       (I; see log).
 
 ### Rendering and paint
+
+- [ ] Bound scratch coverage for oversized separated rounded corners and wide borders, including phased shapes near signed device limits.
 
 - [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
       desktop and top-layer glass use compositor blur plus rim lighting without bending.

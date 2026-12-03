@@ -500,6 +500,118 @@ impl RoundedShape {
     }
 }
 
+#[cfg(feature = "renderer-gpu")]
+pub(super) fn draw_gpu_fill(
+    canvas: &Canvas,
+    shape: &RoundedShape,
+    color: Color,
+    clip: ClipRect,
+) -> bool {
+    use skia_safe::canvas::lattice::Lattice;
+    let matrix = canvas.local_to_device_as_3x3();
+    if !matrix.is_translate()
+        || matrix.translate_x().fract() != 0.0
+        || matrix.translate_y().fract() != 0.0
+    {
+        return false;
+    }
+    let arc = corners_array(shape.outer)
+        .into_iter()
+        .fold(0.0, f32::max)
+        .ceil() as i32;
+    if arc > 96 {
+        return false;
+    }
+    // A one-pixel stretch band and a straight pixel on either side keep
+    // nearest sampling away from the antialiased corners.
+    let span = 2 * arc + 3;
+    let rect = shape.rect;
+    let width = span.min(rect.width);
+    let height = span.min(rect.height);
+    if width < 3 || height < 3 {
+        return false;
+    }
+    let tile = RoundedShape {
+        rect: ClipRect::new(0, 0, width, height),
+        outer: shape.outer,
+        ring: None,
+    };
+    thread_local! {
+        static MASKS: RefCell<ByteLruCache<ShapeKey, skia_safe::Image>> =
+            RefCell::new(ByteLruCache::new(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES));
+    }
+    let Some(mask) = MASKS.with(|cache| {
+        let key = tile.key(Phase::ZERO);
+        let mut cache = cache.borrow_mut();
+        if let Some(image) = cache.get(&key) {
+            return Some(image.clone());
+        }
+        let regions = tile.corner_regions(Phase::ZERO);
+        if RoundedShape::overlapping(&regions, (width, height)) {
+            return None;
+        }
+        let info = ImageInfo::new((width, height), ColorType::Alpha8, AlphaType::Premul, None);
+        let mut surface = surfaces::raster(&info, None, None)?;
+        surface.canvas().clear(skia_safe::Color::WHITE);
+        for (corner, &size) in regions.iter().enumerate() {
+            if size.0 == 0 {
+                continue;
+            }
+            let (pixels, region) = rasterize_corner(&tile, Phase::ZERO, corner, size)?;
+            let stride = 2 * size.0 as usize;
+            let start = region.top as usize * stride + region.left as usize;
+            let origin = RoundedShape::corner_origin(corner, size, (width, height));
+            if !surface.canvas().write_pixels(
+                &info.with_dimensions(size),
+                &pixels[start..],
+                stride,
+                origin,
+            ) {
+                return None;
+            }
+        }
+        let image = surface.image_snapshot();
+        cache.insert(key, image.clone(), info.compute_min_byte_size());
+        Some(image)
+    }) else {
+        return false;
+    };
+    let cuts = |extent: i32| [extent / 2, extent / 2 + 1];
+    let lattice = Lattice {
+        x_divs: &cuts(width),
+        y_divs: &cuts(height),
+        rect_types: None,
+        colors: None,
+        bounds: None,
+    };
+    crate::prepared_scene::retain_image(&mask);
+    let saved = canvas.save();
+    canvas.clip_rect(
+        Rect::from_xywh(
+            clip.x as f32,
+            clip.y as f32,
+            clip.width as f32,
+            clip.height as f32,
+        ),
+        None,
+        false,
+    );
+    canvas.draw_image_lattice(
+        &mask,
+        &lattice,
+        Rect::from_xywh(
+            rect.x as f32,
+            rect.y as f32,
+            rect.width as f32,
+            rect.height as f32,
+        ),
+        FilterMode::Nearest,
+        Some(&solid_paint(color, 1.0)),
+    );
+    canvas.restore_to_count(saved);
+    true
+}
+
 /// Draw `shape` in `color` under `clip` with clip-invariant pixels. Returns
 /// `false`, having drawn nothing, when the shape must be drawn directly.
 pub(super) fn draw(canvas: &Canvas, shape: &RoundedShape, color: Color, clip: ClipRect) -> bool {
@@ -1015,6 +1127,52 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "renderer-gpu")]
+#[ignore = "release GPU rounded fill comparison"]
+fn gpu_rounded_fill_cost() {
+    let mut context = crate::gpu::GpuContext::headless().unwrap();
+    let mut target = context.offscreen_target(1280, 720).unwrap();
+    let clip = ClipRect::new(0, 0, 1280, 720);
+    let color = Color {
+        r: 32,
+        g: 155,
+        b: 200,
+        a: 192,
+    };
+    for trial in 0..5 {
+        for tile in [trial % 2 == 0, trial % 2 != 0] {
+            let frame = |canvas: &Canvas| {
+                canvas.clear(skia_safe::Color::TRANSPARENT);
+                for i in 0..256 {
+                    let shape = RoundedShape {
+                        rect: ClipRect::new(i % 16 * 80 + 2, i / 16 * 45 + 2, 76, 41),
+                        outer: Corners::all(13.0),
+                        ring: None,
+                    };
+                    assert!(if tile {
+                        draw_gpu_fill(canvas, &shape, color, clip)
+                    } else {
+                        draw(canvas, &shape, color, clip)
+                    });
+                }
+            };
+            frame(target.canvas());
+            context.finish();
+            let start = std::time::Instant::now();
+            for _ in 0..20 {
+                frame(target.canvas());
+                context.finish();
+            }
+            eprintln!(
+                "{} tile={tile} 20 frames of 256 rounded fills {:?}",
+                context.renderer(),
+                start.elapsed()
+            );
         }
     }
 }

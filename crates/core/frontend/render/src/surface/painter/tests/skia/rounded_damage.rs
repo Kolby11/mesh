@@ -836,3 +836,85 @@ fn oversized_clip_mask_matches_reference_corners_and_sparse_paint() {
         }
     }
 }
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+fn gpu_rounded_fills_match_raster_coverage_at_damage_edges() {
+    if std::env::var_os("MESH_REQUIRE_GPU").is_none() {
+        return;
+    }
+    let mut context = crate::gpu::GpuContext::headless().unwrap();
+    let mut target = context.offscreen_target(104, 80).unwrap();
+    let full = full_clip(104, 80);
+    for radii in [
+        Corners::all(13.0),
+        Corners {
+            top_left: 33.25,
+            top_right: 4.5,
+            bottom_right: 18.0,
+            bottom_left: 1.75,
+        },
+    ] {
+        for phase in [(0.0, 0.0), (0.25, 0.75)] {
+            let draw = |session: &mut PixelCanvasSession<'_>, clip| {
+                let save = session
+                    .with_canvas(|canvas| {
+                        canvas.clear(skia_safe::Color::TRANSPARENT);
+                        let save = canvas.save();
+                        canvas.translate(phase);
+                        save
+                    })
+                    .unwrap();
+                SkiaPaintBackend.execute_commands_in_session(
+                    session,
+                    &[PainterCommand::DrawRoundedRect {
+                        rect: bounds(),
+                        radii,
+                        paint: PainterPaint::fill(Color {
+                            r: 32,
+                            g: 155,
+                            b: 200,
+                            a: 192,
+                        }),
+                        clip,
+                    }],
+                    &mut Vec::new(),
+                );
+                session.with_canvas(|canvas| {
+                    canvas.restore_to_count(save);
+                });
+            };
+            let mut reference = PixelBuffer::new(104, 80);
+            draw(&mut PixelCanvasSession::new(&mut reference), full);
+            draw(&mut target.session(), full);
+            let all = target.read_back(&mut context).unwrap();
+            let delta = all
+                .data()
+                .iter()
+                .zip(reference.data())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                delta <= 2,
+                "{radii:?} phase {phase:?}: worst channel delta {delta}"
+            );
+            for clip in [ClipRect::new(11, 8, 15, 25), ClipRect::new(66, 43, 8, 18)] {
+                draw(&mut target.session(), clip);
+                let sparse = target.read_back(&mut context).unwrap();
+                for y in
+                    clip.y + i32::from(phase.1 >= 0.5)..clip.bottom() + i32::from(phase.1 >= 0.5)
+                {
+                    for x in
+                        clip.x + i32::from(phase.0 >= 0.5)..clip.right() + i32::from(phase.0 >= 0.5)
+                    {
+                        assert_eq!(
+                            all.get_pixel(x as _, y as _),
+                            sparse.get_pixel(x as _, y as _)
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

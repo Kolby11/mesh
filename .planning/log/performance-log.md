@@ -11172,3 +11172,30 @@ Radeon. The asset scene ranged from 0.567–0.680 to 0.577–0.764 on RTX and
 1.288–1.583 to 1.133–1.689 on Radeon. All recorded zero warm GLES bitmap
 transfers. The three release GPU workload gates and 452 active release
 renderer tests passed.
+
+## 2026-12-03 — Share pixel-aligned GPU rounded fills across box sizes
+
+GPU scenes and direct targets draw pixel-aligned rounded fills from one A8
+lattice with a fixed corner at each end and a stretchable middle. The mask
+uses the software painter’s independently rasterized corner coverage. The
+thread-local cache holds 512 entries within 4 MiB. Overlapping corners,
+radii above 96 device pixels and fractional placement use the existing path.
+
+Release `gpu_rounded_fill_cost`, 1280×720 offscreen, 20 synchronized frames
+of 256 translucent 76×41 fills at radius 13, five alternating samples per
+variant. RTX 4060 Laptop took 17.419–21.925 ms for 20 frames with the region
+and atlas and 10.296–14.127 ms with the lattice. Radeon 780M took
+26.475–30.121 ms and 14.885–23.651 ms respectively.
+
+Release `gpu_workload_frame_cost_gate`, 920×900 logical at 2×, 60 cards,
+three alternating runs with three 20-frame samples per workload. Full Settings
+ranged from 2.402–2.722 to 2.158–2.494 ms/frame on RTX and 3.548–4.136 to
+3.446–3.879 on Radeon. Frosted-panel repaint ranged from 1.594–1.783 to
+1.374–1.619 on RTX and 1.970–2.637 to 1.855–2.381 on Radeon. Warm frames
+made zero GLES bitmap transfers.
+
+Native Ganesh draw_rrect was rejected. It passed the mixed-scene visual gate
+but changed opaque radius-13 edge coverage by up to 41/255 on both GPUs.
+The lattice matched the software reference within two channel levels for
+translucent uniform and asymmetric fills and matched full GPU paint exactly
+inside the tested damage bands. The release suite passed 454 active tests.
