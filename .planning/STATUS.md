@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Measuring oversize shadow and rounded-gradient rasters during small repaints.
+- Checking device-pixel grain under transformed glass and measuring bezel work during interior-only repaints.
 - Glass verification covers CPU, RTX 4060 Laptop and Radeon 780M. Recent measurements cover software backdrop reuse, native-size wallpaper, refraction math and rim repaint. [Rendering measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 ## Next

@@ -352,8 +352,6 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
       target while hidden and pool dmabuf slots per size in `GpuPresenter`.
 - [ ] Measure direct opacity for other single primitives and raster reuse for
       animated opacity/transform groups. Solid-fill leaves already draw directly.
-- [ ] Avoid allocating a full oversize shadow or rounded gradient on every small
-      repaint when the 32 MiB effect cache cannot retain it. Verify edge parity.
 - [ ] The GPU painter keeps CPU-tuned choices (A8 atlas rounded fills, shader
       clips, CPU-rastered shadows/gradients); try analytic `draw_rrect`/
       `clip_rrect` and mask-filter shadows on Ganesh behind a parity test.
@@ -376,6 +374,10 @@ of payoff.
 - [ ] Scopes over a non-uniform backdrop (gradient, image, partial cover) still
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
+- [ ] Keep glass grain at device-pixel resolution through rotations, scaling
+      and fractional translations in both wallpaper lenses and compositor rims.
+- [ ] Measure skipping bezel shader setup for damage wholly within the flat
+      interior of a wallpaper lens or compositor rim.
 - [ ] Sample the parent backdrop for an element combining its own backdrop blur with an opacity, blend or foreground-filter group. Its own group currently starts empty.
 - [ ] Extend bounded blur reuse to GPU backdrops and foreground filter layers. Add diagnostics for continuously changing large inputs and narrow replay when only content above the pane changes. [Blur engine design](../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md).
 

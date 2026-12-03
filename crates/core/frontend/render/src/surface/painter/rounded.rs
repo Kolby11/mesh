@@ -61,8 +61,9 @@ thread_local! {
     ).expect("valid rounded coverage shader");
 }
 
-/// Keep small rounded gradients on the GPU with the raster painter's edge coverage.
-pub(super) fn clip_recorded_gradient(canvas: &Canvas, rect: ClipRect, radii: Corners) {
+/// Small rounded gradients reuse the raster coverage mask. Larger gradients
+/// clip the destination analytically without allocating a full-size mask.
+pub(super) fn clip_gradient(canvas: &Canvas, rect: ClipRect, radii: Corners) {
     let shape = RoundedShape {
         rect,
         outer: normalize_corners(rect.width as f32, rect.height as f32, radii),

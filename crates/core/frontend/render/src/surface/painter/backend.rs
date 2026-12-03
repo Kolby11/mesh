@@ -65,6 +65,15 @@ type ShadowRasterKey = (i32, i32, [u32; 4], u32, u32);
 type GradientShaderCacheKey = (u32, u32, Vec<u32>, i32, i32);
 type RoundedGradientKey = (GradientShaderCacheKey, [u32; 4]);
 
+fn effect_raster_bytes(width: i32, height: i32) -> Option<usize> {
+    let (width, height) = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+    if width > MAX_SKIA_IMAGE_DIMENSION || height > MAX_SKIA_IMAGE_DIMENSION {
+        return None;
+    }
+    let bytes = width as usize * height as usize * 4;
+    (bytes <= EFFECT_RASTER_CACHE_BYTES).then_some(bytes)
+}
+
 /// Keyed by geometry, every stop and its position, plus dimensions, so a
 /// moving same-sized gradient reuses its shader without conflating angles,
 /// radial shapes or positions.
@@ -1665,9 +1674,7 @@ impl SkiaPaintBackend {
             let padding = blur_pad.checked_mul(2)?;
             let width = shadow_rect.width.checked_add(padding)?;
             let height = shadow_rect.height.checked_add(padding)?;
-            if width > MAX_SKIA_IMAGE_DIMENSION as i32 || height > MAX_SKIA_IMAGE_DIMENSION as i32 {
-                return None;
-            }
+            let bytes = effect_raster_bytes(width, height)?;
             let info = ImageInfo::new(
                 (width, height),
                 skia_safe::ColorType::RGBA8888,
@@ -1693,13 +1700,7 @@ impl SkiaPaintBackend {
                 .canvas()
                 .draw_rrect(rrect_from_corners(rect, shadow_radii), &paint);
             let image = surface.image_snapshot();
-            cache.insert(
-                key,
-                image.clone(),
-                (width as usize)
-                    .saturating_mul(height as usize)
-                    .saturating_mul(4),
-            );
+            cache.insert(key, image.clone(), bytes);
             Some(image)
         })
     }
@@ -2117,17 +2118,15 @@ impl SkiaPaintBackend {
             rect.width,
             rect.height,
         );
-        if corners_have_radius(radii) && crate::prepared_scene::recording_images() {
-            let save = canvas.save();
-            rounded::clip_recorded_gradient(canvas, rect, radii);
-            self.draw_linear_gradient_command(canvas, gradient, rect, Corners::zero(), clip);
-            canvas.restore_to_count(save);
-            return;
-        }
-        if corners_have_radius(radii)
-            && rect.width <= MAX_SKIA_IMAGE_DIMENSION as i32
-            && rect.height <= MAX_SKIA_IMAGE_DIMENSION as i32
-        {
+        if corners_have_radius(radii) {
+            let bytes = effect_raster_bytes(rect.width, rect.height);
+            let Some(bytes) = bytes.filter(|_| !crate::prepared_scene::recording_images()) else {
+                let save = canvas.save();
+                rounded::clip_gradient(canvas, rect, radii);
+                self.draw_linear_gradient_command(canvas, gradient, rect, Corners::zero(), clip);
+                canvas.restore_to_count(save);
+                return;
+            };
             let key = (
                 grad_cache_key.clone(),
                 [
@@ -2161,13 +2160,7 @@ impl SkiaPaintBackend {
                     local,
                 );
                 let image = surface.image_snapshot();
-                cache.insert(
-                    key,
-                    image.clone(),
-                    (rect.width as usize)
-                        .saturating_mul(rect.height as usize)
-                        .saturating_mul(4),
-                );
+                cache.insert(key, image.clone(), bytes);
                 Some(image)
             });
             if let Some(image) = image {
@@ -2278,17 +2271,15 @@ impl SkiaPaintBackend {
             return;
         }
         let cache_key = gradient_shader_cache_key(&gradient, rect.width, rect.height);
-        if corners_have_radius(radii) && crate::prepared_scene::recording_images() {
-            let save = canvas.save();
-            rounded::clip_recorded_gradient(canvas, rect, radii);
-            self.draw_gradient_command(canvas, gradient, rect, Corners::zero(), clip);
-            canvas.restore_to_count(save);
-            return;
-        }
-        if corners_have_radius(radii)
-            && rect.width <= MAX_SKIA_IMAGE_DIMENSION as i32
-            && rect.height <= MAX_SKIA_IMAGE_DIMENSION as i32
-        {
+        if corners_have_radius(radii) {
+            let bytes = effect_raster_bytes(rect.width, rect.height);
+            let Some(bytes) = bytes.filter(|_| !crate::prepared_scene::recording_images()) else {
+                let save = canvas.save();
+                rounded::clip_gradient(canvas, rect, radii);
+                self.draw_gradient_command(canvas, gradient, rect, Corners::zero(), clip);
+                canvas.restore_to_count(save);
+                return;
+            };
             let key = (
                 cache_key.clone(),
                 [
@@ -2320,13 +2311,7 @@ impl SkiaPaintBackend {
                     local,
                 );
                 let image = surface.image_snapshot();
-                cache.insert(
-                    key,
-                    image.clone(),
-                    (rect.width as usize)
-                        .saturating_mul(rect.height as usize)
-                        .saturating_mul(4),
-                );
+                cache.insert(key, image.clone(), bytes);
                 Some(image)
             });
             if let Some(image) = image {

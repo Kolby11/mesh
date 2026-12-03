@@ -11057,3 +11057,26 @@ three samples each, after 32 warm-up frames, 64 retained updates went from
 82.081–96.081 ms after (medians 95.587 and 85.513 ms).
 All 436 active release tests, 443 combined-feature debug tests and the three
 GPU workload gates passed.
+
+## 2026-12-03 — Draw oversize shadows and rounded gradients inside the paint clip
+
+The software painter previously allocated a full RGBA image for a large
+shadow or rounded gradient, then rejected the image from its 32 MiB cache.
+The next repaint repeated the allocation and raster. Effects now check their
+byte cost before creating a surface. Oversize shadows use Skia's clipped mask
+blur and oversize gradients draw their shader through an antialiased rounded
+clip. Cacheable software effects retain their complete coverage raster.
+
+Release Ryzen 7 7840HS, `oversized_effect_repaint_cost`, 4096×2160 pane with
+24px corners and a 32×32 damage clip in a 160×120 buffer. Three alternating
+old/new processes, three warmed samples of five draws each. The 8px blurred
+shadow took 183.802–321.566 ms before and 10.686–28.496 µs after. The
+translucent linear gradient took 540.056–554.237 ms before and
+67.677–83.112 µs after. The original standalone surfaces occupied 34.9 MiB
+and 33.75 MiB respectively.
+
+Partial clips matched full replay byte for byte for shadows, linear gradients
+and positioned-stop gradients on CPU, RTX 4060 Laptop and Radeon 780M.
+The oversize shadow and horizontal gradient corners stayed within two channel
+levels of their cacheable software equivalents. All 441 active release tests,
+448 combined-feature debug tests and the three GPU workload gates passed.

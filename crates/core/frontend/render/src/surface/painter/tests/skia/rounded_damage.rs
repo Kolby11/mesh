@@ -511,3 +511,166 @@ fn wide_backdrop_blur_reaches_the_visible_edge() {
     assert!((1..255).contains(&reference.get_pixel(24, 16).r));
     assert_eq!(paint(i32::MAX).data(), reference.data());
 }
+
+fn oversized_effect(case: usize, clip: ClipRect) -> PainterCommand {
+    let rect = ClipRect::new(8, 8, 4096, 2160);
+    let radii = Corners::all(24.0);
+    let from = Color::from_hex("#d56842a0").unwrap();
+    let to = Color::from_hex("#268cf8e0").unwrap();
+    if case == 0 {
+        PainterCommand::DrawShadow {
+            rect,
+            radii,
+            shadow: mesh_core_elements::BoxShadow {
+                color: from,
+                blur_radius: 8.0,
+                ..Default::default()
+            },
+            clip,
+        }
+    } else if case == 1 {
+        PainterCommand::DrawLinearGradient {
+            rect,
+            radii,
+            gradient: PainterLinearGradient {
+                from,
+                to,
+                intermediate: Vec::new(),
+            },
+            clip,
+        }
+    } else {
+        use mesh_core_elements::style::{GradientGeometry, GradientStop, StyleGradient};
+        PainterCommand::DrawGradient {
+            rect,
+            radii,
+            clip,
+            gradient: StyleGradient {
+                geometry: GradientGeometry::Linear {
+                    angle_degrees: 90.0,
+                },
+                stops: vec![
+                    GradientStop {
+                        color: from,
+                        position: 0.0,
+                    },
+                    GradientStop {
+                        color: to,
+                        position: 0.02,
+                    },
+                ],
+            },
+        }
+    }
+}
+
+#[test]
+#[ignore = "release oversize rounded-effect repaint workload"]
+fn oversized_effect_repaint_cost() {
+    let mut buffer = PixelBuffer::new(160, 120);
+    for case in 0..2 {
+        let command = oversized_effect(case, ClipRect::new(8, 8, 32, 32));
+        let mut diagnostics = Vec::new();
+        let mut draw = || {
+            SkiaPaintBackend.execute_commands(
+                &mut buffer,
+                std::slice::from_ref(&command),
+                &mut diagnostics,
+            )
+        };
+        draw();
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            for _ in 0..5 {
+                draw();
+            }
+            eprintln!(
+                "4096x2160 case={case} 32x32 clip 5 draws {:?}",
+                start.elapsed()
+            );
+        }
+        assert!(diagnostics.is_empty());
+    }
+}
+
+#[test]
+fn oversized_rounded_effects_match_full_paint_under_partial_clips() {
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = std::env::var_os("MESH_REQUIRE_GPU").map(|_| {
+        let mut context = crate::gpu::GpuContext::headless().unwrap();
+        let target = context.offscreen_target(96, 80).unwrap();
+        (context, target)
+    });
+    let outside = Color::from_hex("#26344780").unwrap();
+    let mut render = |case, clip, hardware| {
+        let command = oversized_effect(case, clip);
+        #[cfg(feature = "renderer-gpu")]
+        if hardware {
+            let (context, target) = gpu.as_mut().unwrap();
+            target
+                .canvas()
+                .clear(crate::surface::buffer::skia_color(outside));
+            SkiaPaintBackend.execute_commands_in_session(
+                &mut target.session(),
+                &[command],
+                &mut Vec::new(),
+            );
+            return target.read_back(context).unwrap();
+        }
+        assert!(!hardware);
+        let mut buffer = PixelBuffer::new(96, 80);
+        buffer.clear(outside);
+        SkiaPaintBackend.execute_commands(&mut buffer, &[command], &mut Vec::new());
+        buffer
+    };
+    let hardware = cfg!(feature = "renderer-gpu") && std::env::var_os("MESH_REQUIRE_GPU").is_some();
+    for (case, gpu) in (0..3)
+        .flat_map(|case| std::iter::once((case, false)).chain(hardware.then_some((case, true))))
+    {
+        let full = render(case, full_clip(96, 80), gpu);
+        for clip in [
+            ClipRect::new(15, 13, 7, 37),
+            ClipRect::new(21, 9, 65, 17),
+            ClipRect::new(68, 61, 8, 7),
+        ] {
+            let partial = render(case, clip, gpu);
+            for y in clip.y..clip.bottom() {
+                for x in clip.x..clip.right() {
+                    assert_eq!(
+                        partial.get_pixel(x as _, y as _),
+                        full.get_pixel(x as _, y as _),
+                        "case={case} x={x} y={y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn oversized_analytic_effect_matches_cacheable_corner() {
+    for case in [0, 2] {
+        let render = |height| {
+            let mut buffer = PixelBuffer::new(96, 80);
+            buffer.clear(Color::from_hex("#26344780").unwrap());
+            let mut cmd = oversized_effect(case, full_clip(96, 80));
+            match &mut cmd {
+                PainterCommand::DrawGradient { rect, .. }
+                | PainterCommand::DrawShadow { rect, .. } => rect.height = height,
+                _ => unreachable!(),
+            }
+            SkiaPaintBackend.execute_commands(&mut buffer, &[cmd], &mut Vec::new());
+            buffer
+        };
+        let raster = render(160);
+        let direct = render(2160);
+        let worst = direct
+            .data()
+            .iter()
+            .zip(raster.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(worst <= 2, "case={case} max channel delta={worst}");
+    }
+}
