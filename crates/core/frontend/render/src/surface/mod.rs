@@ -1,4 +1,5 @@
 pub(crate) mod backdrop;
+mod blur_cache;
 mod buffer;
 mod canvas;
 mod debug_overlay;
@@ -22,6 +23,7 @@ use crate::display_list::{DisplayPaintCommand, SelectedDisplayListPaint};
 use mesh_core_elements::NodeId;
 
 pub use backdrop::{BackdropFrame, has_backdrop_image, set_backdrop_image};
+pub use blur_cache::BackdropCacheMetrics;
 pub use buffer::{PixelBuffer, PixelCanvasSession};
 pub use canvas::{RasterCanvas, RasterReplay, SurfaceCanvas};
 pub use debug_overlay::{DebugOverlay, DebugOverlayRestore, DebugPerfHudSnapshot};
@@ -185,6 +187,7 @@ impl PaintCommandAttribution {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PaintProfilingMetrics {
+    pub backdrop_cache: BackdropCacheMetrics,
     pub text: TextCacheMetrics,
     pub command_attribution: PaintCommandAttribution,
     pub traversal_micros: u64,
@@ -465,6 +468,7 @@ pub fn paint_display_list_for_module_with_profiling_metrics(
 ) -> PaintProfilingMetrics {
     FRONTEND_RENDERER.with(|engine| {
         let engine = engine.borrow();
+        let previous_backdrop = buffer.backdrop_cache_metrics();
         profiling::reset_raster_metrics();
         engine.reset_text_cache_metrics();
         let traversal_started = std::time::Instant::now();
@@ -485,6 +489,7 @@ pub fn paint_display_list_for_module_with_profiling_metrics(
         }
         let raster = profiling::raster_metrics();
         PaintProfilingMetrics {
+            backdrop_cache: buffer.backdrop_cache_metrics().since(previous_backdrop),
             text: engine.text_cache_metrics(),
             command_attribution: PaintCommandAttribution::default(),
             traversal_micros,
@@ -580,6 +585,7 @@ pub fn paint_selected_display_list_for_module_with_profiling_metrics_and_attribu
     context: Option<&crate::PaintContext>,
 ) -> PaintProfilingMetrics {
     with_paint_engine(context, |engine| {
+        let previous_backdrop = session.backdrop_cache_metrics();
         profiling::reset_raster_metrics();
         engine.reset_text_cache_metrics();
         let traversal_started = std::time::Instant::now();
@@ -612,6 +618,7 @@ pub fn paint_selected_display_list_for_module_with_profiling_metrics_and_attribu
         }
         let raster = profiling::raster_metrics();
         PaintProfilingMetrics {
+            backdrop_cache: session.backdrop_cache_metrics().since(previous_backdrop),
             text: engine.text_cache_metrics(),
             command_attribution,
             traversal_micros,
@@ -711,6 +718,7 @@ pub fn paint_selected_display_list_regions_for_module_with_profiling_metrics_and
     }
 
     with_paint_engine(context, |engine| {
+        let previous_backdrop = session.backdrop_cache_metrics();
         profiling::reset_raster_metrics();
         engine.reset_text_cache_metrics();
         let traversal_started = std::time::Instant::now();
@@ -752,6 +760,7 @@ pub fn paint_selected_display_list_regions_for_module_with_profiling_metrics_and
         }
         let raster = profiling::raster_metrics();
         PaintProfilingMetrics {
+            backdrop_cache: session.backdrop_cache_metrics().since(previous_backdrop),
             text: engine.text_cache_metrics(),
             command_attribution,
             traversal_micros,

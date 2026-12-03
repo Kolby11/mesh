@@ -2912,6 +2912,10 @@ impl FrontendSurfaceComponent {
             snapshot.paint.raster_cache_opaque_hits = paint_metrics.raster_cache_opaque_hits;
             snapshot.paint.raster_cache_translucent_hits =
                 paint_metrics.raster_cache_translucent_hits;
+            snapshot.paint.backdrop_cache_hits = paint_metrics.backdrop_cache.hits;
+            snapshot.paint.backdrop_cache_misses = paint_metrics.backdrop_cache.misses;
+            snapshot.paint.backdrop_cache_evictions = paint_metrics.backdrop_cache.evictions;
+            snapshot.paint.backdrop_cache_bytes = paint_metrics.backdrop_cache.bytes as u64;
             snapshot.paint.glyph_cache_hits = paint_metrics.glyph_cache_hits;
             snapshot.paint.glyph_cache_misses = paint_metrics.glyph_cache_misses;
             snapshot.paint.glyph_cache_entries = paint_metrics.glyph_cache_entries;

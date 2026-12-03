@@ -717,7 +717,7 @@ modal backdrop) over permanently blurred chrome, and see
 
 **Status: shipped (`ext-background-effect-v1`, `org_kde_kwin_blur`, namespace
 opt-in, per-element in-surface blur with clamping at surface and isolated group
-edges). The blurred-backdrop cache is a target.**
+edges), with bounded reuse of in-surface blur on software targets.**
 
 Background ("frosted glass") blur behind a shell surface is a **compositor**
 effect: a Wayland client never sees the pixels behind its own surface. MESH
@@ -791,10 +791,15 @@ content in that group. The blur clamps at the group bounds even on a partial
 repaint. Content outside the group cannot supply its backdrop.
 
 *Target:* an element that establishes a group and applies its own backdrop blur
-samples its parent backdrop before compositing. A cached blurred backdrop lets
-a change above unchanged inputs reuse the filtered pixels, as described in the
-[in-surface blur engine](../../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md)
-plan, phases 3–5.
+samples its parent backdrop before compositing.
+
+On a software pixel buffer, a fully visible, untransformed pane in the root
+layer can reuse its blur when the pixels under the entire filter kernel match
+the previous input. This includes translucent pixels at rounded edges. Each
+buffer keeps up to eight entries within 8 MiB, with a 64 MiB limit across
+buffers. Profiling reports hits, misses, evictions and resident bytes for the
+paint target. GPU residency and reuse of foreground filter layers remain
+targets in the [blur engine plan](../../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md).
 
 Popovers promoted to `xdg_popup` inherit their parent layer surface's blur on
 compositors that blur layer popups.

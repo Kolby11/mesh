@@ -909,8 +909,8 @@ impl PaintBackend for SkiaPaintBackend {
         diagnostics: &mut Vec<PainterDiagnostic>,
     ) {
         let mut layers = PainterLayerStack::default();
-        let _ = session.with_canvas(|canvas| {
-            self.execute_commands_on_canvas(canvas, commands, &mut layers, diagnostics);
+        let _ = session.with_canvas_and_blur_cache(|canvas, cache| {
+            self.execute_commands_on_canvas(canvas, commands, &mut layers, diagnostics, cache);
             close_open_layers_on_canvas(canvas, &mut layers);
         });
     }
@@ -922,8 +922,8 @@ impl PaintBackend for SkiaPaintBackend {
         layers: &mut PainterLayerStack,
         diagnostics: &mut Vec<PainterDiagnostic>,
     ) {
-        let _ = session.with_canvas(|canvas| {
-            self.execute_commands_on_canvas(canvas, commands, layers, diagnostics);
+        let _ = session.with_canvas_and_blur_cache(|canvas, cache| {
+            self.execute_commands_on_canvas(canvas, commands, layers, diagnostics, cache);
         });
     }
 
@@ -955,6 +955,7 @@ impl SkiaPaintBackend {
         commands: &[PainterCommand],
         layer_stack: &mut PainterLayerStack,
         diagnostics: &mut Vec<PainterDiagnostic>,
+        mut cache: Option<&mut crate::surface::blur_cache::BlurCache>,
     ) {
         let mut clip_stack: SmallVec<[ClipRect; 8]> = SmallVec::new();
         let mut clip_saves: SmallVec<[usize; 8]> = SmallVec::new();
@@ -1273,6 +1274,11 @@ impl SkiaPaintBackend {
                                 .iter()
                                 .rev()
                                 .find_map(|layer| layer.device_backdrop_root),
+                            if layer_stack.is_empty() {
+                                cache.as_deref_mut()
+                            } else {
+                                None
+                            },
                         );
                     }
                 },
@@ -1828,6 +1834,7 @@ impl SkiaPaintBackend {
         filter: VisualFilter,
         clip: ClipRect,
         device_backdrop_root: Option<Rect>,
+        cache: Option<&mut crate::surface::blur_cache::BlurCache>,
     ) {
         if filter.is_none() {
             return;
@@ -1858,56 +1865,55 @@ impl SkiaPaintBackend {
         ) else {
             return;
         };
-        let save_count = canvas.save();
-        // The backdrop save_layer snapshots and redraws the full canvas clip
-        // (its bounds rec is an allocation hint, not a clip), so the effective
-        // clip must be applied to the canvas or a damage-clipped replay would
-        // re-blur and rewrite pixels outside the cleared damage region.
-        canvas.clip_rect(
-            Rect::from_xywh(
-                clipped.x as f32,
-                clipped.y as f32,
-                clipped.width as f32,
-                clipped.height as f32,
-            ),
-            None,
-            false,
-        );
-        let rect = Rect::from_xywh(
-            rect.x as f32,
-            rect.y as f32,
-            rect.width as f32,
-            rect.height as f32,
-        );
-        if corners_have_radius(radii) {
-            rounded::clip(
-                canvas,
-                ClipRect {
-                    x: rect.left as i32,
-                    y: rect.top as i32,
-                    width: rect.width() as i32,
-                    height: rect.height() as i32,
-                },
-                radii,
-                CornerShapes::default(),
-            );
+        let paint = || Self::paint_backdrop(canvas, rect, radii, clipped, &backdrop);
+        if let Some(cache) = cache
+            && intersect_clip(clipped, rect) == rect
+        {
+            let pane = skia_safe::IRect::from_xywh(rect.x, rect.y, rect.width, rect.height);
+            cache.paint(canvas, pane, radii, filter.blur_radius, &backdrop, paint);
         } else {
-            canvas.clip_rect(rect, None, false);
+            paint();
         }
-        let layer_bounds = Rect::from_xywh(
+    }
+
+    fn paint_backdrop(
+        canvas: &Canvas,
+        rect: ClipRect,
+        radii: Corners,
+        clipped: ClipRect,
+        backdrop: &skia_safe::ImageFilter,
+    ) {
+        let save_count = canvas.save();
+        // The backdrop save_layer snapshots and redraws the canvas clip.
+        // Its bounds hint alone cannot confine a sparse repaint.
+        let bounds = Rect::from_xywh(
             clipped.x as f32,
             clipped.y as f32,
             clipped.width as f32,
             clipped.height as f32,
         );
-        // The filtered backdrop replaces the original samples within the clip.
+        canvas.clip_rect(bounds, None, false);
+        if corners_have_radius(radii) {
+            rounded::clip(canvas, rect, radii, CornerShapes::default());
+        } else {
+            canvas.clip_rect(
+                Rect::from_xywh(
+                    rect.x as f32,
+                    rect.y as f32,
+                    rect.width as f32,
+                    rect.height as f32,
+                ),
+                None,
+                false,
+            );
+        }
         // SrcOver would composite a translucent backdrop over itself.
         let mut replacement = skia_safe::Paint::default();
         replacement.set_blend_mode(skia_safe::BlendMode::Src);
         let rec = SaveLayerRec::default()
-            .bounds(&layer_bounds)
+            .bounds(&bounds)
             .paint(&replacement)
-            .backdrop(&backdrop)
+            .backdrop(backdrop)
             .backdrop_tile_mode(TileMode::Clamp);
         let layer_count = canvas.save_layer(&rec);
         canvas.restore_to_count(layer_count);

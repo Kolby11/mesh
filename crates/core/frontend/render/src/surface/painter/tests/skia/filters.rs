@@ -1087,6 +1087,105 @@ fn blur_layer_pass_cost() {
     }
 }
 
+#[test]
+fn raster_backdrop_reuse_matches_fresh_pixels_after_nearby_changes() {
+    let pane = ClipRect::new(32, 24, 64, 40);
+    let clip = ClipRect::new(0, 0, 128, 96);
+    let mut buffer = PixelBuffer::new(128, 96);
+    for (frame, (outside, radius)) in [(0, 8.0), (0, 8.0), (191, 8.0), (191, 12.0), (191, 12.0)]
+        .into_iter()
+        .enumerate()
+    {
+        for y in 0..96 {
+            for x in 0..128 {
+                let v = ((x * 7 + y * 5) % 121) as u8;
+                let offset = (y * 128 + x) * 4;
+                buffer.data_mut()[offset..offset + 4].copy_from_slice(&[v, v / 2, v, 192]);
+            }
+        }
+        buffer.clear_rect(
+            29,
+            33,
+            3,
+            18,
+            Color {
+                r: outside,
+                g: 85,
+                b: 19,
+                a: 192,
+            },
+        );
+        let mut reference = buffer.clone();
+        let draw = |target: &mut PixelBuffer| {
+            SkiaPaintBackend.apply_backdrop_filter(
+                target,
+                pane,
+                9.0,
+                VisualFilter::blur(radius),
+                clip,
+            );
+        };
+        draw(&mut reference);
+        draw(&mut buffer);
+        assert!(
+            reference.data() == buffer.data(),
+            "backdrop differs on frame {frame}"
+        );
+    }
+    let metrics = buffer.backdrop_cache_metrics();
+    assert_eq!((metrics.hits, metrics.misses), (2, 3));
+}
+
+#[test]
+fn raster_backdrop_cache_evicts_within_each_target_budget() {
+    let clip = ClipRect::new(0, 0, 1024, 768);
+    let mut buffer = PixelBuffer::new(1024, 768);
+    for corner in [4.0, 8.0, 8.0] {
+        buffer.clear(Color::WHITE);
+        SkiaPaintBackend.apply_backdrop_filter(
+            &mut buffer,
+            ClipRect::new(26, 22, 960, 720),
+            corner,
+            VisualFilter::blur(6.0),
+            clip,
+        );
+    }
+    let metrics = buffer.backdrop_cache_metrics();
+    assert_eq!((metrics.hits, metrics.misses, metrics.evictions), (1, 2, 1));
+    assert!((4 << 20..=8 << 20).contains(&metrics.bytes));
+    assert_eq!(buffer.clone().backdrop_cache_metrics().bytes, 0);
+}
+
+#[test]
+fn external_offscreen_layer_bypasses_the_root_backdrop_cache() {
+    let mut buffer = PixelBuffer::new(80, 60);
+    let command = PainterCommand::ApplyFilter {
+        rect: ClipRect::new(10, 10, 60, 40),
+        radii: Corners::all(4.0),
+        filter: PainterFilter::Backdrop(VisualFilter::blur(4.0)),
+        clip: ClipRect::new(0, 0, 80, 60),
+    };
+    buffer.clear(Color::WHITE);
+    SkiaPaintBackend.execute_commands(&mut buffer, std::slice::from_ref(&command), &mut Vec::new());
+    let mut session = PixelCanvasSession::new(&mut buffer);
+    let save = session
+        .with_canvas(|canvas| {
+            let save = canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default());
+            canvas.clear(skia_safe::Color::BLUE);
+            save
+        })
+        .unwrap();
+    SkiaPaintBackend.execute_commands_in_session(&mut session, &[command], &mut Vec::new());
+    session.with_canvas(|canvas| {
+        canvas.restore_to_count(save);
+    });
+    drop(session);
+    let metrics = buffer.backdrop_cache_metrics();
+    assert_eq!((metrics.hits, metrics.misses), (0, 1));
+    assert_eq!(pixel(&buffer, 40, 30).b, 255);
+    assert_eq!(pixel(&buffer, 40, 30).r, 0);
+}
+
 /// Two opaque halves (red left, blue right) with a transparent frosted panel
 /// straddling the color boundary. In-surface backdrop blur must mix the two
 /// colors inside the panel while pixels outside the panel stay pure.
@@ -1263,7 +1362,7 @@ fn in_surface_backdrop_workload_profile() {
             root.children.push(text);
         }
     }
-    fn panel_scene(chip: Color) -> WidgetNode {
+    fn panel_scene(chip: Color, offset: f32) -> WidgetNode {
         let mut root = node(
             "box",
             LayoutRect {
@@ -1276,7 +1375,7 @@ fn in_surface_backdrop_workload_profile() {
         );
         root.id = 1;
         let mut next_id = 100;
-        backdrop_text(&mut root, &mut next_id, 17, 0.0);
+        backdrop_text(&mut root, &mut next_id, 17, offset);
         let mut panel = node(
             "box",
             LayoutRect {
@@ -1343,13 +1442,19 @@ fn in_surface_backdrop_workload_profile() {
         root.children.push(header);
         root
     }
-    fn run(label: &str, frames: u32, scene: impl Fn(u32) -> WidgetNode) {
+    fn run(
+        label: &str,
+        frames: u32,
+        cache: bool,
+        scene: impl Fn(u32) -> WidgetNode,
+    ) -> std::time::Duration {
         let engine = FrontendRenderEngine::new();
         let mut list = RetainedDisplayList::default();
         list.set_backdrop_blur_policy(BackdropBlurPolicy::InSurfaceFilter);
         let first = scene(0);
         list.update(&first, 480, 320, true, true);
         let mut buffer = PixelBuffer::new(480, 320);
+        buffer.disable_blur_cache = !cache;
         let all = list.select_paint_commands(
             Some(DamageRect {
                 x: 0,
@@ -1369,25 +1474,33 @@ fn in_surface_backdrop_workload_profile() {
             list.expand_damage_for_blur_regions(&mut damage);
             let selected = list
                 .select_paint_commands_for_rects(&damage, DisplayListRepaintPolicy::MinimalDamage);
-            for rect in &damage {
-                painted += rect.area();
-                buffer.clear_rect(rect.x, rect.y, rect.width, rect.height, Color::TRANSPARENT);
-                engine.render_selected_display_list_for_module(
-                    &selected,
-                    &mut buffer,
-                    1.0,
-                    Some((rect.x, rect.y, rect.width, rect.height)),
-                    None,
-                    None,
-                );
+            let device = crate::DeviceDamage::from_logical(&damage, 1.0, 480, 320);
+            let clips: Vec<_> = device
+                .rects()
+                .iter()
+                .map(|r| (r.x, r.y, r.width, r.height))
+                .collect();
+            painted += device.area();
+            for &(x, y, w, h) in &clips {
+                buffer.clear_rect(x, y, w, h, Color::TRANSPARENT);
             }
+            engine.render_selected_display_list_regions_for_module(
+                &selected,
+                &mut buffer,
+                1.0,
+                &clips,
+                None,
+                None,
+            );
         }
         let elapsed = started.elapsed();
+        eprintln!("blur cache {:?}", buffer.backdrop_cache_metrics());
         eprintln!(
-            "{label}: {frames} frames {elapsed:?} ({:.1} us/frame), {:.0} px/frame",
+            "{label} (reuse {cache}): {frames} frames {elapsed:?} ({:.1} us/frame), {:.0} px/frame",
             elapsed.as_secs_f64() * 1e6 / f64::from(frames),
             painted as f64 / f64::from(frames)
         );
+        elapsed
     }
     let idle = Color {
         r: 40,
@@ -1401,12 +1514,28 @@ fn in_surface_backdrop_workload_profile() {
         b: 40,
         a: 255,
     };
-    run("hover inside frosted panel", 200, |frame| {
-        panel_scene(if frame % 2 == 0 { idle } else { hover })
+    let [uncached, cached] = [false, true].map(|cache| {
+        let hover_elapsed = run("hover inside frosted panel", 200, cache, |frame| {
+            panel_scene(if frame % 2 == 0 { idle } else { hover }, 0.0)
+        });
+        run(
+            "list scrolling beneath frosted header",
+            200,
+            cache,
+            |frame| header_scene((frame % 60) as f32 * 2.0),
+        );
+        run(
+            "list scrolling beneath frosted panel",
+            200,
+            cache,
+            |frame| panel_scene(idle, (frame % 60) as f32 * 2.0),
+        );
+        hover_elapsed
     });
-    run("list scrolling beneath frosted header", 200, |frame| {
-        header_scene((frame % 60) as f32 * 2.0)
-    });
+    assert!(
+        cached < uncached.mul_f64(0.8),
+        "static backdrop reuse: {cached:?} against {uncached:?} uncached"
+    );
 }
 
 fn affine_test_scales() -> impl Iterator<Item = (f32, bool)> {

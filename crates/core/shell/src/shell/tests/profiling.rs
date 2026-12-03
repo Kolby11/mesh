@@ -151,6 +151,10 @@ fn profiling_snapshot_exposes_typed_surface_invalidation_counts() {
                 raster_cache_bypasses: 1,
                 raster_cache_opaque_hits: 5,
                 raster_cache_translucent_hits: 3,
+                backdrop_cache_hits: 4,
+                backdrop_cache_misses: 2,
+                backdrop_cache_evictions: 1,
+                backdrop_cache_bytes: 4096,
                 glyph_cache_hits: 12,
                 glyph_cache_misses: 2,
                 glyph_cache_entries: 900,
@@ -223,6 +227,10 @@ fn profiling_snapshot_exposes_typed_surface_invalidation_counts() {
     assert_eq!(invalidation.paint.raster_cache_bypasses, 1);
     assert_eq!(invalidation.paint.raster_cache_opaque_hits, 5);
     assert_eq!(invalidation.paint.raster_cache_translucent_hits, 3);
+    assert_eq!(invalidation.paint.backdrop_cache_hits, 4);
+    assert_eq!(invalidation.paint.backdrop_cache_misses, 2);
+    assert_eq!(invalidation.paint.backdrop_cache_evictions, 1);
+    assert_eq!(invalidation.paint.backdrop_cache_bytes, 4096);
     assert_eq!(invalidation.paint.glyph_cache_hits, 12);
     assert_eq!(invalidation.paint.glyph_cache_entries, 900);
     assert_eq!(invalidation.paint.glyph_cache_capacity, 1_024);

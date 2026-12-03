@@ -23,6 +23,9 @@ pub struct PixelBuffer {
     width: u32,
     height: u32,
     stride: u32,
+    blur_cache: super::blur_cache::BlurCache,
+    #[cfg(test)]
+    pub(crate) disable_blur_cache: bool,
     _budget: ResourceByteReservation,
 }
 
@@ -36,6 +39,9 @@ impl Clone for PixelBuffer {
             width: self.width,
             height: self.height,
             stride: self.stride,
+            blur_cache: Default::default(),
+            #[cfg(test)]
+            disable_blur_cache: false,
             _budget: budget,
         }
     }
@@ -78,6 +84,9 @@ impl PixelBuffer {
             width,
             height,
             stride,
+            blur_cache: Default::default(),
+            #[cfg(test)]
+            disable_blur_cache: false,
             _budget: budget,
         })
     }
@@ -88,6 +97,10 @@ impl PixelBuffer {
     pub fn new(width: u32, height: u32) -> Self {
         Self::try_new(width, height)
             .expect("PixelBuffer dimensions exceed the bounded render allocation")
+    }
+
+    pub(super) fn backdrop_cache_metrics(&self) -> super::BackdropCacheMetrics {
+        self.blur_cache.metrics
     }
 
     pub fn data(&self) -> &[u8] {
@@ -454,18 +467,41 @@ impl<'a> PixelCanvasSession<'a> {
     /// dropped. Returns `None` if the target has zero extent or Skia could
     /// not wrap it.
     pub fn with_canvas<R>(&mut self, f: impl FnOnce(&Canvas) -> R) -> Option<R> {
+        self.with_canvas_and_blur_cache(|canvas, _| f(canvas))
+    }
+
+    pub(super) fn backdrop_cache_metrics(&self) -> super::BackdropCacheMetrics {
+        match &self.target {
+            SessionTarget::Raster { buffer, .. } => buffer.backdrop_cache_metrics(),
+            _ => Default::default(),
+        }
+    }
+
+    pub(super) fn with_canvas_and_blur_cache<R>(
+        &mut self,
+        f: impl FnOnce(&Canvas, Option<&mut super::blur_cache::BlurCache>) -> R,
+    ) -> Option<R> {
         match &mut self.target {
             SessionTarget::Raster { buffer, surface } => {
                 if surface.is_none() {
                     *surface = wrap_buffer(buffer);
                 }
-                surface.as_mut().map(|surface| f(surface.canvas()))
+                surface.as_mut().map(|surface| {
+                    let cache = Some(&mut buffer.blur_cache);
+                    #[cfg(test)]
+                    let cache = cache.filter(|_| !buffer.disable_blur_cache);
+                    f(surface.canvas(), cache)
+                })
             }
-            SessionTarget::Surface(surface) => Some(f(surface.canvas())),
+            SessionTarget::Surface(surface) => Some(f(surface.canvas(), None)),
             SessionTarget::Recording { canvas, images, .. } => {
-                Some(crate::prepared_scene::with_images(images, || f(canvas)))
+                Some(crate::prepared_scene::with_images(images, || {
+                    f(canvas, None)
+                }))
             }
-            SessionTarget::Deferred { recorder, .. } => recorder.recording_canvas().map(f),
+            SessionTarget::Deferred { recorder, .. } => {
+                recorder.recording_canvas().map(|canvas| f(canvas, None))
+            }
         }
     }
 

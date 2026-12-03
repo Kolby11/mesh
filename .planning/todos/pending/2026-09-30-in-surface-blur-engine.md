@@ -6,6 +6,16 @@
 content inside a surface — a frosted panel over other widgets, a blurred card,
 a modal scrim — so components can use it freely instead of avoiding it.
 
+## Progress — 2026-12-03
+
+Software pixel buffers cache exact input and output bytes for fully covered,
+untransformed root-layer backdrop panes. Skia supplies the kernel's read bounds.
+A moving backdrop remains correct on every frame, and the renderer reduces
+snapshot frequency after consecutive input changes. Each target owns up to eight
+entries within 8 MiB, under a shared 64 MiB budget. Profiling reports per-paint
+hits, misses, evictions and resident bytes. GPU backdrops, foreground filters,
+smaller replay for changes above the blur and sustained-miss warnings remain open.
+
 ## Progress — 2026-10-18
 
 Phases 0–2 landed (performance log, 2026-10-18). The suspected partial-repaint

@@ -10914,3 +10914,32 @@ permutation reached one-level parity on RTX but took 59.4–59.8 ms on CPU and
 3.223–3.264 ms on RTX per batch. A 64 KiB alpha tile reached parity on both
 adapters but took 52.43–57.78 ms on CPU in the RTX run, 2.568–2.639 ms on RTX
 and 15.655–19.521 ms on Radeon. Neither candidate shipped.
+
+## 2026-12-03 — Reuse the blurred pixels beneath a static software pane
+
+The software surface keeps the input bytes across Skia's reverse filter bounds
+and the resulting premultiplied pixels across the pane. Reuse requires an exact
+row-by-row input match, matching geometry and blur radius, and a fully covered
+pane on the root raster device. The result includes the rounded, antialiased
+edge. A surface can retain eight entries within 8 MiB, under a 64 MiB process
+budget. The GPU and recorded scene paths keep their native backdrop filter.
+After successive changes at the same pane the raster cache retries capture
+every eight paints. Every miss still evaluates the filter on the current input.
+
+Release on Ryzen 7 7840HS, `in_surface_backdrop_workload_profile`, 480×320
+software surface, real text behind an 8px blur. Five paired runs of 200 frames
+per condition. Both modes use the shell's disjoint device damage and batched
+paint entry point. The earlier profiling loop could replay overlapping logical
+rectangles separately and overstated the benefit for a scrolling panel.
+
+| 200 frames | Reuse off (ms) | Reuse on (ms) | Hits / misses including first paint |
+| --- | ---: | ---: | ---: |
+| Hovering chip in 300×200 static frosted panel | 129.105–132.623 | 63.384–67.498 | 200 / 1 |
+| Text scrolling beneath 480×48 header | 130.658–135.684 | 130.520–138.635 | 0 / 201 |
+| Text scrolling beneath 300×200 panel | 128.116–135.018 | 128.842–134.931 | 0 / 201 |
+
+The panel retained 548,096 bytes and the header 215,040. The static-pane gate
+requires the reused run to take less than 80% of the uncached time. Pixel tests
+compare cached and fresh draws after a change just outside a translucent rounded
+pane, a radius change and a stable repeat. Separate checks cover local byte
+eviction and bypass while an external offscreen layer is open.
