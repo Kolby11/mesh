@@ -23,8 +23,9 @@
 //! canvas matrix, or an overlapping shape too large to rasterize whole,
 //! returns `false` so the caller can draw it directly. Clipping masks retain their
 //! complete curved boundaries. Corners exceeding the scratch raster budget
-//! integrate coverage only over visible pixels. Oversized panes share the straight interior of
-//! a compact alpha mask. Coverage is independent of the damage rectangle.
+//! integrate coverage only over visible pixels. Axis-aligned clips share raster alpha
+//! masks across backends. Oversized panes stretch the straight interior of a
+//! compact mask. Coverage is independent of the damage rectangle.
 
 mod large;
 
@@ -126,20 +127,28 @@ pub(super) fn clip_gradient(canvas: &Canvas, rect: ClipRect, radii: Corners) {
     );
 }
 
-struct CompactClip {
+struct RasterClipMask {
     bounds: Rect,
     pixels: (i32, i32),
     mapping: [f32; 4],
 }
 
-impl CompactClip {
+impl RasterClipMask {
     fn for_shape(canvas: &Canvas, shape: &RoundedShape) -> Option<Self> {
         let rect = shape.rect;
-        if i64::from(rect.width) * i64::from(rect.height) <= (CLIP_CACHE_BYTES / 4) as i64 {
+        let matrix = canvas.local_to_device_as_3x3();
+        let scale = matrix.decompose_scale(None)?;
+        let area = f64::from(rect.width) * f64::from(rect.height);
+        let budget = (CLIP_CACHE_BYTES / 4) as f64;
+        if area <= budget && !matrix.is_scale_translate() {
             return None;
         }
+        let compact = area.max(area * f64::from(scale.width) * f64::from(scale.height)) > budget;
         let outer = shape.outer;
         let span = |extent: i32, leading: f32, trailing: f32| {
+            if !compact {
+                return (extent, 0.0, 0.0);
+            }
             let left = leading.ceil() as i32;
             let right = trailing.ceil() as i32;
             // Keep straight pixels on both sides of the seam. Removing whole
@@ -158,10 +167,6 @@ impl CompactClip {
             outer.top_left.max(outer.top_right),
             outer.bottom_left.max(outer.bottom_right),
         );
-        if dx == 0.0 && dy == 0.0 {
-            return None;
-        }
-        let scale = canvas.local_to_device_as_3x3().decompose_scale(None)?;
         let bounds = Rect::from_wh(width as f32, height as f32);
         let pixels = (
             (bounds.width() * scale.width).ceil() as i32,
@@ -198,14 +203,15 @@ impl CompactClip {
             SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
             &Matrix::scale((1.0 / scale.0, 1.0 / scale.1)),
         )?;
-        let bytes = self.mapping.map(f32::to_ne_bytes);
-        let shader = COMPACT_MASK_EFFECT.with(|effect| {
-            effect.make_shader(
-                Data::new_copy(bytes.as_flattened()),
-                &[skia_safe::runtime_effect::ChildPtr::Shader(shader)],
-                None,
-            )
-        })?;
+        let child = [skia_safe::runtime_effect::ChildPtr::Shader(shader)];
+        let shader = if self.mapping[2] == 0.0 && self.mapping[3] == 0.0 {
+            MASK_EFFECT.with(|effect| effect.make_shader(Data::new_empty(), &child, None))
+        } else {
+            let bytes = self.mapping.map(f32::to_ne_bytes);
+            COMPACT_MASK_EFFECT.with(|effect| {
+                effect.make_shader(Data::new_copy(bytes.as_flattened()), &child, None)
+            })
+        }?;
         Some((shader, Some(image), info.compute_min_byte_size()))
     }
 }
@@ -219,7 +225,7 @@ pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: Corn
         ring: None,
     };
     let scooped = shapes.scoops(shape.outer);
-    let compact = CompactClip::for_shape(canvas, &shape);
+    let mask = RasterClipMask::for_shape(canvas, &shape);
     let key = ClipKey {
         shape: shape.key(Phase::ZERO),
         shapes: if scooped {
@@ -227,7 +233,7 @@ pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: Corn
         } else {
             CornerShapes::default()
         },
-        raster_size: compact.as_ref().map(|mask| mask.pixels),
+        raster_size: mask.as_ref().map(|mask| mask.pixels),
     };
     let shader = CLIP_SHADERS.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -237,7 +243,7 @@ pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: Corn
         if rect.width <= 0 || rect.height <= 0 {
             return None;
         }
-        let bounds = compact.as_ref().map_or_else(
+        let bounds = mask.as_ref().map_or_else(
             || Rect::from_wh(rect.width as f32, rect.height as f32),
             |mask| mask.bounds,
         );
@@ -250,7 +256,7 @@ pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: Corn
                 draw_shape(canvas, bounds, shape.outer, None, &paint);
             }
         };
-        let (shader, image, bytes) = if let Some(mask) = compact {
+        let (shader, image, bytes) = if let Some(mask) = mask {
             mask.shader(draw)?
         } else {
             let mut recorder = PictureRecorder::new();
@@ -1234,5 +1240,160 @@ fn gpu_rounded_fill_cost() {
                 start.elapsed()
             );
         }
+    }
+}
+
+#[test]
+fn clip_mask_compresses_large_device_allocations_at_fractional_scale() {
+    let mut surface = surfaces::raster_n32_premul((32, 32)).unwrap();
+    let canvas = surface.canvas();
+    canvas.scale((1.5, 1.5));
+    let shape = RoundedShape {
+        rect: ClipRect::new(0, 0, 2560, 1600),
+        outer: Corners::all(40.0),
+        ring: None,
+    };
+    let mask = RasterClipMask::for_shape(canvas, &shape).unwrap();
+    assert_eq!(mask.pixels, (132, 132));
+    assert_eq!(mask.mapping[2..], [2472.0, 1512.0]);
+}
+
+#[test]
+#[cfg(feature = "renderer-gpu")]
+#[ignore = "release GPU rounded overflow clip comparison"]
+fn gpu_rounded_clip_comparison() {
+    fn draw(canvas: &Canvas, rect: ClipRect, native: bool, radius: Corners) {
+        let saved = canvas.save();
+        let bounds = apply_test_clip(canvas, rect, native, radius);
+        let mut paint = Paint::default();
+        paint.set_color(skia_safe::Color::from_argb(179, 34, 127, 224));
+        canvas.draw_rect(bounds, &paint);
+        paint.set_color(skia_safe::Color::from_argb(207, 220, 34, 127));
+        canvas.draw_rect(
+            Rect::from_ltrb(bounds.left, bounds.top, bounds.right, bounds.center_y()),
+            &paint,
+        );
+        canvas.restore_to_count(saved);
+    }
+    let mut context = crate::gpu::GpuContext::headless().unwrap();
+    let mut target = context.offscreen_target(1280, 720).unwrap();
+    for trial in 0..5 {
+        for native in [trial % 2 == 0, trial % 2 != 0] {
+            let frame = |canvas: &Canvas| {
+                canvas.clear(skia_safe::Color::TRANSPARENT);
+                for i in 0..256 {
+                    draw(
+                        canvas,
+                        ClipRect::new(i % 16 * 80 + 2, i / 16 * 45 + 2, 76, 41),
+                        native,
+                        Corners::all(13.0),
+                    );
+                }
+            };
+            frame(target.canvas());
+            context.finish();
+            let start = std::time::Instant::now();
+            for _ in 0..20 {
+                frame(target.canvas());
+                context.finish();
+            }
+            eprintln!(
+                "{} native={native} 20 frames of 256 overflow clips {:?}",
+                context.renderer(),
+                start.elapsed()
+            );
+        }
+    }
+    compare_clip_pixels(&mut context, true);
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+fn gpu_overflow_clip_matches_raster_across_damage_and_scale() {
+    if std::env::var_os("MESH_REQUIRE_GPU").is_some() {
+        let mut context = crate::gpu::GpuContext::headless().unwrap();
+        compare_clip_pixels(&mut context, false);
+    }
+}
+
+#[cfg(all(test, feature = "renderer-gpu"))]
+fn apply_test_clip(canvas: &Canvas, rect: ClipRect, native: bool, radius: Corners) -> Rect {
+    let bounds = Rect::from_xywh(
+        rect.x as f32,
+        rect.y as f32,
+        rect.width as f32,
+        rect.height as f32,
+    );
+    if native {
+        canvas.clip_rrect(rrect(bounds, radius), None, true);
+    } else {
+        clip(canvas, rect, radius, CornerShapes::default());
+    }
+    bounds
+}
+
+#[cfg(all(test, feature = "renderer-gpu"))]
+fn compare_clip_pixels(context: &mut crate::gpu::GpuContext, native: bool) {
+    let mut small = context.offscreen_target(136, 104).unwrap();
+    let region = IRect::from_ltrb(12, 9, 44, 37);
+    for scale in [1.0, 1.25, 1.5] {
+        let render = |canvas: &Canvas, native, sparse| {
+            canvas.clear(skia_safe::Color::TRANSPARENT);
+            let saved = canvas.save();
+            if sparse {
+                canvas.clip_irect(region, None);
+            }
+            canvas.scale((scale, scale));
+            apply_test_clip(
+                canvas,
+                ClipRect::new(8, 6, 76, 48),
+                native,
+                Corners {
+                    top_left: 19.0,
+                    top_right: 4.5,
+                    bottom_left: 8.0,
+                    bottom_right: 17.25,
+                },
+            );
+            canvas.draw_paint(&solid_paint(Color::WHITE, 1.0));
+            canvas.restore_to_count(saved);
+        };
+        let mut reference = crate::PixelBuffer::new(136, 104);
+        crate::PixelCanvasSession::new(&mut reference)
+            .with_canvas(|canvas| render(canvas, false, false));
+        render(small.canvas(), native, false);
+        let full = small.read_back(context).unwrap();
+        render(small.canvas(), native, true);
+        let sparse = small.read_back(context).unwrap();
+        let delta = full
+            .data()
+            .iter()
+            .zip(reference.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        let mut damage_delta = 0;
+        for y in region.top..region.bottom {
+            let start = (y as usize * 136 + region.left as usize) * 4;
+            let end = start + region.width() as usize * 4;
+            damage_delta = damage_delta.max(
+                full.data()[start..end]
+                    .iter()
+                    .zip(&sparse.data()[start..end])
+                    .map(|(a, b)| a.abs_diff(*b))
+                    .max()
+                    .unwrap(),
+            );
+        }
+        if !native {
+            assert!(
+                delta <= 2 && damage_delta == 0,
+                "scale={scale} raster delta={delta} sparse delta={damage_delta}"
+            );
+        }
+        eprintln!(
+            "{} native={native} scale={scale} raster delta={delta} sparse delta={damage_delta}",
+            context.renderer()
+        );
     }
 }

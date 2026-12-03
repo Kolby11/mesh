@@ -11321,3 +11321,26 @@ entering source edge re-enables sampling and a departing edge disables it.
 A red/blue material edge blurs at 1×, 1.5× and 2× on CPU, RTX 4060 Laptop
 and Radeon 780M. All 474 active combined debug and 467 active release GPU
 renderer tests passed. Both GPUs passed all three workload gates.
+
+## 2026-12-03 — Compare native rounded overflow clips and share raster coverage
+
+Release `gpu_rounded_clip_comparison`, 1280×720 offscreen, 20 synchronized
+frames of 256 rounded 76×41 clips at radius 13, each enclosing two translucent
+rectangle draws. In three alternating process pairs, five samples per variant,
+the picture-mask baseline took 23.097–38.642ms on RTX 4060 Laptop (median
+23.861), and 34.090–63.564ms on Radeon 780M (median 51.271). Shared raster A8
+masks took 23.492–24.618ms (median 24.114) and 43.472–70.930ms (median
+49.475). Ordinary axis-aligned clips now reuse software coverage on the GPU
+with comparable warm frame cost. A 2560×1600 logical clip at 1.5× and radius
+40 uses a 132×132 mask, including its straight interior spans.
+
+Native GPU clipping took 13.419–27.260ms and 18.957–47.855ms in the baseline
+runs. We rejected it on coverage. For an asymmetric 76×48 clip filled with
+opaque white, at scales 1, 1.25 and 1.5, native coverage differed from raster
+by up to 77/255 and changed by up to 75/255 under sparse damage. Shared A8
+coverage differed by at most 1/255 and reproduced each sparse pixel exactly
+on both GPUs. Applying the uncompressed texture directly was also rejected:
+a one-pixel image repaint differed from a full software paint, and its GPU
+timing showed no consistent gain. Baking ordinary rotated clips blurred
+their silhouette in the rotated-rim fixture, so they keep their vector mask.
+Both GPUs passed the three rendering workload gates.
