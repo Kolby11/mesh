@@ -1017,6 +1017,9 @@ box. The shorthand takes one to four keywords in `border-radius` order;
 CSS keywords (`bevel`, `notch`, `squircle`, `superellipse()`) resolve to
 `round`.
 
+Glass refraction and rim lighting follow the fitted per-corner radii, including
+round arcs that extend past the pane’s centerline.
+
 A scooped corner clips the element's own painting: background, gradient,
 border and `backdrop-filter`. The border follows the scoop's inward arc, with
 the mean width of the two edges that meet there. A refracting wallpaper pane

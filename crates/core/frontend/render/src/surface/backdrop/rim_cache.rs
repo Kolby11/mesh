@@ -28,20 +28,19 @@ pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32) -> boo
     {
         return false;
     }
+    let radii = fitted_glass_radii(rect, radii);
     let interiors = band_interior(rect, radii, rim);
     if let Some(clip) = canvas.local_clip_bounds()
         && interiors.iter().any(|interior| interior.contains(clip))
     {
         return true;
     }
-    let max_radius = rect.width().min(rect.height()) * 0.5;
     let corners = [
         radii.top_left,
         radii.top_right,
         radii.bottom_right,
         radii.bottom_left,
-    ]
-    .map(|r| r.min(max_radius));
+    ];
     let border = corners.into_iter().fold(rim, f32::max).ceil() + 3.0;
     // One texel suffices between the fixed corners: the straight edge has
     // the same signed distance and normal everywhere along its length.

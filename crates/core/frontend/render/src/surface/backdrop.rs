@@ -288,9 +288,9 @@ impl BackdropSource {
     }
 }
 
-fn glass_effect(body: &str, scooped: bool) -> Option<RuntimeEffect> {
-    let geometry = if scooped {
-        include_str!("backdrop/scoop.sksl")
+fn glass_effect(body: &str, per_corner: bool) -> Option<RuntimeEffect> {
+    let geometry = if per_corner {
+        include_str!("backdrop/corners.sksl")
     } else {
         "float3 glass_geometry(float2 p, bool normal) { return rounded_geometry(p, normal, radii); }\n"
     };
@@ -321,12 +321,12 @@ thread_local! {
     // `RuntimeEffect` is not `Send`; painting happens on the renderer thread,
     // which compiles the shader once on first use.
     static EFFECT: Option<RuntimeEffect> = glass_effect(include_str!("backdrop/lens.sksl"), false);
-    static SCOOPED_EFFECT: Option<RuntimeEffect> = glass_effect(include_str!("backdrop/lens.sksl"), true);
+    static CORNER_EFFECT: Option<RuntimeEffect> = glass_effect(include_str!("backdrop/lens.sksl"), true);
     static FLAT_GRAIN_EFFECT: Option<RuntimeEffect> = RuntimeEffect::make_for_shader(FLAT_GRAIN_SKSL, None)
         .map_err(|error| tracing::error!("glass grain shader failed to compile: {error}"))
         .ok();
     static RIM_EFFECT: Option<RuntimeEffect> = glass_effect(include_str!("backdrop/rim.sksl"), false);
-    static SCOOPED_RIM_EFFECT: Option<RuntimeEffect> = glass_effect(include_str!("backdrop/rim.sksl"), true);
+    static CORNER_RIM_EFFECT: Option<RuntimeEffect> = glass_effect(include_str!("backdrop/rim.sksl"), true);
 }
 
 /// Paint the refracted backdrop into the device-space rounded rect. `rect`,
@@ -453,6 +453,7 @@ fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grai
 }
 
 fn rim_paint(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) -> Option<Paint> {
+    let radii = fitted_glass_radii(rect, radii);
     let uniforms: [f32; 10] = [
         rect.left,
         rect.top,
@@ -469,8 +470,8 @@ fn rim_paint(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) 
         .iter()
         .flat_map(|value| value.to_ne_bytes())
         .collect();
-    let effect = if has_scoop(radii) {
-        &SCOOPED_RIM_EFFECT
+    let effect = if per_corner_geometry(rect, radii) {
+        &CORNER_RIM_EFFECT
     } else {
         &RIM_EFFECT
     };
@@ -493,17 +494,12 @@ fn rim_paint(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) 
 /// signed distance is the distance to the nearest straight edge.
 fn band_interior(rect: Rect, radii: Corners, band: f32) -> [Rect; 2] {
     const MARGIN: f32 = 2.0;
-    let max_radius = if has_scoop(radii) {
-        // The mixed-corner shader uses the actual normalized arcs, even past the centerline.
-        f32::INFINITY
-    } else {
-        rect.width().min(rect.height()) / 2.0
-    };
+    let radii = fitted_glass_radii(rect, radii);
     let inset = |radius: f32| {
         if radius < 0.0 {
             -radius + band + MARGIN
         } else {
-            radius.min(max_radius).max(band) + MARGIN
+            radius.max(band) + MARGIN
         }
     };
     let top = inset(radii.top_left).max(inset(radii.top_right));
@@ -525,6 +521,26 @@ fn band_interior(rect: Rect, radii: Corners, band: f32) -> [Rect; 2] {
             rect.bottom - edge,
         ),
     ]
+}
+
+fn per_corner_geometry(rect: Rect, radii: Corners) -> bool {
+    let half = rect.width().min(rect.height()) * 0.5;
+    [
+        radii.top_left,
+        radii.top_right,
+        radii.bottom_right,
+        radii.bottom_left,
+    ]
+    .into_iter()
+    .any(|r| r < 0.0 || r > half)
+}
+
+fn fitted_glass_radii(rect: Rect, radii: Corners) -> Corners {
+    if per_corner_geometry(rect, radii) && !has_scoop(radii) {
+        crate::shape_geometry::normalize_corners(rect.width(), rect.height(), radii)
+    } else {
+        radii
+    }
 }
 
 fn has_scoop(radii: Corners) -> bool {
@@ -713,6 +729,7 @@ fn lens_shader(
     backdrop: Shader,
 ) -> Option<Shader> {
     let rim = rim_width(filter);
+    let radii = fitted_glass_radii(rect, radii);
     let uniforms: [f32; 13] = [
         rect.left,
         rect.top,
@@ -732,8 +749,8 @@ fn lens_shader(
         .iter()
         .flat_map(|value| value.to_ne_bytes())
         .collect();
-    let effect = if has_scoop(radii) {
-        &SCOOPED_EFFECT
+    let effect = if per_corner_geometry(rect, radii) {
+        &CORNER_EFFECT
     } else {
         &EFFECT
     };

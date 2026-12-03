@@ -1709,3 +1709,90 @@ fn scooped_rim_follows_all_four_corners_past_the_centerline() {
         }
     }
 }
+
+#[test]
+fn asymmetric_round_glass_follows_the_normalized_corner() {
+    let source = banded_source();
+    let rect = Rect::from_wh(94.0, 52.0);
+    let filter = VisualFilter {
+        refract_depth: 24.0,
+        refract_edge: 20.0,
+        dispersion: 2.0,
+        ..VisualFilter::NONE
+    };
+    #[cfg(feature = "renderer-gpu")]
+    let mut gpu = std::env::var_os("MESH_REQUIRE_GPU").map(|_| {
+        let mut context = gpu_context().unwrap();
+        let target = context.offscreen_target(94, 52).unwrap();
+        (context, target)
+    });
+    let ground = skia_safe::Color::from_argb(255, 36, 36, 36);
+    // 84 + 20 on the left side scales by 1/2 to fit the 52px height.
+    let requested = Corners {
+        top_left: 84.0,
+        bottom_left: 20.0,
+        bottom_right: 8.0,
+        top_right: 2.0,
+    };
+    let mixed = Corners {
+        top_left: 42.0,
+        bottom_left: 10.0,
+        bottom_right: -4.0,
+        top_right: 1.0,
+    };
+    for rim in [false, true] {
+        let draw = |canvas: &Canvas, radii| {
+            canvas.clear(ground);
+            if rim {
+                assert!(draw_rim(canvas, rect, radii, filter));
+            } else if radii == mixed {
+                // Both images use the same rrect coverage so the comparison isolates the bezel.
+                let lens = lens_shader(
+                    canvas,
+                    rect,
+                    mixed,
+                    filter,
+                    backdrop(&source.image, (3.25, 2.0)),
+                )
+                .unwrap();
+                draw_shader(canvas, rect, requested, lens);
+            } else {
+                assert!(draw_backdrop(
+                    canvas,
+                    rect,
+                    radii,
+                    filter,
+                    backdrop(&source.image, (3.25, 2.0))
+                ));
+            }
+        };
+        let compare = |actual: &[u8], reference: &[u8]| {
+            for y in 4..23 {
+                let start = (y * 94 + 8) * 4;
+                let end = start + 24 * 4;
+                let worst = actual[start..end]
+                    .iter()
+                    .zip(&reference[start..end])
+                    .map(|(a, b)| a.abs_diff(*b))
+                    .max()
+                    .unwrap();
+                assert!(worst <= 1, "rim={rim} row={y} max channel delta={worst}");
+            }
+            if rim {
+                assert!(actual[(8 * 94 + 17) * 4] > 65);
+            }
+        };
+        let mut cpu = surfaces::raster_n32_premul((94, 52)).unwrap();
+        draw(cpu.canvas(), requested);
+        let actual = pixels(&mut cpu);
+        draw(cpu.canvas(), mixed);
+        compare(&actual, &pixels(&mut cpu));
+        #[cfg(feature = "renderer-gpu")]
+        if let Some((context, target)) = gpu.as_mut() {
+            draw(target.canvas(), requested);
+            let actual = target.read_back(context).unwrap();
+            draw(target.canvas(), mixed);
+            compare(actual.data(), target.read_back(context).unwrap().data());
+        }
+    }
+}
