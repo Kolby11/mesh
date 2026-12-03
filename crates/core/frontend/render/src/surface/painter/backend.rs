@@ -463,7 +463,7 @@ pub(crate) trait PaintBackend: Send + Sync {
             &[PainterCommand::ApplyFilter {
                 rect,
                 radii: Corners::all(radius),
-                filter: PainterFilter::Backdrop(filter),
+                filter: PainterFilter::Backdrop(filter, None),
                 clip,
             }],
             &mut diagnostics,
@@ -773,7 +773,7 @@ pub(crate) enum PainterFilter {
     #[default]
     None,
     Blur(VisualFilter),
-    Backdrop(VisualFilter),
+    Backdrop(VisualFilter, Option<mesh_core_elements::NodeId>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1271,12 +1271,14 @@ impl SkiaPaintBackend {
                             source: None,
                         });
                     }
-                    PainterFilter::Backdrop(filter) => {
+                    PainterFilter::Backdrop(filter, owner) => {
                         if self.diagnose_excessive_blur(*filter, diagnostics) {
                             continue;
                         }
                         self.apply_backdrop_filter_impl(
                             canvas,
+                            *owner,
+                            diagnostics,
                             *rect,
                             *radii,
                             *filter,
@@ -1859,6 +1861,8 @@ impl SkiaPaintBackend {
     fn apply_backdrop_filter_impl(
         &self,
         canvas: &Canvas,
+        owner: Option<mesh_core_elements::NodeId>,
+        diagnostics: &mut Vec<PainterDiagnostic>,
         rect: ClipRect,
         radii: Corners,
         filter: VisualFilter,
@@ -1894,7 +1898,17 @@ impl SkiaPaintBackend {
             && intersect_clip(clipped, rect) == rect
         {
             let pane = skia_safe::IRect::from_xywh(rect.x, rect.y, rect.width, rect.height);
-            cache.paint(canvas, pane, radii, filter.blur_radius, &backdrop, paint);
+            cache.paint(canvas, pane, owner, radii, filter.blur_radius, &backdrop, || {
+                diagnostics.push(PainterDiagnostic {
+                    backend_id: self.id(),
+                    feature: UnsupportedPainterFeature::BackdropBlur,
+                    message: format!("{}×{} software backdrop blur could not reuse its cached pixels for 16 consecutive paints", rect.width, rect.height),
+                    source: owner.map(|id| PainterDiagnosticSource {
+                        node_id: Some(id),
+                        property: Some("backdrop-filter".into()),
+                    }),
+                });
+            }, paint);
         } else {
             paint();
         }

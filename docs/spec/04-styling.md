@@ -807,7 +807,9 @@ layer can reuse its blur when the pixels under the entire filter kernel match
 the previous input. This includes translucent pixels at rounded edges. Each
 buffer keeps up to eight entries within 8 MiB, with a 64 MiB limit across
 buffers. Profiling reports hits, misses, evictions and resident bytes for the
-paint target. GPU residency and reuse of foreground filter layers remain
+paint target. A cacheable pane covering at least 65,536 device pixels reports
+a painter diagnostic after 16 consecutive input mismatches. Reuse re-arms
+the diagnostic. GPU residency and reuse of foreground filter layers remain
 targets in the [blur engine plan](../../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md).
 
 Popovers promoted to `xdg_popup` inherit their parent layer surface's blur on

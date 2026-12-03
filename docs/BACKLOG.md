@@ -373,7 +373,7 @@ of payoff.
       replay the whole viewport when they scroll; a
       transparent content raster could cover them ([design](../.planning/todos/pending/2026-09-30-scroll-raster-cache.md)).
 - [ ] Extend parent-backdrop sampling to blend and foreground-filter groups, and opacity groups with descendants that also read or blend with the backdrop.
-- [ ] Extend bounded blur reuse to GPU backdrops and foreground filter layers. Add diagnostics for continuously changing large inputs and narrow replay when only content above the pane changes. [Blur engine design](../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md).
+- [ ] Extend bounded blur reuse to GPU backdrops and foreground filter layers. Narrow replay when only content above the pane changes. [Blur engine design](../.planning/todos/pending/2026-09-30-in-surface-blur-engine.md).
 
 ### Style
 
@@ -404,6 +404,8 @@ of payoff.
       (I; see log).
 
 ### Rendering and paint
+
+- [ ] Measure avoiding lens shading on GPU damage contained entirely in a flat glass interior, including transformed panes.
 
 - [ ] Background-layer refraction still samples a static wallpaper image rather than presented frames;
       desktop and top-layer glass use compositor blur plus rim lighting without bending.

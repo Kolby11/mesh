@@ -1381,7 +1381,7 @@ impl FrontendRenderEngine {
             _ => PainterCommand::ApplyFilter {
                 rect: bounds,
                 radii,
-                filter: PainterFilter::Backdrop(filter),
+                filter: PainterFilter::Backdrop(filter, Some(node.id)),
                 clip,
             },
         });

@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 use std::sync::LazyLock;
 
 const SURFACE_BYTES: usize = 8 << 20;
+const LARGE_PANE_PIXELS: i64 = 256 * 256;
+const SUSTAINED_CHANGES: u8 = 16;
 static BUDGET: LazyLock<ResourceByteBudget> = LazyLock::new(|| ResourceByteBudget::new(64 << 20));
 
 /// Lookups and capacity evictions during a paint, with resident raster bytes
@@ -37,6 +39,7 @@ pub(super) struct BlurCache {
 #[derive(Debug, PartialEq)]
 struct Key {
     pane: IRect,
+    owner: Option<mesh_core_elements::NodeId>,
     clip: IRect,
     read: IRect,
     radii: Corners,
@@ -47,6 +50,7 @@ impl Key {
     fn from_canvas(
         canvas: &Canvas,
         pane: IRect,
+        owner: Option<mesh_core_elements::NodeId>,
         radii: Corners,
         radius: f32,
         filter: &ImageFilter,
@@ -69,6 +73,7 @@ impl Key {
         }
         Some(Self {
             pane,
+            owner,
             clip,
             read,
             radii,
@@ -94,12 +99,14 @@ impl BlurCache {
         &mut self,
         canvas: &Canvas,
         pane: IRect,
+        owner: Option<mesh_core_elements::NodeId>,
         radii: Corners,
         radius: f32,
         filter: &ImageFilter,
+        on_sustained_changes: impl FnOnce(),
         paint: impl FnOnce(),
     ) {
-        let Some(key) = Key::from_canvas(canvas, pane, radii, radius, filter) else {
+        let Some(key) = Key::from_canvas(canvas, pane, owner, radii, radius, filter) else {
             return paint();
         };
         let read = key.read;
@@ -150,13 +157,19 @@ impl BlurCache {
             }
             // While the backdrop moves, keep sampling the old input but
             // amortize the allocation and two copies needed for a new entry.
+            entry.consecutive_changes = entry.consecutive_changes.saturating_add(1);
+            if entry.consecutive_changes == SUSTAINED_CHANGES
+                && i64::from(pane.width()) * i64::from(pane.height()) >= LARGE_PANE_PIXELS
+            {
+                on_sustained_changes();
+            }
             if entry.retry_after > 0 {
                 entry.retry_after -= 1;
                 self.entries.push_back(entry);
                 self.metrics.misses += 1;
                 return paint();
             }
-            consecutive_changes = entry.consecutive_changes.saturating_add(1);
+            consecutive_changes = entry.consecutive_changes;
             self.metrics.bytes -= entry.budget.bytes();
         }
         self.metrics.misses += 1;

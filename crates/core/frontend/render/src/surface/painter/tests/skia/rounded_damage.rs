@@ -488,7 +488,7 @@ fn wide_backdrop_blur_reaches_the_visible_edge() {
                 PainterCommand::ApplyFilter {
                     rect: ClipRect::new(-8, 0, width, 32),
                     radii: Corners::zero(),
-                    filter: PainterFilter::Backdrop(VisualFilter::blur(6.0)),
+                    filter: PainterFilter::Backdrop(VisualFilter::blur(6.0), None),
                     clip,
                 },
                 PainterCommand::DrawShadow {

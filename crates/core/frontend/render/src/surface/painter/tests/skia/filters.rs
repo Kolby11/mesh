@@ -323,7 +323,7 @@ fn recorded_backdrop_filters(root: &WidgetNode) -> usize {
             matches!(
                 command,
                 PainterCommand::ApplyFilter {
-                    filter: PainterFilter::Backdrop(_),
+                    filter: PainterFilter::Backdrop(_, _),
                     ..
                 }
             )
@@ -1202,6 +1202,54 @@ fn raster_backdrop_reuse_matches_fresh_pixels_after_nearby_changes() {
 }
 
 #[test]
+fn large_changing_backdrop_reports_once_until_reuse_resumes() {
+    for size in [255, 256] {
+        let mut buffer = PixelBuffer::new(size, size);
+        let bounds = ClipRect::new(0, 0, size as i32, size as i32);
+        let command = PainterCommand::ApplyFilter {
+            rect: bounds,
+            radii: Corners::all(0.0),
+            filter: PainterFilter::Backdrop(VisualFilter::blur(4.0), Some(42)),
+            clip: bounds,
+        };
+        let mut diagnostics = Vec::new();
+        let mut paint = |red, diagnostics: &mut Vec<_>| {
+            buffer.clear(Color {
+                r: red,
+                g: 0,
+                b: 0,
+                a: 255,
+            });
+            SkiaPaintBackend.execute_commands(
+                &mut buffer,
+                std::slice::from_ref(&command),
+                diagnostics,
+            );
+        };
+        for red in 0..16 {
+            paint(red, &mut diagnostics);
+        }
+        assert!(diagnostics.is_empty());
+        for red in 16..40 {
+            paint(red, &mut diagnostics);
+        }
+        let expected = usize::from(size == 256);
+        assert_eq!(diagnostics.len(), expected);
+        if let Some(first) = diagnostics.first() {
+            assert_eq!(first.source.as_ref().unwrap().node_id, Some(42));
+            assert_eq!(first.feature, UnsupportedPainterFeature::BackdropBlur);
+        }
+        for _ in 0..16 {
+            paint(40, &mut diagnostics);
+        }
+        for red in 41..65 {
+            paint(red, &mut diagnostics);
+        }
+        assert_eq!(diagnostics.len(), 2 * expected);
+    }
+}
+
+#[test]
 fn raster_backdrop_cache_evicts_within_each_target_budget() {
     let clip = ClipRect::new(0, 0, 1024, 768);
     let mut buffer = PixelBuffer::new(1024, 768);
@@ -1227,7 +1275,7 @@ fn external_offscreen_layer_bypasses_the_root_backdrop_cache() {
     let command = PainterCommand::ApplyFilter {
         rect: ClipRect::new(10, 10, 60, 40),
         radii: Corners::all(4.0),
-        filter: PainterFilter::Backdrop(VisualFilter::blur(4.0)),
+        filter: PainterFilter::Backdrop(VisualFilter::blur(4.0), None),
         clip: ClipRect::new(0, 0, 80, 60),
     };
     buffer.clear(Color::WHITE);

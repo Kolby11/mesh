@@ -75,7 +75,7 @@ fn painter_command_contract_constructs_required_command_set() {
         PainterCommand::ApplyFilter {
             rect,
             radii: mesh_core_elements::style::Corners::all(4.0),
-            filter: PainterFilter::Backdrop(VisualFilter::blur(2.0)),
+            filter: PainterFilter::Backdrop(VisualFilter::blur(2.0), None),
             clip,
         },
         PainterCommand::ApplyFilter {

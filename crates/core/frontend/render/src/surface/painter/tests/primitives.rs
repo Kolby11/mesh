@@ -70,7 +70,7 @@ fn painter_primitive_command_classes_record_helper_backed_rects() {
         PainterCommand::ApplyFilter {
             rect,
             radii: mesh_core_elements::style::Corners::all(4.0),
-            filter: PainterFilter::Backdrop(VisualFilter::blur(2.0)),
+            filter: PainterFilter::Backdrop(VisualFilter::blur(2.0), None),
             clip,
         },
     ];
