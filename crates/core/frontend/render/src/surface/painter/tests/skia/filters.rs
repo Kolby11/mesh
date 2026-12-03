@@ -128,6 +128,63 @@ fn in_surface_blur_preserves_uniform_backdrop_alpha() {
 }
 
 #[test]
+fn own_group_backdrop_blurs_parent_before_applying_opacity() {
+    let engine = FrontendRenderEngine::new();
+    let red = Color::from_hex("#ff0000").unwrap();
+    let mut scene = backdrop_blur_scene(red);
+    let mut child = node(
+        "box",
+        LayoutRect {
+            x: 4.0,
+            y: 8.0,
+            width: 3.0,
+            height: 8.0,
+        },
+        Color::WHITE,
+    );
+    child.id = 5;
+    scene.children[2].children.push(child);
+    for alpha in [128, 255] {
+        scene.children[0].computed_style.background_color.a = alpha;
+        scene.children[1].computed_style.background_color.a = alpha;
+        for gpu in [false, true] {
+            if gpu
+                && !(cfg!(feature = "renderer-gpu")
+                    && std::env::var_os("MESH_REQUIRE_GPU").is_some())
+            {
+                continue;
+            }
+            for scale in [1.0, 1.5, 2.0] {
+                let mut flat = scene.clone();
+                flat.children.pop();
+                let (_, base) = affine_fixture_pixels(&engine, &flat, scale, false, gpu);
+                for radius in [0.0, 7.0] {
+                    scene.children[2].computed_style.border_radius = Corners::all(radius);
+                    scene.children[2].computed_style.opacity = 1.0;
+                    let (_, full) = affine_fixture_pixels(&engine, &scene, scale, false, gpu);
+                    scene.children[2].computed_style.opacity = 0.5;
+                    let (list, half) = affine_fixture_pixels(&engine, &scene, scale, false, gpu);
+                    assert_eq!(list.backdrop_filter_regions().len(), 1);
+                    for (i, ((a, b), actual)) in base
+                        .data()
+                        .iter()
+                        .zip(full.data())
+                        .zip(half.data())
+                        .enumerate()
+                    {
+                        let expected = (u16::from(*a) + u16::from(*b)).div_ceil(2) as u8;
+                        assert!(
+                            actual.abs_diff(expected) <= 2,
+                            "byte {i} scale {scale} gpu {gpu} radius {radius} alpha {alpha}: {actual}, expected {expected}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn nested_opacity_group_clamps_backdrop_blur_to_its_own_pixels() {
     let full = LayoutRect {
         x: 0.0,
@@ -379,6 +436,12 @@ fn rejected_backdrop_filter_is_flat_and_diagnostic() {
 /// that can support an in-surface backdrop in the future.
 #[test]
 fn sparse_repaint_with_backdrop_damage_expansion_matches_full_repaint() {
+    for opacity in [1.0, 0.5] {
+        assert_sparse_backdrop_matches_full(opacity);
+    }
+}
+
+fn assert_sparse_backdrop_matches_full(opacity: f32) {
     let red = Color {
         r: 255,
         g: 0,
@@ -395,7 +458,8 @@ fn sparse_repaint_with_backdrop_damage_expansion_matches_full_repaint() {
 
     let mut list = RetainedDisplayList::default();
     list.set_backdrop_blur_policy(BackdropBlurPolicy::InSurfaceFilter);
-    let first = backdrop_blur_scene(red);
+    let mut first = backdrop_blur_scene(red);
+    first.children[2].computed_style.opacity = opacity;
     list.update(&first, 32, 32, true, true);
     let mut buffer = PixelBuffer::new(32, 32);
     let selected = list.select_paint_commands(
@@ -410,7 +474,8 @@ fn sparse_repaint_with_backdrop_damage_expansion_matches_full_repaint() {
     engine.render_selected_display_list_for_module(&selected, &mut buffer, 1.0, None, None, None);
 
     // Change the left half red → green and repaint only the expanded damage.
-    let second = backdrop_blur_scene(green);
+    let mut second = backdrop_blur_scene(green);
+    second.children[2].computed_style.opacity = opacity;
     list.update(&second, 32, 32, false, true);
     let mut damage: Vec<DamageRect> = list.damage_rects().to_vec();
     assert!(

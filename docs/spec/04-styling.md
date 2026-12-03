@@ -794,8 +794,13 @@ Inside an opacity, blend or foreground-filter group, a descendant reads earlier
 content in that group. The blur clamps at the group bounds even on a partial
 repaint. Content outside the group cannot supply its backdrop.
 
-*Target:* an element that establishes a group and applies its own backdrop blur
-samples its parent backdrop before compositing.
+An element with its own blur and group opacity samples the parent backdrop
+when its descendants use ordinary compositing. The renderer interpolates the
+completed group with the original premultiplied pixels, so opacity applies
+once to the blur, the element and any children extending beyond its box.
+
+*Target:* parent-backdrop sampling for blend groups, foreground filters, and
+opacity groups containing descendants that also read or blend with a backdrop.
 
 On a software pixel buffer, a fully visible, untransformed pane in the root
 layer can reuse its blur when the pixels under the entire filter kernel match

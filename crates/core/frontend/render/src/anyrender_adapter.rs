@@ -252,6 +252,7 @@ mod tests {
     fn cmd(content: DisplayPaintContent, kind: DisplayPaintCommandKind) -> DisplayPaintCommand {
         DisplayPaintCommand {
             node: Arc::new(DisplayPaintNode {
+                group_backdrop: None,
                 in_scroll_content: false,
                 id: 1,
                 module_id: None,

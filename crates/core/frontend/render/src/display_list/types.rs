@@ -570,6 +570,8 @@ pub struct DisplayPaintCommand {
 
 #[derive(Debug, Clone)]
 pub struct DisplayPaintNode {
+    /// Backdrop route evaluated against the parent before applying group opacity.
+    pub(crate) group_backdrop: Option<DisplayPaintCommandKind>,
     pub id: NodeId,
     /// The authored module that owns this node. A mounted component can be
     /// painted inside a different root surface, so resource-backed content

@@ -330,7 +330,7 @@ pub(super) fn compute_backdrop_regions(
                     .to_nonnegative_damage_rect()
                     .and_then(|rect| intersect_damage_rect(rect, surface))
                     .unwrap_or_default();
-                roots.push((index + 1, bounds));
+                roots.push((command.node.id, index + 1, bounds));
             }
             DisplayPaintCommandKind::PopCompositingLayer
             | DisplayPaintCommandKind::PopFilterLayer => {
@@ -345,7 +345,13 @@ pub(super) fn compute_backdrop_regions(
         if !command.kind.is_backdrop_filter() {
             continue;
         }
-        let (start, root) = roots.last().copied().unwrap_or((0, surface));
+        let (start, root) = roots
+            .iter()
+            .rev()
+            .find(|(owner, _, _)| {
+                command.node.group_backdrop.is_none() || *owner != command.node.id
+            })
+            .map_or((0, surface), |&(_, start, bounds)| (start, bounds));
         let Some(region) = backdrop_read_region(&command.node, root) else {
             continue;
         };

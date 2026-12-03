@@ -44,6 +44,23 @@ impl DeviceRect {
         self.width <= 0 || self.height <= 0
     }
 
+    pub(crate) fn union_bounds(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Self::new(
+            x,
+            y,
+            self.right().max(other.right()).saturating_sub(x),
+            self.bottom().max(other.bottom()).saturating_sub(y),
+        )
+    }
+
     pub(crate) fn intersection_bounds(self, other: Self) -> Self {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);

@@ -42,6 +42,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
     ancestor_clips: &AffineClipStack,
 ) -> DisplayPaintNode {
     let mut paint = DisplayPaintNode {
+        group_backdrop: None,
         id: node.id,
         in_scroll_content: false,
         module_id: node.shared_module_id().cloned(),

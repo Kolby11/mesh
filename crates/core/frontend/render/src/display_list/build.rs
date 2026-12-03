@@ -484,7 +484,7 @@ fn build_paint_subtree_with_transform(
         .map(|command| &command.node);
     // Rebuilding a clean ancestor's command topology does not change its own
     // paint payload. Keep its identity when the inherited coordinate space agrees.
-    let paint_node = if !force_rebuild
+    let mut paint_node = if !force_rebuild
         && !node_is_dirty
         && let Some(previous) = previous_paint_node
         // Adding or removing the last child can move opacity between the fill and a group.
@@ -530,6 +530,23 @@ fn build_paint_subtree_with_transform(
         paint_node.style.opacity < 1.0 || paint_node.style.mix_blend_mode != BlendMode::Normal;
     let filter_layer = paint_node.style.filter.blur_radius > 0.0
         || paint_node.style.material.is_some();
+    let backdrop = paint_node.style.backdrop_filter;
+    let group_backdrop = if paint_self
+        && compositing_layer
+        && !filter_layer
+        && paint_node.style.mix_blend_mode == BlendMode::Normal
+        && backdrop.blur_radius > 0.0
+        && !(backdrop.has_refraction() && refraction_source)
+        && backdrop_blur_policy != BackdropBlurPolicy::Rejected
+        && !node.children.iter().any(subtree_reads_backdrop)
+    {
+        Some(backdrop_command_kind(backdrop_blur_policy, &paint_node))
+    } else {
+        None
+    };
+    if paint_node.group_backdrop != group_backdrop {
+        Arc::make_mut(&mut paint_node).group_backdrop = group_backdrop;
+    }
     if compositing_layer {
         subtree.push_command(DisplayPaintCommand {
             node: Arc::clone(&paint_node),
@@ -560,19 +577,7 @@ fn build_paint_subtree_with_transform(
             });
             metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
         } else if backdrop.blur_radius > 0.0 {
-            let kind = match backdrop_blur_policy {
-                BackdropBlurPolicy::CompositorRegion
-                    if paint_node.ancestor_clips.iter().all(|clip| clip.mask.is_none()) =>
-                {
-                    DisplayPaintCommandKind::ApplyBackdropFilterCompositor
-                }
-                BackdropBlurPolicy::CompositorRegion | BackdropBlurPolicy::InSurfaceFilter => {
-                    DisplayPaintCommandKind::ApplyBackdropFilterInSurface
-                }
-                BackdropBlurPolicy::Rejected => {
-                    DisplayPaintCommandKind::ApplyBackdropFilterRejected
-                }
-            };
+            let kind = backdrop_command_kind(backdrop_blur_policy, &paint_node);
             subtree.push_command(DisplayPaintCommand {
                 node: Arc::clone(&paint_node),
                 clip: node_clip,
@@ -760,6 +765,35 @@ fn build_paint_subtree_with_transform(
     let subtree = Arc::new(retained);
     next_subtrees.insert(node.id, Arc::clone(&subtree));
     subtree
+}
+
+fn subtree_reads_backdrop(node: &WidgetNode) -> bool {
+    if node_is_explicitly_hidden(node) {
+        return false;
+    }
+    node.computed_style.backdrop_filter.blur_radius > 0.0
+        || node.computed_style.mix_blend_mode != BlendMode::Normal
+        || node.children.iter().any(subtree_reads_backdrop)
+}
+
+fn backdrop_command_kind(
+    backdrop_blur_policy: BackdropBlurPolicy,
+    paint_node: &DisplayPaintNode,
+) -> DisplayPaintCommandKind {
+    match backdrop_blur_policy {
+        BackdropBlurPolicy::CompositorRegion
+            if paint_node
+                .ancestor_clips
+                .iter()
+                .all(|clip| clip.mask.is_none()) =>
+        {
+            DisplayPaintCommandKind::ApplyBackdropFilterCompositor
+        }
+        BackdropBlurPolicy::CompositorRegion | BackdropBlurPolicy::InSurfaceFilter => {
+            DisplayPaintCommandKind::ApplyBackdropFilterInSurface
+        }
+        BackdropBlurPolicy::Rejected => DisplayPaintCommandKind::ApplyBackdropFilterRejected,
+    }
 }
 
 pub(super) fn display_node_may_show_scrollbars(node: &DisplayPaintNode) -> bool {

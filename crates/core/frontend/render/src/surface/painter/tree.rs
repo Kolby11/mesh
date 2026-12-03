@@ -980,6 +980,12 @@ impl FrontendRenderEngine {
         // out of this pass, because dropping it would either leave the pop
         // restoring a layer that was never opened or paint the subtree
         // unblurred.
+        let has_backdrop_input = |kind| {
+            backdrop_regions.map_or(
+                kind == DisplayPaintCommandKind::ApplyBackdropFilterInSurface,
+                |regions| regions.iter().any(|r| r.node_id == command.node.id),
+            )
+        };
         match kind {
             DisplayPaintCommandKind::PushScrollContent => {
                 debug_assert!(session.scroll_replay.is_none());
@@ -1028,11 +1034,7 @@ impl FrontendRenderEngine {
                     }
                     return;
                 }
-                let has_input = backdrop_regions.map_or(
-                    kind == DisplayPaintCommandKind::ApplyBackdropFilterInSurface,
-                    |regions| regions.iter().any(|r| r.node_id == command.node.id),
-                );
-                if has_input {
+                if has_backdrop_input(kind) {
                     self.render_backdrop_command(session, command, kind, scale, paint_clip);
                 }
                 return;
@@ -1063,6 +1065,17 @@ impl FrontendRenderEngine {
                     PainterBlendMode::from_style(command.node.style.mix_blend_mode),
                 );
                 layer.backdrop_root = root;
+                if self.paint_backend_supports_backdrop_blur()
+                    && command.node.group_backdrop.is_some_and(has_backdrop_input)
+                {
+                    let region = backdrop_regions
+                        .and_then(|regions| regions.iter().find(|r| r.node_id == command.node.id));
+                    let read = region.map_or(content_paint_clip, |r| {
+                        FractionalScale::new(scale).device_rect(r.region)
+                    });
+                    layer.bounds = intersect_clip(content_paint_clip, root.union_bounds(read));
+                    layer.copy_backdrop = true;
+                }
                 self.execute_painter_commands_in_session(
                     session,
                     &[PainterCommand::PushLayer(layer)],

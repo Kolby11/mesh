@@ -587,6 +587,7 @@ impl PainterClip {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PainterLayer {
+    pub copy_backdrop: bool,
     pub bounds: ClipRect,
     pub backdrop_root: ClipRect,
     pub opacity: f32,
@@ -603,6 +604,7 @@ impl PainterLayer {
         Self {
             bounds,
             backdrop_root: bounds,
+            copy_backdrop: false,
             opacity,
             blend_mode,
             filter: PainterFilter::None,
@@ -621,6 +623,7 @@ impl PainterLayer {
         Self {
             bounds,
             backdrop_root: bounds,
+            copy_backdrop: false,
             opacity: 1.0,
             blend_mode: PainterBlendMode::SrcOver,
             filter: PainterFilter::Blur(filter),
@@ -1372,10 +1375,33 @@ impl SkiaPaintBackend {
             }
             save
         });
-        let save_count = canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).paint(&paint));
+        let save_count = if layer.copy_backdrop {
+            // The layer holds a complete premultiplied result, including translucent
+            // parent pixels. Interpolate it once with the parent on restore.
+            let opacity = layer.opacity.clamp(0.0, 1.0);
+            paint.set_alpha_f(1.0);
+            paint.set_blender(skia_safe::blenders::arithmetic(
+                0.0,
+                opacity,
+                1.0 - opacity,
+                0.0,
+                true,
+            ));
+            let save = canvas.save();
+            canvas.clip_rect(bounds, None, false);
+            canvas.save_layer(
+                &SaveLayerRec::default()
+                    .bounds(&bounds)
+                    .paint(&paint)
+                    .flags(skia_safe::canvas::SaveLayerFlags::INIT_WITH_PREVIOUS),
+            );
+            save
+        } else {
+            canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).paint(&paint))
+        };
         ActivePainterLayer {
             save_count: Some(mask_save.unwrap_or(save_count)),
-            device_backdrop_root: Some(
+            device_backdrop_root: (!layer.copy_backdrop).then(|| {
                 canvas
                     .local_to_device_as_3x3()
                     .map_rect(Rect::from_xywh(
@@ -1384,8 +1410,8 @@ impl SkiaPaintBackend {
                         layer.backdrop_root.width as f32,
                         layer.backdrop_root.height as f32,
                     ))
-                    .0,
-            ),
+                    .0
+            }),
         }
     }
 
