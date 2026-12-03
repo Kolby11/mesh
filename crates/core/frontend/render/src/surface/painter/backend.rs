@@ -1637,7 +1637,6 @@ impl SkiaPaintBackend {
         radii: Corners,
         shadow: BoxShadow,
         shadow_rect: ClipRect,
-        shadow_bounds: ClipRect,
         blur_pad: i32,
     ) -> Option<skia_safe::Image> {
         let shadow_radii = add_corner_radius(radii, shadow.spread_radius);
@@ -1663,8 +1662,9 @@ impl SkiaPaintBackend {
             if let Some(image) = cache.get(&key) {
                 return Some(image.clone());
             }
-            let width = shadow_bounds.width;
-            let height = shadow_bounds.height;
+            let padding = blur_pad.checked_mul(2)?;
+            let width = shadow_rect.width.checked_add(padding)?;
+            let height = shadow_rect.height.checked_add(padding)?;
             if width > MAX_SKIA_IMAGE_DIMENSION as i32 || height > MAX_SKIA_IMAGE_DIMENSION as i32 {
                 return None;
             }
@@ -1727,13 +1727,7 @@ impl SkiaPaintBackend {
                 .max(0.0) as i32,
         };
         let blur_pad = (shadow.blur_radius * 3.0).ceil() as i32;
-        let shadow_bounds = ClipRect {
-            x: shadow_rect.x - blur_pad,
-            y: shadow_rect.y - blur_pad,
-            width: shadow_rect.width + blur_pad * 2,
-            height: shadow_rect.height + blur_pad * 2,
-        };
-        let clipped = intersect_clip(shadow_bounds, clip);
+        let clipped = shadow_rect.outset_intersect(blur_pad, clip);
         if clipped.width <= 0
             || clipped.height <= 0
             || shadow_rect.width <= 0
@@ -1772,7 +1766,7 @@ impl SkiaPaintBackend {
         let image = if crate::prepared_scene::recording_images() {
             None
         } else {
-            self.cached_shadow_image(radii, shadow, shadow_rect, shadow_bounds, blur_pad)
+            self.cached_shadow_image(radii, shadow, shadow_rect, blur_pad)
         };
         if let Some(image) = image {
             crate::prepared_scene::retain_image(&image);
@@ -1783,7 +1777,10 @@ impl SkiaPaintBackend {
             );
             canvas.draw_image(
                 image,
-                (shadow_bounds.x as f32, shadow_bounds.y as f32),
+                (
+                    shadow_rect.x as f32 - blur_pad as f32,
+                    shadow_rect.y as f32 - blur_pad as f32,
+                ),
                 None,
             );
             canvas.restore_to_count(save_count);
@@ -1840,13 +1837,7 @@ impl SkiaPaintBackend {
             return;
         }
         let blur_pad = (filter.blur_radius * 3.0).ceil() as i32;
-        let paint_bounds = ClipRect {
-            x: rect.x - blur_pad,
-            y: rect.y - blur_pad,
-            width: rect.width + blur_pad * 2,
-            height: rect.height + blur_pad * 2,
-        };
-        let clipped = intersect_clip(paint_bounds, clip);
+        let clipped = rect.outset_intersect(blur_pad, clip);
         if clipped.width <= 0 || clipped.height <= 0 {
             return;
         }

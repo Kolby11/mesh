@@ -352,8 +352,6 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
       target while hidden and pool dmabuf slots per size in `GpuPresenter`.
 - [ ] Measure direct opacity for other single primitives and raster reuse for
       animated opacity/transform groups. Solid-fill leaves already draw directly.
-- [ ] Keep blur, shadow and outline bounds correct at signed device-coordinate
-      limits. Wallpaper downsampling also rounds extents with an overflowing sum.
 - [ ] Avoid allocating a full oversize shadow or rounded gradient on every small
       repaint when the 32 MiB effect cache cannot retain it. Verify edge parity.
 - [ ] The GPU painter keeps CPU-tuned choices (A8 atlas rounded fills, shader

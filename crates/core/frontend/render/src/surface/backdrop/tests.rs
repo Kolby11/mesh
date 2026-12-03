@@ -1476,3 +1476,14 @@ fn reusable_rim_matches_direct_shader_across_sizes_clips_and_colors() {
         }
     }
 }
+
+#[test]
+fn prepared_extent_rounds_up_at_the_output_limit() {
+    for factor in [1, 2, 4, 8] {
+        for extent in [0, 1, 72, 73, i32::MAX - 1, i32::MAX] {
+            let copy = i64::from(prepared_extent(extent, factor));
+            assert!(copy * i64::from(factor) >= i64::from(extent));
+            assert!((copy - 1) * i64::from(factor) < i64::from(extent));
+        }
+    }
+}

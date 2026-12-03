@@ -57,6 +57,20 @@ impl DeviceRect {
         )
     }
 
+    pub(crate) fn outset_intersect(self, radius: i32, clip: Self) -> Self {
+        // The padded extent may exceed i32 even though the visible intersection fits.
+        let x = self.x.saturating_sub(radius).max(clip.x);
+        let y = self.y.saturating_sub(radius).max(clip.y);
+        let right = self.right().saturating_add(radius).min(clip.right());
+        let bottom = self.bottom().saturating_add(radius).min(clip.bottom());
+        Self::new(
+            x,
+            y,
+            right.saturating_sub(x).max(0),
+            bottom.saturating_sub(y).max(0),
+        )
+    }
+
     pub fn intersect(self, other: Self) -> Option<Self> {
         let intersection = self.intersection_bounds(other);
         (!intersection.is_empty()).then_some(intersection)
@@ -204,6 +218,24 @@ impl FractionalScale {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn padded_coverage_clips_before_narrowing_to_device_extents() {
+        let clip = DeviceRect::new(0, 0, 32, 24);
+        assert_eq!(
+            DeviceRect::new(i32::MIN, 0, i32::MAX, 10).outset_intersect(8, clip),
+            DeviceRect::new(0, 0, 7, 18)
+        );
+        assert_eq!(
+            DeviceRect::new(-8, -8, i32::MAX, i32::MAX).outset_intersect(48, clip),
+            clip
+        );
+        assert!(
+            DeviceRect::new(i32::MAX - 10, 0, 100, 8)
+                .outset_intersect(16, clip)
+                .is_empty()
+        );
+    }
 
     #[test]
     fn edge_coverage_rounds_near_and_far_edges_once() {

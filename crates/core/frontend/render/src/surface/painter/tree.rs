@@ -1817,12 +1817,7 @@ fn shape_commands(
     }
     if !style.outline.is_none() {
         let reach = (style.outline.extent() * scale).floor() as i32;
-        let clip = intersect_clip(clip, ClipRect {
-            x: bounds.x.saturating_sub(reach),
-            y: bounds.y.saturating_sub(reach),
-            width: bounds.width.saturating_add(reach.saturating_mul(2)),
-            height: bounds.height.saturating_add(reach.saturating_mul(2)),
-        });
+        let clip = bounds.outset_intersect(reach, clip);
         commands.push(PainterCommand::DrawPathOutline {
             path,
             color: style.outline.color,

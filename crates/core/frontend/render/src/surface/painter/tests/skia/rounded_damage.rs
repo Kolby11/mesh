@@ -469,3 +469,45 @@ fn css_profile_rounded_multistop_gradient_repaints_exactly_under_damage_clips() 
 fn css_profile_multiple_shadows_repaint_exactly_under_damage_clips() {
     assert_effect_repaint(5);
 }
+
+#[test]
+fn wide_backdrop_blur_reaches_the_visible_edge() {
+    let clip = full_clip(48, 32);
+    let paint = |width| {
+        let mut buffer = PixelBuffer::new(48, 32);
+        buffer.clear(Color::WHITE);
+        let mut diagnostics = Vec::new();
+        SkiaPaintBackend.execute_commands(
+            &mut buffer,
+            &[
+                PainterCommand::DrawRect {
+                    rect: ClipRect::new(24, 0, 24, 32),
+                    paint: PainterPaint::fill(Color::BLACK),
+                    clip,
+                },
+                PainterCommand::ApplyFilter {
+                    rect: ClipRect::new(-8, 0, width, 32),
+                    radii: Corners::zero(),
+                    filter: PainterFilter::Backdrop(VisualFilter::blur(6.0)),
+                    clip,
+                },
+                PainterCommand::DrawShadow {
+                    rect: ClipRect::new(i32::MIN, 0, 10, 10),
+                    radii: Corners::zero(),
+                    shadow: mesh_core_elements::BoxShadow {
+                        blur_radius: 8.0,
+                        color: Color::WHITE,
+                        ..Default::default()
+                    },
+                    clip,
+                },
+            ],
+            &mut diagnostics,
+        );
+        assert!(diagnostics.is_empty());
+        buffer
+    };
+    let reference = paint(100);
+    assert!((1..255).contains(&reference.get_pixel(24, 16).r));
+    assert_eq!(paint(i32::MAX).data(), reference.data());
+}

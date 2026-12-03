@@ -55,6 +55,10 @@ fn prepared_downsample(blur: f32) -> i32 {
     factor
 }
 
+fn prepared_extent(extent: i32, factor: i32) -> i32 {
+    extent / factor + i32::from(extent % factor > 0)
+}
+
 struct BackdropSource {
     path: PathBuf,
     fingerprint: Option<ResourceFingerprint>,
@@ -240,8 +244,8 @@ impl BackdropSource {
         let blur = key.blur_tenths as f32 / 10.0;
         let factor = prepared_downsample(blur);
         let (copy_w, copy_h) = (
-            (width + factor - 1) / factor,
-            (height + factor - 1) / factor,
+            prepared_extent(width, factor),
+            prepared_extent(height, factor),
         );
         let mut surface = surfaces::raster_n32_premul(ISize::new(copy_w, copy_h))?;
         let canvas = surface.canvas();
