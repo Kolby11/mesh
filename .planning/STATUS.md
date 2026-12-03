@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 
-- Checking uniform glass inputs and repairing Settings and popup integration coverage. Parent-backdrop sampling for blend and foreground-filter groups remains open.
+- Verifying uniform glass inputs and measuring native GPU overflow clipping. Parent-backdrop sampling for blend and foreground-filter groups remains open.
 - Glass verification covers CPU, RTX 4060 Laptop and Radeon 780M. Recent measurements cover software backdrop reuse, native-size wallpaper, refraction math and rim repaint. [Rendering measurements](log/performance-log.md#2026-12-03--reuse-the-blurred-pixels-beneath-a-static-software-pane).
 
 ## Next
@@ -24,5 +24,3 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - D1 compound-table write tracking remains deferred pending supported runtime observation.
 - NVIDIA and other compositor imports remain unchecked live.
 - Default-parallel shell checks have intermittent fractional-layout and debug Surfaces assertions; isolated reruns and the complete two-thread run have passed.
-- The Settings debug integration test fails its expected audio volume request
-  on clean `e399e827` and the programmable rendering changes.

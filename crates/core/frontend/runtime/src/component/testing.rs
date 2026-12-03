@@ -845,6 +845,58 @@ pub fn shipped_default_theme_mode(mode: &str) -> Theme {
         .unwrap_or_else(|err| panic!("failed to load default theme mode {mode}: {err}"))
 }
 
+pub fn module_material_theme(
+    pack: &mesh_core_theme::Theme,
+    module: &str,
+) -> mesh_core_theme::Theme {
+    use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer};
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../..")
+        .canonicalize()
+        .unwrap();
+    let material: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("modules/libraries/glass-material/module.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            root.join("modules/frontend")
+                .join(module)
+                .join("module.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let families = manifest["mesh"]["uses"]["modules"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|id| id.as_str() == "@mesh/glass-material")
+        .cloned()
+        .collect::<Vec<_>>();
+    Theme::compose_layers(
+        &default_theme(),
+        pack,
+        &pack.id,
+        "dark",
+        vec![
+            ThemeModuleLayer {
+                module_id: "@mesh/glass-material".into(),
+                module: serde_json::from_value(material["mesh"]["theme"].clone()).unwrap(),
+                families: Vec::new(),
+            },
+            ThemeModuleLayer {
+                module_id: format!("@mesh/{module}"),
+                module: ThemeModule::default(),
+                families: families.clone(),
+            },
+        ],
+        &HashMap::new(),
+    )
+    .unwrap()
+}
+
 pub fn test_frontend_component_with_required_icons(
     source: &str,
     required_icons: &[&str],

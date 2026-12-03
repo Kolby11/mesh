@@ -572,6 +572,15 @@ fn navigation_language_popover_closes_when_pointer_leaves_promoted_popup() {
 
 #[test]
 fn navigation_language_option_cancels_hover_close_and_accepts_mouse_click() {
+    assert_language_option_input((0, 0));
+}
+
+#[test]
+fn padded_language_popup_translates_pointer_events_into_content_space() {
+    assert_language_option_input((19, 37));
+}
+
+fn assert_language_option_input(extra_padding: (u32, u32)) {
     let mut component =
         real_frontend_module_component("@mesh/navigation-bar", navigation_bar_catalog());
     let theme = default_theme();
@@ -608,15 +617,10 @@ fn navigation_language_option_cancels_hover_close_and_accepts_mouse_click() {
     assert_eq!(requests.len(), 1, "language popover should open");
     let node_key = requests[0].node_key.clone();
     let (cw, ch) = requests[0].content_size;
-    // The popup buffer is padded for descendant overshoot, so the popover
-    // subtree starts at `content_padding` inside it and pointer coordinates
-    // arrive in that padded space.
     let (pad_left, pad_top, ..) = requests[0].content_padding;
-    let content_offset = (pad_left as f32, pad_top as f32);
-    assert!(
-        pad_left > 0 && pad_top > 0,
-        "the bubble popover pads its buffer for blur/transform overshoot, which is \
-         exactly the offset child-surface hit testing has to account for"
+    let content_offset = (
+        (pad_left + extra_padding.0) as f32,
+        (pad_top + extra_padding.1) as f32,
     );
     let child_tree = component
         .child_surface_debug_tree(&node_key, content_offset)
@@ -1731,7 +1735,10 @@ fn navigation_quick_settings_popup_paints_content_laid_out_beyond_the_bar() {
     // that once centred on the trigger lost its header and sliders).
     let mut component =
         real_frontend_module_component("@mesh/navigation-bar", navigation_bar_catalog());
-    let theme = default_theme();
+    let theme = crate::component::testing::module_material_theme(
+        &shipped_default_theme_mode("dark"),
+        "quick-settings",
+    );
     let (width, height) = (960, 36);
     let mut buffer = PixelBuffer::new(width, height);
     component

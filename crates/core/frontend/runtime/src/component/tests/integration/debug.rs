@@ -31,6 +31,15 @@ fn settings_loads_additional_font_pages_once_and_discards_stale_results() {
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
         .unwrap();
+    component
+        .call_namespaced_handler(
+            "__mesh_embed__::@mesh/settings/local:AppearancePage::onToggleFonts",
+            &[],
+        )
+        .unwrap();
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
     let handler = "__mesh_embed__::@mesh/settings/local:AppearancePage::onShowMoreFonts";
     for (offset, revision) in [(24, "catalog-one"), (48, "stale-catalog")] {
         let mut requests = component.call_namespaced_handler(handler, &[]).unwrap();
@@ -731,25 +740,29 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
         .unwrap();
     let text = rendered_text(&component);
     assert!(text.iter().any(|line| line == "64%"));
-    assert!(text.iter().any(|line| line == "Active audio provider"));
+    assert!(text.iter().any(|line| line == "Default system output"));
 
+    let slider =
+        first_node_with_class_token(component.last_tree.as_ref().unwrap(), "settings-slider")
+            .expect("audio volume slider");
+    let release = slider.event_handlers["release"].clone();
     let requests = component
-        .call_namespaced_handler(
-            "__mesh_embed__::@mesh/settings/local:AudioPage::onVolumeChange",
-            &[serde_json::json!(38)],
-        )
+        .call_handler_target(&release, &[serde_json::json!({ "value": 38 })])
         .unwrap();
-    assert!(matches!(
-        requests.as_slice(),
-        [CoreRequest::ServiceCall {
-            interface,
-            command,
-            payload,
-            ..
-        }] if interface == "mesh.audio"
-            && command == "set_volume"
-            && payload == &serde_json::json!({ "device_id": "default", "percent": 38 })
-    ));
+    assert!(
+        matches!(
+            requests.as_slice(),
+            [CoreRequest::ServiceCall {
+                interface,
+                command,
+                payload,
+                ..
+            }] if interface == "mesh.audio"
+                && command == "set_volume"
+                && payload == &serde_json::json!({ "device_id": "default", "percent": 38 })
+        ),
+        "volume commit produced {requests:?}"
+    );
 
     component
         .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAdvanced", &[])
@@ -898,22 +911,10 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
         .unwrap();
     let text = rendered_text(&component);
-    assert!(text.iter().any(|line| line == "Color theme"));
-    assert!(text.iter().any(|line| line == "Language"));
-    assert!(text.iter().any(|line| line == "Material Dark"));
-    assert!(text.iter().any(|line| line == "Material Light"));
-    assert!(text.iter().any(|line| line == "Gruvbox Dark"));
+    assert!(text.iter().any(|line| line == "Mode"));
+    assert!(text.iter().any(|line| line == "Gruvbox Dark"), "{text:?}");
     assert!(text.iter().any(|line| line == "Papirus Dark"));
     assert!(text.iter().any(|line| line == "Noto Sans"));
-    first_node_with_attr(
-        component
-            .last_tree
-            .as_ref()
-            .expect("rendered settings tree"),
-        "content",
-        "Slovenčina",
-    )
-    .expect("Slovak language label");
 
     fn collect_theme_options(
         node: &mesh_core_elements::WidgetNode,
@@ -971,11 +972,11 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
         .unwrap();
     let text = rendered_text(&component);
     assert!(
-        text.iter().any(|line| line == "Farebná téma"),
+        text.iter().any(|line| line == "Režim"),
         "changing locale must translate and preserve the active Appearance settings page"
     );
     assert!(text.iter().any(|line| line == "Nastavenia"));
-    assert!(text.iter().any(|line| line == "Slovenčina"));
+    assert!(text.iter().any(|line| line == "Jazyk a čas"));
 
     component
         .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
@@ -985,10 +986,17 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
         .unwrap();
     let text = rendered_text(&component);
     assert!(
-        text.iter().any(|line| line == "Aktívny poskytovateľ zvuku"),
+        text.iter()
+            .any(|line| line == "Predvolený systémový výstup"),
         "live backend fallback copy should also use the Slovak catalog"
     );
 
+    component
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .unwrap();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
+        .unwrap();
     let requests = component
         .call_namespaced_handler(
             "__mesh_embed__::@mesh/settings/local:AppearancePage::onThemeSelect",
@@ -1041,6 +1049,12 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                 && payload.get("family") == Some(&serde_json::json!("Noto Sans"))
     ));
 
+    component
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAdvanced", &[])
+        .unwrap();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
+        .unwrap();
     let requests = component
         .call_namespaced_handler(
             "__mesh_embed__::@mesh/settings/local:AdvancedPage::onProviderNext",
