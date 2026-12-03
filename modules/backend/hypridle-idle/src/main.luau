@@ -14,10 +14,12 @@ state = {
     lock_on_suspend = true,
 }
 
+local APPLY_MS = 50
 local RESTART_MS = 5000
 local WRITE_CONF = 'printf \'%s\' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
 local RUN = 'exec hypridle -c "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
 local source = nil
+local desired_config = nil
 
 local function log_warn(message)
     mesh.log.warn("[hypridle-idle] " .. message)
@@ -46,24 +48,14 @@ local function build_config()
     return table.concat(parts, "\n")
 end
 
-local function stop_daemon()
+local function schedule_apply()
     if source ~= nil then
         mesh.close_stream(source)
         source = nil
     end
     state.running = false
-end
-
-local function start_daemon()
-    stop_daemon()
-    if not state.managed then return end
-    local wrote = mesh.exec("sh", { "-c", WRITE_CONF, "sh", build_config() })
-    if not wrote.success then
-        log_warn("could not write the hypridle config: " .. (wrote.stderr or "unknown error"))
-        return
-    end
-    source = mesh.exec_stream("sh", { "-c", RUN }) or nil
-    state.running = source ~= nil
+    desired_config = state.managed and build_config() or nil
+    mesh.service.set_poll_interval(state.managed and APPLY_MS or 0)
 end
 
 local function persist(self)
@@ -84,12 +76,23 @@ function start(self)
     state.lock_after_min = clamp_minutes(saved.lock_after_min)
     state.suspend_after_min = clamp_minutes(saved.suspend_after_min)
     if saved.lock_on_suspend ~= nil then state.lock_on_suspend = saved.lock_on_suspend == true end
-    mesh.service.set_poll_interval(state.managed and RESTART_MS or 0)
-    start_daemon()
+    schedule_apply()
 end
 
 function on_poll(self)
-    if state.managed and source == nil then start_daemon() end
+    local config = desired_config
+    if not config or source then return end
+    -- The host serializes polls. A settings command may still run while the
+    -- config write is suspended, so launch only if the written config is current.
+    local wrote = mesh.exec("sh", { "-c", WRITE_CONF, "sh", config })
+    if config ~= desired_config then return end
+    mesh.service.set_poll_interval(RESTART_MS)
+    if not wrote.success then
+        log_warn("could not write the hypridle config: " .. (wrote.stderr or "unknown error"))
+        return
+    end
+    source = mesh.exec_stream("sh", { "-c", RUN }) or nil
+    state.running = source ~= nil
 end
 
 function on_stream_event(self, event)
@@ -102,8 +105,7 @@ end
 
 local function changed(self)
     persist(self)
-    mesh.service.set_poll_interval(state.managed and RESTART_MS or 0)
-    start_daemon()
+    schedule_apply()
     return { ok = true }
 end
 

@@ -1305,12 +1305,14 @@ end
     assert!(ctx.has_stream_event_handler());
     ctx.run_command_finished("set_managed", &serde_json::json!({ "enabled": true }))
         .unwrap();
+    ctx.run_poll().unwrap();
     ctx.run_command_finished(
         "set_timeout",
         &serde_json::json!({ "kind": "dim", "minutes": 2 }),
     )
     .unwrap();
 
+    ctx.run_poll().unwrap();
     let lua = ctx.ensure_lua().unwrap().clone();
     assert_eq!(lua.globals().get::<u32>("closed_id").unwrap(), 1);
     lua.load("on_stream_event(nil, { type = 'exited', stream = { id = 1, program = 'sh' } })")
@@ -1332,6 +1334,75 @@ end
     let retried = ctx.run_poll().unwrap().unwrap();
     assert_eq!(retried["running"], true);
     assert_eq!(lua.globals().get::<u32>("launches").unwrap(), 4);
+}
+
+#[tokio::test]
+async fn bundled_idle_provider_launches_only_the_latest_managed_config() {
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@test/idle-write",
+        ["exec.argv:true:[]".to_string()],
+    );
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/hypridle-idle/src/main.luau",
+    ))
+    .unwrap();
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(
+        r#"
+writes = {}
+launches = {}
+local host_exec = mesh.exec
+mesh.exec = function(_, args)
+    table.insert(writes, args[4])
+    return host_exec("true", {})
+end
+mesh.exec_stream = function(program)
+    table.insert(launches, writes[#writes])
+    return { id = #launches, program = program }
+end
+mesh.close_stream = function(_) return true end
+"#,
+    )
+    .exec()
+    .unwrap();
+    ctx.call_init().unwrap();
+    let enable = |ctx: &mut BackendScriptContext, value| {
+        ctx.run_command_finished("set_managed", &serde_json::json!({ "enabled": value }))
+            .unwrap();
+    };
+    let dim = |ctx: &mut BackendScriptContext, minutes| {
+        ctx.run_command_finished(
+            "set_timeout",
+            &serde_json::json!({ "kind": "dim", "minutes": minutes }),
+        )
+        .unwrap();
+    };
+    enable(&mut ctx, true);
+    assert!(ctx.run_poll().unwrap().is_none());
+    dim(&mut ctx, 2);
+    dim(&mut ctx, 3);
+    let stale = settle(&mut ctx).await;
+    assert!(stale.errors.is_empty(), "{:?}", stale.errors);
+    let writes = lua.globals().get::<Table>("writes").unwrap();
+    let launches = lua.globals().get::<Table>("launches").unwrap();
+    assert_eq!((writes.raw_len(), launches.raw_len()), (1, 0));
+    assert!(ctx.run_poll().unwrap().is_none());
+    let latest = settle(&mut ctx).await;
+    assert_eq!(latest.state.unwrap()["running"], true);
+    assert_eq!((writes.raw_len(), launches.raw_len()), (2, 1));
+    assert!(
+        launches
+            .get::<String>(1)
+            .unwrap()
+            .contains("timeout = 180\n")
+    );
+    dim(&mut ctx, 4);
+    assert!(ctx.run_poll().unwrap().is_none());
+    enable(&mut ctx, false);
+    let disabled = settle(&mut ctx).await;
+    assert_eq!(disabled.state.unwrap()["running"], false);
+    assert_eq!((writes.raw_len(), launches.raw_len()), (3, 1));
+    assert_eq!(ctx.poll_interval_ms(), 0);
 }
 
 #[test]
