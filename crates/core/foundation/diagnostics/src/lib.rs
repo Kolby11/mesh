@@ -278,6 +278,13 @@ impl Diagnostics {
         self.lock_acquisitions.load(Ordering::Relaxed)
     }
 
+    /// A revision that advances whenever this instance's issues change (and
+    /// with any other instance sharing its collector), so a cached issue list
+    /// stays valid while it is unchanged.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
     pub fn module_id(&self) -> &str {
         &self.module_id
     }

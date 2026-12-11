@@ -1041,6 +1041,12 @@ pub struct FrontendSurfaceComponent {
     /// after tree, invalidation, diagnostics, service observations, and
     /// effects have been assembled from one completed paint boundary.
     last_frontend_frame: Option<FrontendFrame>,
+    /// The observation summary and diagnostic issues the last published frame
+    /// carried, keyed by the observation token and diagnostics generation, so
+    /// unchanged frames (scroll and animation ticks) reuse them instead of
+    /// rescanning every embedded runtime.
+    published_observations: Option<(u64, mesh_core_frontend_shell_adapter::ServiceObservationSummary)>,
+    published_diagnostics: Option<(u64, Vec<mesh_core_diagnostics::DiagnosticIssue>)>,
     pending_frontend_effects: FrontendFrameEffects,
     pending_paint_requests: Vec<CoreRequest>,
     intrinsic_layout_cache: IntrinsicLayoutCache,
@@ -1558,6 +1564,8 @@ impl FrontendSurfaceComponent {
             last_frame_snapshot: None,
             frame_revision: 0,
             last_frontend_frame: None,
+            published_observations: None,
+            published_diagnostics: None,
             pending_frontend_effects: FrontendFrameEffects::default(),
             pending_paint_requests: Vec::new(),
             intrinsic_layout_cache: IntrinsicLayoutCache::default(),
@@ -1782,13 +1790,32 @@ impl FrontendSurfaceComponent {
             return;
         };
         let catalog = self.frontend_catalog_handle.snapshot();
-        let observations = self.service_observation_summary().unwrap_or_default();
+        let observations = match self.service_observation_token() {
+            Some(token) => match &self.published_observations {
+                Some((published, summary)) if *published == token => summary.clone(),
+                _ => {
+                    let summary = self.service_observation_summary().unwrap_or_default();
+                    self.published_observations = Some((token, summary.clone()));
+                    summary
+                }
+            },
+            None => self.service_observation_summary().unwrap_or_default(),
+        };
         let child_surface_requests = self.child_surface_requests();
-        let diagnostics = self
-            .diagnostics
-            .as_ref()
-            .map(Diagnostics::issues)
-            .unwrap_or_default();
+        let diagnostics = match self.diagnostics.as_ref() {
+            Some(diagnostics) => {
+                let generation = diagnostics.generation();
+                match &self.published_diagnostics {
+                    Some((published, issues)) if *published == generation => issues.clone(),
+                    _ => {
+                        let issues = diagnostics.issues();
+                        self.published_diagnostics = Some((generation, issues.clone()));
+                        issues
+                    }
+                }
+            }
+            None => Vec::new(),
+        };
         let revisions = FrontendFrameRevisions::new(
             self.frame_revision,
             catalog.version,
