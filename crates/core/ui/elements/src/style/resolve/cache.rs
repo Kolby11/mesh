@@ -46,6 +46,11 @@ impl VariableScope {
         Self { base, owned: None }
     }
 
+    /// Whether every insertion so far matched the inherited map.
+    pub(super) fn is_unchanged(&self) -> bool {
+        self.owned.is_none()
+    }
+
     pub(super) fn finish(self) -> CustomProperties {
         match self.owned {
             Some(owned) => CustomProperties::new(owned),
@@ -132,6 +137,28 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
 pub(super) struct ThemeComponentDefaults {
     pub(super) style: ComputedStyle,
     pub(super) variables: HashMap<String, StyleValue>,
+    /// The last inherited map found to hold every entry of `variables`
+    /// unchanged. Descendants of one module share their parent's map, so most
+    /// nodes skip re-checking each default variable. Held strongly, so the
+    /// pointer cannot be reused by another map while it is recorded.
+    pub(super) satisfied_by: RefCell<Option<CustomProperties>>,
+}
+
+impl ThemeComponentDefaults {
+    pub(super) fn new(style: ComputedStyle, variables: HashMap<String, StyleValue>) -> Self {
+        Self {
+            style,
+            variables,
+            satisfied_by: RefCell::new(None),
+        }
+    }
+
+    pub(super) fn known_satisfied_by(&self, inherited: &CustomProperties) -> bool {
+        self.satisfied_by
+            .borrow()
+            .as_ref()
+            .is_some_and(|known| known.ptr_eq(inherited))
+    }
 }
 
 pub(super) struct SharedThemeDefaultCache {

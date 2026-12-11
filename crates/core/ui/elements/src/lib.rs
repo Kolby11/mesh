@@ -112,6 +112,9 @@ pub struct VirtualRange {
     /// all the same size, measured where known and estimated elsewhere. `None`
     /// derives both from `extent`.
     pub spacers: Option<(f32, f32)>,
+    /// Items per line when the list wraps into a grid, where `extent` is one
+    /// line's height and the window covers whole lines; 1 for a one-axis list.
+    pub columns: usize,
 }
 
 impl VirtualRange {
@@ -121,6 +124,7 @@ impl VirtualRange {
         last: usize::MAX,
         extent: 0.0,
         spacers: None,
+        columns: 1,
     };
 
     pub fn is_full(self) -> bool {

@@ -307,7 +307,7 @@ at the top of this file; prefer it over further single-pass scoping.
       reproduce it, so find the smallest trigger (embedded components laid out a frame after mount) and decide
       whether `{#if}` branches should carry their own identity, as `{#for}` blocks do.
 - [ ] Measure the shipped lists under automatic windowing with real data sets. By reading the markup: the dock
-      launcher's list mode (`app-list`, one `button` per app) can window, its grid (`flex-wrap`) builds in full;
+      launcher's list mode (`app-list`, one `button` per app) and its wrapping grid window;
       the Settings font list is a paged `<scroll>` ("show more"), so it rarely reaches 100 rows; the inspector
       `{#for row in …}` tables are the likely large ones. None has a fixture with a realistic count.
 - [ ] Measure variable-height window selection and compiler allocation with 2,000 and 20,000 mixed-size rows; the driver scans prefix pitches and the compiler materializes the full iterable. [Design](../.planning/todos/pending/2026-11-07-virtualized-lists.md).

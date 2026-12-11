@@ -283,7 +283,7 @@ impl<'a> StyleResolver<'a> {
         let mut style = initial_element_style(tag);
         let mut variables = HashMap::new();
         self.apply_theme_component_defaults(&mut style, tag, module_id, None, &mut variables);
-        let cached = Rc::new(ThemeComponentDefaults { style, variables });
+        let cached = Rc::new(ThemeComponentDefaults::new(style, variables));
         remember_shared_theme_defaults(
             self.theme.revision(),
             self.props_fingerprint,
@@ -397,9 +397,18 @@ impl<'a> StyleResolver<'a> {
         // Themes usually declare no default custom properties at all, so
         // the common case seeds nothing and the node keeps its parent's map.
         match (&shared, default_variables) {
-            (Some(defaults), _) if !defaults.variables.is_empty() => {
+            (Some(defaults), _)
+                if !defaults.variables.is_empty()
+                    && !inherited_variables
+                        .is_some_and(|inherited| defaults.known_satisfied_by(inherited)) =>
+            {
                 for (name, value) in &defaults.variables {
                     variables_scope.insert_variable(name, value);
+                }
+                if let Some(inherited) = inherited_variables
+                    && variables_scope.is_unchanged()
+                {
+                    *defaults.satisfied_by.borrow_mut() = Some(inherited.clone());
                 }
             }
             (_, Some(variables)) => {

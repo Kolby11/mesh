@@ -2745,8 +2745,13 @@ impl FrontendSurfaceComponent {
             self.publish_element_metrics(&tree, self.element_metric_usage);
         }
 
-        if (self.virtual_lists_seen || requires_tree_rebuild)
+        // A list can first appear in a narrow rebuild (a popover opening), so
+        // structural changes also look for windowed lists.
+        let structure_changed = retained_dirty.inserted > 0 || retained_dirty.removed > 0;
+        if (self.virtual_lists_seen.any || requires_tree_rebuild || structure_changed)
             && (requires_tree_rebuild
+                || structure_changed
+                || self.virtual_lists_seen.unmeasured
                 || !dirty_types
                     .difference(ComponentDirtyFlags::PAINT)
                     .is_empty())

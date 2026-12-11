@@ -518,6 +518,7 @@ fn virtual_window_round_trips_per_list_and_reports_changes() {
         last,
         extent,
         spacers: None,
+        columns: 1,
     };
     let mut state = ScriptState::new();
     assert_eq!(state.virtual_window("main#10"), None);

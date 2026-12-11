@@ -611,14 +611,17 @@ fn first_build_of_a_long_list_covers_a_tall_surface() {
     component
         .paint_raster(&theme, extent, &mut pixels, 1.0)
         .unwrap();
-    // 1,600 px at the smallest assumed 16 px item is 100 items, plus overscan.
+    // Before measuring, the build covers the surface (1,600 px at the smallest
+    // assumed 16 px item is 100 items, plus overscan); the first paint then
+    // measures the rows and settles on the 100 px viewport's five rows plus
+    // overscan and the spacers.
     let first_frame = scroll_list_children(&component);
     assert!(
-        first_frame >= 100,
-        "the first frame builds enough rows to fill the surface: {first_frame}"
+        (5..=12).contains(&first_frame),
+        "the first frame settles on the viewport's rows: {first_frame}"
     );
     paint_frames(&mut component, &theme, &mut pixels, 3);
-    assert!(scroll_list_children(&component) < 240);
+    assert_eq!(scroll_list_children(&component), first_frame);
 }
 
 #[test]
@@ -792,5 +795,70 @@ end
         println!(
             "{label} rows={rows}: first paint ms {first_paint:.1?}; settle (3 frames) ms {settle:.1?}; scroll frame ms {scroll_frame:.2?}"
         );
+    }
+}
+
+#[test]
+fn large_wrapping_grid_is_windowed_by_whole_lines() {
+    let theme = Theme::new("empty", "Empty");
+    // 120 px wide grid, 20 px cells and 4 px gaps: five cells per line, a
+    // 24 px line pitch and 400 lines.
+    let source = list_source(
+        2_000,
+        "",
+        "row",
+        ".list { flex-direction: row; flex-wrap: wrap; width: 120px; gap: 4px; }\n.row { width: 20px; }",
+    );
+    let mut component = test_frontend_component(&source);
+    Arc::make_mut(&mut component.settings)
+        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
+    let mut pixels = PixelBuffer::new(200, 140);
+    paint_frames(&mut component, &theme, &mut pixels, 4);
+
+    let built = scroll_list_children(&component);
+    assert!(built < 80, "only a window of the grid is built: {built}");
+    let tree = component.last_tree.as_ref().unwrap();
+    let viewport = first_node_by_tag(tree, "scroll").unwrap();
+    let max = viewport.resolved_scroll_metrics().max_y;
+    assert!(
+        (max - (400.0 * 24.0 - 4.0 - 100.0)).abs() < 1.0,
+        "scroll extent equals the full grid's: {max}"
+    );
+
+    let (x, y) = (viewport.layout.x + 10.0, viewport.layout.y + 10.0);
+    component
+        .handle_input(
+            &theme,
+            200,
+            140,
+            ComponentInput::TwoFingerScroll { x, y, dx: 0.0, dy: -4_800.0 },
+        )
+        .unwrap();
+    paint_frames(&mut component, &theme, &mut pixels, 4);
+    let tree = component.last_tree.as_ref().unwrap();
+    let viewport = first_node_by_tag(tree, "scroll").unwrap();
+    let offset = viewport.resolved_scroll_metrics().y;
+    assert!((offset - 4_800.0).abs() < 1.0, "{offset}");
+    let list = &viewport.children[0];
+    let cells: Vec<_> = list
+        .children
+        .iter()
+        .filter(|child| child.attributes.get(Prop::DataMeshVirtualList).is_none())
+        .collect();
+    assert!(cells.len() < 80, "{}", cells.len());
+    // Line 200 (items 1001..=1005) starts at the scroll offset, in column
+    // order; layout positions are in unscrolled content coordinates.
+    let line: Vec<_> = cells
+        .iter()
+        .filter(|cell| (cell.layout.y - (viewport.layout.y + 4_800.0)).abs() < 1.0)
+        .collect();
+    assert_eq!(line.len(), 5, "a full line at the top of the viewport");
+    let mut texts = Vec::new();
+    for cell in &line {
+        collect_text_content(cell, &mut texts);
+    }
+    assert_eq!(texts, ["1001", "1002", "1003", "1004", "1005"]);
+    for (column, cell) in line.iter().enumerate() {
+        assert!((cell.layout.x - line[0].layout.x - column as f32 * 24.0).abs() < 1.0);
     }
 }

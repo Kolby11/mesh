@@ -7,7 +7,7 @@
 //! size or fallback to a full build should change.
 
 use super::FrontendSurfaceComponent;
-use mesh_core_elements::style::FlexDirection;
+use mesh_core_elements::style::{FlexDirection, FlexWrap};
 use mesh_core_elements::{NodeId, Prop, VirtualRange, WidgetNode};
 use std::collections::HashMap;
 
@@ -41,8 +41,8 @@ impl FrontendSurfaceComponent {
             &mut self.virtual_pitches,
         );
         self.virtual_lists_seen = seen;
-        let mut changed = false;
         let mut anchors = Vec::new();
+        let mut rewindowed = Vec::new();
         {
             let mut runtimes = self.runtimes.lock().unwrap();
             for choice in &choices {
@@ -51,13 +51,19 @@ impl FrontendSurfaceComponent {
                 };
                 if let Some(runtime) = runtimes.get_mut(instance_key) {
                     anchors.extend(choice.anchor);
-                changed |= runtime
-                        .script_ctx
-                        .state_mut()
-                        .set_virtual_window(&choice.list_id, choice.range);
+                    let state = runtime.script_ctx.state_mut();
+                    if state.set_virtual_window(&choice.list_id, choice.range) {
+                        rewindowed.push((instance_key.to_owned(), state.mutation_generation()));
+                    }
                 }
             }
         }
+        // A list inside a child component is reused from the component memo
+        // unless its runtime's generation moves with the new window.
+        for (instance_key, generation) in &rewindowed {
+            self.sync_runtime_generation(instance_key, *generation);
+        }
+        let changed = !rewindowed.is_empty();
         for (owner, vertical, delta) in anchors {
             let offset = self.scroll_offsets.entry(owner).or_default();
             if vertical {
@@ -119,6 +125,8 @@ struct SpacerMeta<'a> {
     /// Item size along the scroll axis, gap excluded; zero when unmeasured.
     extent: f32,
     overscan: usize,
+    /// Items per line of a wrapping grid, as the build used them.
+    columns: usize,
 }
 
 fn parse_meta(node: &WidgetNode) -> Option<SpacerMeta<'_>> {
@@ -133,19 +141,34 @@ fn parse_meta(node: &WidgetNode) -> Option<SpacerMeta<'_>> {
         total: fields.next()?.parse().ok()?,
         extent: fields.next()?.parse().ok()?,
         overscan: fields.next()?.parse().ok()?,
+        columns: {
+            let _auto = fields.next();
+            fields.next().and_then(|columns| columns.parse().ok()).unwrap_or(1)
+        },
     };
     Some(meta)
 }
 
-/// Lists in `tree` whose recorded range should change, and whether the tree
-/// contains any windowed list at all.
+/// Which windowed lists a tree holds.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct VirtualListsSeen {
+    /// The tree contains a windowed list.
+    pub(super) any: bool,
+    /// A windowed list has no recorded item size and no new range either, for
+    /// example because it is laid out at zero size inside a closed popover.
+    /// The driver keeps checking it on paint-only frames until it measures.
+    pub(super) unmeasured: bool,
+}
+
+/// Lists in `tree` whose recorded range should change, and which windowed
+/// lists the tree contains.
 pub(super) fn choose_virtual_windows(
     tree: &WidgetNode,
     focused_key: Option<&str>,
     cache: &mut PitchCache,
-) -> (Vec<VirtualWindowChoice>, bool) {
+) -> (Vec<VirtualWindowChoice>, VirtualListsSeen) {
     let mut choices = Vec::new();
-    let mut seen = false;
+    let mut seen = VirtualListsSeen::default();
     let mut ancestors = Vec::new();
     walk(
         tree,
@@ -164,7 +187,7 @@ fn walk<'a>(
     cache: &mut PitchCache,
     ancestors: &mut Vec<&'a WidgetNode>,
     choices: &mut Vec<VirtualWindowChoice>,
-    seen: &mut bool,
+    seen: &mut VirtualListsSeen,
 ) {
     ancestors.push(node);
     let mut handled: Vec<&str> = Vec::new();
@@ -173,13 +196,15 @@ fn walk<'a>(
             && !handled.contains(&meta.list_id)
         {
             handled.push(meta.list_id);
-            *seen = true;
+            seen.any = true;
             if let Some(range) = choose_for_list(node, ancestors, &meta, focused_key, cache) {
                 choices.push(VirtualWindowChoice {
                     list_id: meta.list_id.to_owned(),
                     range: range.0,
                     anchor: range.1,
                 });
+            } else if meta.extent <= 0.0 {
+                seen.unmeasured = true;
             }
         }
     }
@@ -198,6 +223,7 @@ fn choose_for_list(
     cache: &mut PitchCache,
 ) -> Option<(VirtualRange, Option<(NodeId, bool, f32)>)> {
     let column = !matches!(parent.computed_style.direction, FlexDirection::Row);
+    let grid = !column && parent.computed_style.flex_wrap != FlexWrap::NoWrap;
     let position = |node: &WidgetNode| if column { node.layout.y } else { node.layout.x };
     let spacer_indices: Vec<usize> = parent
         .children
@@ -217,6 +243,9 @@ fn choose_for_list(
         parent.children.get(start..start + built)?
     };
     let gap = parent.computed_style.main_axis_gap();
+    if grid {
+        return choose_grid(parent, &spacer_indices, ancestors, items, meta, focused_key);
+    }
 
     let scroller = ancestors.iter().rev().find(|node| {
         let overflow = if column {
@@ -280,7 +309,10 @@ fn choose_for_list(
     if covered && !measuring {
         return None;
     }
-    let (first, last) = if covered {
+    // The first build is sized before any measurement, so once the item size
+    // is known the window shrinks to what the viewport shows; that rebuild is
+    // due anyway to record the size.
+    let (first, last) = if covered && !measuring {
         (meta.first, meta.last)
     } else {
         let first = visible_first.saturating_sub(meta.overscan);
@@ -296,6 +328,7 @@ fn choose_for_list(
             last,
             extent,
             spacers: None,
+            columns: 1,
         },
         None,
     ))
@@ -451,8 +484,126 @@ fn choose_variable(
             last,
             extent: list.estimate,
             spacers: Some((lead, trail)),
+            columns: 1,
         },
         anchor,
+    ))
+}
+
+/// Window selection for a wrapping row of same-sized items, scrolled
+/// vertically. The window covers whole lines, so built items keep their
+/// columns, and each spacer is a full-width line as tall as the lines it skips.
+/// The column count comes from layout, so a resize re-windows the list.
+fn choose_grid(
+    parent: &WidgetNode,
+    spacer_indices: &[usize],
+    ancestors: &[&WidgetNode],
+    items: &[WidgetNode],
+    meta: &SpacerMeta<'_>,
+    focused_key: Option<&str>,
+) -> Option<(VirtualRange, Option<(NodeId, bool, f32)>)> {
+    let Some(scroller) = ancestors
+        .iter()
+        .rev()
+        .find(|node| node.computed_style.overflow_y.clips_contents())
+    else {
+        return Some((VirtualRange::FULL, None));
+    };
+    let first_item = items.first()?;
+    let (width, height) = (first_item.layout.width, first_item.layout.height);
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let same = |a: f32, b: f32| (a - b).abs() <= PITCH_TOLERANCE;
+    if !items
+        .iter()
+        .all(|item| same(item.layout.width, width) && same(item.layout.height, height))
+    {
+        return Some((VirtualRange::FULL, None));
+    }
+    let line_y = first_item.layout.y;
+    let columns = items
+        .iter()
+        .take_while(|item| same(item.layout.y, line_y))
+        .count()
+        .max(1);
+    let style = &parent.computed_style;
+    let row_gap = style.row_gap.unwrap_or(style.gap);
+    let pitch = height + row_gap;
+    if let Some(next_line) = items.get(columns)
+        && !same(next_line.layout.y - line_y, pitch)
+    {
+        return Some((VirtualRange::FULL, None));
+    }
+    let total_lines = meta.total.div_ceil(columns);
+    let aligned = meta.first % columns == 0;
+    let list_start = line_y - (meta.first / columns) as f32 * pitch;
+    let scroll = scroller.resolved_scroll_metrics();
+    let band_start = scroller.layout.y + scroll.y - list_start;
+    let band_end = band_start + scroller.layout.height;
+    let visible_first = ((band_start / pitch).floor().max(0.0) as usize).min(total_lines);
+    let visible_last = ((band_end / pitch).ceil().max(0.0) as usize).min(total_lines);
+    let built_last_line = if meta.last >= meta.total {
+        total_lines
+    } else {
+        meta.last / columns
+    };
+    let covered = aligned
+        && (meta.first == 0 || visible_first >= meta.first / columns)
+        && (meta.last >= meta.total || visible_last <= built_last_line);
+    let (first, last) = if covered && meta.columns == columns && same(meta.extent, height) {
+        (meta.first, meta.last.min(meta.total))
+    } else {
+        let overscan = meta.overscan.div_ceil(columns).max(1);
+        let first_line = visible_first.saturating_sub(overscan);
+        let last_line = (visible_last + overscan).min(total_lines).max(first_line);
+        let (first, last) = keep_focused_item(
+            (first_line * columns, (last_line * columns).min(meta.total)),
+            focused_item_ordinal(items, meta.first, focused_key),
+        );
+        let first = first - first % columns;
+        let last = if last >= meta.total {
+            meta.total
+        } else {
+            last.div_ceil(columns) * columns
+        };
+        (first, last.min(meta.total))
+    };
+    let skipped = |lines: usize| {
+        if lines == 0 {
+            0.0
+        } else {
+            lines as f32 * pitch - row_gap
+        }
+    };
+    let lead = skipped(first / columns);
+    let trail = skipped(total_lines - last.div_ceil(columns).min(total_lines));
+    let recorded = |index: Option<&usize>| {
+        index
+            .and_then(|&at| parent.children.get(at))
+            .map_or(0.0, |spacer| spacer.layout.height)
+    };
+    let (leading, trailing) = (
+        (meta.first > 0).then(|| spacer_indices.first()).flatten(),
+        (meta.last < meta.total).then(|| spacer_indices.last()).flatten(),
+    );
+    let settled = covered
+        && meta.columns == columns
+        && same(recorded(leading), lead)
+        && same(recorded(trailing), trail)
+        && same(meta.extent, height);
+    if settled {
+        return None;
+    }
+    Some((
+        VirtualRange {
+            first,
+            last,
+            extent: height,
+            spacers: None,
+            columns,
+        },
+        None,
     ))
 }
 
@@ -508,7 +659,8 @@ mod tests {
     const EXTENT: f32 = 40.0;
 
     fn choose(tree: &WidgetNode) -> (Vec<VirtualWindowChoice>, bool) {
-        choose_virtual_windows(tree, None, &mut PitchCache::default())
+        let (choices, seen) = choose_virtual_windows(tree, None, &mut PitchCache::default());
+        (choices, seen.any)
     }
 
     fn spacer(meta: &str, pos: f32) -> WidgetNode {
@@ -573,6 +725,7 @@ mod tests {
                 last,
                 extent: EXTENT,
                 spacers: None,
+                columns: 1,
             },
             anchor: None,
         }]
@@ -634,7 +787,9 @@ mod tests {
         assert_eq!(choices.len(), 1);
         let chosen = choices[0].range;
         assert_eq!(chosen.extent, 40.0);
-        assert_eq!((chosen.first, chosen.last), (0, 26));
+        // The unmeasured build covered 26 items; measured, the window shrinks
+        // to the visible items plus overscan.
+        assert_eq!((chosen.first, chosen.last), (0, 6));
     }
 
     fn uneven(index: usize) -> f32 {

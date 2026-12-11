@@ -8,7 +8,7 @@ use mesh_core_elements::{KeyedTemplateItem, KeyedTemplateList, Prop, VirtualRang
 use std::sync::Arc;
 
 use mesh_core_component::template::{Attribute, AttributeValue, ElementNode, ForNode, TemplateNode};
-use mesh_core_elements::style::{FlexDirection, StylePropertyMask};
+use mesh_core_elements::style::{FlexDirection, FlexWrap, StylePropertyMask};
 use mesh_core_elements::{
     ComputedStyle, NodeId, StyleContext, StyleResolver, VariableStore, WidgetNode,
     authored_element_state, normalize_accessibility_before_finalization as normalize_accessibility,
@@ -771,7 +771,14 @@ where
         !store.in_loop() && windowing.is_none() && crate::patchable_keyed_loop(for_node);
     let list_id = windowing.map(|_| virtual_list_id(for_node, instance_key));
     let spacer_axis = parent_style.map_or(FlexDirection::Column, |style| style.direction);
+    // In a wrapping row the window covers whole lines: each spacer is a line of
+    // its own, and its height comes from the host because only layout knows how
+    // many items share a line.
+    let grid = parent_style.is_some_and(|style| {
+        style.direction == FlexDirection::Row && style.flex_wrap != FlexWrap::NoWrap
+    });
     let main_axis_gap = parent_style.map_or(0.0, ComputedStyle::main_axis_gap);
+    let line_gap = parent_style.map_or(0.0, |style| style.row_gap.unwrap_or(style.gap));
     let spacer = |skipped: usize, leading: bool| {
         let windowing = windowing.expect("spacers exist only for windowed loops");
         // Layout adds one `gap` between the spacer and its neighbouring item
@@ -784,17 +791,33 @@ where
                     trail
                 }
             }
+            None if grid => {
+                // The window starts and ends on line boundaries, except that
+                // the last line may be partly filled.
+                let columns = windowing.columns.max(1);
+                let lines = if leading {
+                    first / columns
+                } else {
+                    total.div_ceil(columns) - last.div_ceil(columns)
+                };
+                if windowing.extent > 0.0 && lines > 0 {
+                    lines as f32 * (windowing.extent + line_gap) - line_gap
+                } else {
+                    0.0
+                }
+            }
             None => (skipped as f32 * (windowing.extent + main_axis_gap) - main_axis_gap).max(0.0),
         };
         virtual_spacer(
             skipped_extent,
-            spacer_axis,
+            if grid { SpacerShape::Line } else { SpacerShape::Axis(spacer_axis) },
             &format!(
-                "{} {first} {last} {total} {} {} {}",
+                "{} {first} {last} {total} {} {} {} {}",
                 list_id.as_deref().unwrap_or_default(),
                 windowing.extent,
                 windowing.overscan,
                 u8::from(windowing.auto),
+                windowing.columns,
             ),
             format!("{}:spacer:{leading}", list_id.as_deref().unwrap_or_default()),
             manifest,
@@ -953,6 +976,8 @@ struct Windowing {
     overscan: usize,
     /// Spacer sizes chosen by the host for items of unequal size.
     spacers: Option<(f32, f32)>,
+    /// Items per line of a wrapping grid, as last measured; 1 otherwise.
+    columns: usize,
     /// Inferred from measurement rather than declared with `window=`.
     auto: bool,
 }
@@ -1008,16 +1033,25 @@ fn virtual_windowing(
         extent,
         overscan,
         spacers: chosen.and_then(|chosen| chosen.spacers),
+        columns: chosen.map_or(1, |chosen| chosen.columns.max(1)),
         auto: declared.is_none(),
     })
 }
 
-/// Empty box standing in for `extent` px of skipped items along the parent's
-/// main axis. `meta` is the list identity, range and window the host reads
-/// back from the laid-out tree.
+/// How a spacer stands in for skipped items.
+#[derive(Clone, Copy)]
+enum SpacerShape {
+    /// `extent` px along the parent's main axis.
+    Axis(FlexDirection),
+    /// A full-width line of a wrapping row, `extent` px tall.
+    Line,
+}
+
+/// Empty box standing in for `extent` px of skipped items. `meta` is the list
+/// identity, range and window the host reads back from the laid-out tree.
 fn virtual_spacer(
     extent: f32,
-    axis: FlexDirection,
+    shape: SpacerShape,
     meta: &str,
     identity: String,
     manifest: &Manifest,
@@ -1025,11 +1059,11 @@ fn virtual_spacer(
     parent_style: Option<&ComputedStyle>,
     container_context: StyleContext,
 ) -> WidgetNode {
-    let size = match axis {
-        FlexDirection::Column => "height",
-        FlexDirection::Row => "width",
+    let inline_style = match shape {
+        SpacerShape::Axis(FlexDirection::Column) => format!("height: {extent}px; flex-shrink: 0"),
+        SpacerShape::Axis(FlexDirection::Row) => format!("width: {extent}px; flex-shrink: 0"),
+        SpacerShape::Line => format!("width: 100%; height: {extent}px; flex-shrink: 0"),
     };
-    let inline_style = format!("{size}: {extent}px; flex-shrink: 0");
     let mut node = WidgetNode::new("box");
     attach_module_id(&mut node, &manifest.package.id);
     node.attributes

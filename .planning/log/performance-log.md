@@ -11396,3 +11396,29 @@ empty child to retain group compositing. Times are milliseconds per 30 frames.
 | Radeon 780M | 7 | 219.386–258.644 | 97.488–158.958 |
 
 The optimized list emits zero offscreen opacity groups for these tiles, down from 256.
+
+## 2026-12-11 — Wrapping grids are windowed; the launcher's narrowing keystroke drops from 25–29 ms to 8–12 ms
+
+Automatic windowing (`virtual_list.rs`, `build_for_children`) skipped the launcher grid: it is a wrapping row, and the driver only knew one-axis lists, so it built every match. Four changes:
+
+- **Grids window by whole lines.** A wrapping row of same-sized items inside a vertical scroller measures its column count and line pitch from layout and builds only the lines near the viewport; spacers are full-width lines. `VirtualRange.columns` records the column count, so the compiler derives line spacers for any list length: filtering changes the length without a second build in the same frame (the first version rebuilt twice: `tree_build` n=2, 9.3 ms).
+- **The window shrinks on first measurement.** The unmeasured first build (up to 240 items, sized to the surface) used to stay built until the user scrolled. Once the item size is measured, the window becomes the visible items plus overscan; that rebuild was due anyway to record the size.
+- **The driver finds lists that appear in narrow rebuilds.** It ran only on full rebuilds and non-paint frames, so the launcher, built when its popover opened, was never measured. It now also runs on frames that add or remove nodes, and on paint-only frames while a list is unmeasured. A recorded window also syncs the component memo's runtime generation, which the memo otherwise reused for lists inside child components.
+- **Theme default variables are checked once per inherited map.** Each node re-inserted its tag's default custom properties (the module's family tokens) and paid a SipHash lookup per token, though its parent's map already held them. The defaults now remember the last inherited map found to hold them all and skip the loop for nodes inheriting that map.
+
+`launcher_typing_profile` (release, glass-dock, 300 installed apps, `MESH_TYPING_QUERY="n 2"`, 6 rounds, load average 7–9), keystrokes [n, space, 2], alternating runs across three sessions:
+
+| Binary (ranges over all runs: nine for before, six for the others) | n | space | 2 (300 → 111) | Cells built |
+| --- | --- | --- | --- | --- |
+| before | 3.49–4.98 | 3.52–4.74 | 24.64–28.82 | 111 |
+| grid + shrink + memo sync | 2.17–3.01 | 2.04–4.25 | 17.52–23.64 | 20 |
+| + default-variable memo | 2.25–4.10 | 2.06–2.79 | 15.73–18.39 | 20 |
+| + column-aware spacers | 2.15–2.64 | 2.04–2.50 | 8.21–11.88 | 20 |
+
+Stage split of the 300 → 111 keystroke after (`MESH_TYPING_STAGES=1`): input 0.9 ms, `tree_build` 3.7 ms (the Launcher's 20 cells 2.3 ms, the rest of the dock 1.4 ms), restyle 0.7 ms, paint 1.4 ms, layout 0.4 ms.
+
+`glass_first_open_profile` is unchanged (p50 3.2–3.9 vs 3.4–3.7 ms at 150 and 600 apps): the closed launcher builds no rows, so first open does not scale with the app count.
+
+Rejected: reading `{#for}` reference paths such as `app.name` from the iteration's JSON in Rust instead of calling Luau. A parity test matched the runtime for integers, integral and fractional floats, nested tables, arrays, nulls and missing fields, but the 300 → 111 keystroke stayed within noise (8.21–11.88 ms with Luau, 7.92–8.29 ms without; Launcher `tree_build` 2.3 vs 2.5 ms). Per-cell cost is elsewhere.
+
+Tests: `large_wrapping_grid_is_windowed_by_whole_lines`; `first_build_of_a_long_list_covers_a_tall_surface` and `an_unmeasured_list_infers_its_item_size_and_window` now expect the shrunk window. Elements 366, frontend 109 and scripting 463 passed; runtime 818 passed with the 3 pre-existing failures.

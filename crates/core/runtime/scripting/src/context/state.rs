@@ -524,18 +524,19 @@ impl ScriptState {
             Some(Value::Object(windows)) => windows.clone(),
             _ => serde_json::Map::new(),
         };
+        let (lead, trail) = range
+            .spacers
+            .map_or((Value::Null, Value::Null), |(lead, trail)| (lead.into(), trail.into()));
         windows.insert(
             list_id.to_owned(),
-            match range.spacers {
-                Some((lead, trail)) => serde_json::json!([
-                    range.first as u64,
-                    range.last as u64,
-                    range.extent,
-                    lead,
-                    trail
-                ]),
-                None => serde_json::json!([range.first as u64, range.last as u64, range.extent]),
-            },
+            serde_json::json!([
+                range.first as u64,
+                range.last as u64,
+                range.extent,
+                lead,
+                trail,
+                range.columns as u64
+            ]),
         );
         let value = Value::Object(windows);
         let fingerprint = {
@@ -564,6 +565,12 @@ impl VariableStore for ScriptState {
                 .get(3)
                 .zip(range.get(4))
                 .and_then(|(lead, trail)| Some((lead.as_f64()? as f32, trail.as_f64()? as f32))),
+            columns: range
+                .get(5)
+                .and_then(Value::as_u64)
+                .and_then(|columns| usize::try_from(columns).ok())
+                .unwrap_or(1)
+                .max(1),
         })
     }
 

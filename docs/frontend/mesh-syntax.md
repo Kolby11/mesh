@@ -396,15 +396,22 @@ calculate the window along the scroll axis, including gaps:
 </scroll>
 ```
 
+A wrapping row of same-sized items (`flex-direction: row` with `flex-wrap`)
+inside a vertical scroller is windowed by whole lines: the shell measures how
+many items share a line, builds only the lines near the viewport, and stands
+full-width spacer lines in for the rest.
+
 A list is built in full instead, as it always was, when:
 
 - it is under 100 items, or its body is not exactly one root element;
 - it is not inside a container that scrolls on the list's axis;
-- it is nested inside another `{#for}`.
+- it is nested inside another `{#for}`;
+- it wraps into lines but its items differ in size.
 
-The first frame of a long list shows only the first items (enough to cover the
-surface at 16 px per item, at most 240); the rest follows on the next frame,
-once layout can be measured. A windowed list is not keyed-patched; when its
+Before its items are measured, a long list builds enough items to cover the
+surface at 16 px per item (at most 240). Once layout measures them, usually
+within the same paint, it shrinks to the items the viewport shows plus
+overscan. A windowed list is not keyed-patched; when its
 window moves, the owning component rebuilds on the next frame.
 
 Each item keeps the same identity wherever the window is: keyed items by

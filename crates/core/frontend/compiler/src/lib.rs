@@ -1348,6 +1348,7 @@ mod tests {
                 last,
                 extent: if last == usize::MAX { 0.0 } else { 40.0 },
                 spacers: None,
+                columns: 1,
             })
         }
 
@@ -1461,7 +1462,7 @@ mod tests {
             .attributes
             .get(mesh_core_elements::Prop::DataMeshVirtualList)
             .unwrap();
-        assert!(leading.ends_with(" 10 15 100 40 2 0"), "{leading}");
+        assert!(leading.ends_with(" 10 15 100 40 2 0 1"), "{leading}");
         assert_eq!(
             children[0].computed_style.height,
             mesh_core_elements::style::Dimension::Px(400.0)
@@ -1510,7 +1511,7 @@ mod tests {
                 .attributes
                 .get(mesh_core_elements::Prop::DataMeshVirtualList)
                 .unwrap()
-                .ends_with(" 0 27 500 0 3 1")
+                .ends_with(" 0 27 500 0 3 1 1")
         );
     }
 

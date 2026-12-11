@@ -1290,7 +1290,7 @@ pub struct FrontendSurfaceComponent {
     /// scripts that never read them. Recomputed on source reload.
     element_metric_usage: ElementMetricUsage,
     /// Whether the last retained tree contained a windowed `{#for}` list.
-    virtual_lists_seen: bool,
+    virtual_lists_seen: virtual_list::VirtualListsSeen,
     /// Set when a paint pass changed a windowed list's range.
     virtual_window_changed: bool,
     virtual_pitches: virtual_list::PitchCache,
@@ -1665,7 +1665,7 @@ impl FrontendSurfaceComponent {
             style_rules_generation: 0,
             runtime_style_diagnostic_fingerprint: None,
             element_metric_usage,
-            virtual_lists_seen: false,
+            virtual_lists_seen: virtual_list::VirtualListsSeen::default(),
             virtual_window_changed: false,
             virtual_pitches: Default::default(),
             resolved_surface_shortcuts_cache: RefCell::new(None),
