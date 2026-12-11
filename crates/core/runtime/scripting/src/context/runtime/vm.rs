@@ -128,8 +128,7 @@ pub(super) fn install_template_expressions(
         return Ok(());
     }
     let closures: Table = env.raw_get("__mesh_template_expressions")?;
-    let factory: Function = lua
-        .load(TEMPLATE_EXPRESSION_FACTORY)
+    let factory: Function = crate::policy::load_cached(lua, TEMPLATE_EXPRESSION_FACTORY)
         .set_name("=mesh:template-expression")
         .set_environment(lua.create_table()?)
         .call((

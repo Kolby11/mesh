@@ -95,7 +95,7 @@ pub(super) fn live_binding_wrapper(lua: &Lua, accessed: Arc<AtomicBool>) -> mlua
         accessed.store(true, Ordering::Release);
         Ok(())
     })?;
-    lua.load(LIVE_BINDING_WRAPPER)
+    crate::policy::load_cached(lua, LIVE_BINDING_WRAPPER)
         .set_name("=mesh:live-binding")
         .set_environment(lua.create_table()?)
         .call((

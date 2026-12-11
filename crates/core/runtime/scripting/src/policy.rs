@@ -491,7 +491,7 @@ impl RuntimePolicy {
         // Host tables are intentionally replaceable by the runtime while a
         // module is alive (for example, when a capability is revoked). Keep
         // Luau's import optimization from caching a stale `mesh` member.
-        lua.set_compiler(Compiler::new().add_mutable_global("mesh"));
+        lua.set_compiler(sandbox_compiler());
         // Contexts share one realm and are isolated only by their environment
         // tables. `getfenv` on any function another context handed over (a
         // bind:this call, a callback) would return that context's environment
@@ -677,4 +677,52 @@ mod tests {
         assert!(budget.recharge_storage(20, 100).is_ok());
         assert!(budget.recharge_storage(100, 101).is_err());
     }
+}
+
+/// The compiler options every realm loads source with. Host tables are
+/// intentionally replaceable by the runtime while a module is alive (for
+/// example, when a capability is revoked), so Luau's import optimization must
+/// not cache a stale `mesh` member.
+pub(crate) fn sandbox_compiler() -> Compiler {
+    Compiler::new().add_mutable_global("mesh")
+}
+
+/// A chunk for a constant host-side Luau source, loaded from bytecode that is
+/// compiled once per process instead of on every load.
+pub(crate) fn load_cached<'a>(lua: &mlua::Lua, source: &'a str) -> mlua::Chunk<'a> {
+    match cached_bytecode(source) {
+        Some(bytecode) => lua
+            .load(bytecode.to_vec())
+            .set_mode(mlua::ChunkMode::Binary),
+        None => lua.load(source),
+    }
+}
+
+/// Bytecode for component sources compiled with [`sandbox_compiler`]. A
+/// component's source is compiled each time an instance mounts (a Settings
+/// page every time it opens), so equal sources share one compilation.
+/// `None` when the source does not compile; loading it as text then reports
+/// the error with the chunk's name.
+pub(crate) fn cached_bytecode(source: &str) -> Option<std::sync::Arc<[u8]>> {
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+    use std::sync::{Arc, Mutex, OnceLock};
+    const MAX_ENTRIES: usize = 512;
+    static CACHE: OnceLock<Mutex<HashMap<u64, (Arc<str>, Arc<[u8]>)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    let key = hasher.finish();
+    if let Some((cached, bytecode)) = cache.lock().ok()?.get(&key)
+        && **cached == *source
+    {
+        return Some(Arc::clone(bytecode));
+    }
+    let bytecode: Arc<[u8]> = sandbox_compiler().compile(source).ok()?.into();
+    let mut cache = cache.lock().ok()?;
+    if cache.len() >= MAX_ENTRIES {
+        cache.clear();
+    }
+    cache.insert(key, (Arc::from(source), Arc::clone(&bytecode)));
+    Some(bytecode)
 }

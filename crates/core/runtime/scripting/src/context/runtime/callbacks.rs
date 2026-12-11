@@ -186,7 +186,7 @@ impl ScriptContext {
         {
             Ok(factory) => factory,
             Err(_) => {
-                let factory: Function = self.lua().load("return function(guard, callback) return function(...) guard(); return callback(...) end end")
+                let factory: Function = crate::policy::load_cached(self.lua(), "return function(guard, callback) return function(...) guard(); return callback(...) end end")
                     .set_environment(self.lua().create_table().map_err(map_lua_error)?)
                     .eval().map_err(map_lua_error)?;
                 self.env()

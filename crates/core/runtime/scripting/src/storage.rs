@@ -1,5 +1,6 @@
 use mesh_core_runtime::SandboxConfig;
 use serde_json::{Map, Value};
+use std::cell::{Cell, OnceCell};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -130,13 +131,29 @@ impl StorageManager {
             .join(format!("{}.json", scope_segment(&scope.instance_id)))
     }
 
+    /// The storage for `scope`. Its document is read on first use, so a
+    /// component that never touches its storage costs no file access.
     pub fn open(&self, scope: StorageScope) -> ScopedStorage {
-        let path = self.path_for_scope(&scope);
+        ScopedStorage {
+            root: self.root.clone(),
+            path: self.path_for_scope(&scope),
+            scope,
+            state: OnceCell::new(),
+            reported_diagnostics: Cell::new(0),
+            dirty: false,
+            max_document_bytes: self.max_document_bytes,
+        }
+    }
+}
+
+impl ScopedStorage {
+    fn load(&self) -> StorageState {
+        let (scope, path) = (&self.scope, &self.path);
         let mut diagnostics = Vec::new();
         let (mut document, revision) = match ensure_storage_parent(&self.root, path.parent())
-            .and_then(|_| StorageLock::acquire(&lock_path(&path)))
+            .and_then(|_| StorageLock::acquire(&lock_path(path)))
         {
-            Ok(_lock) => match load_or_recover(&path, self.max_document_bytes) {
+            Ok(_lock) => match load_or_recover(path, self.max_document_bytes) {
                 Ok(loaded) => {
                     diagnostics.extend(loaded.diagnostics.into_iter().map(|reason| {
                         StorageDiagnostic {
@@ -196,16 +213,20 @@ impl StorageManager {
             document = Map::new();
         }
 
-        ScopedStorage {
-            root: self.root.clone(),
-            scope,
-            path,
+        StorageState {
             revision,
             document,
             diagnostics,
-            dirty: false,
-            max_document_bytes: self.max_document_bytes,
         }
+    }
+
+    fn state(&self) -> &StorageState {
+        self.state.get_or_init(|| self.load())
+    }
+
+    fn state_mut(&mut self) -> &mut StorageState {
+        self.state();
+        self.state.get_mut().expect("storage state was just loaded")
     }
 }
 
@@ -214,11 +235,19 @@ pub struct ScopedStorage {
     root: PathBuf,
     scope: StorageScope,
     path: PathBuf,
+    state: OnceCell<StorageState>,
+    /// Diagnostics already handed out, by [`Self::diagnostics`] or
+    /// [`Self::take_unreported_diagnostics`].
+    reported_diagnostics: Cell<usize>,
+    dirty: bool,
+    max_document_bytes: u64,
+}
+
+#[derive(Debug, Clone)]
+struct StorageState {
     revision: u64,
     document: Map<String, Value>,
     diagnostics: Vec<StorageDiagnostic>,
-    dirty: bool,
-    max_document_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -244,8 +273,22 @@ impl ScopedStorage {
         &self.path
     }
 
+    /// Reading the diagnostics loads the document and marks them reported.
     pub fn diagnostics(&self) -> &[StorageDiagnostic] {
-        &self.diagnostics
+        let diagnostics = &self.state().diagnostics;
+        self.reported_diagnostics.set(diagnostics.len());
+        diagnostics
+    }
+
+    /// Diagnostics recorded since they were last read, without loading a
+    /// document that has not been used yet.
+    pub fn take_unreported_diagnostics(&self) -> Vec<StorageDiagnostic> {
+        let Some(state) = self.state.get() else {
+            return Vec::new();
+        };
+        let unreported = state.diagnostics[self.reported_diagnostics.get()..].to_vec();
+        self.reported_diagnostics.set(state.diagnostics.len());
+        unreported
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -253,11 +296,11 @@ impl ScopedStorage {
     }
 
     pub fn revision(&self) -> u64 {
-        self.revision
+        self.state().revision
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.document.get(key)
+        self.state().document.get(key)
     }
 
     pub fn set(&mut self, key: impl Into<String>, value: Value) -> Option<Value> {
@@ -276,9 +319,10 @@ impl ScopedStorage {
                 attempted: key.len(),
             });
         }
-        let mut candidate = self.document.clone();
+        let state = self.state_mut();
+        let mut candidate = state.document.clone();
         let previous = candidate.insert(key.clone(), value);
-        let attempted = serialized_document(&candidate, self.revision.saturating_add(1))
+        let attempted = serialized_document(&candidate, state.revision.saturating_add(1))
             .map_err(|error| StorageError::Serialization(error.to_string()))?;
         if attempted.len() as u64 > self.max_document_bytes {
             return Err(StorageError::QuotaExceeded {
@@ -286,13 +330,13 @@ impl ScopedStorage {
                 attempted: attempted.len() as u64,
             });
         }
-        self.document = candidate;
+        self.state_mut().document = candidate;
         self.dirty = true;
         Ok(previous)
     }
 
     pub fn remove(&mut self, key: &str) -> Option<Value> {
-        let previous = self.document.remove(key);
+        let previous = self.state_mut().document.remove(key);
         if previous.is_some() {
             self.dirty = true;
         }
@@ -300,36 +344,40 @@ impl ScopedStorage {
     }
 
     pub fn clear(&mut self) {
-        if !self.document.is_empty() {
+        let document = &mut self.state_mut().document;
+        let had_entries = !document.is_empty();
+        document.clear();
+        if had_entries {
             self.dirty = true;
         }
-        self.document.clear();
     }
 
     pub fn snapshot(&self) -> Value {
-        Value::Object(self.document.clone())
+        Value::Object(self.state().document.clone())
     }
 
     pub fn persist(&mut self) -> Result<(), StorageError> {
         ensure_storage_parent(&self.root, self.path.parent()).map_err(storage_io)?;
         let _lock = StorageLock::acquire(&lock_path(&self.path)).map_err(storage_io)?;
         let loaded = load_or_recover(&self.path, self.max_document_bytes).map_err(storage_io)?;
+        let (scope, path) = (self.scope.clone(), self.path.clone());
+        let state = self.state_mut();
         for reason in loaded.diagnostics {
-            self.diagnostics.push(StorageDiagnostic {
-                scope: self.scope.clone(),
-                path: self.path.clone(),
+            state.diagnostics.push(StorageDiagnostic {
+                scope: scope.clone(),
+                path: path.clone(),
                 reason,
             });
         }
-        if loaded.revision != self.revision {
+        if loaded.revision != state.revision {
             return Err(StorageError::RevisionConflict {
-                expected: self.revision,
+                expected: state.revision,
                 actual: loaded.revision,
             });
         }
 
-        let next_revision = self.revision.saturating_add(1);
-        let bytes = serialized_document(&self.document, next_revision)
+        let next_revision = state.revision.saturating_add(1);
+        let bytes = serialized_document(&state.document, next_revision)
             .map_err(|error| StorageError::Serialization(error.to_string()))?;
         if bytes.len() as u64 > self.max_document_bytes {
             return Err(StorageError::QuotaExceeded {
@@ -354,7 +402,7 @@ impl ScopedStorage {
             let _ = fs::remove_file(&temp_path);
             return Err(storage_io(error));
         }
-        self.revision = next_revision;
+        self.state_mut().revision = next_revision;
         self.dirty = false;
         Ok(())
     }
@@ -867,27 +915,44 @@ pub fn create_lua_storage_table_with_write_guard_and_charge(
     let table = lua.create_table()?;
     let metatable = lua.create_table()?;
 
+    // The document loads on first use; its load diagnostics reach the sink
+    // from whichever operation loaded it.
+    let report = {
+        let diagnostic_sink = Arc::clone(&diagnostic_sink);
+        Arc::new(move |storage: &ScopedStorage| {
+            for diagnostic in storage.take_unreported_diagnostics() {
+                diagnostic_sink(diagnostic.reason);
+            }
+        })
+    };
     let snapshot_storage = Arc::clone(&storage);
+    let snapshot_report = Arc::clone(&report);
     table.set(
         "snapshot",
         lua.create_function(move |lua, _args: Variadic<LuaValue>| {
-            let snapshot = snapshot_storage.lock().unwrap().snapshot();
+            let storage = snapshot_storage.lock().unwrap();
+            let snapshot = storage.snapshot();
+            snapshot_report(&storage);
+            drop(storage);
             lua.to_value(&snapshot)
         })?,
     )?;
 
     let index_storage = Arc::clone(&storage);
     let index_diagnostics = Arc::clone(&diagnostic_sink);
+    let index_report = Arc::clone(&report);
     metatable.set(
         "__index",
         lua.create_function(move |lua, (_table, key): (Table, LuaValue)| {
             with_storage_key_from_lua(&key, &index_diagnostics, |key| {
                 read_sink(key);
                 let storage = index_storage.lock().unwrap();
-                match storage.get(key) {
+                let value = match storage.get(key) {
                     Some(value) => lua.to_value(value),
                     None => Ok(LuaValue::Nil),
-                }
+                };
+                index_report(&storage);
+                value
             })?
             .map_or(Ok(LuaValue::Nil), Ok)
         })?,
@@ -901,6 +966,7 @@ pub fn create_lua_storage_table_with_write_guard_and_charge(
         lua.create_function(
             move |lua, (_table, key, value): (Table, LuaValue, LuaValue)| {
                 write_guard()?;
+                report(&newindex_storage.lock().unwrap());
                 with_storage_key_from_lua(&key, &diagnostic_sink, |key| {
                     if matches!(value, LuaValue::Nil) {
                         let mut storage = newindex_storage.lock().unwrap();
@@ -1042,6 +1108,18 @@ mod tests {
         assert!(first_path.starts_with(&root));
         assert!(!first_path.to_string_lossy().contains("module/one"));
         assert!(first_path.to_string_lossy().ends_with(".json"));
+    }
+
+    #[test]
+    fn opening_storage_touches_no_files_until_it_is_used() {
+        let root = temp_root("lazy-open");
+        let manager = StorageManager::new(&root);
+        let scope = StorageScope::frontend("@mesh/settings", "glass-button", "7");
+        let storage = manager.open(scope.clone());
+        assert!(!root.exists(), "open alone creates nothing");
+        assert!(storage.take_unreported_diagnostics().is_empty());
+        assert_eq!(storage.get("missing"), None);
+        assert!(manager.path_for_scope(&scope).parent().unwrap().exists());
     }
 
     #[test]
@@ -1232,6 +1310,8 @@ mod tests {
         let scope = StorageScope::backend("network", "wifi", "default");
         let mut first = manager.open(scope.clone());
         let mut second = manager.open(scope.clone());
+        // Both writers read the document before either writes.
+        assert_eq!((first.revision(), second.revision()), (0, 0));
 
         first.set("owner", json!("first"));
         first.persist().unwrap();
@@ -1282,7 +1362,8 @@ mod tests {
         let manager = StorageManager::new(&root);
         let scope = StorageScope::backend("theme", "palette", "default");
         let path = manager.path_for_scope(&scope);
-        let _ = manager.open(scope.clone());
+        // Loading creates the storage directory.
+        let _ = manager.open(scope.clone()).revision();
         let (temporary, mut file) = create_storage_temporary(&path).unwrap();
         file.write_all(
             &serialized_document(&Map::from_iter([(String::from("version"), json!(2))]), 2)

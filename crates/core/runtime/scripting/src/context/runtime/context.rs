@@ -326,17 +326,9 @@ impl ScriptContext {
                     component_id.clone(),
                     instance_id.clone(),
                 ));
-        let storage_diagnostics = storage
-            .diagnostics()
-            .iter()
-            .map(|diagnostic| ScriptDiagnostic {
-                module_id: module_id.clone(),
-                category: ScriptDiagnosticCategory::Storage,
-                interface: "self.storage".to_string(),
-                requested_version: None,
-                reason: diagnostic.reason.clone(),
-            })
-            .collect();
+        // The document loads when the script first uses `self.storage`, which
+        // reports its diagnostics then.
+        let storage_diagnostics = Vec::new();
         Ok(Self {
             module_id,
             component_id,
