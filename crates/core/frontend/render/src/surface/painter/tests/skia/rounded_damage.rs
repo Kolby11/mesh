@@ -602,7 +602,7 @@ fn oversized_rounded_effects_match_full_paint_under_partial_clips() {
         (context, target)
     });
     let outside = Color::from_hex("#26344780").unwrap();
-    let mut render = |case, clip, hardware| {
+    let mut render = |case, clip, hardware: bool| {
         let command = oversized_effect(case, clip);
         #[cfg(feature = "renderer-gpu")]
         if hardware {

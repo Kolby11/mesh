@@ -11422,3 +11422,13 @@ Stage split of the 300 → 111 keystroke after (`MESH_TYPING_STAGES=1`): input 0
 Rejected: reading `{#for}` reference paths such as `app.name` from the iteration's JSON in Rust instead of calling Luau. A parity test matched the runtime for integers, integral and fractional floats, nested tables, arrays, nulls and missing fields, but the 300 → 111 keystroke stayed within noise (8.21–11.88 ms with Luau, 7.92–8.29 ms without; Launcher `tree_build` 2.3 vs 2.5 ms). Per-cell cost is elsewhere.
 
 Tests: `large_wrapping_grid_is_windowed_by_whole_lines`; `first_build_of_a_long_list_covers_a_tall_surface` and `an_unmeasured_list_infers_its_item_size_and_window` now expect the shrunk window. Elements 366, frontend 109 and scripting 463 passed; runtime 818 passed with the 3 pre-existing failures.
+
+## 2026-12-11 — Dashboard spectrum frames: the scrim iris moves above the panel (13.4 → 0.7 ms)
+
+A wide sweep of the release frame-cost profiles found `glass_dashboard_spectrum_profile` at 13.2–13.6 ms mean per frame (three runs; 11.3 ms of it primitive paint), against 2.3–2.8 ms in earlier entries. The cause was the scrim iris added earlier today (b203a92b): an outline around a panel-shaped hollow, drawn beneath the panel. The panel's `backdrop-filter` reads about 27 px past its edge, where the ring paints, so `compute_backdrop_regions` marked its input as varying and every spectrum update damaged the whole panel and its shadow (1226×743 instead of 237×44), repainting the ring and the backdrop. With the outline removed the frame was 0.73 ms.
+
+The iris now draws above the panel with `pointer-events: none`. Its hollow matches the panel, so it never covers it at rest, and the panel's backdrop reads nothing varying. `glass_dashboard_spectrum_profile` (release, 1920×1080, 120 frames): 13.2–13.6 → 0.72–0.77 ms mean, two runs.
+
+Rejected: shortcuts in `rounded/large.rs` for very wide rings (skip 128 px tiles inside the hollow, fill fully covered tiles without a mask, skip sampling the outer edge inside it, split tiles across the hollow's edge down to 16–64 px). With the iris under the panel they cut the frame only to 7.2–8.0 ms. With it above, no shipped workload draws a large ring at a translate-only transform: `d9_glass_dashboard_open` p50 15.6–17.3 ms without them, 15.3–18.6 ms with them (three alternating runs). Not kept.
+
+`d9_glass_dashboard_open` now checks for painted pixels after the entrance has run; its first frame starts from transparent. A type annotation in `painter/tests/skia/rounded_damage.rs` fixes the `mesh-core-render` lib tests, which did not compile without the `renderer-gpu` feature.

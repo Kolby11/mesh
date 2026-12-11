@@ -2,7 +2,6 @@
     <box class="overlay">
         <button class="scrim" onclick={onClose} aria-label={t("dashboard.close")} tabindex="-1" />
         <box class="stage">
-            <box class="iris" aria-hidden="true" />
             <column class="dashboard" aria-label={t("dashboard.title")}>
                 <row class="header">
                     <column class="greeting">
@@ -23,6 +22,7 @@
                     <Inbox />
                 </row>
             </column>
+            <box class="iris" aria-hidden="true" />
         </box>
     </box>
 </template>
@@ -106,9 +106,12 @@ end
 
     /* The scrim is an outline around a hole shaped like the panel, so it
     wraps the panel and never shades it. The hole starts larger than the
-    screen and closes onto the panel like an iris. */
+    screen and closes onto the panel like an iris. It is drawn above the
+    panel: beneath it, the panel's backdrop-filter would read the ring, and
+    every repaint inside the panel would re-run the whole backdrop. */
     .iris {
         position: absolute;
+        pointer-events: none;
         top: 0;
         left: 0;
         width: 100%;
