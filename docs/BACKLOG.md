@@ -307,6 +307,8 @@ at the top of this file; prefer it over further single-pass scoping.
       reproduce it, so find the smallest trigger (embedded components laid out a frame after mount) and decide
       whether `{#if}` branches should carry their own identity, as `{#for}` blocks do.
 - [ ] Decide whether `mesh-shell` should use mimalloc: glibc malloc/free is ~27% of a Settings page switch, and mimalloc cut `settings_page_switch_profile` from 214–226 to 172–196 ms over 17 pages in the runtime test binary (2026-12-11 performance log). Adopt only after `live_profile_switch_memory` and `live_idle_load` show no memory regression against the two-arena glibc setup.
+- [ ] A theme switch rebuilds every surface's tree: `theme_changed` drops all retained caches and invalidates script state, so `theme_switch_frame_cost_profile` spends 12.8 ms of a 25.9 ms first paint in `tree_build`. Restyling the retained tree instead was tried and paints stale colors: the flat restyle pass resolves `prop()` only from the surface root's props, so it first needs per-instance restyle of embedded components and their module theme layers (2026-12-11 performance log).
+- [ ] Reuse built rows of keyed `{#for}` lists across structural changes. Filtering rebuilds every surviving row (the launcher's 20 windowed cells cost 2.3 ms, ~110 µs each); a row memo keyed by list identity and item key, invalidated by the item's value and the members its expressions read, would build only new rows.
 - [ ] Measure the shipped lists under automatic windowing with real data sets. By reading the markup: the dock
       launcher's list mode (`app-list`, one `button` per app) and its wrapping grid window;
       the Settings font list is a paged `<scroll>` ("show more"), so it rarely reaches 100 rows; the inspector
