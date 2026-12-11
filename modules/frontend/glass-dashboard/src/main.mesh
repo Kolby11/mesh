@@ -1,26 +1,29 @@
 <template>
     <box class="overlay">
         <button class="scrim" onclick={onClose} aria-label={t("dashboard.close")} tabindex="-1" />
-        <column class="dashboard" aria-label={t("dashboard.title")}>
-            <row class="header">
-                <column class="greeting">
-                    <text class="greeting-title">{greeting}</text>
-                    <text class="greeting-date">{date_label}</text>
-                </column>
-                <box class="header-spacer" />
-                <row class="uptime" hidden={uptime_label == ""}>
-                    <text class="uptime-text">{uptime_label}</text>
+        <box class="stage">
+            <box class="iris" aria-hidden="true" />
+            <column class="dashboard" aria-label={t("dashboard.title")}>
+                <row class="header">
+                    <column class="greeting">
+                        <text class="greeting-title">{greeting}</text>
+                        <text class="greeting-date">{date_label}</text>
+                    </column>
+                    <box class="header-spacer" />
+                    <row class="uptime" hidden={uptime_label == ""}>
+                        <text class="uptime-text">{uptime_label}</text>
+                    </row>
+                    <button class="close" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("dashboard.close")} title={t("dashboard.close")}>
+                        <icon class="close-glyph" name="window-close" size="18" />
+                    </button>
                 </row>
-                <button class="close" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("dashboard.close")} title={t("dashboard.close")}>
-                    <icon class="close-glyph" name="window-close" size="18" />
-                </button>
-            </row>
-            <row class="columns">
-                <Stats />
-                <Player />
-                <Inbox />
-            </row>
-        </column>
+                <row class="columns">
+                    <Stats />
+                    <Player />
+                    <Inbox />
+                </row>
+            </column>
+        </box>
     </box>
 </template>
 
@@ -93,9 +96,36 @@ end
         height: 100%;
         padding: 0;
         border-radius: 0;
-        background: var(--glass-scrim);
+        background: transparent;
+    }
+
+    .stage {
+        position: relative;
+        background: transparent;
+    }
+
+    /* The scrim is an outline around a hole shaped like the panel, so it
+    wraps the panel and never shades it. The hole starts larger than the
+    screen and closes onto the panel like an iris. */
+    .iris {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        border-radius: var(--glass-radius-window);
+        background: transparent;
+        outline: 4000px solid var(--glass-scrim);
+        outline-offset: 0px;
         opacity: 1;
-        transition: opacity var(--animation-duration-medium) var(--animation-curves-bezier-standard);
+        transform: scale(1);
+        transition: opacity var(--animation-duration-fast) var(--animation-curves-bezier-standard), transform var(--animation-duration-fast) var(--animation-curves-bezier-standard);
+        animation: iris-close 360ms cubic-bezier(0.3, 0, 0, 1);
+    }
+
+    @keyframes iris-close {
+        0% { transform: scale(3.5); }
+        100% { transform: scale(1); }
     }
 
     .dashboard {
@@ -110,12 +140,18 @@ end
         opacity: 1;
         transform: translateY(0px) scale(1);
         transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+        animation: dashboard-in 220ms cubic-bezier(0.2, 0, 0, 1);
     }
 
-    .dashboard.mesh-surface-entering { opacity: 0; transform: translateY(26px) scale(0.95); }
-    .dashboard.mesh-surface-exiting { opacity: 0; transform: translateY(14px) scale(0.97); transition-duration: var(--animation-duration-fast); }
-    .scrim.mesh-surface-entering { opacity: 0; }
-    .scrim.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
+    /* A top-level surface opens straight into its resting styles, so the
+    entrance is a keyframe animation, which restarts on every show. */
+    @keyframes dashboard-in {
+        0% { opacity: 0; transform: translateY(-36px); }
+        100% { opacity: 1; transform: translateY(0px); }
+    }
+
+    .dashboard.mesh-surface-exiting { opacity: 0; transform: translateY(-14px) scale(0.97); transition-duration: var(--animation-duration-fast); animation: none; }
+    .iris.mesh-surface-exiting { opacity: 0; transform: scale(1.4); animation: none; }
 
     .header {
         width: 100%;

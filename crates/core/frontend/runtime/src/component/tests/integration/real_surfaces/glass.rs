@@ -3794,3 +3794,59 @@ fn glass_bar_rebuild_profile() {
         repaint[repaint.len() * 9 / 10]
     );
 }
+
+/// Showing the dashboard closes its scrim in from the screen edges onto the
+/// panel: the scrim is an outline around a panel-shaped hole that shrinks
+/// from beyond the screen to the panel's own box, so at rest the screen is
+/// shaded evenly right up to the panel's edges. The panel fades in
+/// from above.
+#[test]
+fn glass_dashboard_scrim_closes_in_around_the_panel() {
+    let theme = theme();
+    let mut component = host("glass-dashboard");
+    let extent = SurfaceExtent::unpadded(1920, 1080);
+    let mut pixels = PixelBuffer::new(1920, 1080);
+    let alpha = |pixels: &PixelBuffer, x: u32, y: u32| pixels.data()[((y * 1920 + x) * 4 + 3) as usize];
+    component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+    component.set_surface_exiting(true);
+    component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+    component.set_surface_exiting(false);
+    component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+    let tree = component.last_tree.as_ref().unwrap();
+    let dashboard = first_node_by_class(tree, "dashboard").unwrap();
+    assert!(dashboard.computed_style.opacity < 1.0, "the panel fades in");
+    assert!(dashboard.computed_style.transform.translate_y < 0.0, "from above");
+    let iris = first_node_by_class(tree, "iris").unwrap();
+    assert_eq!(iris.layout, dashboard.layout, "the hole is the panel's box");
+    let scale = iris.computed_style.transform.scale_x;
+    assert!(scale > 1.0 && scale < 3.5, "the hole is still closing: {scale}");
+    assert_eq!(alpha(&pixels, 960, 4), 0, "the hole still reaches past the top edge");
+
+    std::thread::sleep(Duration::from_millis(500));
+    for _ in 0..3 {
+        component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+    }
+    let tree = component.last_tree.as_ref().unwrap();
+    let panel = first_node_by_class(tree, "dashboard").unwrap().layout;
+    assert_eq!(first_node_by_class(tree, "dashboard").unwrap().computed_style.opacity, 1.0);
+    let (left, top) = (panel.x as u32, panel.y as u32);
+    let (right, bottom) = ((panel.x + panel.width) as u32, (panel.y + panel.height) as u32);
+    let rest = [
+        (4, 4),
+        (1915, 1075),
+        (960, 4),
+        (4, 540),
+        (left - 3, top + panel.height as u32 / 2),
+        (right + 2, top + panel.height as u32 / 2),
+        (left + panel.width as u32 / 2, top - 3),
+        (left + panel.width as u32 / 2, bottom + 2),
+    ]
+    .map(|(x, y)| alpha(&pixels, x, y));
+    // `--glass-scrim` is the theme scrim at 30%: it darkens the desktop
+    // without hiding it. Beside the panel its drop shadow adds a little.
+    assert!((60..=100).contains(&rest[0]), "{rest:?}");
+    assert!(rest[..4].iter().all(|&value| value == rest[0]), "{rest:?}");
+    assert!(rest[4..].iter().all(|&value| value.abs_diff(rest[0]) <= 8), "{rest:?}");
+}

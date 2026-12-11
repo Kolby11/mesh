@@ -167,11 +167,35 @@ pub(super) fn parse_corners_shorthand(value: &str) -> Corners {
 }
 
 pub(super) fn parse_border_color_shorthand(value: &str) -> Color {
-    value
-        .split_whitespace()
-        .find_map(Color::from_hex)
-        .or_else(|| Color::from_hex(value.trim()))
+    Color::from_css(value)
+        .or_else(|| shorthand_tokens(value).find_map(Color::from_css))
         .unwrap_or(Color::TRANSPARENT)
+}
+
+/// Whitespace-separated shorthand components, keeping functional notation
+/// such as `color-mix(in srgb, #000 30%, transparent)` in one token.
+fn shorthand_tokens(value: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0usize;
+    let mut start = None;
+    let mut tokens = Vec::new();
+    for (index, ch) in value.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if ch.is_whitespace() && depth == 0 {
+            if let Some(from) = start.take() {
+                tokens.push(&value[from..index]);
+            }
+        } else if start.is_none() {
+            start = Some(index);
+        }
+    }
+    if let Some(from) = start {
+        tokens.push(&value[from..]);
+    }
+    tokens.into_iter()
 }
 
 pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
@@ -181,10 +205,10 @@ pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
         return;
     }
 
-    for token in value.split_whitespace() {
+    for token in shorthand_tokens(value) {
         if token.ends_with("px") || token.parse::<f32>().is_ok() {
             style.border_width = Edges::all(parse_px(token));
-        } else if let Some(color) = Color::from_hex(token) {
+        } else if let Some(color) = Color::from_css(token) {
             style.border_color = color;
         }
     }
@@ -195,12 +219,12 @@ pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
 pub(super) fn apply_outline_shorthand(style: &mut ComputedStyle, value: &str) {
     style.outline.width = 3.0;
     style.outline.color = style.color;
-    for token in value.split_whitespace() {
+    for token in shorthand_tokens(value) {
         if token == "none" || token == "hidden" {
             style.outline.width = 0.0;
         } else if token.ends_with("px") || token.parse::<f32>().is_ok() {
             style.outline.width = parse_px(token).max(0.0);
-        } else if let Some(color) = Color::from_hex(token) {
+        } else if let Some(color) = Color::from_css(token) {
             style.outline.color = color;
         }
     }
@@ -1294,5 +1318,25 @@ mod tests {
             }
         );
         assert_eq!(parse_transform_origin(""), TransformOrigin::default());
+    }
+
+    #[test]
+    fn border_and_outline_shorthands_parse_functional_colours() {
+        let mut style = ComputedStyle::default();
+        apply_outline_shorthand(
+            &mut style,
+            "4000px solid color-mix(in srgb, #000000 30%, transparent)",
+        );
+        assert_eq!(style.outline.width, 4000.0);
+        assert_eq!(style.outline.color.a, 77, "{:?}", style.outline.color);
+
+        apply_border_shorthand(&mut style, "2px solid rgba(255, 0, 0, 0.5)");
+        assert_eq!(style.border_width, Edges::all(2.0));
+        assert_eq!((style.border_color.r, style.border_color.a), (255, 128));
+
+        assert_eq!(
+            parse_border_color_shorthand("color-mix(in srgb, #ffffff 50%, transparent)").a,
+            128
+        );
     }
 }
