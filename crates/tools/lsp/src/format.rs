@@ -10,6 +10,7 @@
 //!   If stylua cannot parse the block (e.g. a mid-edit syntax error), it falls
 //!   back to rebasing the block flush-left while preserving the author's
 //!   relative indentation.
+//! - **script** (JavaScript and TypeScript): preserved, including string whitespace.
 //! - **unsupported/other**: preserved verbatim (only trailing whitespace stripped).
 //!
 //! Top-level block tags and their closers sit at column 0; template and style
@@ -32,7 +33,9 @@ pub fn format_document(source: &str, indent_unit: &str) -> String {
                 if let Some(kind) = block_open_kind(trimmed_start) {
                     out.push_str(trimmed_start);
                     out.push('\n');
-                    state = State::InBlock(BlockState::new(kind));
+                    if kind != BlockKind::RawScript || !closes_raw_script(trimmed_start) {
+                        state = State::InBlock(BlockState::new(kind));
+                    }
                 } else {
                     // Stray top-level content / blank lines: keep flush-left.
                     out.push_str(trimmed_start);
@@ -40,13 +43,24 @@ pub fn format_document(source: &str, indent_unit: &str) -> String {
                 }
             }
             State::InBlock(block) => {
-                if is_block_close(trimmed_start, block.kind) {
+                if block.kind == BlockKind::RawScript && closes_raw_script(raw) {
+                    block.flush(&mut out, indent_unit);
+                    out.push_str(raw);
+                    out.push('\n');
+                    state = State::TopLevel;
+                } else if block.kind != BlockKind::RawScript
+                    && is_block_close(trimmed_start, block.kind)
+                {
                     block.flush(&mut out, indent_unit);
                     out.push_str(trimmed_start);
                     out.push('\n');
                     state = State::TopLevel;
                 } else {
-                    block.push_line(trimmed);
+                    block.push_line(if block.kind == BlockKind::RawScript {
+                        raw
+                    } else {
+                        trimmed
+                    });
                 }
             }
         }
@@ -75,6 +89,7 @@ enum State {
 enum BlockKind {
     Template,
     Script,
+    RawScript,
     Props,
     Style,
     Other,
@@ -92,7 +107,19 @@ fn block_open_kind(trimmed_start: &str) -> Option<BlockKind> {
         .collect();
     match name.as_str() {
         "template" => Some(BlockKind::Template),
-        "script" => Some(BlockKind::Script),
+        "script" => {
+            let tag = after.split('>').next().unwrap_or(after);
+            let language = tag
+                .split_once('=')
+                .map(|(_, value)| value.trim().trim_matches(['\'', '"']));
+            if matches!(language, Some("js" | "javascript" | "ts" | "typescript"))
+                || !after.contains('>')
+            {
+                Some(BlockKind::RawScript)
+            } else {
+                Some(BlockKind::Script)
+            }
+        }
         "props" => Some(BlockKind::Props),
         "style" => Some(BlockKind::Style),
         "i18n" => Some(BlockKind::Other),
@@ -100,10 +127,15 @@ fn block_open_kind(trimmed_start: &str) -> Option<BlockKind> {
     }
 }
 
+fn closes_raw_script(line: &str) -> bool {
+    line.match_indices("</script")
+        .any(|(start, tag)| line[start + tag.len()..].trim_start().starts_with('>'))
+}
+
 fn is_block_close(trimmed_start: &str, kind: BlockKind) -> bool {
     let name = match kind {
         BlockKind::Template => "template",
-        BlockKind::Script => "script",
+        BlockKind::Script | BlockKind::RawScript => "script",
         BlockKind::Props => "props",
         BlockKind::Style => "style",
         BlockKind::Other => "i18n",
@@ -116,7 +148,7 @@ fn is_block_close(trimmed_start: &str, kind: BlockKind) -> bool {
 
 struct BlockState {
     kind: BlockKind,
-    /// Raw, trailing-trimmed lines collected for this block's content.
+    /// Raw scripts keep whitespace inside multiline string literals.
     lines: Vec<String>,
 }
 
@@ -128,8 +160,8 @@ impl BlockState {
         }
     }
 
-    fn push_line(&mut self, trimmed_end: &str) {
-        self.lines.push(trimmed_end.to_string());
+    fn push_line(&mut self, line: &str) {
+        self.lines.push(line.to_string());
     }
 
     /// Render the accumulated content into `out`, then reset.
@@ -140,7 +172,7 @@ impl BlockState {
             BlockKind::Style => format_style(&lines, indent_unit),
             BlockKind::Script => format_script(&lines, indent_unit),
             BlockKind::Props => format_props(&lines, indent_unit),
-            BlockKind::Other => format_preserve(&lines),
+            BlockKind::RawScript | BlockKind::Other => format_preserve(&lines),
         };
         for line in rendered {
             out.push_str(&line);
@@ -687,6 +719,21 @@ mod tests {
 </style>
 ";
         assert_eq!(fmt(src), expected);
+    }
+
+    #[test]
+    fn javascript_and_typescript_preserve_template_literal_whitespace() {
+        for lang in ["js", "ts", "javascript", "typescript"] {
+            let source =
+                format!("<script lang = '{lang}'>\nconst message = `one   \n  two`;\n</script>\n");
+            assert_eq!(fmt(&source), source);
+        }
+    }
+
+    #[test]
+    fn inline_javascript_keeps_the_following_template_in_template_mode() {
+        let source = "<script lang='js'>const model=1;</script>\n<template>\n<text>{model}</text>\n</template>\n";
+        assert!(fmt(source).contains("<template>\n    <text>{model}</text>"));
     }
 
     #[test]

@@ -121,5 +121,6 @@ onclick = nil
         background: transparent;
         background-image: var(--glass-control-fill-selected);
         border-color: var(--glass-control-rim-focus);
+        color: var(--glass-control-text-selected);
     }
 </style>

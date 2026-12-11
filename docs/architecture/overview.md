@@ -4,9 +4,9 @@
 
 MESH is a modular Wayland shell runtime. A root module graph selects frontend
 and backend modules; frontend `.mesh` files compile into component trees;
-sandboxed Luau code implements component and service behavior; typed interfaces
-connect consumers to providers; and the shell maps retained UI state to Wayland
-surfaces. The architecture follows a microkernel-like policy boundary without
+Luau runs component and service code. Frontend components can also run
+synchronous JavaScript or erasable TypeScript. Typed interfaces connect consumers
+to providers, and the shell maps retained UI state to Wayland surfaces. The architecture follows a microkernel-like policy boundary without
 turning MESH into a process or privilege supervisor.
 
 ## Current runtime flow
@@ -138,7 +138,15 @@ share clean child branches, and immutable frame plans share the repaired span
 storage directly.
 Promoted popup input translates points into the retained subtree while
 authored events keep popup-local coordinates.
-Pointer hit tests skip a subtree whose painted extent, taken from the retained display list, excludes the point, but only while no change is pending; nodes without a recorded extent are always visited.
+Layout changes animate by default: layout runs once at the final state, the
+retained layout writer records each visible node's previous and new rect, and
+the surface's layout animator writes interpolated painted rects onto those
+nodes through snapshot paths on retained repaint frames, without another
+Taffy pass. CSS box-geometry transitions only supply its timing. A promoted
+popup keeps its final content size and grows its transparent padding to the
+animation's envelope, so it is reconfigured once when the animation starts
+and once when it ends.
+Pointer hit tests skip a subtree whose painted extent, taken from the retained display list, excludes the point, but only while no change is pending and no layout animation runs; nodes without a recorded extent are always visited.
 Text-only binding patches also retain focus scopes, disclosures and interaction
 targets when all dirty paths preserve styles, state, geometry and non-text
 attributes. Other input changes keep the ordinary reconciliation path.
@@ -169,6 +177,11 @@ scenes draw box shadows and rounded gradients natively; the cached CPU images
 behind them serve CPU raster only.
 An icon lookup whose job also finds nothing is remembered for the resource
 revision and repaints nothing.
+Editing an input's text re-projects that field's value, caret and selection on
+the retained tree; only the bindings that read the handler's state changes are
+patched, so typing does not rebuild the surface.
+A frame that replaces the retained tree or the published frame frees the
+previous ones on a bounded worker thread.
 Showing a hidden surface restyles its retained tree rather than rebuilding it,
 and a frame requested with nothing dirty reuses the retained tree, drawing
 only when there is pixel damage.
@@ -178,8 +191,9 @@ surfaces open straight into their resting styles, while promoted popups play
 their entering frame. Once startup is idle, each never-shown hidden layer
 surface is painted once into an unpresented canvas so its first show takes the
 same path and its resources are already prepared.
-On glibc, startup, hidden-surface prewarm and surface visibility changes
-schedule a worker to return free heap pages to the OS. Memory reclamation
+On glibc, the shell caps malloc at two arenas, so memory freed by one thread
+serves the next allocation on another; startup, hidden-surface prewarm and
+surface visibility changes schedule a worker to return free heap pages to the OS. Memory reclamation
 waits until those changes have settled and the event loop has an idle turn.
 A hiding surface stays mapped while its `mesh-surface-exiting` styles animate
 and unmaps once it has painted them with no transition or keyframe animation
@@ -202,8 +216,9 @@ the admitted payload and its fingerprint across surfaces and Luau runtimes.
 
 Hot reload uses a managed filesystem watcher that blocks on inotify and a
 control eventfd; watch replacement and shutdown wake that wait directly. With
-a healthy watcher, theme, settings, frontend metadata, and watch-set maintenance
-share a two-second recovery deadline. Filesystem events request immediate
+a healthy watcher, theme, settings and frontend metadata share a two-second
+recovery deadline; the watch set itself is re-derived every ten seconds, since
+the commits that change it reconcile it directly. Filesystem events request immediate
 checks, while an unavailable watcher retains the shorter metadata-poll fallback.
 Notifications retain their changed paths. Known settings writes bypass graph
 loading when the configured profile matches the committed document; profile
@@ -250,9 +265,11 @@ services. Panels, launchers, themes, and system integrations are replaceable
 modules with no hidden privilege. Core owns the management mechanisms behind
 those interfaces, including validation, precedence, and commit semantics.
 
-Module execution runs in the shell process. Current scripting contexts on the
-same thread share a sandboxed Luau realm with separate environments; public
-references and typed interfaces provide explicit communication. Environment
+Module execution runs in the shell process. Luau contexts on the same thread
+share a sandboxed realm with separate environments. Each opted-in JavaScript or
+TypeScript component instance owns a bounded QuickJS runtime. JSON snapshots
+and synchronous actions connect it to the template. Public references and typed
+interfaces provide explicit communication. Environment
 privacy and capability checks do not imply a VM or a process per module.
 Script errors require local diagnostics and bounded failure handling; native
 process crashes are outside that isolation guarantee.
@@ -265,7 +282,7 @@ process crashes are outside that isolation guarantee.
 | `SystemResourceCatalog` | `mesh-core-resources` | Cached host XDG icon themes and font families |
 | `InstalledModuleGraph` | `mesh-core-module` | Resolved modules, interfaces, providers, and diagnostics |
 | `InterfaceContract` | `mesh-core-service` | Typed service state, methods, events, and shared types |
-| `ScriptContext` | `mesh-core-scripting` | Isolated frontend Luau execution context |
+| `ScriptContext` | `mesh-core-scripting` | Frontend script context and template bindings, including the optional QuickJS bridge |
 | `BackendRuntime` | `mesh-core-scripting` | Luau service-provider execution and host APIs |
 | `WidgetNode` | `mesh-core-elements` | Retained UI node with style, layout, and semantics |
 | `FrontendCatalog` | `mesh-core-frontend-runtime` | Compiled frontend modules, contributions, and reload snapshots |
@@ -316,8 +333,15 @@ own; it can only select among what its member modules already declare.
 
 Live switching is transactional: validate and prepare a candidate graph,
 preserve identical service instances, initialize new surfaces, commit the
-visible switch, and only then remove orphaned runtime objects. Durable
-service-owned data remains shared while configuration is profile-scoped.
+visible switch, and only then remove orphaned runtime objects. A provider is
+identical when its module, authored settings and grants match; running ones
+receive the new theme and locale as their ambient `__shell` context instead
+of restarting. The previous profile's surfaces stay mapped until every visible
+new surface has painted (at most 800 ms), then hide through the
+`.mesh-profile-exiting` class (opacity 0 in the platform stylesheet; themes
+such as `liquid-glass` add a 240 ms fade) and retire, so the desktop never
+shows a gap between the two shells. Durable service-owned data remains shared while
+configuration is profile-scoped.
 
 The root `config/module.json` remains the installed-module inventory and
 legacy fallback for the absence of `config/active-profile`. Profiles are the

@@ -1,0 +1,419 @@
+:root {
+  --icon-size-sm: 16px;
+  --icon-size-md: 20px;
+  --icon-size-lg: 24px;
+  --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --animation-curves-bezier-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --animation-curves-bezier-standard: cubic-bezier(0.2, 0, 0, 1);
+  --animation-curves-bezier-standard-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --animation-curves-bezier-standard-decelerate: cubic-bezier(0, 0, 0, 1);
+  --animation-default-border-radius: border-radius var(--animation-duration-short)
+    var(--animation-curves-bezier-emphasized-decelerate);
+  --animation-default-opacity: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+  --animation-duration-extra-long: 500;
+  --animation-duration-fast: 90;
+  --animation-duration-instant: 0;
+  --animation-duration-long: 360;
+  --animation-duration-medium: 240;
+  --animation-duration-short: 150;
+  --animation-opacity-disabled: 0.38;
+  --animation-scale-hover: 1.02;
+  --animation-scale-press: 0.98;
+  --effect-backdrop-blur-surface-radius: 20px;
+  --effect-backdrop-blur-popup-radius: 14px;
+  --effect-backdrop-blur-surface-background: rgba(10, 10, 14, 0.36);
+  --effect-backdrop-blur-popup-background: rgba(24, 26, 34, 0.28);
+  --base16-base00: #2c3a3a;
+  --base16-base01: #394646;
+  --base16-base02: #424f4e;
+  --base16-base03: #505e5d;
+  --base16-base04: #8c9a95;
+  --base16-base05: #b7c6be;
+  --base16-base06: #ccdbd2;
+  --base16-base07: #e2f1e7;
+  --base16-base08: #68c7b9;
+  --base16-base09: #60b6a9;
+  --base16-base0A: #6bccbd;
+  --base16-base0B: #c5985a;
+  --base16-base0C: #cc9c5c;
+  --base16-base0D: #d9a460;
+  --base16-base0E: #68c7b9;
+  --base16-base0F: #64bdb0;
+  --border-style-default: solid;
+  --border-width-hairline: 1;
+  --border-width-medium: 2;
+  --border-width-none: 0;
+  --border-width-thick: 3;
+  --border-width-thin: 1;
+  --color-background: #152224;
+  --color-border: #505e5d;
+  --color-border-muted: #424f4e;
+  --color-disabled: #8c9a95;
+  --color-error: #68c7b9;
+  --color-error-container: #427b74;
+  --color-info: #d9a460;
+  --color-info-container: #876e47;
+  --color-inverse-on-surface: #3d4a4a;
+  --color-inverse-primary: #6bccbd;
+  --color-inverse-surface: #ccdbd2;
+  --color-link: #73dccc;
+  --color-on-background: #e2f1e7;
+  --color-on-disabled: #606e6c;
+  --color-on-error: #386763;
+  --color-on-error-container: #6ed2c3;
+  --color-on-info: #6f5e40;
+  --color-on-info-container: #f3b668;
+  --color-on-link: #695a3e;
+  --color-on-primary: #152224;
+  --color-on-primary-container: #6fd4c5;
+  --color-on-primary-fixed: #34605c;
+  --color-on-primary-fixed-variant: #47857e;
+  --color-on-secondary: #152224;
+  --color-on-secondary-container: #6ed2c3;
+  --color-on-secondary-fixed: #303e3e;
+  --color-on-secondary-fixed-variant: #546160;
+  --color-on-success: #65573c;
+  --color-on-success-container: #eab066;
+  --color-on-surface: #e2f1e7;
+  --color-on-surface-variant: #b3c1ba;
+  --color-on-tertiary: #386762;
+  --color-on-tertiary-container: #6ed3c4;
+  --color-on-tertiary-fixed: #2e5350;
+  --color-on-tertiary-fixed-variant: #417972;
+  --color-on-warning: #305754;
+  --color-on-warning-container: #68c7b9;
+  --color-outline: #86948f;
+  --color-outline-variant: #505e5d;
+  --color-primary: #73dccc;
+  --color-primary-container: #47857e;
+  --color-primary-fixed: #6fd4c5;
+  --color-primary-fixed-dim: #6bccbd;
+  --color-scrim: #152224;
+  --color-secondary: #ffbe6c;
+  --color-secondary-container: #546160;
+  --color-secondary-fixed: #6ed2c3;
+  --color-secondary-fixed-dim: #67c4b7;
+  --color-selection-background: var(--color-primary);
+  --color-selection-foreground: var(--color-on-primary);
+  --color-shadow: #152224;
+  --color-success: #c5985a;
+  --color-success-container: #796443;
+  --color-surface: #1c292b;
+  --color-surface-bright: #445251;
+  --color-surface-container: #313e3e;
+  --color-surface-container-high: #394646;
+  --color-surface-container-highest: #424f4e;
+  --color-surface-container-low: #2d3a3b;
+  --color-surface-container-lowest: #222f30;
+  --color-surface-dim: #263334;
+  --color-surface-tint: #6bccbd;
+  --color-surface-variant: #394646;
+  --color-tertiary: #68c7b9;
+  --color-tertiary-container: #417972;
+  --color-tertiary-fixed: #6ed3c4;
+  --color-tertiary-fixed-dim: #68c7b9;
+  --color-warning: #60b6a9;
+  --color-warning-container: #376561;
+  --elevation-2xl: 12;
+  --elevation-lg: 6;
+  --elevation-md: 3;
+  --elevation-none: 0;
+  --elevation-sm: 1;
+  --elevation-xl: 8;
+  --radius-2xl: 28;
+  --radius-full: 9999;
+  --radius-lg: 16;
+  --radius-md: 8;
+  --radius-none: 0;
+  --radius-sm: 4;
+  --radius-xl: 24;
+  --shadow-colored-primary: 0 0 0 1px rgba(103, 80, 164, 0.18);
+  --shadow-umbra-lg: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-umbra-md: 0 2px 6px rgba(0, 0, 0, 0.36);
+  --shadow-umbra-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shape-corner-extra-large: 28;
+  --shape-corner-extra-small: 4;
+  --shape-corner-full: 9999;
+  --shape-corner-large: 16;
+  --shape-corner-medium: 12;
+  --shape-corner-small: 8;
+  --spacing-2xl: 40;
+  --spacing-3xl: 48;
+  --spacing-4xl: 64;
+  --spacing-inset-comfortable: 16;
+  --spacing-inset-compact: 12;
+  --spacing-inset-loose: 24;
+  --spacing-lg: 24;
+  --spacing-md: 16;
+  --spacing-sm: 8;
+  --spacing-xl: 32;
+  --spacing-xs: 4;
+  --state-dragged-opacity: 0.16;
+  --state-focus-opacity: 0.12;
+  --state-hover-opacity: 0.08;
+  --state-pressed-opacity: 0.12;
+  --typography-family: Inter;
+  --typography-family-brand: Inter;
+  --typography-family-plain: Inter;
+  --typography-line-height-normal: 1.4;
+  --typography-line-height-relaxed: 1.6;
+  --typography-line-height-tight: 1.15;
+  --typography-scale-body-large-line-height: 24;
+  --typography-scale-body-large-size: 16;
+  --typography-scale-body-large-weight: 400;
+  --typography-scale-body-medium-line-height: 20;
+  --typography-scale-body-medium-size: 14;
+  --typography-scale-body-medium-weight: 400;
+  --typography-scale-body-small-line-height: 16;
+  --typography-scale-body-small-size: 12;
+  --typography-scale-body-small-weight: 400;
+  --typography-scale-display-large-line-height: 64;
+  --typography-scale-display-large-size: 57;
+  --typography-scale-display-large-weight: 400;
+  --typography-scale-display-medium-line-height: 52;
+  --typography-scale-display-medium-size: 45;
+  --typography-scale-display-medium-weight: 400;
+  --typography-scale-display-small-line-height: 44;
+  --typography-scale-display-small-size: 36;
+  --typography-scale-display-small-weight: 400;
+  --typography-scale-headline-large-line-height: 40;
+  --typography-scale-headline-large-size: 32;
+  --typography-scale-headline-large-weight: 400;
+  --typography-scale-headline-medium-line-height: 36;
+  --typography-scale-headline-medium-size: 28;
+  --typography-scale-headline-medium-weight: 400;
+  --typography-scale-headline-small-line-height: 32;
+  --typography-scale-headline-small-size: 24;
+  --typography-scale-headline-small-weight: 400;
+  --typography-scale-label-large-line-height: 20;
+  --typography-scale-label-large-size: 14;
+  --typography-scale-label-large-weight: 500;
+  --typography-scale-label-medium-line-height: 16;
+  --typography-scale-label-medium-size: 12;
+  --typography-scale-label-medium-weight: 500;
+  --typography-scale-label-small-line-height: 16;
+  --typography-scale-label-small-size: 11;
+  --typography-scale-label-small-weight: 500;
+  --typography-scale-title-large-line-height: 28;
+  --typography-scale-title-large-size: 22;
+  --typography-scale-title-large-weight: 500;
+  --typography-scale-title-medium-line-height: 24;
+  --typography-scale-title-medium-size: 16;
+  --typography-scale-title-medium-weight: 500;
+  --typography-scale-title-small-line-height: 20;
+  --typography-scale-title-small-size: 14;
+  --typography-scale-title-small-weight: 500;
+  --typography-size-2xl: 24;
+  --typography-size-3xl: 32;
+  --typography-size-lg: 16;
+  --typography-size-md: 14;
+  --typography-size-sm: 12;
+  --typography-size-xl: 20;
+  --typography-size-xs: 11;
+  --typography-tracking-normal: 0;
+  --typography-tracking-tight: -0.02;
+  --typography-tracking-wide: 0.02;
+  --typography-weight-bold: 700;
+  --typography-weight-light: 300;
+  --typography-weight-medium: 500;
+  --typography-weight-regular: 400;
+  --typography-weight-semibold: 600;
+}
+
+row {
+  flex-direction: row;
+  width: fit;
+  height: fit;
+  padding: 0;
+  gap: 8;
+  background: transparent;
+}
+
+column {
+  flex-direction: column;
+  width: fit;
+  height: fit;
+  padding: 0;
+  gap: 8;
+  background: transparent;
+}
+
+box {
+  width: fit;
+  height: fit;
+  background: transparent;
+}
+
+button {
+  flex-direction: row;
+  padding: 10;
+  gap: 8;
+  border-radius: 12;
+  background: #394646;
+}
+
+input {
+  flex-direction: row;
+  height: 44;
+  padding: 10;
+  gap: 8;
+  border-width: 1;
+  border-color: var(--color-outline);
+  border-radius: 10;
+  background: #323f3f;
+}
+
+slider {
+  flex-direction: row;
+  height: 36;
+  padding: 8;
+  gap: 8;
+}
+
+scroll {
+  flex-direction: column;
+  height: 220;
+  padding: 0;
+  gap: 8;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: transparent;
+}
+
+icon {
+  width: 18;
+  height: 18;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+text {
+  height: 22;
+  font-size: 14;
+  background: transparent;
+}
+
+span {
+  flex-direction: row;
+  align-self: start;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+}
+
+popover {
+  padding: 0;
+  gap: 0;
+  background: transparent;
+}
+
+node {
+  display: flex;
+  width: auto;
+  height: auto;
+  padding: 0;
+  margin: 0;
+  gap: 0;
+  border-width: 0;
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-on-surface);
+  font-family: var(--typography-family);
+  font-size: var(--typography-size-md);
+  font-weight: var(--typography-weight-regular);
+  line-height: var(--typography-line-height-normal);
+  opacity: 1;
+  overflow: visible;
+  flex-direction: row;
+  flex-grow: 0;
+  flex-shrink: 1;
+  align-items: stretch;
+  align-self: auto;
+  justify-content: start;
+  transition:
+    background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+    color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+    border-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+    opacity var(--animation-duration-medium) var(--animation-curves-bezier-standard),
+    border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate),
+    border-width var(--animation-duration-medium) var(--animation-curves-bezier-standard),
+    width var(--animation-duration-medium) var(--animation-curves-bezier-standard),
+    height var(--animation-duration-medium) var(--animation-curves-bezier-standard),
+    padding var(--animation-duration-medium) var(--animation-curves-bezier-standard),
+    margin var(--animation-duration-medium) var(--animation-curves-bezier-standard),
+    transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
+}
+
+tooltip {
+  animation: tooltip-enter var(--animation-duration-short) ease-out;
+  cursor-offset-x: 14;
+  cursor-offset-y: 18;
+  delay: 300;
+  gap: 6;
+  position: bottom;
+}
+
+/* Tooltip enter animation: expands outward from the box center while fading
+   in. Stops may declare `opacity` and `transform` (scale/translate). */
+@keyframes tooltip-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Material is solid and tonal: the shared glass family keeps its role colours
+   but draws opaque tonal fills and no backdrop blur, refraction or compositor
+   blur region. */
+@module "@mesh/glass-material" {
+  :root {
+    --glass-surface-pill: linear-gradient(#394646, #394646);
+    --glass-surface-recording: linear-gradient(#427b74, #427b74);
+    --glass-surface-weather: linear-gradient(#313e3e, #313e3e);
+    --glass-surface-media: linear-gradient(#394646, #394646);
+    --glass-surface-dock: linear-gradient(#394646, #394646);
+    --glass-surface-flare: linear-gradient(#424f4e, #424f4e);
+    --glass-surface-lens: linear-gradient(#424f4e, #424f4e);
+    --glass-surface-panel: linear-gradient(#313e3e, #313e3e);
+    --glass-surface-focused: linear-gradient(#47857e, #47857e);
+    --glass-surface-battery: linear-gradient(#47857e, #47857e);
+    --glass-surface-battery-low: linear-gradient(#427b74, #427b74);
+    --glass-surface-control: linear-gradient(#546160, #546160);
+    --glass-surface-active: linear-gradient(#4f958c, #4f958c);
+    --glass-fill-subtle: #424f4e;
+    --glass-fill-occupied: #546160;
+    --glass-fill-inset: #2d3a3b;
+    --glass-fill-artwork: #424f4e;
+    --glass-meter-track: #424f4e;
+    --glass-settings-surface: linear-gradient(#313e3e, #313e3e);
+    --glass-settings-inset: #2d3a3b;
+    --glass-settings-selected: linear-gradient(#47857e, #47857e);
+    --glass-control-fill-selected: linear-gradient(#47857e, #47857e);
+    --glass-control-fill-primary: linear-gradient(#4f958c, #4f958c);
+    --glass-control-fill-danger: linear-gradient(#427b74, #427b74);
+    --glass-text: #ccdbd2;
+    --glass-rim-inset: #505e5d;
+    --glass-backdrop-pill: none;
+    --glass-backdrop-card: none;
+    --glass-backdrop-dock: none;
+    --glass-backdrop-panel: none;
+    --glass-backdrop-flare: none;
+    --glass-backdrop-lens: none;
+    --glass-shadow-pill: none;
+    --glass-shadow-lens: none;
+  }
+}
+
+@module "@mesh/glass-wallpaper" {
+  :root {
+    --wallpaper-base: linear-gradient(145deg, #152224, #36382e);
+    --wallpaper-glow-primary: none;
+    --wallpaper-glow-secondary: none;
+  }
+}

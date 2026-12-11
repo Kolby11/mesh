@@ -1,0 +1,45 @@
+{
+  "name": "@mesh/workbench-desktop",
+  "version": "0.1.0",
+  "description": "A beveled workstation drawer with a machine plate, processor inventory, memory banks, disk reserve and swap meter.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "extends": "@mesh/prism-desktop",
+    "uses": {
+      "modules": {
+        "@mesh/workbench-workspace": ">=0.1.0",
+        "@mesh/workbench": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/workbench-workspace#default": {
+          "module": "@mesh/workbench-workspace",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "top",
+            "layer": "bottom",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        }
+      },
+      "providers": {
+        "mesh.device": "@mesh/device-info",
+        "mesh.hardware": "@mesh/sysfs-hardware",
+        "mesh.system": "@mesh/proc-system"
+      },
+      "resources": {
+        "theme": "@mesh/workbench"
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "Noto Sans"
+          }
+        }
+      }
+    }
+  }
+}

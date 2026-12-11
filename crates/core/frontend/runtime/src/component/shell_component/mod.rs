@@ -44,6 +44,7 @@ impl FrontendSurfaceComponent {
 
         self.motion_policy = next;
         self.transitions.clear();
+        self.layout_animator.snap_all();
         self.keyframe_animations.clear();
         self.keyframe_rules.clear();
         self.keyframe_animation_slots.clear();
@@ -70,6 +71,7 @@ impl FrontendSurfaceComponent {
         self.runtime_style_diagnostic_fingerprint = None;
         self.intrinsic_layout_cache = IntrinsicLayoutCache::default();
         self.layout_state = PerSurfaceLayoutState::default();
+        self.layout_animator.reset();
         self.retained_tree = RetainedWidgetTree::default();
         self.retained_display_list = RetainedDisplayList::default();
         self.pending_service_template_nodes = None;
@@ -681,7 +683,9 @@ impl ShellComponent for FrontendSurfaceComponent {
     fn service_observation_token(&self) -> Option<u64> {
         let runtimes = self.runtimes.lock().ok()?;
         let mut token = runtimes.values().fold(0u64, |token, runtime| {
-            token.wrapping_add(runtime.script_ctx.service_observation_fingerprint())
+            token
+                .wrapping_add(runtime.script_ctx.service_observation_fingerprint())
+                .wrapping_add(runtime.script_ctx.service_read_origin_fingerprint())
         });
         for service in &self.declared_service_names {
             token = token.wrapping_add(mesh_core_scripting::observation_item_hash(2, service, ""));
@@ -695,7 +699,12 @@ impl ShellComponent for FrontendSurfaceComponent {
         };
         let mut update_services = std::collections::HashSet::new();
         let mut interface_events = std::collections::HashSet::new();
+        let mut foreground_services = std::collections::BTreeSet::new();
+        let mut background_services = std::collections::BTreeSet::new();
         for runtime in runtimes.values() {
+            let (foreground, background) = runtime.script_ctx.service_read_origins();
+            foreground_services.extend(foreground);
+            background_services.extend(background);
             for (service, fields) in runtime.script_ctx.tracked_service_fields() {
                 if !fields.is_empty() {
                     update_services.insert(service);
@@ -727,10 +736,18 @@ impl ShellComponent for FrontendSurfaceComponent {
                 .cmp(&b.service)
                 .then_with(|| a.event.cmp(&b.event))
         });
+        // A service one runtime reads in its template and another in an
+        // effect is a background read for the component.
+        let foreground_services = foreground_services
+            .difference(&background_services)
+            .cloned()
+            .collect();
         Some(ServiceObservationSummary {
             update_services,
             cached_update_services,
             interface_events,
+            foreground_services,
+            background_services: background_services.into_iter().collect(),
         })
     }
 
@@ -892,6 +909,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 && !self.animation_held(std::time::Instant::now()))
             || !self.scroll_animations.is_empty()
             || !self.scroll_inertia.is_empty()
+            || !self.layout_animator.is_idle()
             || !self.closing_child_keys.is_empty()
             || !self.entering_child_keys.is_empty()
     }
@@ -1310,6 +1328,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                     }
                     runtime.host_props = next_host_props;
                     Self::normalize_script_props(&self.diagnostics, runtime);
+                    self.reactive_effects_pending = true;
                 }
             }
             if let Some(generation) = self
@@ -1598,6 +1617,15 @@ impl ShellComponent for FrontendSurfaceComponent {
             .is_some()
     }
 
+    fn hovered_cursor(&self) -> Option<&'static str> {
+        if self.child_hover_interactive.is_some() {
+            return None;
+        }
+        let tree = self.last_tree.as_ref()?;
+        mesh_core_interaction::pointer_cursor_at(tree, self.hovered_pos.0, self.hovered_pos.1)
+            .map(mesh_core_elements::style::Cursor::css_name)
+    }
+
     fn text_input_state(&self) -> Option<mesh_core_frontend_shell_adapter::TextInputState> {
         FrontendSurfaceComponent::text_input_state(self)
     }
@@ -1643,6 +1671,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 &HashSet::new(),
                 true,
                 self.frame_revision,
+                &|id| self.layout_animator.envelope(id),
             );
         }
         let mut requests: Vec<_> = self
@@ -1712,6 +1741,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         let display_list = child_display_lists.get_or_insert(node.id);
         display_list.set_backdrop_blur_policy(self.paint_context.backdrop_policy);
         display_list.set_refraction_source(self.paint_context.backdrop.source_beneath);
+        display_list.set_compositor_glass(self.paint_context.backdrop.compositor_glass);
         trace_phase("root_snapshot", phase_started);
         phase_started = self.profiling_enabled.then(std::time::Instant::now);
         display_list.update_at_for_retained_generation_with_dirty_nodes(
@@ -1830,6 +1860,13 @@ impl ShellComponent for FrontendSurfaceComponent {
     fn child_surface_blur_regions(&self, node_key: &str) -> Vec<DamageRect> {
         if self.closing_child_keys.contains(node_key) {
             return Vec::new();
+        }
+        if node_key == tooltip::TOOLTIP_CHILD_KEY {
+            return self
+                .tooltip_popup
+                .as_ref()
+                .map(tooltip::TooltipPopup::blur_regions)
+                .unwrap_or_default();
         }
         let Some(tree) = self.last_tree.as_ref() else {
             return Vec::new();
@@ -1958,6 +1995,13 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.surface_exiting = exiting;
         self.exit_frame_painted = false;
         self.invalidate_interaction_restyle();
+    }
+
+    fn set_profile_exiting(&mut self) {
+        if !self.profile_exiting {
+            self.profile_exiting = true;
+            self.invalidate_interaction_restyle();
+        }
     }
 
     fn exit_settled(&self) -> bool {
@@ -2164,6 +2208,13 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.retained_display_list.blur_regions()
     }
 
+    fn tooltip_blur_regions(&self) -> &[DamageRect] {
+        if self.surface_exiting {
+            return &[];
+        }
+        &self.tooltip_blur_regions
+    }
+
     fn display_list_generation(&self) -> u64 {
         self.retained_display_list.generation()
     }
@@ -2182,6 +2233,41 @@ impl ShellComponent for FrontendSurfaceComponent {
     fn debug_keybinds(&self) -> Vec<mesh_core_debug::DebugKeybindEntry> {
         self.debug_surface_keybinds()
     }
+}
+
+/// Whether every dirty node that the last element-metric publication
+/// included still has the attributes its snapshot was built from.
+fn published_element_attributes_unchanged(
+    tree: &WidgetNode,
+    dirty: &HashSet<NodeId>,
+    published: &HashMap<NodeId, u64>,
+) -> bool {
+    fn unchanged(
+        node: &WidgetNode,
+        dirty: &HashSet<NodeId>,
+        published: &HashMap<NodeId, u64>,
+        remaining: &mut usize,
+    ) -> bool {
+        if *remaining == 0 {
+            return true;
+        }
+        if dirty.contains(&node.id)
+            && let Some(hash) = published.get(&node.id)
+        {
+            *remaining -= 1;
+            if *hash != super::runtime_tree::element_metric_attributes_hash(node) {
+                return false;
+            }
+        }
+        node.children
+            .iter()
+            .all(|child| unchanged(child, dirty, published, remaining))
+    }
+    let mut remaining = dirty
+        .iter()
+        .filter(|id| published.contains_key(id))
+        .count();
+    !dirty.is_empty() && unchanged(tree, dirty, published, &mut remaining) && remaining == 0
 }
 
 fn retained_dirty_affects_element_metrics(dirty: RetainedTreeDirtySummary) -> bool {
@@ -2266,10 +2352,11 @@ impl FrontendSurfaceComponent {
             self.last_definite_root_size.1 = Some(content_height);
         }
         // Observe the content size BEFORE snapshotting dirty flags: a size
-        // change raises STYLE|LAYOUT|PAINT|METRICS, and this very paint is the
+        // change raises CONTAINER|LAYOUT|PAINT|METRICS, and this very paint is the
         // one that rebuilds at the new size — snapshotting first would leave
         // those flags pending and burn one extra full frame per resize.
         self.observe_surface_size(content_width, content_height);
+        self.resolve_container_dirty(theme, content_width, content_height);
         // Settle effects BEFORE the dirty flags are snapshotted, so an effect
         // that does invalidate lands in this frame rather than costing an
         // extra one, and so the path decision below can see whether the effects
@@ -2346,7 +2433,7 @@ impl FrontendSurfaceComponent {
         let styles_unchanged = use_retained_style_path
             && !dirty_types.is_empty()
             && dirty_types
-                .difference(ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS)
+                .difference(ComponentDirtyFlags::LAYOUT | ComponentDirtyFlags::STYLES_KEPT)
                 .is_empty();
         let run_style_animation_pass = self.should_run_style_animation_pass(styles_unchanged);
         let previous_animation_snapshot =
@@ -2496,6 +2583,9 @@ impl FrontendSurfaceComponent {
         ) {
             self.retained_tree
                 .synchronize_changes(&tree, snapshot, &self.frame_dirty, roots)
+        } else if let Some(mut changed) = self.relaid_changed_nodes.take() {
+            changed.extend(self.retained_update_dirty_nodes.iter().copied());
+            self.retained_tree.synchronize_relaid_tree(&tree, &changed)
         } else {
             self.retained_tree.synchronize_rebuilt_tree(&tree)
         };
@@ -2548,6 +2638,8 @@ impl FrontendSurfaceComponent {
             .set_backdrop_blur_policy(self.paint_context.backdrop_policy);
         self.retained_display_list
             .set_refraction_source(self.paint_context.backdrop.source_beneath);
+        self.retained_display_list
+            .set_compositor_glass(self.paint_context.backdrop.compositor_glass);
         let display_list_metrics = self.retained_display_list.update_for_retained_fingerprints(
             &tree,
             retained_tree_generation,
@@ -2740,7 +2832,22 @@ impl FrontendSurfaceComponent {
         // not paint-only style or interaction state. Avoid rebuilding and
         // fingerprinting the full JSON snapshot when the retained diff proves
         // those inputs are unchanged.
-        let element_metrics_changed = retained_dirty_affects_element_metrics(retained_dirty);
+        // A frame with no geometry, scroll or structure change moves
+        // nothing, so a published snapshot differs only where the node's own
+        // attributes do. The retained ATTRIBUTES flag also covers the
+        // accessibility projection, which a clock's digits change on every
+        // ancestor; those keep their snapshots.
+        let attributes_only = retained_dirty.inserted == 0
+            && retained_dirty.removed == 0
+            && retained_dirty.layout == 0
+            && retained_dirty.children == 0;
+        let element_metrics_changed = retained_dirty_affects_element_metrics(retained_dirty)
+            && !(attributes_only
+                && published_element_attributes_unchanged(
+                    &tree,
+                    self.retained_tree.dirty_node_ids(),
+                    &self.element_metric_nodes.borrow(),
+                ));
         if self.element_metric_usage.any() && element_metrics_changed {
             self.publish_element_metrics(&tree, self.element_metric_usage);
         }
@@ -2966,6 +3073,7 @@ impl FrontendSurfaceComponent {
                 || structural.removed > 0
                 || structural.children > 0,
             self.frame_revision,
+            &|id| self.layout_animator.envelope(id),
         );
         let visit_surface_id = self.profiling_enabled.then(|| self.id().to_owned());
         if let Some(snapshot) = self.invalidation_snapshot.as_mut() {
@@ -2995,7 +3103,9 @@ impl FrontendSurfaceComponent {
                 &self.component_prop_recipes.borrow(),
             );
         }
-        self.last_tree = Some(tree);
+        if let Some(previous) = self.last_tree.replace(tree) {
+            crate::deferred_drop::defer_drop(previous);
+        }
         self.frame_dirty.clear();
         self.advance_interaction_frame(
             mesh_core_interaction::InteractionFramePhase::SemanticsReady,

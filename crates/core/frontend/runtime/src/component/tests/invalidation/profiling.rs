@@ -482,6 +482,8 @@ fn phase98_pixel_equivalence_backend_update() {
         real_frontend_module_component("@mesh/navigation-bar", audio_network_catalog());
     let mut narrow =
         real_frontend_module_component("@mesh/navigation-bar", audio_network_catalog());
+    reduce_motion(&mut baseline);
+    reduce_motion(&mut narrow);
     let mut baseline_buffer = PixelBuffer::new(960, 80);
     let mut narrow_buffer = PixelBuffer::new(960, 80);
 

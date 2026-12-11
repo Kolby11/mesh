@@ -1,0 +1,59 @@
+<template>
+    <column class="surface-area">
+        <column class="terminal">
+            <row class="prompt">
+                <EpochDecoder />
+                <box class="fill" />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+            <button class="tool-toggle" ref="toggleUrlTool" aria-pressed={urlOpen} onclick={toggleUrl}>{t("urlTool")}</button>
+            <column hidden={not urlOpen}><UrlTool /></column>
+            <row class="split" hidden={urlOpen}>
+                <column class="pane">
+                    <RadixView />
+                    <PermissionBits />
+                </column>
+                <column class="pane">
+                    <CodepointReader />
+                    <RgbDecoder />
+                </column>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script>
+local t = import("mesh.i18n", "t")
+local UrlTool = require("./components/url-tool.mesh")
+urlOpen = false
+function toggleUrl()
+    urlOpen = not urlOpen
+end
+
+local Switcher = require("@mesh/profile-switcher")
+local EpochDecoder = require("./components/epoch-decoder.mesh")
+local RadixView = require("./components/radix-view.mesh")
+local PermissionBits = require("./components/permission-bits.mesh")
+local CodepointReader = require("./components/codepoint-reader.mesh")
+local RgbDecoder = require("./components/rgb-decoder.mesh")
+</script>
+
+<style>
+.terminal { width: 94%; max-width: 580px; margin: 6px; padding: 14px; border: 2px solid var(--color-primary); border-radius: 12px; background: var(--color-background); }
+.tool-toggle { align-self: flex-start; }
+.prompt, .split { gap: 12px; }
+.pane, .fill { flex-grow: 1; min-width: 0; }
+@container (max-width: 630px) { .terminal { margin: 2px; width: 98%; }
+.split { flex-direction: column; } }
+.profile { width: 36px; height: 36px; }
+.instrument { padding: 6px; gap: 5px; border-bottom: 1px solid var(--color-outline); }
+.name { color: var(--color-primary); font-size: 13px; min-height: 20px; }
+.output { color: var(--color-secondary); } input { min-width: 90px; }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.pane { width: 245px; flex-grow: 0; }
+.epoch-decoder { width: 310px; flex-grow: 0; }
+.instrument { width: 232px; }
+@container (max-width: 650px) { .pane { width: 278px; } }
+</style>

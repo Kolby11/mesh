@@ -32,6 +32,11 @@ provider identity. Ambiguous or unavailable geometry falls back to prediction.
 Same-surface glass also samples earlier MESH paints. The owned cross-surface
 scene source in phase 2 remains open.
 
+2026-12-09: a surface above the background layer samples the wallpaper image
+when compositor geometry proves the MESH wallpaper is all that lies beneath its
+reserved extent (spec 04 §11, "Reserved layers"). The source is still the
+image, not the wallpaper surface's presented frame; phase 2 remains open.
+
 ## Problem
 
 `backdrop-filter: blur() refract()` (04 §11) samples one static image: the

@@ -140,6 +140,16 @@ fn transition_shorthand_parses_steps_with_position() {
 }
 
 #[test]
+fn transition_shorthand_parses_a_spring_among_other_items() {
+    let transitions =
+        parse::parse_transition_shorthand("transform 280ms spring(170, 20), opacity 120ms ease-in");
+    assert_eq!(transitions.len(), 2);
+    assert_eq!(transitions[0].duration_ms, 280);
+    assert_eq!(transitions[0].easing, TransitionEasing::Spring(170.0, 20.0, 1.0));
+    assert_eq!(transitions[1].easing, TransitionEasing::EaseIn);
+}
+
+#[test]
 fn transition_shorthand_parses_step_end_keyword() {
     let style = resolve_single_decl("transition", "transform 100ms step-start");
     assert_eq!(

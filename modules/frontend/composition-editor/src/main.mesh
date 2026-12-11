@@ -145,7 +145,6 @@ selected_key = ""
 selected_slot_key = ""
 selected_node_id = ""
 status_text = "Loading composition…"
-local pending_cross_slot = nil
 local history_by_slot = {}
 local redo_by_slot = {}
 
@@ -294,12 +293,6 @@ effect(function(self)
     status_text = #next_slots == 0
         and "No active component exposes customizable regions."
         or "Changes are validated and applied atomically."
-    if pending_cross_slot then
-        local pending = pending_cross_slot
-        pending_cross_slot = nil
-        local target = slot_by_key(pending.target_key)
-        if target then publish_slot(target, pending.nodes) end
-    end
 end)
 
 function selectNode(slot_key, node_id)
@@ -344,10 +337,25 @@ function moveNodeToSlot(source_key, target_key, node_id)
         moved.id = base .. "-" .. tostring(suffix)
     end
     target_nodes[#target_nodes + 1] = moved
-    -- The API replaces one whole slot per generation. Apply the source first,
-    -- then finish the target against the newly published generation.
-    pending_cross_slot = { target_key = target_key, nodes = target_nodes }
-    publish_slot(source, source_nodes)
+    if not composition or not composition.profile_id or composition.profile_id == "" then
+        status_text = "No active profile can receive this edit."
+        return
+    end
+    for _, slot in ipairs({ source, target }) do
+        history_by_slot[slot.key] = history_by_slot[slot.key] or {}
+        history_by_slot[slot.key][#history_by_slot[slot.key] + 1] = copy_nodes(slot.nodes)
+        redo_by_slot[slot.key] = {}
+    end
+    -- One write replaces both lists, so a rejected move leaves both intact.
+    composition.apply_node_slots(
+        composition.profile_id,
+        {
+            { root_instance = source.root_instance, slot = source.name, nodes = copy_nodes(source_nodes) },
+            { root_instance = target.root_instance, slot = target.name, nodes = target_nodes },
+        },
+        composition.generation
+    )
+    status_text = "Moving to " .. target.name .. "…"
     selected_key = ""
     selected_slot_key = ""
     selected_node_id = ""

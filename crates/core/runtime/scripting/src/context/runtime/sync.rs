@@ -50,7 +50,7 @@ fn array_item_delta(previous: &Value, next: &Value) -> Option<Vec<usize>> {
             .iter()
             .zip(next)
             .enumerate()
-            .filter(|(_, (previous, next))| previous != next)
+            .filter(|(_, (previous, next))| !crate::context::state::reactive_values_equal(previous, next))
             .map(|(index, _)| index)
             .collect()
     })
@@ -118,6 +118,23 @@ impl ScriptContext {
                             .is_some_and(|current| lua_scalar_matches_json(&lua_value, current))
                         {
                             continue;
+                        }
+                        let fingerprint = matches!(lua_value, LuaValue::Table(_))
+                            .then(|| lua_value_fingerprint(self.lua(), &lua_value))
+                            .flatten();
+                        if fingerprint.is_some()
+                            && self.state.get_ref(key).is_some()
+                            && self.compound_global_fingerprints.get(key) == fingerprint.as_ref()
+                        {
+                            continue;
+                        }
+                        match fingerprint {
+                            Some(fingerprint) => {
+                                self.compound_global_fingerprints.insert(key.clone(), fingerprint);
+                            }
+                            None => {
+                                self.compound_global_fingerprints.remove(key);
+                            }
                         }
                         if let Ok(value) = self.lua().from_value::<Value>(lua_value) {
                             let delta = self

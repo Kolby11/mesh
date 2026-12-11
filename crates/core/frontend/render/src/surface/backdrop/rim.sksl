@@ -1,19 +1,20 @@
 uniform float rim;
 uniform float grain;
+uniform float curve;
+uniform float reflection;
 
 half4 main(float2 p) {
     float3 shape = glass_geometry(p, rim > 0.0);
     float dist = shape.z;
     float coverage = clamp(0.5 - dist, 0.0, 1.0);
-    float rim_alpha = 0.0;
+    half4 lit = half4(0.0);
     if (rim > 0.0) {
-        float2 n = shape.xy;
-        float band = clamp(1.0 + dist / rim, 0.0, 1.0);
-        float key = clamp(dot(n, normalize(float2(-1.0, -1.4))), 0.0, 1.0);
-        float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
-        float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
-        rim_alpha = min(band * band * (0.10 + 0.55 * key + 0.25 * bounce) + line * 0.22, 1.0);
+        // Without a source to bend, the band is lit as a bezel `rim` wide
+        // on a slab of the same depth.
+        float2 light = glass_light(shape.xy, glass_ray(shape, rim, rim, curve).z, dist, curve, reflection);
+        float white = min(light.x, 1.0);
+        lit = half4(half3(white), white + light.y * (1.0 - white));
     }
     half4 overlay = grain > 0.0 ? grain_overlay(p, grain) : half4(0.0);
-    return (overlay + half4(rim_alpha * (1.0 - overlay.a))) * half(coverage);
+    return (overlay + lit * (1.0 - overlay.a)) * half(coverage);
 }

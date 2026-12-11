@@ -125,12 +125,12 @@ function onClose() mesh.shell.hide_surface(SURFACE) end
     .scrim.mesh-surface-entering { opacity: 0; }
     .scrim.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
 
-    .sheet { padding: 20px 22px 26px 22px; gap: 14px; border-radius: 22px; border: 1px solid var(--color-outline-variant); background: color-mix(in srgb, var(--color-background) 94%, transparent); color: var(--color-on-surface); opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .sheet { padding: 20px 22px 26px 22px; gap: 14px; border-radius: var(--cheatsheet-radius-sheet); border: 1px solid var(--color-outline-variant); background: color-mix(in srgb, var(--color-background) 94%, transparent); color: var(--color-on-surface); opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
     .sheet.mesh-surface-entering { opacity: 0; transform: translateY(20px) scale(0.97); }
     .sheet.mesh-surface-exiting { opacity: 0; transform: translateY(10px) scale(0.98); transition-duration: var(--animation-duration-fast); }
 
     .tabs { width: 100%; justify-content: center; }
-    .tab { padding: 6px 14px; align-items: center; border-radius: 12px; background: color-mix(in srgb, var(--color-primary) 22%, transparent); }
+    .tab { padding: 6px 14px; align-items: center; border-radius: var(--cheatsheet-radius-tab); background: color-mix(in srgb, var(--color-primary) 22%, transparent); }
     .tab-label { height: 20px; font-size: 13px; font-weight: 600; color: var(--color-on-surface); }
 
     .columns { gap: 36px; align-items: start; }
@@ -140,7 +140,7 @@ function onClose() mesh.shell.hide_surface(SURFACE) end
 
     .bind { gap: 18px; align-items: center; }
     .keys { width: 190px; gap: 4px; align-items: center; }
-    .keycap { height: 20px; padding: 1px 6px; font-size: 11px; font-weight: 600; border-radius: 6px; border: 1px solid var(--color-outline-variant); background: var(--color-surface-container-high); color: var(--color-on-surface); }
+    .keycap { height: 20px; padding: 1px 6px; font-size: 11px; font-weight: 600; border-radius: var(--cheatsheet-radius-keycap); border: 1px solid var(--color-outline-variant); background: var(--color-surface-container-high); color: var(--color-on-surface); }
     .plus { height: 20px; font-size: 11px; color: var(--color-on-surface-variant); }
     .comment { height: 18px; font-size: 12px; color: var(--color-on-surface-variant); }
     .empty { height: 40px; font-size: 13px; color: var(--color-on-surface-variant); }

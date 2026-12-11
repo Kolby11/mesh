@@ -1265,6 +1265,17 @@ fn implements_node() -> Node {
                     "Feature name declared by the contract.",
                 ),
             ),
+            field(
+                "demand",
+                false,
+                node(
+                    "When the provider polls: `always` (default) or only while the interface \
+                     has `consumers`. A `consumers` provider reads `mesh.service.has_consumers()` \
+                     and receives `on_demand(self, active)` when that changes.",
+                    "enum",
+                    Kind::Enum(&["always", "consumers"]),
+                ),
+            ),
         ],
     )
 }

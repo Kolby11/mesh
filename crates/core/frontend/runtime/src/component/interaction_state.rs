@@ -293,6 +293,9 @@ impl FrontendSurfaceComponent {
     }
 
     pub(super) fn publish_element_metrics(&self, tree: &WidgetNode, usage: ElementMetricUsage) {
+        #[cfg(test)]
+        self.element_metric_publications
+            .set(self.element_metric_publications.get() + 1);
         let mut elements = serde_json::Map::new();
         let mut refs = serde_json::Map::new();
         let mut ref_keys = {
@@ -300,6 +303,8 @@ impl FrontendSurfaceComponent {
             std::mem::take(&mut *stored)
         };
         ref_keys.clear();
+        let mut published = std::mem::take(&mut *self.element_metric_nodes.borrow_mut());
+        published.clear();
         collect_element_metrics(
             tree,
             0.0,
@@ -309,7 +314,9 @@ impl FrontendSurfaceComponent {
             &mut elements,
             &mut refs,
             &mut ref_keys,
+            &mut published,
         );
+        *self.element_metric_nodes.borrow_mut() = published;
         let elements_fingerprint = usage.elements.then(|| json_map_fingerprint(&elements));
         let refs_fingerprint = usage.refs.then(|| json_map_fingerprint(&refs));
         let refs = usage
@@ -614,6 +621,12 @@ impl FrontendSurfaceComponent {
 
         let mut finished = Vec::new();
         let mut updates = Vec::new();
+        // Intermediate offsets land on device pixels, as momentum does: a
+        // fractional offset gives every rounded shape in the viewport a new
+        // coverage phase (a CPU re-raster per frame) and rules out moving the
+        // retained viewport pixels in place.
+        let scale = self.paint_scale.max(f32::EPSILON);
+        let snap = |value: f32| (value * scale).round() / scale;
         for (key, animation) in &self.scroll_animations {
             let elapsed = now
                 .saturating_duration_since(animation.start_time)
@@ -626,12 +639,14 @@ impl FrontendSurfaceComponent {
                 mesh_core_animation::Easing::CubicBezier(0.215, 0.61, 0.355, 1.0),
                 progress,
             );
+            if progress >= 1.0 {
+                updates.push((*key, animation.target));
+                finished.push(*key);
+                continue;
+            }
             let x = animation.start.x + (animation.target.x - animation.start.x) * eased;
             let y = animation.start.y + (animation.target.y - animation.start.y) * eased;
-            updates.push((*key, ScrollOffsetState { x, y }));
-            if progress >= 1.0 {
-                finished.push(*key);
-            }
+            updates.push((*key, ScrollOffsetState { x: snap(x), y: snap(y) }));
         }
 
         let mut moved = false;

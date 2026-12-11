@@ -359,15 +359,28 @@ fn parse_markup_impl(
                         ),
                     })?
                     .into_owned();
-                if !text.trim().is_empty() {
+                let previous = stack.last().and_then(|parent| parent.children.last());
+                let after_expr = matches!(previous, Some(TemplateNode::Expr(_)));
+                // Interpolations are synthetic empty XML elements at this stage.
+                let before_expr =
+                    wrapped[reader.buffer_position() as usize..].starts_with("<mesh-expr ");
+                let trimmed = text.trim();
+                let leading = after_expr && text.starts_with(char::is_whitespace);
+                let trailing = before_expr && text.ends_with(char::is_whitespace);
+                if !trimmed.is_empty() || (leading && trailing) {
                     let span = locate_text_span(source, &text, &mut source_cursor, source_base);
+                    let mut content = String::new();
+                    if leading {
+                        content.push(' ');
+                    }
+                    content.push_str(trimmed);
+                    if trailing && !trimmed.is_empty() {
+                        content.push(' ');
+                    }
                     push_template_node(
                         &mut stack,
                         &mut root,
-                        TemplateNode::Text(TextNode {
-                            content: text.trim().to_string(),
-                            span,
-                        }),
+                        TemplateNode::Text(TextNode { content, span }),
                     );
                 }
             }
@@ -774,8 +787,9 @@ fn parse_xml_attributes(
 /// dependency tracking and retained diffing instead of a second path.
 ///
 /// `class:name` adds `name` while `cond` is truthy. `style:prop` appends
-/// `prop: value;` unless `value` is `nil` or `false`. Static and bound
-/// `class` / `style` values come first, in that order.
+/// `prop: value;` unless `value` is `nil` or `false`, through
+/// [`mesh_core_expression::STYLE_DECLARATION_HELPER`] so `value` is evaluated
+/// once. Static and bound `class` / `style` values come first, in that order.
 fn desugar_directives(
     attrs: Vec<Attribute>,
     element_span: SourceSpan,
@@ -825,8 +839,8 @@ fn desugar_directives(
                 class_parts.push(format!("(({expression}) and \" {name}\" or \"\")"));
             } else {
                 style_parts.push(format!(
-                    "((({expression}) == nil or ({expression}) == false) and \"\" or \
-                     (\"{name}: \" .. ({expression}) .. \"; \"))"
+                    "{}(\"{name}\", ({expression}))",
+                    mesh_core_expression::STYLE_DECLARATION_HELPER
                 ));
             }
             continue;
@@ -1512,6 +1526,27 @@ mod tests {
             panic!("expected literal text child");
         };
         assert_eq!(content.content, "Slovenčina");
+    }
+
+    #[test]
+    fn inline_expressions_keep_word_boundaries_and_tight_punctuation() {
+        let template = parse_markup(
+            "<text>{n} cores · {threads} {unit}!</text>",
+            &HashMap::new(),
+        )
+        .unwrap();
+        let TemplateNode::Element(text) = &template.root[0] else {
+            panic!("text element")
+        };
+        let literals: Vec<_> = text
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                TemplateNode::Text(text) => Some(text.content.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(literals, [" cores · ", " ", "!"]);
     }
 
     #[test]

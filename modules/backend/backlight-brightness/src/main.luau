@@ -98,7 +98,9 @@ end
 function start(self)
     mesh.service.set_poll_interval(FALLBACK_POLL_MS)
     local device = refresh_state(self)
-    if device and mesh.service.has_capability("fs.watch") then
+    if device then
+        -- The grant is scoped to a path pattern, so only the watch itself can
+        -- say whether this device's attribute is covered.
         local started = mesh.watch_path("/sys/class/backlight/" .. device .. "/actual_brightness")
         if started then
             watch_program = started.program

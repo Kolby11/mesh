@@ -74,8 +74,12 @@ pub struct GlassCatalog {
 
 impl GlassCatalog {
     pub fn new() -> Self {
+        Self::with_extra_modules(&[])
+    }
+
+    pub fn with_extra_modules(extra: &[&str]) -> Self {
         let mut entries = HashMap::new();
-        for module in GLASS_MODULES {
+        for module in GLASS_MODULES.into_iter().chain(extra.iter().copied()) {
             let dir = root().join("modules/frontend").join(module);
             let manifest = mesh_core_module::manifest::load_canonical_manifest(&dir)
                 .unwrap()
@@ -95,11 +99,15 @@ impl GlassCatalog {
             "apps",
             "audio",
             "brightness",
+            "device",
+            "hardware",
             "media",
             "network",
+            "network-details",
             "notifications",
             "power",
             "recorder",
+            "sounds",
             "system",
             "visualizer",
             "wallpapers",
@@ -161,8 +169,10 @@ impl GlassCatalog {
             "glass-wallpapers",
             "wallpaper-carousel",
             "wallpaper-parallax",
+            "profile-menu",
+            "profile-switcher",
             "material-workspace",
-        ] {
+        ].into_iter().chain(extra.iter().copied()) {
             let path = root()
                 .join("modules/frontend")
                 .join(module)

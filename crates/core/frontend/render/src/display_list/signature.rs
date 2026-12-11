@@ -108,7 +108,7 @@ pub(super) fn damage_rect_for_node_with_transform(
     node: &WidgetNode,
     world_transform: AffineTransform,
 ) -> Option<DamageRect> {
-    if node.layout.width <= 0.0 || node.layout.height <= 0.0 || world_transform.inverse().is_none()
+    if node.paint_layout().width <= 0.0 || node.paint_layout().height <= 0.0 || world_transform.inverse().is_none()
     {
         return None;
     }
@@ -116,6 +116,18 @@ pub(super) fn damage_rect_for_node_with_transform(
     FractionalScale::identity()
         .device_layout_rect(layout)
         .to_nonnegative_damage_rect()
+}
+
+/// The local extent a node paints into: its painted box, grown to its final
+/// size while a layout animation shrinks the box under content that keeps it.
+pub(super) fn painted_content_extent(node: &WidgetNode) -> (f32, f32) {
+    let painted = node.paint_layout();
+    let (mut width, mut height) = (painted.width.max(0.0), painted.height.max(0.0));
+    if node.paint_geometry.is_some() {
+        width = width.max(node.layout.width);
+        height = height.max(node.layout.height);
+    }
+    (width, height)
 }
 
 /// Return the conservative surface AABB for a node's transformed visual
@@ -132,8 +144,8 @@ pub(super) fn visual_bounds_for_node_with_transform(
         LayoutRect {
             x: 0.0,
             y: 0.0,
-            width: node.layout.width.max(0.0),
-            height: node.layout.height.max(0.0),
+            width: painted_content_extent(node).0,
+            height: painted_content_extent(node).1,
         },
         node.computed_style.box_shadow,
         &node.computed_style.additional_box_shadows,
@@ -197,7 +209,11 @@ pub(super) fn hash_paint_content_attributes(
             hash_attribute(node, Prop::PathFill, hasher);
             hash_attribute(node, Prop::ViewBox, hasher);
             hash_attribute(node, Prop::ClipChildren, hasher);
+            hash_attribute(node, Prop::Values, hasher);
+            hash_attribute(node, Prop::Min, hasher);
             node.computed_style.border_width.top.to_bits().hash(hasher);
+            let style = &node.computed_style;
+            style.column_gap.unwrap_or(style.gap).to_bits().hash(hasher);
         }
         _ => super::paint_node::indicator_mark(node).hash(hasher),
     }

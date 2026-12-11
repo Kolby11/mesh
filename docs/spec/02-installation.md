@@ -307,7 +307,12 @@ contract under the same interface name.
 files only upstream changed are taken, files both changed merge when the edits
 do not overlap, and overlapping edits get `<<<<<<< fork` / `>>>>>>> upstream`
 markers (binary files keep the fork's version beside `<file>.upstream`). The
-snapshot and recorded version then advance to the current upstream.
+snapshot and recorded version then advance to the current upstream. A rebase
+is a transaction: it computes every result, stages the new snapshot and the
+originals of each file it rewrites under `.mesh-fork/rebase/`, and commits by
+advancing the record last. A failure restores the fork, its snapshot and its
+record; an interrupted rebase is rolled back (or, once its record advanced,
+completed) by the next `diff` or `rebase` of that fork.
 `mesh-shell module forks` lists forks and whether upstream moved.
 
 ## 5. Health

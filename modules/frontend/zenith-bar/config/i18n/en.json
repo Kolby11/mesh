@@ -1,0 +1,19 @@
+{
+  "var.slots": "Workspace slots",
+  "var.show_window": "Show the active window",
+  "bar.label": "Zenith bar",
+  "bar.apps": "Applications",
+  "bar.workspaces": "Workspaces",
+  "bar.workspace": "Workspace {id}",
+  "bar.clock": "{time}, open the dashboard",
+  "bar.session": "Session",
+  "status.offline": "Offline",
+  "status.wired": "Wired connection",
+  "status.wifi": "Wi-Fi",
+  "status.wifi_value": "{name} · {signal}%",
+  "status.bluetooth_on": "Bluetooth on",
+  "status.bluetooth_off": "Bluetooth off",
+  "status.battery": "Battery",
+  "status.battery_value": "Battery {value}%",
+  "status.battery_charging": "Charging, {value}%"
+}

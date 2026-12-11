@@ -1,0 +1,294 @@
+use super::*;
+
+fn media_payload() -> serde_json::Value {
+    serde_json::json!({
+        "available": true, "state": "playing", "player": "test", "title": "Cherry Blossom",
+        "artist": "Empire Of The Sun", "position": 93, "length": 208, "updated_at": 0
+    })
+}
+
+fn bounds(component: &FrontendSurfaceComponent, reference: &str) -> (f32, f32, f32, f32) {
+    let tree = component.last_tree.as_ref().unwrap();
+    let node = first_node_with_ref(tree, reference).unwrap_or_else(|| panic!("missing {reference}"));
+    find_node_bounds_by_key(tree, node.mesh_key().unwrap(), 0.0, 0.0).unwrap()
+}
+
+fn card(component: &FrontendSurfaceComponent, class: &str) -> mesh_core_elements::LayoutRect {
+    first_node_by_class(component.last_tree.as_ref().unwrap(), class)
+        .unwrap()
+        .layout
+}
+
+fn root_height(component: &FrontendSurfaceComponent) -> f32 {
+    first_node_with_ref(component.last_tree.as_ref().unwrap(), "widgetDesktop")
+        .unwrap()
+        .layout
+        .height
+}
+
+// cargo test -p mesh-core-frontend-runtime --release --lib widget_resize_drag_profile -- --ignored --nocapture
+#[test]
+#[ignore = "release desktop widget drag profile"]
+fn widget_resize_drag_profile() {
+    let (width, height) = (2880u32, 1200u32);
+    let mut component = GlassCatalog::new().mount_instance(
+        "glass-widgets",
+        &format!("@mesh/glass-widgets#drag-{}", std::process::id()),
+    );
+    update(&mut component, "mesh.media", media_payload());
+    for _ in 0..40 {
+        paint(&mut component, width, height);
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    press(&mut component, "resizeToggle", width, height);
+    for _ in 0..10 {
+        paint(&mut component, width, height);
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    let (left, top, right, bottom) = bounds(&component, "resizeHandle");
+    let (x, y) = ((left + right) / 2.0, (top + bottom) / 2.0);
+    component
+        .handle_input(&theme(), width, height, ComponentInput::PointerButton { x, y, button: 0x110, pressed: true })
+        .unwrap();
+    let start = card(&component, "media-card");
+    let mut frames = Vec::new();
+    let mut lag = Vec::new();
+    let mut surface_heights = std::collections::BTreeSet::new();
+    for step in 1..=60 {
+        std::thread::sleep(Duration::from_millis(16));
+        let (px, py) = (x + step as f32 * 2.0, y + step as f32 * 2.0);
+        let started = std::time::Instant::now();
+        component
+            .handle_input(&theme(), width, height, ComponentInput::PointerMove { x: px, y: py })
+            .unwrap();
+        paint(&mut component, width, height);
+        frames.push(started.elapsed());
+        let (hl, ht, hr, hb) = bounds(&component, "resizeHandle");
+        lag.push((((hl + hr) / 2.0 - px).abs()).max(((ht + hb) / 2.0 - py).abs()));
+        surface_heights.insert(root_height(&component) as i32);
+    }
+    let end = card(&component, "media-card");
+    frames.sort();
+    lag.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mean = frames.iter().sum::<Duration>().as_secs_f64() * 1000.0 / frames.len() as f64;
+    eprintln!(
+        "drag 60 frames: mean {mean:.2} ms p50 {:.2} ms p90 {:.2} ms; handle lag p50 {:.1} px p90 {:.1} px max {:.1} px; desk heights seen {}; card {:?} -> {:?}",
+        frames[30].as_secs_f64() * 1000.0,
+        frames[54].as_secs_f64() * 1000.0,
+        lag[30], lag[54], lag[59],
+        surface_heights.len(),
+        (start.width, start.height),
+        (end.width, end.height),
+    );
+}
+
+fn weather_payload() -> serde_json::Value {
+    let hourly: Vec<_> = (0..8)
+        .map(|hour| serde_json::json!({"time": 1_796_000_000 + hour * 3600, "temperature": 3 + hour, "condition": "cloudy"}))
+        .collect();
+    serde_json::json!({
+        "available": true, "temperature": 4.2, "feels_like": 1.0, "condition": "rain",
+        "location": "Bratislava", "unit": "C", "hourly": hourly
+    })
+}
+
+fn widgets(label: &str) -> FrontendSurfaceComponent {
+    let mut component = GlassCatalog::new().mount_instance(
+        "glass-widgets",
+        &format!("@mesh/glass-widgets#{label}-{}", std::process::id()),
+    );
+    Arc::make_mut(&mut component.settings)
+        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
+    component.motion_policy.reduced_motion = true;
+    update(&mut component, "mesh.media", media_payload());
+    update(&mut component, "mesh.weather", weather_payload());
+    component
+}
+
+fn resize_to(component: &mut FrontendSurfaceComponent, kind: &str, width: u32, height: u32) {
+    let key = component.root_instance_key().to_owned();
+    for (name, value) in [("Width", width), ("Height", height)] {
+        component
+            .call_namespaced_handler(&format!("__mesh_embed__::{key}::on{kind}{name}"), &[serde_json::json!(value)])
+            .unwrap();
+    }
+    paint(component, 1920, 1000);
+    paint(component, 1920, 1000);
+}
+
+fn descendants_inside(node: &WidgetNode, card: (f32, f32, f32, f32), out: &mut Vec<String>) {
+    for child in &node.children {
+        let layout = child.layout;
+        if layout.width > 0.0 && layout.height > 0.0 && child.computed_style.display != mesh_core_elements::style::Display::None {
+            let (x, y, r, b) = (layout.x, layout.y, layout.x + layout.width, layout.y + layout.height);
+            if x < card.0 - 0.5 || y < card.1 - 0.5 || r > card.2 + 0.5 || b > card.3 + 0.5 {
+                out.push(format!("{} {:?} at {:?} outside {:?}", child.tag, child.attributes.get_by_name("class"), (x, y, r, b), card));
+            }
+        }
+        descendants_inside(child, card, out);
+    }
+}
+
+fn assert_contained(component: &FrontendSurfaceComponent, class: &str, label: &str) {
+    let tree = component.last_tree.as_ref().unwrap();
+    let card = first_node_by_class(tree, class).unwrap();
+    let rect = (card.layout.x, card.layout.y, card.layout.x + card.layout.width, card.layout.y + card.layout.height);
+    let mut outside = Vec::new();
+    descendants_inside(card, rect, &mut outside);
+    assert!(outside.is_empty(), "{label}: {outside:#?}");
+}
+
+#[test]
+fn desktop_cards_lay_their_content_out_for_their_own_size() {
+    let mut component = widgets("layout");
+    paint(&mut component, 1920, 1000);
+    for (width, height, stacked) in [(360, 168, false), (480, 186, false), (640, 320, false), (720, 480, false), (360, 420, true), (420, 480, true)] {
+        resize_to(&mut component, "Media", width, height);
+        let label = format!("media {width}x{height}");
+        let tree = component.last_tree.as_ref().unwrap();
+        let card = first_node_by_class(tree, "media-card").unwrap().layout;
+        assert_eq!((card.width, card.height), (width as f32, height as f32), "{label}");
+        assert_eq!(first_node_by_class(tree, "media-stacked").is_some(), stacked, "{label}");
+        let art = first_node_by_class(tree, "media-art-frame").unwrap().layout;
+        assert!(art.width >= 64.0 && art.width == art.height, "{label}: square artwork {art:?}");
+        assert_contained(&component, "media-card", &label);
+    }
+    let art_at = |component: &mut FrontendSurfaceComponent, width, height| {
+        resize_to(component, "Media", width, height);
+        first_node_by_class(component.last_tree.as_ref().unwrap(), "media-art-frame").unwrap().layout.width
+    };
+    assert!(art_at(&mut component, 720, 480) > art_at(&mut component, 480, 186) * 1.8, "artwork grows with the card");
+
+    let mut points = Vec::new();
+    for (width, height) in [(320, 248), (384, 268), (520, 360), (720, 480), (720, 248)] {
+        resize_to(&mut component, "Weather", width, height);
+        let label = format!("weather {width}x{height}");
+        let tree = component.last_tree.as_ref().unwrap();
+        let card = first_node_by_class(tree, "weather-card").unwrap().layout;
+        assert_eq!((card.width, card.height), (width as f32, height as f32), "{label}");
+        assert_contained(&component, "weather-card", &label);
+        let mut count = 0;
+        fn count_points(node: &WidgetNode, count: &mut usize) {
+            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "weather-point"))
+                && node.computed_style.display != mesh_core_elements::style::Display::None
+                && node.layout.width > 0.0
+            {
+                *count += 1;
+            }
+            node.children.iter().for_each(|child| count_points(child, count));
+        }
+        count_points(tree, &mut count);
+        points.push((width, height, count));
+    }
+    assert!(points[0].2 < points[3].2, "a larger card shows more of the forecast: {points:?}");
+}
+
+// MESH_WIDGET_PREVIEW_DIR=<dir> cargo test -p mesh-core-frontend-runtime --lib desktop_cards_preview -- --ignored
+#[test]
+#[ignore = "writes widget previews for inspection"]
+fn desktop_cards_preview() {
+    let Some(dir) = std::env::var_os("MESH_WIDGET_PREVIEW_DIR").map(PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).unwrap();
+    for (label, media, weather, editing) in [
+        ("default", (0, 0), (0, 0), false),
+        ("small", (360, 168), (320, 248), false),
+        ("large", (640, 320), (520, 360), false),
+        ("tall", (360, 420), (384, 480), false),
+        ("editing", (480, 186), (384, 268), true),
+    ] {
+        let mut component = widgets(&format!("preview-{label}"));
+        let mut pixels = PixelBuffer::new(1920, 1000);
+        let mut frame = |component: &mut FrontendSurfaceComponent, pixels: &mut PixelBuffer| {
+            for _ in 0..3 {
+                component
+                    .paint_raster(&theme(), SurfaceExtent::unpadded(1920, 1000), pixels, 1.0)
+                    .unwrap();
+            }
+        };
+        frame(&mut component, &mut pixels);
+        let key = component.root_instance_key().to_owned();
+        for (kind, (width, height)) in [("Media", media), ("Weather", weather)] {
+            if width == 0 { continue; }
+            for (name, value) in [("Width", width), ("Height", height)] {
+                component
+                    .call_namespaced_handler(&format!("__mesh_embed__::{key}::on{kind}{name}"), &[serde_json::json!(value)])
+                    .unwrap();
+            }
+            frame(&mut component, &mut pixels);
+        }
+        if editing {
+            component.focused_key = Some(reference(&component, "resizeToggle"));
+            component
+                .handle_input(&theme(), 1920, 1000, ComponentInput::KeyPressed { key: "Enter".into(), modifiers: Default::default() })
+                .unwrap();
+            frame(&mut component, &mut pixels);
+        }
+        std::fs::write(dir.join(format!("widgets-{label}-1920x1000.bgra")), pixels.data()).unwrap();
+    }
+}
+
+#[test]
+fn editing_a_card_offers_presets_and_keeps_the_surface_height_while_dragging() {
+    let mut component = widgets("presets");
+    paint(&mut component, 1920, 1000);
+    let resting = root_height(&component);
+    press(&mut component, "resizeToggle", 1920, 1000);
+    paint(&mut component, 1920, 1000);
+    let editing = root_height(&component);
+    assert!(editing >= 640.0, "editing reserves the cards' largest extent: {editing}");
+
+    let chip = |component: &FrontendSurfaceComponent, index: usize| {
+        let tree = component.last_tree.as_ref().unwrap();
+        let mut chips = Vec::new();
+        fn walk(node: &WidgetNode, out: &mut Vec<String>) {
+            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "size-chip")) {
+                out.push(node.mesh_key().unwrap().to_owned());
+            }
+            node.children.iter().for_each(|child| walk(child, out));
+        }
+        walk(tree, &mut chips);
+        chips[index].clone()
+    };
+    let click = |component: &mut FrontendSurfaceComponent, key: String| {
+        let tree = component.last_tree.take().unwrap();
+        component.call_node_handler(&tree, &key, "click", &[]).unwrap();
+        component.last_tree = Some(tree);
+        paint(component, 1920, 1000);
+        paint(component, 1920, 1000);
+    };
+    for (index, size) in [(0, (360.0, 168.0)), (2, (640.0, 320.0)), (1, (480.0, 186.0))] {
+        let key = chip(&component, index);
+        click(&mut component, key);
+        let media = card(&component, "media-card");
+        assert_eq!((media.width, media.height), size, "preset {index}");
+        assert_eq!(root_height(&component), editing, "presets do not resize the surface");
+    }
+    let tree = component.last_tree.as_ref().unwrap();
+    assert!(
+        first_node_by_class(tree, "size-chip-on").is_some(),
+        "the current preset is marked"
+    );
+
+    let (left, top, right, bottom) = bounds(&component, "resizeHandle");
+    let (x, y) = ((left + right) / 2.0, (top + bottom) / 2.0);
+    component
+        .handle_input(&theme(), 1920, 1000, ComponentInput::PointerButton { x, y, button: 0x110, pressed: true })
+        .unwrap();
+    for step in 1..=10 {
+        let (px, py) = (x + step as f32 * 6.0, y + step as f32 * 6.0);
+        component
+            .handle_input(&theme(), 1920, 1000, ComponentInput::PointerMove { x: px, y: py })
+            .unwrap();
+        paint(&mut component, 1920, 1000);
+        let (hl, ht, hr, hb) = bounds(&component, "resizeHandle");
+        assert!(((hl + hr) / 2.0 - px).abs() <= 2.0 && ((ht + hb) / 2.0 - py).abs() <= 2.0, "the corner follows the pointer at step {step}: handle ({}, {}) pointer ({px}, {py}) card {:?}", (hl + hr) / 2.0, (ht + hb) / 2.0, card(&component, "media-card"));
+        assert_eq!(root_height(&component), editing, "dragging does not resize the surface");
+    }
+    component
+        .handle_input(&theme(), 1920, 1000, ComponentInput::PointerButton { x: x + 60.0, y: y + 60.0, button: 0x110, pressed: false })
+        .unwrap();
+    press(&mut component, "resizeToggle", 1920, 1000);
+    paint(&mut component, 1920, 1000);
+    assert!(first_node_with_ref(component.last_tree.as_ref().unwrap(), "resizeHandle").is_none());
+    assert!(root_height(&component) < editing && root_height(&component) >= resting);
+}

@@ -59,7 +59,8 @@
         "version": "1.0",
         "provider": "sysfs-hardware",
         "label": "sysfs and procfs",
-        "priority": 100
+        "priority": 100,
+        "demand": "consumers"
       }
     ]
   }

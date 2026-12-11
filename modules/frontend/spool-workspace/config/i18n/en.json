@@ -1,0 +1,23 @@
+{
+  "tap": "Tap",
+  "clearCue": "Clear cue",
+  "mark": "Mark",
+  "recall": "Return",
+  "spectrum-bank": "Spectrum",
+  "track-credit": "Liner notes",
+  "jog-dial": "Jog transport",
+  "cue-memory": "Cue memory",
+  "tempo-pad": "Tap tempo",
+  "tapAgain": "Tap again",
+  "resetTempo": "Reset",
+  "trackIndex": "Track index",
+  "jumpTo": "Seek to {percent}% of the track",
+  "previous": "Previous",
+  "play": "Play",
+  "pause": "Pause",
+  "next": "Next",
+  "elapsedTime": "Elapsed time {time}",
+  "remainingTime": "Remaining time {time}",
+  "showElapsed": "Show elapsed time",
+  "showRemaining": "Show remaining time"
+}

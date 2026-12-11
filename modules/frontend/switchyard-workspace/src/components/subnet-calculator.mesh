@@ -1,0 +1,71 @@
+<template>
+    <column class="instrument">
+        <text class="name">{t("subnet")}</text>
+        <input value={cidr} oninput={edit} aria-label={t("cidr")} placeholder="192.0.2.10/24" />
+        <button ref="useActivePrefix" disabled={not activeCidr} onclick={useActive}>{t("useActive")}</button>
+        {#if network}
+            <text>{t("networkBlock")}</text>
+            <text class="value" selectable="true">{network}</text>
+            <text>{t("mask")}</text>
+            <text selectable="true">{mask}</text>
+            <text>{t("lastAddress")}</text>
+            <text selectable="true">{last}</text>
+            <text>{t("addressCount")} · {count}</text>
+        {:else}
+            <text>{t("cidrHint")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local details = require("mesh.network-details")
+cidr = ""
+
+local function parse(text)
+    if type(text) ~= "string" or #text > 32 then return nil end
+    local a, b, c, d, prefix = string.match(text, "^%s*(%d+)%.(%d+)%.(%d+)%.(%d+)/(%d+)%s*$")
+    if not a then return nil end
+    local bits = tonumber(prefix)
+    if bits > 32 or tostring(bits) ~= prefix then return nil end
+    local address = 0
+    for _, octet in {a, b, c, d} do
+        local n = tonumber(octet)
+        if n > 255 or tostring(n) ~= octet then return nil end
+        address = address * 256 + n
+    end
+    return address, bits
+end
+
+local function dotted(value)
+    return string.format("%d.%d.%d.%d", math.floor(value / 2^24), math.floor(value / 2^16) % 256,
+        math.floor(value / 256) % 256, value % 256)
+end
+
+effect(function()
+    local current = (details.connection or {}).ip4
+    activeCidr = details.available and parse(current) ~= nil and current or nil
+end)
+
+effect(function()
+    local address, prefix = parse(cidr)
+    if not address then
+        network, mask, last, count = nil, nil, nil, nil
+        return
+    end
+    local size = 2^(32 - prefix)
+    local first = address - address % size
+    network = dotted(first) .. "/" .. tostring(prefix)
+    mask = dotted(2^32 - size)
+    last = dotted(first + size - 1)
+    count = string.format("%.0f", size)
+end)
+
+function edit(event)
+    cidr = type(event) == "table" and event.value or event
+end
+
+function useActive()
+    if activeCidr then cidr = activeCidr end
+end
+</script>

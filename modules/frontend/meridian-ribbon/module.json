@@ -1,0 +1,51 @@
+{
+  "name": "@mesh/meridian-ribbon",
+  "version": "0.1.0",
+  "description": "Meridian task ribbon",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.apps.read",
+        "service.apps.launch"
+      ]
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Meridian task ribbon"
+        }
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

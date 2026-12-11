@@ -102,6 +102,9 @@ struct TextEngine {
     alias_set_id: u64,
     swash_cache: SwashCache,
     layout_cache: ByteLruCache<u64, TextLayoutEntry>,
+    /// The cache key last stored for each shape key, so a width change
+    /// re-wraps shaped text instead of shaping it again.
+    shape_index: HashMap<u64, u64>,
     /// Key of the layout `take_layout` last returned from the cache. The
     /// caller stores the buffer back, so reusing the key avoids reallocating
     /// its strings on every hit.
@@ -166,6 +169,8 @@ impl<'a> TextPaintStyle<'a> {
 pub struct TextCacheMetrics {
     pub layout_hits: u64,
     pub layout_misses: u64,
+    /// Misses served by re-wrapping a layout of the same text at another width.
+    pub layout_rewraps: u64,
     pub layout_invalidations: u64,
     pub shaped_entries: u64,
     pub layout_cache_bytes: u64,
@@ -235,6 +240,8 @@ struct TextLayoutParams<'a> {
     max_width: Option<u32>,
     align: TextAlign,
     cache_key: u64,
+    /// `cache_key` without the width, shared by every wrap of the same text.
+    shape_key: u64,
     resource_revision: u64,
     measurer_revision: u64,
 }
@@ -250,23 +257,27 @@ impl<'a> TextLayoutParams<'a> {
         let line_height = context.line_height.to_bits();
         let letter_spacing = context.letter_spacing.to_bits();
         let max_width = context.max_width.map(f32::to_bits);
-        let cache_key = text_layout_cache_key(
-            context.text,
-            context.font_family,
-            font_size,
-            context.font_weight,
-            context.font_style,
-            letter_spacing,
-            line_height,
-            context.text_direction,
-            context.white_space,
-            context.language,
-            context.shaping_features,
-            max_width,
-            align,
-            resource_revision,
-            measurer_revision,
-        );
+        let key = |max_width| {
+            text_layout_cache_key(
+                context.text,
+                context.font_family,
+                font_size,
+                context.font_weight,
+                context.font_style,
+                letter_spacing,
+                line_height,
+                context.text_direction,
+                context.white_space,
+                context.language,
+                context.shaping_features,
+                max_width,
+                align,
+                resource_revision,
+                measurer_revision,
+            )
+        };
+        let cache_key = key(max_width);
+        let shape_key = key(None);
         Self {
             text: context.text,
             font_family: context.font_family,
@@ -282,6 +293,7 @@ impl<'a> TextLayoutParams<'a> {
             max_width,
             align,
             cache_key,
+            shape_key,
             resource_revision,
             measurer_revision,
         }
@@ -290,6 +302,12 @@ impl<'a> TextLayoutParams<'a> {
 
 impl TextLayoutKey {
     fn matches(&self, params: &TextLayoutParams<'_>) -> bool {
+        self.max_width == params.max_width && self.matches_shape(params)
+    }
+
+    /// Everything but the wrapping width: a layout that matches can be
+    /// re-wrapped instead of shaped again.
+    fn matches_shape(&self, params: &TextLayoutParams<'_>) -> bool {
         self.resource_revision == params.resource_revision
             && self.text == params.text
             && self.font_family == params.font_family
@@ -302,7 +320,6 @@ impl TextLayoutKey {
             && self.white_space == params.white_space
             && self.language == params.language
             && self.shaping_features == params.shaping_features
-            && self.max_width == params.max_width
             && self.align == params.align
             && self.measurer_revision == params.measurer_revision
     }
@@ -471,6 +488,7 @@ impl TextRenderer {
                 alias_set_id: 0,
                 swash_cache: SwashCache::new(),
                 parked_key: None,
+                shape_index: HashMap::new(),
                 layout_cache: ByteLruCache::new(
                     TEXT_LAYOUT_CACHE_CAPACITY,
                     TEXT_LAYOUT_CACHE_MAX_BYTES,
@@ -1502,6 +1520,31 @@ impl TextEngine {
 
         self.metrics.layout_misses = self.metrics.layout_misses.saturating_add(1);
         let shaping_started = std::time::Instant::now();
+        if let Some(previous) = self.shape_index.get(&params.shape_key).copied()
+            && let Some(entry) = self.layout_cache.remove(&previous)
+        {
+            if entry.key.matches_shape(params) {
+                let TextLayoutEntry { mut key, buffer: mut cosmic } = entry;
+                key.max_width = params.max_width;
+                self.parked_key = Some((params.cache_key, key));
+                {
+                    let mut cosmic_borrow = cosmic.borrow_with(&mut self.font_system);
+                    cosmic_borrow.set_wrap(wrap_for(
+                        params.max_width.map(f32::from_bits),
+                        params.white_space,
+                    ));
+                    cosmic_borrow.set_size(width, None);
+                }
+                self.metrics.layout_rewraps = self.metrics.layout_rewraps.saturating_add(1);
+                self.metrics.shaping_micros = self.metrics.shaping_micros.saturating_add(
+                    shaping_started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64,
+                );
+                return cosmic;
+            }
+            if let Some(weight) = entry.estimated_bytes() {
+                self.layout_cache.insert(previous, entry, weight);
+            }
+        }
         let attrs = text_attrs(
             &self.font_system,
             &self.font_aliases,
@@ -1510,6 +1553,7 @@ impl TextEngine {
             params.font_weight,
             params.font_style,
             f32::from_bits(params.letter_spacing),
+            params.shaping_features,
         );
         let mut cosmic = Buffer::new(&mut self.font_system, metrics);
         {
@@ -1552,6 +1596,10 @@ impl TextEngine {
             return;
         };
 
+        if self.shape_index.len() >= TEXT_LAYOUT_CACHE_CAPACITY.saturating_mul(2) {
+            self.shape_index.clear();
+        }
+        self.shape_index.insert(params.shape_key, params.cache_key);
         let previous_len = self.layout_cache.len();
         let inserted = self.layout_cache.insert(params.cache_key, entry, weight);
         let evicted = previous_len
@@ -2033,14 +2081,39 @@ fn text_attrs(
     font_weight: u16,
     font_style: FontStyle,
     letter_spacing: f32,
+    features: &str,
 ) -> AttrsOwned {
     let family = primary_family_owned(font_system, aliases, font_family);
     let attrs = Attrs::new()
         .family(family.as_family())
         .style(cosmic_font_style(font_style))
         .weight(Weight(font_weight.max(100)))
-        .letter_spacing(letter_spacing_em(letter_spacing, font_size));
+        .letter_spacing(letter_spacing_em(letter_spacing, font_size))
+        .font_features(font_features(features));
     AttrsOwned::new(&attrs)
+}
+
+/// OpenType features from a `font-features` attribute: four-letter tags
+/// separated by spaces or commas, `tag` to enable, `-tag` to disable and
+/// `tag=value` to select an alternate. Malformed entries are ignored.
+fn font_features(source: &str) -> cosmic_text::FontFeatures {
+    let mut features = cosmic_text::FontFeatures::new();
+    for entry in source.split([',', ' ']).filter(|entry| !entry.is_empty()) {
+        let (name, value) = match entry.split_once('=') {
+            Some((name, value)) => match value.parse::<u32>() {
+                Ok(value) => (name, value),
+                Err(_) => continue,
+            },
+            None => match entry.strip_prefix('-') {
+                Some(name) => (name, 0),
+                None => (entry, 1),
+            },
+        };
+        if let Ok(tag) = <[u8; 4]>::try_from(name.as_bytes()) {
+            features.set(cosmic_text::FeatureTag::new(&tag), value);
+        }
+    }
+    features
 }
 
 fn letter_spacing_em(letter_spacing: f32, font_size: f32) -> f32 {
@@ -2237,6 +2310,36 @@ mod tests {
         renderer.set_font_database(fontdb::Database::new());
         renderer.engine.borrow_mut().ensure_font_system();
         assert_eq!(renderer.engine.borrow().font_system.db().len(), 0);
+    }
+
+    #[test]
+    fn font_features_parse_tags_switches_and_alternates() {
+        let features = font_features("tnum, -liga ss01=2 bogus x=1 cv01=z");
+        let tags: Vec<_> = features
+            .features
+            .iter()
+            .map(|feature| (feature.tag.as_bytes().to_vec(), feature.value))
+            .collect();
+        assert_eq!(
+            tags,
+            [(b"tnum".to_vec(), 1), (b"liga".to_vec(), 0), (b"ss01".to_vec(), 2)]
+        );
+    }
+
+    #[test]
+    fn a_new_wrapping_width_rewraps_shaped_text_with_fresh_results() {
+        let text = "a paragraph long enough to wrap onto several lines at a narrow width";
+        let fresh = TextRenderer::new().measure(text, "sans-serif", 14.0, Some(90.0));
+        let renderer = TextRenderer::new();
+        let wide = renderer.measure(text, "sans-serif", 14.0, Some(400.0));
+        renderer.reset_cache_metrics();
+        let narrow = renderer.measure(text, "sans-serif", 14.0, Some(90.0));
+        assert_eq!(narrow, fresh, "re-wrapping matches shaping at that width");
+        assert!(narrow.1 > wide.1, "the narrow width wraps onto more lines");
+        let metrics = renderer.cache_metrics();
+        assert_eq!(metrics.layout_rewraps, 1);
+        assert_eq!(metrics.layout_hits, 0);
+        assert_eq!(renderer.measure(text, "sans-serif", 14.0, Some(400.0)), wide);
     }
 
     #[test]
@@ -2832,7 +2935,9 @@ mod tests {
 
         assert_eq!(metrics.layout_misses, 7);
         assert_eq!(metrics.layout_hits, 1);
-        assert_eq!(metrics.shaped_entries, 7);
+        // The width-only change re-wraps the previous layout in place.
+        assert_eq!(metrics.layout_rewraps, 1);
+        assert_eq!(metrics.shaped_entries, 6);
     }
 
     #[test]

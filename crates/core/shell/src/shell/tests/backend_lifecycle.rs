@@ -12,6 +12,27 @@ const AUDIO_SCRIPT: &str = "function start(self)
 end";
 
 #[test]
+fn kept_backends_receive_the_committed_ambient_context_without_restarting() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let (slot, _) = backend_runtime_slot(&runtime, AUDIO_INTERFACE, AUDIO_PRIMARY);
+    slot.settings_tx.send_replace(serde_json::json!({
+        "unit": "F",
+        "__shell": {"theme": "previous-profile-theme", "locale": "sk"}
+    }));
+    let mut settings = slot.settings_tx.subscribe();
+    shell.backend_runtimes.insert(AUDIO_INTERFACE.into(), slot);
+    shell.refresh_backend_ambient_context();
+    let current = settings.borrow_and_update().clone();
+    assert_eq!(current["unit"], "F");
+    assert_eq!(current["__shell"]["theme"], shell.theme.active().id.as_str());
+    assert_eq!(current["__shell"]["locale"], shell.locale.current());
+    assert!(current["__shell"]["theme_is_dark"].is_boolean());
+    shell.refresh_backend_ambient_context();
+    assert!(!settings.has_changed().unwrap(), "an unchanged context is not resent");
+}
+
+#[test]
 fn namespace_updates_reach_active_and_staged_slots_with_their_ambient_context() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

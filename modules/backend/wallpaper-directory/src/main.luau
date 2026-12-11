@@ -37,6 +37,10 @@ if [ ! -s "$c" ]; then
 fi
 printf '%s\0%s' "$jpg" "$(cat -- "$c")"]=]
 local SAFETY_POLL_MS = 60000
+-- A listing that failed for another reason than a missing folder (a timeout
+-- or spawn failure under load) keeps the last listing and retries soon.
+local RETRY_MS = 5000
+local MISSING_DIRECTORY = 1
 local IMAGE_EXTENSIONS = { jpg = true, jpeg = true, png = true, webp = true }
 
 state = { available = false, directory = "", wallpapers = {} }
@@ -69,9 +73,13 @@ local function scan()
         return
     end
     if not result.success then
-        state = { available = false, directory = "", wallpapers = {} }
+        if result.code == MISSING_DIRECTORY or not state.available then
+            state = { available = false, directory = "", wallpapers = {} }
+        end
+        mesh.service.set_poll_interval(result.code == MISSING_DIRECTORY and SAFETY_POLL_MS or RETRY_MS)
         return
     end
+    mesh.service.set_poll_interval(SAFETY_POLL_MS)
     local records = (result.stdout or ""):gmatch("([^%z]+)%z")
     local directory = records() or ""
     local images = {}
@@ -135,8 +143,8 @@ local function scan()
 end
 
 function start(self)
-    scan()
     mesh.service.set_poll_interval(SAFETY_POLL_MS)
+    scan()
 end
 
 function on_poll(self)

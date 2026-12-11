@@ -257,7 +257,7 @@ input {
   padding: 10;
   gap: 8;
   border-width: 1;
-  border-color: #d9d0ba;
+  border-color: var(--color-on-surface-variant);
   border-radius: 10;
   background: #ffffff;
 }

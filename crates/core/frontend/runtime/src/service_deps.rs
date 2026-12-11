@@ -1,14 +1,9 @@
 use mesh_core_elements::{NodeId, WidgetNode};
 use std::collections::{HashMap, HashSet};
 
-/// Bidirectional index from widget nodes to the service fields they read.
-///
-/// Built after each full `build_tree()` pass (not on targeted interaction restyle).
-/// Answers both directions in O(1).
+/// Index of widget nodes that read each service field.
 #[derive(Debug, Default)]
 pub struct NodeServiceFieldDependencies {
-    /// node_id → set of (service, field) pairs that node reads
-    forward: HashMap<NodeId, HashSet<(String, String)>>,
     /// service → field → set of node_ids that read it. The nested shape keeps
     /// reverse lookups borrowed, avoiding two temporary String allocations for
     /// every service update field comparison.
@@ -16,7 +11,7 @@ pub struct NodeServiceFieldDependencies {
 }
 
 impl NodeServiceFieldDependencies {
-    /// Build the bidirectional index from a fully-annotated WidgetNode tree.
+    /// Build the dependency index from a fully-annotated WidgetNode tree.
     /// Must be called after `annotate_runtime_tree()` so `node.id` values are stable.
     pub fn build(root: &WidgetNode) -> Self {
         let mut deps = Self::default();
@@ -32,26 +27,16 @@ impl NodeServiceFieldDependencies {
             .and_then(|fields| fields.get(field))
             .unwrap_or_else(|| EMPTY.get_or_init(HashSet::new))
     }
-
-    /// Returns `(service, field)` pairs that `node_id` reads. `None` if not tracked.
-    #[cfg(test)]
-    pub fn fields_read_by_node(&self, node_id: NodeId) -> Option<&HashSet<(String, String)>> {
-        self.forward.get(&node_id)
-    }
 }
 
 fn collect_node_service_deps(node: &WidgetNode, deps: &mut NodeServiceFieldDependencies) {
-    if !node.service_field_reads.is_empty() {
-        let entry = deps.forward.entry(node.id).or_default();
-        for (service, field) in &node.service_field_reads {
-            entry.insert((service.clone(), field.clone()));
-            deps.reverse
-                .entry(service.clone())
-                .or_default()
-                .entry(field.clone())
-                .or_default()
-                .insert(node.id);
-        }
+    for (service, field) in &node.service_field_reads {
+        deps.reverse
+            .entry(service.clone())
+            .or_default()
+            .entry(field.clone())
+            .or_default()
+            .insert(node.id);
     }
     for child in &node.children {
         collect_node_service_deps(child, deps);

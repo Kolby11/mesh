@@ -1,0 +1,52 @@
+{
+  "name": "@mesh/sorbet-workspace",
+  "version": "0.1.0",
+  "description": "A pastel break station with a breathing pacer, stretch prompts, a water log, an elapsed timer and a desk reset checklist.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "optionalInterfaces": {},
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      }
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Sorbet"
+        }
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

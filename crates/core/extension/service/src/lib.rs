@@ -49,7 +49,7 @@ pub use descriptor::{CONTRACT_DESCRIPTOR_REVISION, ContractDescriptor};
 pub use generator::{
     GeneratedContractArtifacts, generate_contract_artifacts, generate_contract_documentation,
     generate_luau_consumer_types, generate_luau_mock, generate_luau_provider_stub,
-    generate_rust_bindings, luau_type_of,
+    generate_rust_bindings, generate_typescript_types, luau_type_of, TYPESCRIPT_PRELUDE,
 };
 pub use interface::{
     InterfaceCatalog, InterfaceCatalogBuilder, InterfaceProvider, InterfaceResolution,

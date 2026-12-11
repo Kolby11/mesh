@@ -225,6 +225,6 @@ function nextTrack() if media_ready then media.next() end end
     .hub { position: absolute; left: 150px; top: 150px; width: 220px; height: 220px; padding: 20px; gap: 2px; flex-direction: column; justify-content: center; align-items: center; border: 2px solid var(--color-outline-variant); background: var(--color-surface); color: var(--color-on-surface); }
     .hub-time { height: 48px; font-size: 40px; font-weight: 700; }
     .hub-date { height: 20px; font-size: 14px; color: var(--color-on-surface-variant); }
-    .hub-search { width: 160px; height: 30px; margin-top: 8px; padding: 4px 10px; font-size: 13px; border-radius: 999px; border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); color: var(--color-on-surface); }
+    .hub-search { width: 160px; height: 30px; margin-top: 8px; padding: 4px 10px; font-size: 13px; border-radius: var(--radius-full); border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); color: var(--color-on-surface); }
     .hub-hint { height: 18px; margin-top: 8px; font-size: 12px; color: var(--color-primary); text-overflow: ellipsis; }
 </style>

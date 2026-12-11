@@ -1867,9 +1867,11 @@ impl PresentationEngine {
         }
     }
 
-    pub fn set_pointer_interactive(&mut self, interactive: bool) {
+    /// Show the CSS cursor `name` (`default`, `pointer`, `nwse-resize`, …)
+    /// while the pointer is over a MESH surface.
+    pub fn set_pointer_cursor(&mut self, name: &str) {
         if let Backend::WaylandSurface(bridge) = &mut self.backend {
-            bridge.set_pointer_interactive(interactive);
+            bridge.set_pointer_cursor(name);
         }
     }
 

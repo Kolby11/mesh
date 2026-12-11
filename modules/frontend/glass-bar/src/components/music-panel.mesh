@@ -1,0 +1,199 @@
+<template>
+    <popover class="island-popup" open={open} anchor-ref="musicIsland" open-on="click" grab="click" anchor="bottom" gravity="bottom" offset-y="5" aria-label={t("music.open")}>
+        <column class="island-panel">
+            <row class="track-row">
+                <box class="cover">
+                    <image class="cover-image" src={art} alt="" hidden={art == ""} />
+                    <icon name="audio-x-generic" size="32" hidden={art ~= ""} />
+                </box>
+                <column class="details">
+                    <text class="track-title">{full_title}</text>
+                    <text class="track-artist" hidden={artist == ""}>{artist}</text>
+                    <text class="track-album" hidden={album == "" or album == full_title}>{album}</text>
+                </column>
+            </row>
+            <row class="timeline" hidden={duration <= 0}>
+                <text class="time">{elapsed}</text>
+                <slider class="seek" ref="islandSeek" value={position} min="0" max={duration} onchange={onSeek} aria-label={t("media.seek")} />
+                <text class="time">{total}</text>
+            </row>
+            <row class="transport">
+                <button class="ctl" onclick={onPrevious} aria-label={t("media.previous")}>
+                    <icon class="ctl-glyph" name="media-skip-backward" size="18" />
+                </button>
+                <button class="ctl primary" onclick={onToggle} aria-label={t(playing and "media.pause" or "media.play")}>
+                    <icon class="ctl-glyph primary-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="18" />
+                </button>
+                <button class="ctl" onclick={onNext} aria-label={t("media.next")}>
+                    <icon class="ctl-glyph" name="media-skip-forward" size="18" />
+                </button>
+            </row>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+
+open = false
+has_track = false
+playing = false
+art = ""
+full_title = ""
+artist = ""
+album = ""
+position = 0
+duration = 0
+elapsed = ""
+total = ""
+
+local function clock(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%02d:%02d", seconds // 60, seconds % 60)
+end
+
+local function position_now()
+    local position = media.position or 0
+    local sampled_at = tonumber(media.updated_at) or 0
+    if media.state.state == "playing" and sampled_at > 0 then
+        position += math.max(0, os.time() - sampled_at)
+    end
+    local length = media.length or 0
+    return length > 0 and math.min(position, length) or position
+end
+
+local function update_position()
+    position = math.floor(position_now())
+    elapsed = clock(position)
+end
+
+-- Position advances once a second only while playing, so an idle bar does
+-- not wake for the panel.
+local ticking = false
+local function tick_while_playing()
+    if ticking then return end
+    ticking = true
+    task.spawn(function()
+        while playing do
+            task.sleep(1000)
+            if open and playing then update_position() end
+        end
+        ticking = false
+    end)
+end
+
+local function render()
+    has_track = media.available == true and (media.title or "") ~= ""
+    if not has_track then open = false end
+    playing = has_track and media.state.state == "playing"
+    full_title = media.title or ""
+    artist = media.artist or ""
+    album = media.album or ""
+    art = media.art_path or ""
+    duration = media.length or 0
+    total = clock(duration)
+    update_position()
+    if playing then tick_while_playing() end
+end
+
+effect(render)
+
+function onSeek(value)
+    local target = tonumber(type(value) == "table" and value.value or value)
+    if target and has_track and duration > 0 then
+        position = math.clamp(target, 0, duration)
+        elapsed = clock(position)
+        media.seek(position)
+    end
+end
+
+function onPrevious()
+    media.previous()
+end
+
+function onToggle()
+    media.play_pause()
+end
+
+function onNext()
+    media.next()
+end
+</script>
+
+<style>
+    .island-popup {
+        width: fit; height: fit; padding: 4px;
+        background: transparent;
+        transform: translateY(0px) scale(1);
+        transition: transform var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short);
+    }
+    .island-popup.mesh-surface-entering, .island-popup.mesh-surface-exiting {
+        opacity: 0; transform: translateY(-8px) scale(0.94);
+    }
+    .island-panel {
+        width: 360px; padding: 18px; gap: 8px;
+        border-radius: 26px; border: 1px solid var(--glass-rim);
+        background-image: var(--island-surface);
+        backdrop-filter: var(--glass-backdrop-panel);
+    }
+    .track-row, .timeline, .transport { width: 100%; align-items: center; gap: 10px; }
+    .cover { width: 64px; height: 64px; flex-shrink: 0; border-radius: 14px; overflow: hidden; background: var(--glass-fill-artwork); align-items: center; justify-content: center; }
+    .cover-image { width: 100%; height: 100%; }
+    .details { flex-grow: 1; min-width: 0; gap: 2px; }
+    .track-title, .track-artist, .track-album { width: 100%; text-overflow: ellipsis; }
+    .track-title { height: 24px; font-size: 18px; font-weight: 650; color: var(--glass-text-heading); }
+    .track-artist { height: 19px; font-size: 14px; color: var(--glass-text); }
+    .track-album { height: 16px; font-size: 12px; color: var(--glass-text-muted); }
+    .seek { flex-grow: 1; min-width: 0; height: 28px; padding: 0; }
+    .transport { justify-content: center; gap: 16px; }
+
+    .time {
+        height: 13px;
+        font-size: 10px;
+        line-height: 1.2;
+        color: var(--glass-text-muted);
+    }
+
+    .ctl {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: var(--glass-radius-round);
+        background: transparent;
+    }
+
+    .ctl-glyph {
+        width: 18px;
+        height: 18px;
+        color: var(--glass-text);
+    }
+    .ctl {
+        border-width: 1px;
+        border-style: solid;
+        border-color: transparent;
+        transform: scale(1);
+        transition-property: transform, background-color, border-color, opacity;
+        transition-duration: var(--animation-duration-short);
+        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    .ctl:hover {
+        background-color: var(--glass-hover);
+        transform: scale(var(--animation-scale-hover));
+    }
+
+    .ctl:focus-visible {
+        transform: scale(var(--animation-scale-hover));
+    }
+
+    .ctl:active {
+        transform: scale(var(--animation-scale-press));
+        transition-duration: var(--animation-duration-fast);
+    }
+    .primary { width: 48px; height: 32px; background-image: var(--glass-surface-active); }
+    .primary-glyph { color: var(--glass-text-on-accent); }
+</style>

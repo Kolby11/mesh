@@ -1,0 +1,58 @@
+{
+  "name": "@mesh/media-pill",
+  "version": "0.1.0",
+  "description": "Compact now-playing pill with play/pause and a live elapsed time, written in TypeScript as the reference JS component.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "interfaces": {
+        "mesh.media": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "service.media.read",
+        "service.media.control",
+        "locale.read"
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "iconRequirements": {
+      "required": [
+        "media-playback-start",
+        "media-playback-pause"
+      ]
+    },
+    "entry": "src/main.mesh",
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    },
+    "provides": {
+      "extensionPoints": {
+        "mesh.navigation.item": [
+          {
+            "id": "media-pill",
+            "entry": "src/main.mesh"
+          }
+        ]
+      }
+    }
+  }
+}

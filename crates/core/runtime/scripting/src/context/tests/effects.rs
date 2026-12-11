@@ -43,6 +43,36 @@ function unrelated() telemetry = telemetry + 1 end
 }
 
 #[test]
+fn replacing_an_unread_table_leaves_effects_alone_but_in_place_edits_rerun_them() {
+    let mut ctx = ScriptContext::new("@test/effect-tables", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+rows = { "a" }
+filtered = {}
+local alias = rows
+local runs = 0
+effect(function() runs = runs + 1; count = #alias; effect_runs = runs end)
+function replace_other() filtered = { "x", "y" } end
+function edit_in_place() alias[2] = "b" end
+"#,
+    )
+    .unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(ctx.state().get("effect_runs"), Some(json!(1)));
+    ctx.call_handler("replace_other", &[]).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(
+        ctx.state().get("effect_runs"),
+        Some(json!(1)),
+        "a table global replaced elsewhere is not one the effect can hold"
+    );
+    ctx.call_handler("edit_in_place", &[]).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(ctx.state().get("effect_runs"), Some(json!(2)));
+    assert_eq!(ctx.state().get("count"), Some(json!(2)));
+}
+
+#[test]
 fn effects_settle_dependencies_without_running_independent_effects() {
     let mut ctx = ScriptContext::new("@test/effect-state", CapabilitySet::default()).unwrap();
     ctx.load_script(
@@ -205,9 +235,9 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
         &manifest["mesh"]["interface"]["contract"],
     )
     .unwrap();
-    for path in [
-        "modules/frontend/glass-widgets/src/components/media-card.mesh",
-        "modules/frontend/glass-bar/src/components/now-playing.mesh",
+    for (path, field) in [
+        ("modules/frontend/glass-widgets/src/components/media-card.mesh", "position_text"),
+        ("modules/frontend/glass-bar/src/components/music-panel.mesh", "elapsed"),
     ] {
         let source = std::fs::read_to_string(root.join(path)).unwrap();
         let script = source
@@ -231,17 +261,10 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
         ctx.apply_service_payload("media", &media);
         ctx.load_script(script).unwrap();
         assert!(ctx.run_reactive_effects().is_empty(), "{path}");
-        let field = if path.contains("media-card") {
-            "position_text"
-        } else {
-            "progress"
-        };
-        let expected = if field == "progress" {
-            "00:42 / 03:20"
-        } else {
-            "00:42"
-        };
-        assert_eq!(ctx.state().get(field), Some(json!(expected)), "{path}");
+        assert_eq!(ctx.state().get(field), Some(json!("00:42")), "{path}");
+        if field == "elapsed" {
+            assert_eq!(ctx.state().get("total"), Some(json!("03:20")));
+        }
         if field == "position_text" {
             ctx.call_handler("onSeekStart", &[]).unwrap();
             ctx.call_handler("onSeek", &[json!(100)]).unwrap();
@@ -254,12 +277,7 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
         let errors =
             ctx.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_secs(3));
         assert!(errors.is_empty(), "{path}: {errors:?}");
-        let expected = if field == "progress" {
-            "00:07 / 03:20"
-        } else {
-            "00:07"
-        };
-        assert_eq!(ctx.state().get(field), Some(json!(expected)), "{path}");
+        assert_eq!(ctx.state().get(field), Some(json!("00:07")), "{path}");
     }
 }
 

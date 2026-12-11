@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/phosphor-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {
+    "theme": "@mesh/amber-crt"
+  },
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/amber-crt:amber-crt"
+      },
+      "fonts": {
+        "ui_family": "IBM Plex Mono"
+      }
+    }
+  }
+}

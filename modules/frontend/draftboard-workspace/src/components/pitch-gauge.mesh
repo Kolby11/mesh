@@ -1,0 +1,14 @@
+<template>
+    <column class="instrument pitch-gauge">
+        <text class="name">{t("pitch-gauge")}</text>
+        <text class="reading">{model.degrees}°</text><text>{t("rise")} {model.rise} / 12</text><row><button aria-label={t("shallower")} onclick={dispatch(-1)}>−</button><button aria-label={t("steeper")} onclick={dispatch(1)}>+</button></row>
+    </column>
+</template>
+
+<script lang="ts">
+const model = {rise: 0, degrees: "0.0"};
+function dispatch(delta: number) {
+    model.rise = Math.max(0, Math.min(24, model.rise + delta));
+    model.degrees = (Math.atan(model.rise/12)*180/Math.PI).toFixed(1);
+}
+</script>

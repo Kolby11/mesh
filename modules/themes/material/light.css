@@ -248,7 +248,7 @@ button {
   padding: 10;
   gap: 8;
   border-radius: 12;
-  background: #2b2633;
+  background: var(--color-surface-container-high);
 }
 
 input {
@@ -259,7 +259,7 @@ input {
   border-width: 1;
   border-color: #3b3644;
   border-radius: 10;
-  background: #221f28;
+  background: var(--color-surface-container-lowest);
 }
 
 slider {

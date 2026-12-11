@@ -1,0 +1,44 @@
+{
+  "name": "@mesh/glossy-glass",
+  "version": "0.1.0",
+  "description": "Glossy glass theme: neutral translucent glass with blurred, bubble-like pills, a narrow squircle lens edge, system-blue accents and Inter type.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "glossy-glass",
+          "label": "Glossy Glass",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/glass",
+            "fonts": [
+              "SF Pro Display",
+              "SF Pro Text",
+              "Inter",
+              "Google Sans Flex",
+              "Noto Sans"
+            ],
+            "icons": [
+              "WhiteSur-dark",
+              "WhiteSur",
+              "Papirus-Dark"
+            ],
+            "compositor_glass": true
+          }
+        }
+      ]
+    }
+  }
+}

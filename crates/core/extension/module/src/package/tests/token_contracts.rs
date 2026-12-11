@@ -498,12 +498,32 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     panic!("{} {mode}: missing material gradient", declaration.id);
                 };
                 let backdrop = style.backdrop_filter;
-                if declaration.id == "liquid-glass" {
-                    assert_eq!(gradient.from, Color::from_hex("#b8c5df30").unwrap());
-                    assert_eq!(gradient.to, Color::from_hex("#09122240").unwrap());
+                if let Some((from, to, blur, curve, reflection)) = match declaration.id.as_str() {
+                    // Clear liquid glass: a round bezel that mirrors its surroundings.
+                    "liquid-glass" => Some((
+                        "#ffffff14",
+                        "#00000012",
+                        0.8,
+                        mesh_core_elements::VisualFilter::CIRCLE,
+                        0.7,
+                    )),
+                    // The blurred, bubble-like predecessor, kept unchanged.
+                    "glossy-glass" => Some((
+                        "#ffffff1a",
+                        "#0000001a",
+                        4.0,
+                        mesh_core_elements::VisualFilter::SQUIRCLE,
+                        0.0,
+                    )),
+                    _ => None,
+                } {
+                    assert_eq!(gradient.from, Color::from_hex(from).unwrap(), "{}", declaration.id);
+                    assert_eq!(gradient.to, Color::from_hex(to).unwrap(), "{}", declaration.id);
                     assert_eq!(style.color, Color::from_hex("#ffffff").unwrap());
                     assert!(backdrop.refract);
-                    assert_eq!(backdrop.blur_radius, 2.0);
+                    assert_eq!(backdrop.blur_radius, blur, "{}", declaration.id);
+                    assert_eq!(backdrop.refract_curve, curve, "{}", declaration.id);
+                    assert_eq!(backdrop.reflection, reflection, "{}", declaration.id);
                     assert_eq!(style.box_shadow.blur_radius, 14.0);
                     assert_eq!(
                         style.box_shadow.color,

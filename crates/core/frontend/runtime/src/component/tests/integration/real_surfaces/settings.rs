@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn settings_audio_mute_controls_follow_locale_and_service_changes() {
+    let theme = default_theme();
+    let mut surface = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    let mut locale = mesh_core_locale::LocaleEngine::from_snapshot(surface.locale.clone());
+    surface
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .unwrap();
+    let mut buffer = PixelBuffer::new(920, 900);
+    for (language, muted, expected) in [
+        ("en", false, "Mute"),
+        ("sk", false, "Stlmiť"),
+        ("sk", true, "Zrušiť stlmenie"),
+        ("en", true, "Unmute"),
+    ] {
+        locale.set_locale(language);
+        surface.locale_changed(&locale).unwrap();
+        surface
+            .handle_service_event(&ServiceEvent::Updated {
+                service: "mesh.audio".into(),
+                source_module: "@mesh/pipewire-audio".into(),
+                payload: serde_json::json!({"available":true, "muted":muted, "percent":50}),
+            })
+            .unwrap();
+        surface
+            .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
+            .unwrap();
+        assert!(rendered_text(&surface).iter().any(|label| label == expected), "{expected}");
+    }
+}
+
+#[test]
 fn settings_audio_static_import_keeps_unrelated_page_generations_stable() {
     let theme = default_theme();
     let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
@@ -430,6 +461,89 @@ fn settings_nav_item_answers_with_one_tooltip_for_the_whole_row() {
     }
 }
 
+/// Cost of opening each Settings page: its `PrefsPage` effect builds the
+/// page's rows and the surface rebuilds them.
+#[test]
+#[ignore = "release-only Settings page switch profile"]
+fn settings_page_switch_profile() {
+    let theme = default_theme();
+    let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    let mut buffer = PixelBuffer::new(1100, 900);
+    let extent = SurfaceExtent::unpadded(1100, 900);
+    settings.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    let pages = [
+        "Wifi", "Bluetooth", "Audio", "Display", "Keyboard", "Pointer", "Power", "Appearance",
+        "Notifications", "Language", "Accessibility", "Apps", "Privacy", "Shell", "Users",
+        "Device", "Advanced",
+    ];
+    for round in 0..2 {
+        let mut report = Vec::new();
+        for page in pages {
+            let started = std::time::Instant::now();
+            settings
+                .call_namespaced_handler(&format!("__mesh_embed__::@mesh/settings::show{page}"), &[])
+                .unwrap();
+            let handled = started.elapsed().as_secs_f64() * 1000.0;
+            // MESH_SETTINGS_STAGES=<page> prints that page's second-round stages.
+            let stages = round == 1
+                && std::env::var("MESH_SETTINGS_STAGES").is_ok_and(|wanted| wanted == page);
+            settings.set_profiling_enabled(stages);
+            let _ = settings.take_profiling_records();
+            settings.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+            let total = started.elapsed().as_secs_f64() * 1000.0;
+            if stages {
+                super::navigation_profile::dump_stages(page, settings.take_profiling_records(), 1);
+            }
+            fn failed(node: &WidgetNode) -> bool {
+                node.attributes.get(Prop::Content).is_some_and(|text| text.contains("budget"))
+                    || node.children.iter().any(failed)
+            }
+            let marker = if failed(settings.last_tree.as_ref().unwrap()) { " FAILED" } else { "" };
+            report.push(format!("{page}={handled:.1}/{total:.1}{marker}"));
+        }
+        eprintln!("MESH_PERF settings_pages round={round} handler/total_ms {}", report.join(" "));
+    }
+}
+
+/// The selected item's rim and shadow reach into the gap below it; it paints
+/// above the next item so that item cannot cover them.
+#[test]
+fn settings_selected_nav_item_paints_above_its_neighbours() {
+    let theme = default_theme();
+    let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    let mut buffer = PixelBuffer::new(920, 900);
+    settings
+        .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
+        .unwrap();
+    fn find<'a>(node: &'a WidgetNode, found: &mut Vec<&'a WidgetNode>) {
+        if node.class_tokens().iter().any(|class| class == "settings-navigation") {
+            found.push(node);
+        }
+        for child in &node.children {
+            find(child, found);
+        }
+    }
+    let tree = settings.last_tree.as_ref().expect("rendered settings tree");
+    let mut groups = Vec::new();
+    find(tree, &mut groups);
+    let (group, selected) = groups
+        .iter()
+        .find_map(|group| {
+            group
+                .children
+                .iter()
+                .position(|item| item.attributes.flag(Prop::Selected))
+                .map(|index| (*group, index))
+        })
+        .expect("a selected nav item");
+    let order = mesh_core_elements::paint_order_child_indices(group).unwrap_or_default();
+    assert_eq!(
+        order.last(),
+        Some(&selected),
+        "the selected item paints last in its group"
+    );
+}
+
 #[test]
 fn settings_pointer_cards_follow_the_board_and_stack_on_narrow_outputs() {
     let theme = settings_material_theme(&default_theme());
@@ -732,7 +846,10 @@ fn reduce_transparency_switch_uses_a_separate_token_layer_and_recovers_legacy_st
         "@mesh/settings": {"props": {"global": {"reduce_transparency": true}}},
     }));
     assert!(migrated.get("layer").is_none_or(Value::is_null));
-    assert_eq!(migrated["tokens"][PANEL], "blur(16px) refract(3px 2.3px) dispersion(0.2px)");
+    assert_eq!(
+        migrated["tokens"][PANEL],
+        "blur(16px) refract(5.5px 5.5px circle) dispersion(0.6px) reflection(0.18)"
+    );
     assert!(!migrated["tokens"].as_object().unwrap().contains_key(LENS));
 }
 
@@ -892,15 +1009,15 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
         .canonicalize()
         .unwrap();
     let mut surfaces = Vec::new();
-    for (name, stylesheet, blur, window_radius) in [
-        ("catppuccin-mocha", "theme.css", 0.0, None),
-        ("liquid-glass", "theme.css", 4.0, Some(24.0)),
-        ("nocturne", "theme.css", 0.0, Some(20.0)),
-        ("paper", "theme.css", 0.0, Some(10.0)),
-        ("tapedeck", "theme.css", 0.0, Some(0.0)),
-        ("bubblegum", "theme.css", 0.0, Some(30.0)),
-        ("frutiger-aero", "light.css", 0.0, None),
-        ("frutiger-aero", "dark.css", 0.0, None),
+    for (name, stylesheet, window_radius) in [
+        ("catppuccin-mocha", "theme.css", None),
+        ("liquid-glass", "theme.css", Some(24.0)),
+        ("nocturne", "theme.css", Some(20.0)),
+        ("paper", "theme.css", Some(10.0)),
+        ("tapedeck", "theme.css", Some(0.0)),
+        ("bubblegum", "theme.css", Some(30.0)),
+        ("frutiger-aero", "light.css", None),
+        ("frutiger-aero", "dark.css", None),
     ] {
         let pack = mesh_core_theme::load_theme_from_source(
             &ThemeSourceHandle::new(root.join("modules/themes").join(name), stylesheet).unwrap(),
@@ -934,11 +1051,17 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
             let mesh_core_elements::style::BackgroundPaint::LinearGradient(gradient) =
                 &shell.computed_style.background_paint
             else {
-                panic!("liquid-glass settings should have a translucent dark panel");
+                panic!("liquid-glass settings should have a dark glass panel");
             };
+            // Translucent enough to read as glass, opaque enough for text
+            // over whatever windows lie beneath.
             for stop in [gradient.from, gradient.to] {
-                assert!(stop.r < 40 && (175..=210).contains(&stop.a));
+                assert!(stop.r < 48);
+                assert!((180..=230).contains(&stop.a), "alpha {}", stop.a);
             }
+            let glass = shell.computed_style.backdrop_filter;
+            assert!(glass.blur_radius > 0.0, "the panel asks the compositor for blur");
+            assert_eq!(glass.refract_curve, mesh_core_elements::VisualFilter::CIRCLE);
             assert!(
                 sidebar.computed_style.background_color.a < card.computed_style.background_color.a,
                 "the sidebar tint should preserve more of the backdrop than the cards"
@@ -954,7 +1077,9 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
             shell.computed_style.background_paint,
             mesh_core_elements::style::BackgroundPaint::None
         );
-        assert_eq!(shell.computed_style.backdrop_filter.blur_radius, blur);
+        if name != "liquid-glass" {
+            assert_eq!(shell.computed_style.backdrop_filter.blur_radius, 0.0, "{name}");
+        }
         for surface in [sidebar, card] {
             let alpha = surface.computed_style.background_color.a;
             if name == "liquid-glass" {
@@ -1267,9 +1392,12 @@ fn full_rebuilds_and_page_switches_leave_the_settings_surface_idle() {
             .call_namespaced_handler(&format!("__mesh_embed__::@mesh/settings::show{page}"), &[])
             .unwrap();
         settings.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+        // A page switch may animate geometry that moved; no style
+        // transition may start between equal-looking styles.
         assert!(
-            !settings.wants_render(),
-            "switching to {page} must leave nothing animating"
+            !settings.transitions.has_active(std::time::Instant::now())
+                && !settings.has_active_keyframe_animation,
+            "switching to {page} must leave no style animating"
         );
     }
 }

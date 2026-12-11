@@ -202,8 +202,11 @@ platform mechanism and its own documented evidence.
 
 **Current implementation:** Luau through `mlua`, with ordinary language syntax
 and sandboxed host APIs. Prefer standard language constructs over magic globals
-or special parsing. **Undecided:** whether TypeScript/JavaScript should replace
-or supplement Luau, motivated by access to its library ecosystem. No migration,
+or special parsing. Frontend components can also use an isolated QuickJS context and erasable
+TypeScript: synchronous state and actions, plus service state, methods, events
+and timers reached through the same proxies and scheduler as Luau
+([03](03-components.md#javascript-and-typescript-component-scripts)).
+Replacing Luau or adding a JavaScript backend runtime remains undecided. No migration,
 browser/Node compatibility, WASM tier, or native Rust module ABI is committed.
 Language-independent contracts and ownership rules must survive that decision.
 

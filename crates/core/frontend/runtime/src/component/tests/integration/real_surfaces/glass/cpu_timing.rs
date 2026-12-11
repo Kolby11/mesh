@@ -56,6 +56,7 @@ impl Drop for Wallpaper {
 fn context() -> PaintContext {
     PaintContext {
         backdrop: BackdropFrame {
+            compositor_glass: false,
             origin: (0.0, (OUTPUT_HEIGHT - HEIGHT) as f32),
             output: (WIDTH as f32, OUTPUT_HEIGHT as f32),
             source_beneath: true,

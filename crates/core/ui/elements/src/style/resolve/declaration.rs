@@ -1234,6 +1234,17 @@ fn apply_declaration_with_context(
                 _ => Visibility::Visible,
             });
         }
+        "pointer-events" => {
+            style.pointer_events =
+                resolver.with_resolved_str(value, variables, |resolved| match resolved.trim() {
+                    "auto" => Some(PointerEvents::Auto),
+                    "none" => Some(PointerEvents::None),
+                    _ => None,
+                });
+        }
+        "cursor" => {
+            style.cursor = resolver.with_resolved_str(value, variables, Cursor::from_css);
+        }
         "position" => {
             style.position = resolver.with_resolved_str(value, variables, |resolved| match resolved {
                 "relative" => Position::Relative,

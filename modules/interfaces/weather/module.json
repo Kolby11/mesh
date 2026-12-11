@@ -1,13 +1,13 @@
 {
   "name": "@mesh/weather-interface",
-  "version": "1.0.0",
-  "description": "Standard current-conditions and short forecast contract, independent of its providers.",
+  "version": "1.1.0",
+  "description": "Standard current-conditions, hourly and daily forecast contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.weather",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "weather",
       "relationship": "base",
       "contract": {
@@ -37,9 +37,20 @@
             "type": "boolean",
             "description": "Whether the location is in daylight"
           },
+          "humidity": { "type": "float?", "description": "Current relative humidity in percent" },
+          "wind_speed": { "type": "float?", "description": "Wind speed at ten metres in km/h" },
+          "high": { "type": "float?", "description": "Local daily maximum in the selected temperature unit" },
+          "low": { "type": "float?", "description": "Local daily minimum in the selected temperature unit" },
+          "sunrise": { "type": "float?", "description": "Local day sunrise as Unix seconds" },
+          "sunset": { "type": "float?", "description": "Local day sunset as Unix seconds" },
+          "uv_max": { "type": "float?", "description": "Local daily maximum UV index" },
           "hourly": {
             "type": "Forecast[]",
             "description": "Upcoming forecast points, nearest first"
+          },
+          "daily": {
+            "type": "Day[]?",
+            "description": "Local calendar days from today, in order. Each time is the day's local midnight in Unix seconds; low and high use the selected unit. Absent when no day has both extremes"
           },
           "updated_at": {
             "type": "float",
@@ -52,6 +63,12 @@
           "Forecast": {
             "time": "float",
             "temperature": "float",
+            "condition": "string"
+          },
+          "Day": {
+            "time": "float",
+            "low": "float",
+            "high": "float",
             "condition": "string"
           }
         },

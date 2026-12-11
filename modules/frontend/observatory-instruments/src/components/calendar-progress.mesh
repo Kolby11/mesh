@@ -1,0 +1,28 @@
+<template>
+    <column class="card">
+        <text class="heading">{t("progress")}</text>
+        <row class="line"><text>{t("day")}</text><text>{day_label}</text></row>
+        <progress value={day} max="100" aria-label={t("day")} />
+        <row class="line"><text>{t("year")}</text><text>{year_label}</text></row>
+        <progress value={year} max="100" aria-label={t("year")} />
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local function update()
+    local now = os.date("*t")
+    local leap = now.year % 4 == 0 and (now.year % 100 ~= 0 or now.year % 400 == 0)
+    day = (now.hour * 60 + now.min) / 14.4
+    year = (now.yday - 1 + day / 100) * 100 / (leap and 366 or 365)
+    day_label = mesh.locale.format_percent(math.floor(day))
+    year_label = mesh.locale.format_percent(math.floor(year))
+end
+update()
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        update()
+    end
+end)
+</script>

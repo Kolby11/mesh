@@ -1191,6 +1191,7 @@ fn build_element_node(
     let element_state = authored_element_state(&attributes);
     let inherited_mask = inherited_style_mask(
         build_style.rules,
+        build_style.index.as_ref(),
         tag,
         style_classes,
         style_id,

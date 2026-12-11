@@ -66,21 +66,50 @@ filtered = {}
 count_label = ""
 has_results = false
 empty_label = ""
+-- Rows are built once per apps update; typing only filters them, so a
+-- keystroke reads no service fields and formats no labels.
+local catalog = {}
+local revision = 0
+catalog_revision = 0
+
 effect(function()
-    local needle = string.lower(query)
     local installed = apps_service.installed or {}
     local source = #installed > 0 and installed or apps_service.apps or {}
-    local list = {}
+    local labels = {
+        running = t("launcher.running"),
+        pinned = t("launcher.pinned"),
+        installed = t("launcher.installed"),
+    }
+    local rows = {}
     for _, app in source do
-        if needle == "" or string.find(string.lower(app.name or ""), needle, 1, true) then
-            list[#list + 1] = {
+        local name = app.name or ""
+        local icon = app.icon or ""
+        rows[#rows + 1] = {
+            key = string.lower(name),
+            row = {
                 id = app.id,
                 name = app.name,
-                icon = app.icon or "",
-                has_file = string.sub(app.icon or "", 1, 1) == "/",
+                icon = icon,
+                has_file = string.sub(icon, 1, 1) == "/",
                 running = app.running,
-                status = app.running and t("launcher.running") or app.pinned and t("launcher.pinned") or t("launcher.installed"),
-            }
+                status = app.running and labels.running or app.pinned and labels.pinned or labels.installed,
+            },
+        }
+    end
+    catalog = rows
+    -- Written from a local so this effect does not read, and so depend on,
+    -- the member it publishes.
+    revision += 1
+    catalog_revision = revision
+end)
+
+effect(function()
+    local _ = catalog_revision
+    local needle = string.lower(query)
+    local list = {}
+    for _, entry in catalog do
+        if needle == "" or string.find(entry.key, needle, 1, true) then
+            list[#list + 1] = entry.row
         end
     end
     filtered = list
@@ -108,6 +137,11 @@ end
     .view-glyph { width: 16px; height: 16px; color: var(--glass-text-strong); }
     .view:hover { background-color: var(--glass-hover); }
     .launcher-grid { width: 560px; }
+    .app-grid, .app-list { animation: layout-in var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate); }
+    @keyframes layout-in {
+        from { opacity: 0; transform: translateY(8px) scale(0.98); }
+        to { opacity: 1; transform: translateY(0px) scale(1); }
+    }
     /* Room inside the scroll viewport for a focused row's or cell's hover scale
     and focus outline, which the viewport would otherwise clip at its edges. */
     .result-body { width: 100%; padding: 6px; }

@@ -78,6 +78,7 @@
         "glass.settings.heading.weight": "650",
         "glass.settings.row.padding": "13px",
         "glass.settings.surface": "var(--glass-surface-panel)",
+        "glass.settings.backdrop": "var(--glass-backdrop-panel)",
         "glass.settings.solid": "var(--color-surface)",
         "glass.settings.sidebar": "var(--glass-settings-inset)",
         "glass.settings.text": "var(--glass-text)",
@@ -117,7 +118,26 @@
         "glass.backdrop.dock": "blur(16px) refract(9px 7px) dispersion(0.6px)",
         "glass.backdrop.panel": "blur(26px) refract(12px 9px) dispersion(0.6px)",
         "glass.backdrop.flare": "blur(8px) refract(0px 0px)",
-        "glass.backdrop.lens": "refract(8px 8px)"
+        "glass.backdrop.lens": "refract(8px 8px)",
+        "glass.radius.round": "999px",
+        "glass.control.text.selected": "var(--glass-control-text)",
+        "glass.surface.strip": "var(--glass-surface-pill)",
+        "glass.radius.strip": "var(--glass-radius-control)",
+        "glass.surface.menu": "var(--glass-surface-panel)",
+        "glass.surface.tile": "var(--glass-surface-control)",
+        "glass.surface.tile.active": "var(--glass-surface-active)",
+        "glass.text.tile.active": "var(--glass-text-on-accent)",
+        "glass.fill.tile.icon": "var(--glass-fill-inset)",
+        "glass.fill.tile.icon.active": "var(--color-primary)",
+        "glass.text.tile.icon.active": "var(--color-on-primary)",
+        "glass.radius.tile": "var(--glass-radius-round)",
+        "glass.range.track": "var(--glass-meter-track)",
+        "glass.range.fill": "linear-gradient(to right, var(--color-tertiary), var(--color-warning))",
+        "glass.clock.tick": "var(--glass-text-muted)",
+        "glass.clock.hand": "var(--glass-text-strong)",
+        "glass.clock.second": "var(--color-warning)",
+        "glass.accent.today": "var(--color-primary)",
+        "glass.text.on.today": "var(--color-on-primary)"
       }
     }
   }

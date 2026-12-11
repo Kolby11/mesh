@@ -21,6 +21,8 @@ pub enum Easing {
     CubicBezier(f32, f32, f32, f32),
     /// `steps(n, <position>)` — a discrete step function with `n` intervals.
     Steps(u32, StepPosition),
+    /// `spring(stiffness, damping, mass)`; see [`spring_eval`].
+    Spring(f32, f32, f32),
 }
 
 impl From<TransitionEasing> for Easing {
@@ -33,6 +35,9 @@ impl From<TransitionEasing> for Easing {
             TransitionEasing::EaseInOut => Easing::EaseInOut,
             TransitionEasing::CubicBezier(x1, y1, x2, y2) => Easing::CubicBezier(x1, y1, x2, y2),
             TransitionEasing::Steps(count, position) => Easing::Steps(count, position),
+            TransitionEasing::Spring(stiffness, damping, mass) => {
+                Easing::Spring(stiffness, damping, mass)
+            }
         }
     }
 }
@@ -47,7 +52,41 @@ pub fn apply_easing(easing: Easing, t: f32) -> f32 {
         Easing::EaseInOut => cubic_bezier_eval(t, 0.42, 0.0, 0.58, 1.0),
         Easing::CubicBezier(x1, y1, x2, y2) => cubic_bezier_eval(t, x1, y1, x2, y2),
         Easing::Steps(count, position) => steps_eval(t, count, position),
+        Easing::Spring(stiffness, damping, mass) => spring_eval(t, stiffness, damping, mass),
     }
+}
+
+/// A unit mass-spring-damper released at 0 with no velocity, moving toward 1.
+/// Progress maps onto the time it takes to settle within 0.1% of its travel,
+/// so the authored duration sets the speed and the parameters the shape; an
+/// underdamped spring (`damping² < 4·stiffness·mass`) overshoots and rings.
+fn spring_eval(t: f32, stiffness: f32, damping: f32, mass: f32) -> f32 {
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let (k, c, m) = (stiffness as f64, damping as f64, mass as f64);
+    let omega = (k / m).sqrt();
+    let zeta = c / (2.0 * (k * m).sqrt());
+    const SETTLE: f64 = 6.907_755_278_982_137; // ln(1000)
+    let value = if zeta < 1.0 {
+        let decay = zeta * omega;
+        let settle = SETTLE / decay;
+        let time = t as f64 * settle;
+        let damped = omega * (1.0 - zeta * zeta).sqrt();
+        1.0 - (-decay * time).exp()
+            * ((damped * time).cos() + decay / damped * (damped * time).sin())
+    } else if zeta == 1.0 {
+        let settle = (SETTLE + 2.0) / omega;
+        let time = t as f64 * settle;
+        1.0 - (-omega * time).exp() * (1.0 + omega * time)
+    } else {
+        let root = (zeta * zeta - 1.0).sqrt();
+        let (fast, slow) = (omega * (zeta + root), omega * (zeta - root));
+        let settle = SETTLE / slow;
+        let time = t as f64 * settle;
+        1.0 - (fast * (-slow * time).exp() - slow * (-fast * time).exp()) / (fast - slow)
+    };
+    value as f32
 }
 
 /// The interval count of a `steps()` easing; `None` for a continuous curve.
@@ -152,6 +191,23 @@ fn solve_curve_x(target_x: f32, x1: f32, x2: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn springs_start_at_rest_settle_at_one_and_overshoot_only_when_underdamped() {
+        for (stiffness, damping) in [(120.0, 22.0), (300.0, 10.0), (100.0, 20.0), (50.0, 40.0)] {
+            let curve = Easing::Spring(stiffness, damping, 1.0);
+            assert!(apply_easing(curve, 0.0).abs() < 1e-6);
+            assert_eq!(apply_easing(curve, 1.0), 1.0);
+            assert!((apply_easing(curve, 0.999) - 1.0).abs() < 0.01);
+            let samples: Vec<f32> = (0..=200).map(|i| apply_easing(curve, i as f32 / 200.0)).collect();
+            let peak = samples.iter().cloned().fold(f32::MIN, f32::max);
+            let underdamped = damping * damping < 4.0 * stiffness;
+            assert_eq!(peak > 1.001, underdamped, "spring({stiffness}, {damping}) peak {peak}");
+            if !underdamped {
+                assert!(samples.windows(2).all(|pair| pair[1] >= pair[0] - 1e-6));
+            }
+        }
+    }
+
     use super::*;
 
     #[test]

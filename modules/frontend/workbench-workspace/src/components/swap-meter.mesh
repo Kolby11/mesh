@@ -1,0 +1,35 @@
+<template>
+    <column class="instrument swap-meter">
+        <text class="name">{t("swap-meter")}</text>
+        <text class="value">{value}</text>
+        {#if has_swap}<progress min="0" max="100" value={percent} aria-label={t("swap-meter")} />{/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local hw = require("mesh.hardware")
+local system = require("mesh.system")
+
+effect(function()
+    local total, used = system.swap_total, system.swap_used
+    if not system.available or (total == nil and used == nil) then
+        total = hw.available and hw.swap_total_bytes or nil
+        local free = hw.swap_free_bytes
+        used = total and free and total - free or nil
+    end
+    has_swap = false
+    if total == nil or used == nil or total < 0 or used < 0 or used > total then
+        value = "—"
+    elseif total == 0 then
+        value = t("noswap")
+    else
+        has_swap = true
+        percent = math.round(100 * used / total)
+        value = t("swapUsage", {
+            used = mesh.locale.format_number(string.format("%.1f", used / 1073741824)),
+            total = mesh.locale.format_number(string.format("%.1f", total / 1073741824)),
+        })
+    end
+end)
+</script>

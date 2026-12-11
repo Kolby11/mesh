@@ -1,0 +1,19 @@
+<template>
+    <column class="instrument route-inspector">
+        <text class="name">{t("route-inspector")}</text>
+        <row><button class="value" onclick={cycle}>{t(field)}</button><text>{value}</text></row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local details = require("mesh.network-details")
+local fields = {"ip4", "ip6", "gateway", "dns", "interface", "mtu"}
+index = 1
+function cycle() index = index % #fields + 1 end
+effect(function()
+    field = fields[index]
+    local entry = (details.connection or {})[field]
+    value = details.available and entry and tostring(entry) ~= "" and tostring(entry) or "—"
+end)
+</script>

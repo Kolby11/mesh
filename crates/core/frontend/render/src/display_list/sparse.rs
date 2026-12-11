@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use mesh_core_elements::style::Position;
 use mesh_core_elements::{
-    AffineClipStack, AffineTransform, NodeId, WidgetNode, child_transform, frame_work,
-    node_transform, root_transform,
+    AffineClipStack, AffineTransform, NodeId, WidgetNode, paint_child_transform, frame_work,
+    paint_node_transform, root_transform,
 };
 
 use super::blur::command_has_effect_overflow;
@@ -77,7 +77,7 @@ impl<'t> PathFrame<'t> {
         retained: bool,
     ) -> Self {
         let scroll = node.resolved_scroll_metrics();
-        let child_space = child_transform(
+        let child_space = paint_child_transform(
             paint.transform,
             node,
             if retained { 0.0 } else { scroll.x },
@@ -208,7 +208,7 @@ impl RetainedDisplayList {
             frame_work::visit(frame_work::Pass::DisplayBuild);
             let mut node = build_paint_node_with_previous_transform_and_clips(
                 live,
-                node_transform(parent_space, live),
+                paint_node_transform(parent_space, live),
                 Some(&command.node),
                 &AffineClipStack::default(),
             );

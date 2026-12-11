@@ -551,3 +551,294 @@ fn compositor_geometry_matches_the_live_provider_output_process_and_layer_namesp
     *shell.backend_runtimes[interface].identity.write().unwrap() = BackendIdentity::new(1, 8);
     assert_eq!(shell.backdrop_frame(id), predicted);
 }
+
+struct SourceSheet {
+    surface_id: String,
+    commands: Vec<mesh_core_render::DisplayPaintCommand>,
+}
+
+impl super::types::ShellComponent for SourceSheet {
+    fn id(&self) -> &str {
+        &self.surface_id
+    }
+
+    fn surface_id(&self) -> &str {
+        &self.surface_id
+    }
+
+    fn mount(
+        &mut self,
+        _ctx: super::types::ComponentContext,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_core_event(
+        &mut self,
+        _event: &super::types::CoreEvent,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_service_event(
+        &mut self,
+        _event: &ServiceEvent,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn tick(&mut self) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn render(
+        &mut self,
+        _surface: &mut dyn mesh_core_wayland::ShellSurface,
+    ) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+
+    fn paint(
+        &mut self,
+        _theme: &mesh_core_theme::Theme,
+        _extent: crate::shell::types::SurfaceExtent,
+        _canvas: &mut mesh_core_render::SurfaceCanvas,
+        _scale: f32,
+    ) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+
+    fn initial_visibility(&self) -> Option<bool> {
+        Some(true)
+    }
+
+    fn wants_render(&self) -> bool {
+        false
+    }
+
+    fn theme_changed(&mut self) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+
+    fn display_list_paint_commands(&self) -> &[mesh_core_render::DisplayPaintCommand] {
+        &self.commands
+    }
+}
+
+#[test]
+fn a_reserved_layer_samples_the_wallpaper_only_when_geometry_proves_it_is_beneath() {
+    use mesh_core_wayland::{Edge, Layer, StubSurface};
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
+    let (wall, bar) = ("@test/wall", "@test/bar");
+    let interface = crate::shell::surface_geometry::INTERFACE;
+    let provider = "@mesh/hyprland-surface-geometry";
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    let (slot, _rx) = backend_runtime_slot(&runtime, interface, provider);
+    let identity = BackendIdentity::new(1, 7);
+    *slot.identity.write().unwrap() = identity;
+    shell.replace_backend_runtime(interface.into(), slot);
+
+    let mut sheet = mesh_core_elements::WidgetNode::new("box");
+    sheet.id = 1;
+    sheet.layout.width = 800.0;
+    sheet.layout.height = 600.0;
+    sheet.computed_style.backdrop_filter.refract = true;
+    let mut list = mesh_core_render::RetainedDisplayList::default();
+    list.set_refraction_source(true);
+    list.update(&sheet, 800, 600, false, true);
+    shell.register_component(Box::new(SourceSheet {
+        surface_id: wall.into(),
+        commands: list.paint_commands().to_vec(),
+    }));
+    // The bar spans the output; only its centred pill is glass.
+    let mut strip = mesh_core_elements::WidgetNode::new("box");
+    strip.id = 2;
+    strip.layout.width = 800.0;
+    strip.layout.height = 40.0;
+    let mut pill = mesh_core_elements::WidgetNode::new("box");
+    pill.id = 3;
+    pill.layout.x = 300.0;
+    pill.layout.width = 200.0;
+    pill.layout.height = 40.0;
+    pill.computed_style.backdrop_filter.blur_radius = 4.0;
+    strip.children.push(pill);
+    let mut list = mesh_core_render::RetainedDisplayList::default();
+    list.update(&strip, 800, 40, false, true);
+    shell.register_component(Box::new(SourceSheet {
+        surface_id: bar.into(),
+        commands: list.paint_commands().to_vec(),
+    }));
+    for id in [wall, bar] {
+        let cfg = mesh_core_presentation::SurfaceConfig {
+            namespace: id.into(),
+            ..Default::default()
+        };
+        shell.presentation_engine.configure(id, cfg).unwrap();
+        assert!(
+            shell
+                .presentation_engine
+                .testing_set_surface_output(id, 17, true)
+        );
+    }
+    shell
+        .presentation_engine
+        .testing_set_output_logical_size(17, (800, 600));
+    shell.surfaces.insert(
+        wall.into(),
+        StubSurface {
+            visible: true,
+            layer: Some(Layer::Background),
+            edge: Some(Edge::Top),
+            exclusive_zone: -1,
+            ..Default::default()
+        },
+    );
+    let reserving = |edge, exclusive_zone| StubSurface {
+        visible: true,
+        layer: Some(Layer::Top),
+        edge,
+        exclusive_zone,
+        margin_top: 8,
+        ..Default::default()
+    };
+    shell
+        .surfaces
+        .insert(bar.into(), reserving(Some(Edge::Top), 48));
+
+    let own = std::process::id();
+    let row = |namespace: &str, pid: u32, layer: Option<&str>, y: i32, height: i32| {
+        serde_json::json!({
+            "output":"17", "namespace":namespace, "pid":pid, "layer":layer, "stack":2,
+            "x":0, "y":y, "width":800, "height":height
+        })
+    };
+    let rows = || {
+        vec![
+            row(wall, own, Some("background"), 0, 600),
+            row(bar, own, Some("top"), 8, 40),
+        ]
+    };
+    let mut publish = |shell: &mut Shell, rows: Vec<serde_json::Value>, glass: bool| {
+        let state = serde_json::json!({
+            "available":true, "surfaces":rows, "compositor_refraction":glass
+        });
+        shell.record_latest_service_state_at_identity(
+            &service_update(interface, provider, state),
+            identity,
+        );
+        shell.wallpaper_beneath_origin(bar)
+    };
+
+    assert_eq!(publish(&mut shell, rows(), false), Some((0.0, 8.0)));
+    assert!(!shell.backdrop_frame(bar).compositor_glass);
+    assert_eq!(
+        publish(&mut shell, rows(), true),
+        None,
+        "compositor glass refracts the real desktop"
+    );
+    assert!(shell.backdrop_frame(bar).compositor_glass);
+    let mut foreign = rows();
+    foreign.push(row("other-wallpaper", own + 1, Some("background"), 0, 600));
+    foreign[2]["stack"] = serde_json::json!(3);
+    assert_eq!(publish(&mut shell, foreign.clone(), false), None);
+    foreign[2]["stack"] = serde_json::json!(1);
+    assert_eq!(
+        publish(&mut shell, foreign, false),
+        Some((0.0, 8.0)),
+        "a wallpaper hidden under ours does not show through"
+    );
+    let mut widget = rows();
+    widget.push(row("@test/widgets", own, Some("bottom"), 0, 100));
+    assert_eq!(publish(&mut shell, widget, false), None);
+    let mut unlevelled = rows();
+    unlevelled[0]["layer"] = serde_json::Value::Null;
+    assert_eq!(publish(&mut shell, unlevelled, false), None);
+    let mut above = rows();
+    above.push(row("overlay", own + 1, Some("overlay"), 0, 600));
+    assert_eq!(publish(&mut shell, above, false), Some((0.0, 8.0)));
+    let pixel = |x: i32| {
+        let mut rows = rows();
+        rows.push(serde_json::json!({
+            "output":"17", "namespace":"inhibitor", "pid":own + 1, "layer":"bottom",
+            "stack":1, "x":x, "y":8, "width":1, "height":1
+        }));
+        rows
+    };
+    assert_eq!(
+        publish(&mut shell, pixel(799), false),
+        Some((0.0, 8.0)),
+        "a foreign layer under the transparent end of the bar is not read"
+    );
+    assert_eq!(publish(&mut shell, pixel(400), false), None);
+
+    shell.surfaces.insert(
+        bar.into(),
+        StubSurface {
+            layer: Some(Layer::Bottom),
+            ..reserving(Some(Edge::Top), 0)
+        },
+    );
+    let mut below_windows = rows();
+    below_windows[1]["layer"] = serde_json::json!("bottom");
+    assert_eq!(
+        publish(&mut shell, below_windows, false),
+        Some((0.0, 8.0)),
+        "nothing but lower layers can be under a bottom surface"
+    );
+
+    for unreserved in [
+        reserving(Some(Edge::Top), 47),
+        reserving(Some(Edge::Top), -1),
+        reserving(None, 48),
+    ] {
+        shell.surfaces.insert(bar.into(), unreserved);
+        assert_eq!(
+            publish(&mut shell, rows(), false),
+            None,
+            "windows can lie beneath a surface that does not reserve its extent"
+        );
+    }
+    shell
+        .surfaces
+        .insert(bar.into(), reserving(Some(Edge::Top), 48));
+    shell.core.surfaces.get_mut(wall).unwrap().visible = false;
+    assert_eq!(publish(&mut shell, rows(), false), None);
+}
+
+#[test]
+fn accepted_state_keeps_its_blobs_until_a_replacement_is_accepted() {
+    use mesh_core_resources::blob::{BlobFormat, BlobOwner, EncodedImageFormat, lookup_blob};
+    let mut shell = Shell::new();
+    let owner = BlobOwner::new();
+    let png = BlobFormat::Encoded(EncodedImageFormat::Png);
+    let accepted = owner.put(png, vec![1; 32]).unwrap();
+    owner.publish([accepted.as_ref()]).unwrap();
+    let state = |icon: &str| serde_json::json!({ "available": true, "items": [{ "icon": icon }] });
+    assert!(shell.record_shell_service_state(&service_update(
+        "acme.icons",
+        "@acme/icons",
+        state(accepted.as_ref()),
+    )));
+
+    let candidate = owner.put(png, vec![2; 32]).unwrap();
+    owner.publish([candidate.as_ref()]).unwrap();
+    owner.publish([candidate.as_ref()]).unwrap();
+    assert!(
+        lookup_blob(&accepted).is_some(),
+        "candidates the shell never accepted cannot release the accepted state's blobs"
+    );
+    drop(owner);
+    assert!(lookup_blob(&accepted).is_some());
+    assert!(lookup_blob(&candidate).is_none());
+
+    assert!(shell.record_shell_service_state(&service_update(
+        "acme.icons",
+        "@acme/icons",
+        serde_json::json!({ "available": true, "items": [] }),
+    )));
+    assert!(lookup_blob(&accepted).is_none());
+}

@@ -82,6 +82,8 @@ fn material_profile_switch_retires_its_roots_and_restores_them() {
             ),
             "{profile}: {result:?}"
         );
+        let mut handoff = shell.finish_profile_handoff();
+        shell.drain_requests(&mut handoff).unwrap();
         assert!(
             !shell
                 .components

@@ -1,0 +1,109 @@
+<template>
+    <row class="media-pill" aria-label={t("label")}>
+        <button class="media-toggle" ref="mediaToggle" onclick={dispatch("toggle")} disabled={not model.available}
+            aria-label={model.playing and t("pause") or t("play")}>
+            <icon name={model.playing and "media-playback-pause" or "media-playback-start"} size="18" />
+        </button>
+        <column class="media-text">
+            <text class="media-title">{model.available and model.title or t("idle")}</text>
+            {#if model.available}
+                <text class="media-time">{model.time}</text>
+            {/if}
+        </column>
+    </row>
+</template>
+
+<script lang="ts">
+// The reference JS component: service state, a method call and a timer
+// through the `mesh` API (spec 03, "JavaScript and TypeScript component scripts").
+const media = mesh.use("mesh.media@>=1.0");
+
+interface Model {
+    available: boolean;
+    playing: boolean;
+    title: string;
+    time: string;
+}
+
+function clock(seconds: number): string {
+    const whole = Math.max(0, Math.floor(seconds));
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+// The provider publishes the position when it changes, with the time it
+// sampled it, so a playing track's elapsed time is extrapolated locally.
+function elapsed(): number {
+    const running = media.state === "playing" ? Date.now() / 1000 - media.updated_at : 0;
+    const position = media.position + Math.max(0, running);
+    return media.length > 0 ? Math.min(media.length, position) : position;
+}
+
+function snapshot(): Model {
+    const title = media.artist ? `${media.title} — ${media.artist}` : media.title;
+    const time = media.length > 0 ? `${clock(elapsed())} / ${clock(media.length)}` : clock(elapsed());
+    return { available: media.available && media.title !== "", playing: media.state === "playing", title, time };
+}
+
+let model = snapshot();
+let ticker = 0;
+
+// Tick once a second only while something plays.
+function follow(): void {
+    const playing = media.state === "playing";
+    if (playing && ticker === 0) {
+        ticker = mesh.every(1000, () => { model = snapshot(); });
+    } else if (!playing && ticker !== 0) {
+        mesh.cancel(ticker);
+        ticker = 0;
+    }
+}
+follow();
+
+function onUpdate(): void {
+    model = snapshot();
+    follow();
+}
+
+function dispatch(action: "toggle"): void {
+    if (action === "toggle") media.play_pause();
+}
+</script>
+
+<style>
+    .media-pill {
+        gap: 8px;
+        padding: 4px 12px 4px 4px;
+        align-items: center;
+        border-radius: 999px;
+        background: var(--color-surface-container);
+    }
+
+    .media-toggle {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 999px;
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+    }
+
+    .media-text {
+        gap: 0;
+        max-width: 260px;
+    }
+
+    .media-title {
+        height: auto;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--color-on-surface);
+    }
+
+    .media-time {
+        height: auto;
+        font-size: 11px;
+        color: var(--color-on-surface-variant);
+    }
+</style>

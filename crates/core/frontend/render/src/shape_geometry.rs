@@ -161,6 +161,16 @@ pub(crate) fn clipped_outline_bands(
         .collect()
 }
 
+/// Compositor region bands for a logical rectangle with equal rounded
+/// corners, for overlay chrome painted outside the display list.
+pub fn rounded_rect_region_bands(
+    rect: mesh_core_elements::LayoutRect,
+    radius: f32,
+) -> Vec<DamageRect> {
+    let bounds = FractionalScale::identity().device_layout_rect(rect);
+    rounded_region_bands(bounds, Corners::all(radius), CornerShapes::default(), bounds)
+}
+
 /// Decompose a rounded rectangle into `clip`-bounded horizontal bands.
 pub(crate) fn rounded_region_bands(
     bounds: DeviceRect,

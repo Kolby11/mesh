@@ -1034,7 +1034,7 @@ end)
         min-height: 640px;
         background: transparent;
         background-image: var(--glass-settings-surface);
-        backdrop-filter: var(--glass-backdrop-panel);
+        backdrop-filter: var(--glass-settings-backdrop);
         box-shadow: var(--glass-shadow-card);
         color: var(--glass-settings-text);
         border-width: 1px;

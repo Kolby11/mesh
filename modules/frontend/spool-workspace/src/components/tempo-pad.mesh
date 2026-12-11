@@ -1,0 +1,57 @@
+<template>
+    <column class="instrument tempo-pad">
+        <text class="name">{t("tempo-pad")}</text>
+        {#if started and not bpm}
+            <text>{t("tapAgain")}</text>
+        {:else}
+            <text class="display">{bpm or "—"} BPM</text>
+        {/if}
+        <row class="tempo-actions">
+            <button ref="tapTempo" onclick={tap}>{t("tap")}</button>
+            <button ref="resetTempo" disabled={not started} onclick={reset}>{t("resetTempo")}</button>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local last
+local intervals = {}
+started = false
+bpm = nil
+
+function reset()
+    last = nil
+    table.clear(intervals)
+    started = false
+    bpm = nil
+end
+
+function tap()
+    local now = os.clock()
+    if not last or now < last or now - last > 3 then
+        reset()
+        last = now
+        started = true
+        return
+    end
+
+    local interval = now - last
+    if interval < 0.1 then return end
+    last = now
+    table.insert(intervals, interval)
+    if #intervals > 5 then table.remove(intervals, 1) end
+
+    -- A missed beat contributes one long interval. The median preserves the
+    -- surrounding tempo while a sustained tempo change replaces the window.
+    local ordered = table.clone(intervals)
+    table.sort(ordered)
+    local mid = math.floor((#ordered + 1) / 2)
+    local median = (ordered[mid] + ordered[math.floor(#ordered / 2) + 1]) / 2
+    bpm = math.round(60 / median)
+end
+</script>
+
+<style>
+.tempo-actions { flex-wrap: wrap; gap: 4px; }
+</style>

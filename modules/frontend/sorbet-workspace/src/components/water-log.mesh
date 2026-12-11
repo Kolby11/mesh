@@ -1,0 +1,100 @@
+<template>
+    <column class="instrument water-log">
+        <text class="name">{t("water-log")}</text>
+        <row class="date-controls">
+            <button disabled={offset == 6} ref="waterPrevious" onclick={browse(1)} aria-label={t("previousDay")}>‹</button>
+            <text>{offset == 0 and t("today") or selectedDay}</text>
+            <button disabled={offset == 0} ref="waterNext" onclick={browse(-1)} aria-label={t("nextDay")}>›</button>
+        </row>
+        <text class="value">{count} × 250 ml</text>
+        {#if offset == 0}
+            <row>
+                <button disabled={count == 0} onclick={adjust(-1)} aria-label={t("undo")}>−</button>
+                <button ref="waterAdd" onclick={adjust(1)} aria-label={t("glass")}>+</button>
+            </row>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local store
+local ticker
+local days = {}
+local counts = {}
+offset = 0
+count = 0
+selectedDay = ""
+
+local function present()
+    selectedDay = days[offset + 1]
+    count = counts[selectedDay] or 0
+end
+
+local function sync(now)
+    local today = os.date("%Y-%m-%d", now)
+    if today == days[1] then return end
+    -- Luau interprets os.time(table) as UTC. A local date encoded at UTC
+    -- noon lets us step calendar days without crossing a DST gap or fold.
+    local localDate = os.date("*t", now)
+    local noon = os.time({year = localDate.year, month = localDate.month, day = localDate.day, hour = 12})
+    local saved = store.water_days
+    local kept = {}
+    local migrate = saved == nil and type(store.day) == "string"
+    for i = 1, 7 do
+        local day = os.date("!%Y-%m-%d", noon - (i - 1) * 86400)
+        days[i] = day
+        local n = type(saved) == "table" and saved[day] or nil
+        if migrate and day == store.day then n = tonumber(store.count) end
+        if type(n) == "number" and n > 0 and n < 2 ^ 53 and n == math.floor(n) then kept[day] = n end
+    end
+    counts = kept
+    local dirty = migrate or (saved ~= nil and type(saved) ~= "table")
+    if type(saved) == "table" then
+        for day in saved do
+            if kept[day] == nil then dirty = true; break end
+        end
+    end
+    if dirty then store.water_days = kept end
+    if migrate then
+        store.day = nil
+        store.count = nil
+    end
+    offset = 0
+    present()
+end
+
+function init(self)
+    store = self.storage
+    sync(os.time())
+    ticker = task.spawn(function()
+        while true do
+            task.sleep((60 - os.time() % 60) * 1000)
+            sync(os.time())
+        end
+    end)
+end
+
+function browse(step)
+    sync(os.time())
+    offset = math.clamp(offset + step, 0, 6)
+    present()
+end
+
+function adjust(step)
+    sync(os.time())
+    if offset ~= 0 then return end
+    local n = math.max(0, count + step)
+    counts[selectedDay] = n > 0 and n or nil
+    store.water_days = counts
+    present()
+end
+
+function unmount()
+    if ticker then task.cancel(ticker) end
+end
+</script>
+
+<style>
+.date-controls { gap: 4px; align-items: center; flex-wrap: wrap; }
+</style>

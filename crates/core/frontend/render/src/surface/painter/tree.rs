@@ -1165,14 +1165,28 @@ impl FrontendRenderEngine {
         match kind {
             DisplayPaintCommandKind::Node => {
                 let node_bounds = scaled_display_node_bounds(&command.node, scale);
+                // Scroll content draws under its scroll offset's translation;
+                // a recording is reused only at the offset it was made at.
+                let origin = if command.node.in_scroll_content {
+                    session.with_canvas(|canvas| {
+                        let matrix = canvas.local_to_device_as_3x3();
+                        matrix.is_translate().then(|| {
+                            (matrix.translate_x().to_bits(), matrix.translate_y().to_bits())
+                        })
+                    })
+                    .flatten()
+                } else {
+                    Some((0, 0))
+                };
                 if let Some(cache) = session.scene_cache.clone()
-                    && !command.node.in_scroll_content
+                    && let Some(origin) = origin
                 {
                     let cache_clip = (clip.x, clip.y, clip.width, clip.height);
                     let cached = cache.borrow_mut().get(
                         &command.node,
                         scale.to_bits(),
                         cache_clip,
+                        origin,
                         module_id,
                     );
                     let recording = cached.unwrap_or_else(|| {
@@ -1216,6 +1230,7 @@ impl FrontendRenderEngine {
                             crate::prepared_scene::NodePaintKey {
                                 scale: scale.to_bits(),
                                 clip: cache_clip,
+                                origin,
                                 module: module_id.map(str::to_owned),
                             },
                             recording.clone(),
@@ -1368,6 +1383,7 @@ impl FrontendRenderEngine {
                         origin: (frame.origin.0 * scale, frame.origin.1 * scale),
                         output: (frame.output.0 * scale, frame.output.1 * scale),
                         source_beneath: frame.source_beneath,
+                        compositor_glass: frame.compositor_glass,
                     },
                     clip,
                 }
@@ -1375,7 +1391,15 @@ impl FrontendRenderEngine {
             DisplayPaintCommandKind::ApplyBackdropRim => PainterCommand::DrawGlassRim {
                 rect: bounds,
                 radii,
-                filter,
+                // A grain-only command under compositor glass stays unlit.
+                filter: VisualFilter {
+                    refract_edge: if self.backdrop_frame().compositor_glass {
+                        0.0
+                    } else {
+                        filter.refract_edge
+                    },
+                    ..filter
+                },
                 clip,
             },
             _ => PainterCommand::ApplyFilter {
@@ -1407,8 +1431,6 @@ impl FrontendRenderEngine {
 
         let x = bounds.x;
         let y = bounds.y;
-        let w = bounds.width;
-        let h = bounds.height;
 
         node_commands.clear();
         if !matches!(node.content, DisplayPaintContent::Shape { .. }) {
@@ -1416,6 +1438,23 @@ impl FrontendRenderEngine {
         }
         self.execute_painter_commands_in_session(session, node_commands);
         node_commands.clear();
+
+        // While a layout animation resizes the box, content keeps its final
+        // size at the painted origin and is clipped only where the box clips.
+        let (w, h, node_clip) = match node.content_size {
+            Some((width, height)) => {
+                let w = (width * scale).round() as i32;
+                let h = (height * scale).round() as i32;
+                let content = ClipRect {
+                    x,
+                    y,
+                    width: w.max(bounds.width),
+                    height: h.max(bounds.height),
+                };
+                (w, h, intersect_clip(clip, content))
+            }
+            None => (bounds.width, bounds.height, node_clip),
+        };
 
         match &node.content {
             DisplayPaintContent::Text(text) => {
@@ -2134,8 +2173,10 @@ fn scaled_visual_filter(filter: VisualFilter, scale: f32) -> VisualFilter {
         refract: filter.refract,
         refract_depth: filter.refract_depth * scale,
         refract_edge: filter.refract_edge * scale,
+        refract_curve: filter.refract_curve,
         dispersion: filter.dispersion,
         grain: filter.grain,
+        reflection: filter.reflection,
     }
 }
 

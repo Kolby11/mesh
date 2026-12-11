@@ -1,0 +1,20 @@
+<template>
+    <column class="instrument bulletin">
+        <text class="name">{t("bulletin")}</text>
+        {#if #rows == 0}<text>{t("clear")}</text>{/if}
+        {#for item in rows key={item.id}}<column class="rule"><text>{item.app_name}</text><text>{item.summary}</text></column>{/for}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local notices = require("mesh.notifications")
+effect(function()
+    local entries = {}
+    for i, item in notices.notifications or {} do
+        if i > 3 then break end
+        entries[i] = item
+    end
+    rows = entries
+end)
+</script>

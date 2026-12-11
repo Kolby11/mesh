@@ -1,0 +1,21 @@
+<template>
+<column class="module"><text class="label">{t("player")}</text><text>{title}</text><row class="transport">
+    <button class="action" disabled={not ready} onclick={toggle} aria-label={t("toggle")}>{playing and "Ⅱ" or "▷"}</button>
+    <button class="action" disabled={not ready} onclick={skip} aria-label={t("next")}>→</button>
+</row></column>
+</template>
+<script>
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+effect(function()
+    ready = media.available and (media.title or "") ~= ""
+    title = ready and media.title or t("silent")
+    playing = ready and media.state.state == "playing"
+end)
+function toggle() if ready then media.play_pause() end end
+function skip() if ready then media.next() end end
+</script>
+<style>
+.transport { gap: 4px; }
+.action { width: 52px; height: 40px; border-radius: 20px; background: var(--color-tertiary); color: var(--color-on-tertiary); }
+</style>

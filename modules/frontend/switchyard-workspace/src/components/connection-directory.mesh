@@ -1,0 +1,23 @@
+<template>
+    <column class="instrument connection-directory">
+        <text class="name">{t("connection-directory")}</text>
+        <text class="value">{name}</text><text>{kind}</text>
+        <row><button disabled={total < 2} onclick={step(-1)} aria-label={t("prev")}>←</button><text>{position}</text><button disabled={total < 2} onclick={step(1)} aria-label={t("next")}>→</button></row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local details = require("mesh.network-details")
+index = 1
+function step(delta) if total > 0 then index = ((index-1+delta)%total)+1 end end
+effect(function()
+    local saved = details.saved or {}
+    total = #saved
+    local i = math.clamp(index, 1, math.max(1,total))
+    local current = saved[i]
+    name = current and current.name or t("none")
+    kind = current and current.kind or ""
+    position = total == 0 and "0 / 0" or string.format("%d / %d", i, total)
+end)
+</script>

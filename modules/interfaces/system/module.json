@@ -1,13 +1,13 @@
 {
   "name": "@mesh/system-interface",
-  "version": "1.0.0",
-  "description": "Live system load contract: processor, memory, disk, temperature and network throughput.",
+  "version": "1.5.0",
+  "description": "Live system load contract: processor, graphics, memory, disk, temperature and network throughput.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.system",
-      "version": "1.0",
+      "version": "1.5",
       "domain": "system",
       "relationship": "base",
       "contract": {
@@ -21,6 +21,11 @@
             "minimum": 0,
             "maximum": 100,
             "description": "Processor use in percent over the last sample interval"
+          },
+          "cpu_frequency_mhz": {
+            "type": "float?",
+            "minimum": 0,
+            "description": "Mean reported frequency in MHz across logical processors with a valid sample; absent when unknown"
           },
           "cpu_history": {
             "type": "float[]",
@@ -36,6 +41,16 @@
             "minimum": 0,
             "description": "Total memory in bytes"
           },
+          "swap_total": {
+            "type": "float?",
+            "minimum": 0,
+            "description": "Configured swap in bytes; zero when disabled, absent when unknown"
+          },
+          "swap_used": {
+            "type": "float?",
+            "minimum": 0,
+            "description": "Swap in use in bytes, from the same observation as swap_total"
+          },
           "disk_used": {
             "type": "float",
             "minimum": 0,
@@ -46,9 +61,34 @@
             "minimum": 0,
             "description": "Size in bytes of the root filesystem"
           },
+          "disk_available": {
+            "type": "float?",
+            "minimum": 0,
+            "description": "Root filesystem bytes available to unprivileged applications, excluding reserved blocks; absent before a successful disk sample"
+          },
           "temperature": {
             "type": "float?",
             "description": "Hottest processor sensor in degrees Celsius; absent when unknown"
+          },
+          "gpu": {
+            "type": "float?",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Busy percent of the busiest awake graphics adapter that reports utilization; absent when none does. The other gpu_ fields describe the same adapter"
+          },
+          "gpu_temperature": {
+            "type": "float?",
+            "description": "That adapter's first temperature sensor in degrees Celsius; absent when unknown"
+          },
+          "gpu_memory_used": {
+            "type": "float?",
+            "minimum": 0,
+            "description": "Dedicated video memory in use on that adapter, in bytes; absent when unknown"
+          },
+          "gpu_memory_total": {
+            "type": "float?",
+            "minimum": 0,
+            "description": "Dedicated video memory of that adapter in bytes, from the same sample as gpu_memory_used"
           },
           "net_rx": {
             "type": "float",
@@ -60,6 +100,10 @@
             "minimum": 0,
             "description": "Sent bytes per second, all non-loopback interfaces"
           },
+          "net_history": {
+            "type": "TransferSample[]?",
+            "description": "Up to 30 recent transfer samples, oldest first; each contains the ending uptime in seconds and receive/transmit rates in bytes per second"
+          },
           "uptime": {
             "type": "float",
             "minimum": 0,
@@ -68,6 +112,9 @@
         },
         "methods": {},
         "events": {},
+        "types": {
+          "TransferSample": { "uptime": "float", "rx": "float", "tx": "float" }
+        },
         "capabilities": {
           "required": ["service.system.read"],
           "permissions": { "service.system.read": "standard" }

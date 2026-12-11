@@ -1,0 +1,183 @@
+<template>
+    <popover class="popup" open={open} anchor-ref="prismControls" anchor="top" gravity="top" offset-y="-8" open-on="click" grab="click" onopenchange={onOpen} aria-label={t("controls")}>
+        <column class="panel" style:width={panel_width}>
+            <row class="tiles" class:stacked={compact}>
+                <column class="left" class:clock-row={compact}>
+                    <column class="tile clock-tile" class:half={compact}>
+                        <row class="tools"><button class="glyph" onclick={settings} aria-label={t("settings")}><icon name="settings" size="17" /></button></row>
+                        <text class="clock" class:small-clock={compact}>{clock}</text>
+                        <text class="caption">{date}</text>
+                        <text class="caption" hidden={battery == ""}>{battery}</text>
+                    </column>
+                    <column class="tile gauges" class:half={compact}>
+                        <row class="gauge"><text class="caption">CPU</text><text class="amount">{cpu_label}</text><progress class="meter" value={cpu} max="100" aria-label="CPU" /></row>
+                        <row class="gauge"><text class="caption">RAM</text><text class="amount">{ram_label}</text><progress class="meter" value={ram} max="100" aria-label="RAM" /></row>
+                    </column>
+                </column>
+                <column class="right" class:full={compact}>
+                    <row class="tile network"><icon name={network_icon} size="22" /><column class="copy"><text class="label">{connection}</text><text class="caption">{traffic}</text></column></row>
+                    <row class="pair">
+                        <button class="tile toggle" onclick={toggleBluetooth} disabled={not bt_ready} aria-pressed={bt_on}><icon name="bluetooth" size="18" /><text>{t("bluetooth")}</text><box class="indicator" class:on={bt_on} /></button>
+                        <button class="tile toggle" onclick={toggleFocus} disabled={not focus_ready} aria-pressed={focus_on}><icon name="notifications" size="18" /><text>{t("focus")}</text><box class="indicator" class:on={focus_on} /></button>
+                    </row>
+                    <row class="tile player">
+                        <box class="art"><image class="cover" src={art} hidden={art == ""} alt="" /><icon name="audio-x-generic" size="26" hidden={art ~= ""} /></box>
+                        <column class="copy"><text class="label">{title}</text><text class="caption" hidden={artist == ""}>{artist}</text>
+                            <row class="transport">
+                                <button class="glyph" onclick={previous} disabled={not media_ready} aria-label={t("previous")}><icon name="media-skip-backward" size="15" /></button>
+                                <button class="glyph" onclick={playPause} disabled={not media_ready} aria-label={t(playing and "pause" or "play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="16" /></button>
+                                <button class="glyph" onclick={nextTrack} disabled={not media_ready} aria-label={t("next")}><icon name="media-skip-forward" size="15" /></button>
+                            </row>
+                        </column>
+                    </row>
+                </column>
+            </row>
+            <row class="levels" class:stacked={compact}>
+                <row class="level" class:full={compact}><icon name="audio-volume-high" size="18" /><slider class="slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume")} /><text class="caption">{volume}</text></row>
+                <row class="level" class:full={compact}><icon name="display-brightness-high" size="18" /><slider class="slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("brightness")} /><text class="caption">{light}</text></row>
+            </row>
+            {#if pending_action ~= ""}
+                <row class="footer"><text class="label">{t(pending_action == "reboot" and "confirm_restart" or "confirm_power")}</text>
+                    <box class="fill" /><button class="chip" onclick={cancelAction}><text>{t("cancel")}</text></button>
+                    <button class="chip" onclick={confirmAction}><text>{t(pending_action == "reboot" and "restart" or "poweroff")}</text></button>
+                </row>
+            {:else}
+                <row class="footer">
+                    <button class="chip" onclick={toggleWarmth} disabled={not display_ready} aria-pressed={warm}><icon name="weather-clear-night" size="15" /><text>{t("night")}</text></button>
+                    <button class="chip" onclick={settings}><icon name="settings" size="15" /><text>{t("settings")}</text></button>
+                    <box class="fill" />
+                    <button class="glyph" onclick={askRestart} disabled={not session_ready} aria-label={t("restart")} title={t("restart")}><icon name="system-reboot" size="17" /></button>
+                    <button class="glyph power" onclick={askPowerOff} disabled={not session_ready} aria-label={t("poweroff")} title={t("poweroff")}><icon name="system-shutdown" size="17" /></button>
+                </row>
+            {/if}
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local bluetooth = require("mesh.bluetooth")
+local notifications = require("mesh.notifications")
+local media = require("mesh.media")
+local audio = require("mesh.audio")
+local brightness = require("mesh.brightness")
+local display = require("mesh.display")
+local session = require("mesh.session")
+pending_action = ""
+open = false
+local function timeNow()
+    clock = os.date("%H:%M")
+    date = mesh.locale.format_date(os.time(), "long")
+end
+timeNow()
+function onOpen(event)
+    if event.open then timeNow() else pending_action = "" end
+end
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        if open then timeNow() end
+    end
+end)
+effect(function()
+    battery = power.available and t("battery", { percent = mesh.locale.format_percent(math.round(power.level or 0)) }) or ""
+    cpu = math.round(system.cpu or 0)
+    local used, total = system.memory_used or 0, system.memory_total or 0
+    ram = total > 0 and math.round(100 * used / total) or 0
+    cpu_label = system.available and mesh.locale.format_percent(cpu) or "—"
+    ram_label = system.available and string.format("%.1f/%.0fG", used / 1073741824, total / 1073741824) or "—"
+    local online = network.available and network.kind ~= "none"
+    network_icon = online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
+    connection = online and ((network.ssid or "") ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
+    traffic = system.available and string.format("↓ %.0f KB/s     ↑ %.0f KB/s", (system.net_rx or 0)/1024, (system.net_tx or 0)/1024) or ""
+    bt_ready = bluetooth.available == true
+    bt_on = bt_ready and bluetooth.powered == true
+    focus_ready = notifications.available == true
+    focus_on = focus_ready and notifications.dnd == true
+    media_ready = media.available and (media.title or "") ~= ""
+    playing = media_ready and media.state.state == "playing"
+    title = media_ready and media.title or t("idle")
+    artist = media_ready and (media.artist or "") or ""
+    art = media_ready and (media.art_path or "") or ""
+    audio_ready = audio.available == true
+    volume = math.round(audio.percent or 0)
+    light_ready = brightness.available == true
+    light = math.round(brightness.level or 0)
+    session_ready = session.available == true
+    display_ready = display.available == true
+    local outputs = display.outputs or {}
+    local output = outputs[1]
+    for _, candidate in ipairs(outputs) do
+        if candidate.focused then output = candidate; break end
+    end
+    local width = output and math.floor(output.width / math.max(output.scale, 0.5)) or 1280
+    compact = width < 600
+    panel_width = tostring(math.max(1, math.min(720, width - 24))) .. "px"
+    warm = display_ready and display.night_light == true
+end)
+function settings() open = false; mesh.shell.show_surface("@mesh/settings") end
+function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
+function toggleFocus() if focus_ready then notifications.set_dnd(not focus_on) end end
+function toggleWarmth() if display_ready then display.set_night_light(not warm, display.night_light_kelvin or 4500) end end
+function askRestart() pending_action = "reboot" end
+function askPowerOff() pending_action = "poweroff" end
+function cancelAction() pending_action = "" end
+function confirmAction()
+    local action = pending_action
+    pending_action = ""
+    if not session_ready then return end
+    if action == "reboot" then session.reboot()
+    elseif action == "poweroff" then session.poweroff() end
+end
+function previous() if media_ready then media.previous() end end
+function playPause() if media_ready then media.play_pause() end end
+function nextTrack() if media_ready then media.next() end end
+function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function setLight(value) if light_ready then brightness.set(value) end end
+</script>
+
+<style>
+    .popup { width: fit; height: fit; background: transparent; }
+    .panel { width: 720px; padding: 16px; gap: 12px; border: 1px solid var(--color-outline-variant); border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
+    .tiles, .pair, .levels, .footer { width: 100%; gap: 9px; }
+    .left { width: 214px; gap: 8px; }
+    .right, .copy, .level, .toggle { flex-grow: 1; min-width: 0; }
+    .right, .copy { gap: 8px; }
+    .tile { border-radius: 16px; padding: 15px; gap: 8px; background: var(--color-surface-container-high); }
+    .clock-tile { width: 100%; height: 165px; gap: 2px; padding: 10px 16px; }
+    .tools { width: 100%; justify-content: flex-end; }
+    .clock { font-size: 50px; font-weight: 350; height: 64px; color: var(--color-on-surface); }
+    .caption { font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
+    .label { font-size: 15px; font-weight: 550; color: var(--color-on-surface); text-overflow: ellipsis; }
+    .gauges { width: 100%; height: 90px; justify-content: center; gap: 10px; }
+    .gauge, .level, .network, .player, .transport, .chip { align-items: center; }
+    .gauge { width: 100%; gap: 7px; }
+    .amount { width: 64px; font-size: 12px; }
+    .meter { flex-grow: 1; height: 4px; color: var(--color-primary); }
+    .network { width: 100%; height: 76px; }
+    .toggle { height: 80px; position: relative; flex-direction: column; align-items: flex-start; justify-content: center; }
+    .indicator { position: absolute; top: 10px; right: 12px; width: 5px; height: 5px; border-radius: 3px; background: var(--color-outline); }
+    .on { background: var(--color-primary); }
+    .player { width: 100%; height: 91px; }
+    .art, .cover { width: 62px; height: 62px; border-radius: 10px; }
+    .art { overflow: hidden; align-items: center; justify-content: center; background: var(--color-surface-container-highest); }
+    .copy { gap: 2px; }
+    .transport { gap: 2px; }
+    .glyph { width: 30px; height: 28px; justify-content: center; align-items: center; padding: 0; border-radius: 10px; background: transparent; }
+    .level { flex-basis: 0; gap: 7px; }
+    .slider { flex-grow: 1; min-width: 0; height: 32px; padding: 0; }
+    .footer { justify-content: space-between; }
+    .chip { height: 32px; padding: 0 12px; gap: 7px; border-radius: 16px; background: var(--color-surface-container-high); }
+    .chip:hover, .toggle:hover, .glyph:hover { background: var(--color-surface-container-highest); }
+    .footer { align-items: center; gap: 6px; }
+    .fill { flex-grow: 1; }
+    .power { color: var(--color-error); }
+    .stacked { flex-direction: column; }
+    .full { width: 100%; }
+    .clock-row { flex-direction: row; width: 100%; }
+    .half { width: 49%; height: 130px; }
+    .small-clock { font-size: 30px; height: 38px; }
+</style>

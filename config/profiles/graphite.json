@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/spool-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {
+    "theme": "@mesh/graphite"
+  },
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/graphite:graphite"
+      },
+      "fonts": {
+        "ui_family": "DejaVu Sans Mono"
+      }
+    }
+  }
+}

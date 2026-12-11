@@ -59,11 +59,12 @@ pub use frame_dirty::FrameDirty;
 pub use interaction_contract::{
     AffineClip, AffineClipMask, AffineClipStack, AffineTransform, HOVER_INTENT_CLOSE_DELAY, InteractionTarget,
     NodeEligibility, child_eligibility, child_transform, local_transform, node_can_receive_target,
-    node_clip, node_eligibility, node_layout_bounds, node_transform, root_transform,
+    node_clip, node_eligibility, node_layout_bounds, node_transform, paint_child_transform,
+    paint_node_clip, paint_node_layout_bounds, paint_node_transform, root_transform,
     transformed_layout_at, transformed_layout_for, transformed_offset,
 };
 pub use layout::{
-    IntrinsicLayoutCache, LayoutEngine, LayoutRect, PerSurfaceLayoutState, TextMeasureContext,
+    IntrinsicLayoutCache, LayoutChange, LayoutEngine, LayoutRect, PerSurfaceLayoutState, TextMeasureContext,
     TextMeasureRevisions, TextMeasurer,
 };
 pub use popover::{
@@ -132,8 +133,76 @@ impl VirtualRange {
     }
 }
 
+/// The variables enclosing `{#for}` iterations bind, innermost first. An
+/// iteration shares its enclosing iterations' bindings rather than copying
+/// them, so nested loops do not repeat an outer item in every inner one.
 #[doc(hidden)]
-pub type TemplateLocals = serde_json::Map<String, serde_json::Value>;
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateLocals {
+    name: String,
+    value: serde_json::Value,
+    outer: Option<std::sync::Arc<TemplateLocals>>,
+}
+
+impl TemplateLocals {
+    /// Bind `name` to `value` over the `outer` bindings, shadowing an outer
+    /// binding of the same name.
+    pub fn bind(
+        outer: Option<std::sync::Arc<TemplateLocals>>,
+        name: impl Into<String>,
+        value: serde_json::Value,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            value,
+            outer,
+        }
+    }
+
+    /// This iteration's own binding: its name and value.
+    pub fn binding(&self) -> (&str, &serde_json::Value) {
+        (&self.name, &self.value)
+    }
+
+    /// The enclosing iteration's bindings.
+    pub fn outer(&self) -> Option<&std::sync::Arc<TemplateLocals>> {
+        self.outer.as_ref()
+    }
+
+    fn layers(&self) -> impl Iterator<Item = &TemplateLocals> {
+        std::iter::successors(Some(self), |layer| layer.outer.as_deref())
+    }
+
+    /// The innermost value bound to `name`.
+    pub fn get(&self, name: &str) -> Option<&serde_json::Value> {
+        self.layers()
+            .find(|layer| layer.name == name)
+            .map(|layer| &layer.value)
+    }
+
+    pub fn contains_key(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+
+    /// Every bound name, innermost first, each once.
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.layers().enumerate().filter_map(move |(depth, layer)| {
+            (!self.layers().take(depth).any(|inner| inner.name == layer.name))
+                .then_some(&layer.name)
+        })
+    }
+
+    /// The bindings of `names` that are bound, as a JSON object.
+    pub fn select<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a String>,
+    ) -> serde_json::Map<String, serde_json::Value> {
+        names
+            .into_iter()
+            .filter_map(|name| Some((name.clone(), self.get(name)?.clone())))
+            .collect()
+    }
+}
 
 pub trait VariableStore {
     fn get(&self, name: &str) -> Option<serde_json::Value>;
@@ -180,5 +249,34 @@ pub trait VariableStore {
     }
     fn record_template_service_reads(&self, reads: &[(String, String)]) {
         let _ = reads;
+    }
+}
+
+#[cfg(test)]
+mod template_locals_tests {
+    use super::TemplateLocals;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn inner_bindings_shadow_and_share_outer_ones() {
+        let section = Arc::new(TemplateLocals::bind(None, "section", json!({"rows": [1, 2, 3]})));
+        let row = TemplateLocals::bind(Some(Arc::clone(&section)), "row", json!(2));
+        let shadowed = TemplateLocals::bind(Some(Arc::new(row.clone())), "section", json!("inner"));
+
+        assert_eq!(row.get("section"), Some(&json!({"rows": [1, 2, 3]})));
+        assert_eq!(row.get("row"), Some(&json!(2)));
+        assert_eq!(row.get("missing"), None);
+        assert_eq!(shadowed.get("section"), Some(&json!("inner")));
+        assert_eq!(
+            shadowed.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["section", "row"]
+        );
+        let names = ["row".to_string(), "missing".to_string()];
+        assert_eq!(row.select(&names), json!({"row": 2}).as_object().unwrap().clone());
+        assert!(
+            row.outer.as_ref().is_some_and(|outer| Arc::ptr_eq(outer, &section)),
+            "an inner iteration refers to the enclosing bindings instead of copying them"
+        );
     }
 }

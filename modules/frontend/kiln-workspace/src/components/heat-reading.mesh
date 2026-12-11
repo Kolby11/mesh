@@ -1,0 +1,16 @@
+<template>
+    <column class="instrument heat-reading">
+        <text class="name">{t("heat-reading")}</text>
+        <text class="reading">{reading}</text><text>{condition}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+effect(function()
+    local code = weather.available and weather.condition
+    condition = code and code ~= "" and t("forecast-" .. string.lower(code)) or ""
+    reading = weather.available and weather.feels_like and string.format("%.0f°%s", weather.feels_like, weather.unit or "") or "—"
+end)
+</script>

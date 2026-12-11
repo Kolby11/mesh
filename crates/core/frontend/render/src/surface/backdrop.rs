@@ -1,9 +1,10 @@
 //! Glass optics for surface-local content and configured wallpaper.
 //!
-//! Background surfaces can project the wallpaper in output coordinates. Other
-//! surfaces sample only their own previously painted content. The compositor
-//! owns effects on the desktop beneath them (spec 04 §11).
+//! Surfaces the shell proves to lie over the wallpaper project it in output
+//! coordinates. Other surfaces sample only their own previously painted
+//! content. The compositor owns effects on the desktop beneath them (spec 04 §11).
 
+mod lens_cache;
 mod live;
 mod rim_cache;
 pub(super) use live::{RasterLens, live_lens_filter, raster_lens};
@@ -17,6 +18,7 @@ use skia_safe::{
     images, runtime_effect::ChildPtr, surfaces,
 };
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 /// Where the surface being painted sits on its output, in logical pixels.
@@ -27,9 +29,12 @@ pub struct BackdropFrame {
     pub origin: (f32, f32),
     pub output: (f32, f32),
     /// The caller explicitly permits sampling the configured image. The shell
-    /// enables this only for background-layer wallpaper surfaces; desktop
-    /// widgets use compositor blur because a foreign wallpaper may lie beneath.
+    /// enables this for background-layer wallpaper surfaces and for higher
+    /// layers whose reserved extent provably shows only that wallpaper; other
+    /// surfaces use compositor blur because foreign content may lie beneath.
     pub source_beneath: bool,
+    /// The compositor refracts the real desktop behind layer surfaces.
+    pub compositor_glass: bool,
 }
 
 /// Cover-fit, pre-blurred copies are bounded by bytes rather than count: a
@@ -53,6 +58,19 @@ fn prepared_downsample(blur: f32) -> i32 {
     factor
 }
 
+/// The blur a prepared copy is drawn with, in tenths of a device pixel. Each
+/// distinct radius is a full-size copy of the wallpaper below 4 px, where
+/// neighbouring radii are indistinguishable, so those round to half pixels
+/// and panes with nearby radii (0.8, 1.0, 1.2 px) share one copy.
+fn prepared_blur_tenths(blur: f32) -> u32 {
+    let blur = blur.max(0.0);
+    if blur < 4.0 {
+        ((blur * 2.0).round() * 5.0) as u32
+    } else {
+        (blur * 10.0).round() as u32
+    }
+}
+
 fn prepared_extent(extent: i32, factor: i32) -> i32 {
     extent / factor + i32::from(extent % factor > 0)
 }
@@ -60,7 +78,7 @@ fn prepared_extent(extent: i32, factor: i32) -> i32 {
 struct BackdropSource {
     path: PathBuf,
     fingerprint: Option<ResourceFingerprint>,
-    image: skia_safe::Image,
+    pixels: SourcePixels,
     prepared: Mutex<Vec<(PreparedKey, skia_safe::Image)>>,
     samples_as_premul: OnceLock<bool>,
 }
@@ -89,7 +107,8 @@ pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
         drop(old);
         return Ok(());
     };
-    let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut file =
+        std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let fingerprint = file
         .metadata()
         .ok()
@@ -101,12 +120,17 @@ pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
     {
         return Ok(());
     }
-    let image = decode(path, file)?;
-    let image = image.with_default_mipmaps().unwrap_or(image);
+    let format = image::ImageFormat::from_path(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut encoded = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut encoded)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let pixels = SourcePixels::decode(Arc::from(encoded), format)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
     let next = Arc::new(BackdropSource {
         path: path.to_path_buf(),
         fingerprint,
-        image,
+        pixels,
         prepared: Mutex::new(Vec::new()),
         samples_as_premul: OnceLock::new(),
     });
@@ -122,10 +146,78 @@ pub fn has_backdrop_image() -> bool {
         .unwrap_or(false)
 }
 
-fn decode(path: &Path, file: std::fs::File) -> Result<skia_safe::Image, String> {
-    let decoded = image::ImageFormat::from_path(path)
-        .and_then(|format| image::load(std::io::BufReader::new(file), format))
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+/// Drop the configured wallpaper's decoded pixels unless a frame draws them
+/// directly. Prepared copies stay cached; one not yet built decodes the
+/// encoded file again. The shell calls this once startup and idle prewarm
+/// have settled, when every visible blur radius has its copy.
+pub fn release_backdrop_source_pixels() {
+    let source = SOURCE.lock().ok().and_then(|source| source.clone());
+    if let Some(source) = source {
+        source.pixels.release();
+    }
+}
+
+/// The wallpaper's pixels: decoded on demand from the file's bytes (~1 MiB
+/// for a 3840×2400 JPEG against 37 MiB decoded) and kept until released.
+struct SourcePixels {
+    encoded: Option<(Arc<[u8]>, image::ImageFormat)>,
+    dimensions: ISize,
+    alpha_type: AlphaType,
+    decoded: Mutex<Option<skia_safe::Image>>,
+    drawn_directly: AtomicBool,
+}
+
+impl SourcePixels {
+    fn decode(encoded: Arc<[u8]>, format: image::ImageFormat) -> Result<Self, String> {
+        let image = decode(&encoded, format)?;
+        let mut pixels = Self::resident(image);
+        pixels.encoded = Some((encoded, format));
+        Ok(pixels)
+    }
+
+    /// Pixels with no encoded form; they are never released.
+    fn resident(image: skia_safe::Image) -> Self {
+        Self {
+            encoded: None,
+            dimensions: image.dimensions(),
+            alpha_type: image.alpha_type(),
+            decoded: Mutex::new(Some(image)),
+            drawn_directly: AtomicBool::new(false),
+        }
+    }
+
+    fn image(&self) -> Option<skia_safe::Image> {
+        let mut decoded = self.decoded.lock().ok()?;
+        if decoded.is_none() {
+            let (encoded, format) = self.encoded.as_ref()?;
+            *decoded = decode(encoded, *format)
+                .inspect_err(|error| tracing::warn!("backdrop image decode failed: {error}"))
+                .ok();
+        }
+        decoded.clone()
+    }
+
+    /// The pixels for a frame that draws them as they are; such pixels are
+    /// read every frame and are no longer released.
+    fn image_for_direct_draw(&self) -> Option<skia_safe::Image> {
+        self.drawn_directly.store(true, Ordering::Relaxed);
+        self.image()
+    }
+
+    fn release(&self) -> bool {
+        if self.encoded.is_none() || self.drawn_directly.load(Ordering::Relaxed) {
+            return false;
+        }
+        self.decoded
+            .lock()
+            .map(|mut decoded| decoded.take().is_some())
+            .unwrap_or(false)
+    }
+}
+
+fn decode(encoded: &[u8], format: image::ImageFormat) -> Result<skia_safe::Image, String> {
+    let decoded =
+        image::load_from_memory_with_format(encoded, format).map_err(|error| error.to_string())?;
     let alpha = if decoded.color().has_alpha() {
         AlphaType::Unpremul
     } else {
@@ -141,12 +233,15 @@ fn decode(path: &Path, file: std::fs::File) -> Result<skia_safe::Image, String> 
     );
     let row_bytes = width as usize * 4;
     images::raster_from_data(&info, Data::new_copy(rgba.as_raw()), row_bytes)
-        .ok_or_else(|| format!("{}: could not upload decoded image", path.display()))
+        .ok_or_else(|| "could not upload decoded image".to_string())
 }
 
 impl BackdropSource {
     fn cover_fit(&self, width: i32, height: i32) -> Rect {
-        let (iw, ih) = (self.image.width() as f32, self.image.height() as f32);
+        let (iw, ih) = (
+            self.pixels.dimensions.width as f32,
+            self.pixels.dimensions.height as f32,
+        );
         let scale = (width as f32 / iw).max(height as f32 / ih);
         let (dw, dh) = (iw * scale, ih * scale);
         Rect::from_xywh(
@@ -166,8 +261,8 @@ impl BackdropSource {
     ) -> bool {
         // The 20% per-axis allowance bounds mipmapped pixels below the
         // combined pixel count of the prepared raster and its upload.
-        if i64::from(self.image.width()) * 5 > i64::from(output.0) * 6
-            || i64::from(self.image.height()) * 5 > i64::from(output.1) * 6
+        if i64::from(self.pixels.dimensions.width) * 5 > i64::from(output.0) * 6
+            || i64::from(self.pixels.dimensions.height) * 5 > i64::from(output.1) * 6
             || origin.0.fract() != 0.0
             || origin.1.fract() != 0.0
             || !Rect::from_xywh(-origin.0, -origin.1, output.0 as f32, output.1 as f32)
@@ -182,14 +277,17 @@ impl BackdropSource {
         {
             return false;
         }
+        let Some(image) = self.pixels.image_for_direct_draw() else {
+            return false;
+        };
         let dst = self
             .cover_fit(output.0, output.1)
             .with_offset((-origin.0, -origin.1));
-        crate::prepared_scene::retain_image(&self.image);
+        crate::prepared_scene::retain_image(&image);
         let saved = canvas.save();
         canvas.clip_rect(rect, None, false);
         canvas.draw_image_rect_with_sampling_options(
-            &self.image,
+            &image,
             None,
             dst,
             SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear),
@@ -216,21 +314,22 @@ impl BackdropSource {
         let key = PreparedKey {
             width,
             height,
-            blur_tenths: (blur.max(0.0) * 10.0).round() as u32,
+            blur_tenths: prepared_blur_tenths(blur),
         };
         // A straight-alpha image must be premultiplied before a fractional
         // lens sample interpolates its neighbours, unless all pixels are opaque.
         if key.blur_tenths == 0
-            && self.image.dimensions() == ISize::new(width, height)
+            && self.pixels.dimensions == ISize::new(width, height)
             && *self.samples_as_premul.get_or_init(|| {
-                self.image.alpha_type() != AlphaType::Unpremul
-                    || self
-                        .image
-                        .peek_pixels()
-                        .is_some_and(|pixels| pixels.compute_is_opaque())
+                self.pixels.alpha_type != AlphaType::Unpremul
+                    || self.pixels.image().is_some_and(|image| {
+                        image
+                            .peek_pixels()
+                            .is_some_and(|pixels| pixels.compute_is_opaque())
+                    })
             })
         {
-            return Some(self.image.clone());
+            return self.pixels.image_for_direct_draw();
         }
         let mut cache = self.prepared.lock().ok()?;
         if let Some(index) = cache.iter().position(|(cached, _)| *cached == key) {
@@ -252,6 +351,9 @@ impl BackdropSource {
         // not shift the image.
         canvas.scale((copy_w as f32 / width as f32, copy_h as f32 / height as f32));
         let dst = self.cover_fit(width, height);
+        // Mipmaps exist only while a reduced copy is drawn from the source.
+        let source = self.pixels.image()?;
+        let source = source.with_default_mipmaps().unwrap_or(source);
         let mut paint = Paint::default();
         if blur > 0.0 {
             // Image-filter sigma is local; the canvas scale maps it into the copy.
@@ -264,12 +366,13 @@ impl BackdropSource {
             ));
         }
         canvas.draw_image_rect_with_sampling_options(
-            &self.image,
+            &source,
             None,
             dst,
             SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear),
             &paint,
         );
+        drop(source);
         let image = surface.image_snapshot();
         let bytes = |image: &skia_safe::Image| image.width() as usize * image.height() as usize * 4;
         let image_bytes = bytes(&image);
@@ -388,7 +491,81 @@ pub(crate) fn draw_refraction(
     ) else {
         return false;
     };
+    // Glass lifts the colour of what it shows and dims bright content so
+    // light text on it stays legible; an unlensed pane is the wallpaper
+    // itself and stays exact.
+    let backdrop = if filter.refract_edge > 0.0 {
+        backdrop.with_color_filter(glass_tone())
+    } else {
+        backdrop
+    };
+    if local_to_surface == mesh_core_elements::AffineTransform::IDENTITY
+        && lens_cache::draw(
+            canvas,
+            rect,
+            radii,
+            filter,
+            lens_cache::LensSource {
+                prepared: &prepared,
+                output: (output_w, output_h),
+                origin: frame.origin,
+                backdrop: &backdrop,
+            },
+        )
+    {
+        return true;
+    }
     draw_backdrop(canvas, rect, radii, filter, backdrop)
+}
+
+/// Vibrancy, then highlight compression: luminance above `KNEE` rises at
+/// `SLOPE` of its source rate, so a sky behind dark-mode glass reads as
+/// tinted glass rather than a light pane under white text.
+const ADAPT_SKSL: &str = r#"
+const half KNEE = 0.42;
+const half SLOPE = 0.35;
+half4 main(half4 c) {
+    half a = max(c.a, 0.0001);
+    half luma = dot(c.rgb, half3(0.2126, 0.7152, 0.0722)) / a;
+    if (luma <= KNEE) {
+        return c;
+    }
+    half target = KNEE + (luma - KNEE) * SLOPE;
+    return half4(c.rgb * (target / luma), c.a);
+}
+"#;
+
+fn glass_tone() -> skia_safe::ColorFilter {
+    thread_local! {
+        static TONE: skia_safe::ColorFilter = {
+            let adapt = RuntimeEffect::make_for_color_filter(ADAPT_SKSL, None)
+                .map_err(|error| tracing::error!("glass tone filter failed to compile: {error}"))
+                .ok()
+                .and_then(|effect| effect.make_color_filter(Data::new_empty(), None));
+            match adapt {
+                Some(adapt) => skia_safe::color_filters::compose(adapt, vibrancy())
+                    .unwrap_or_else(vibrancy),
+                None => vibrancy(),
+            }
+        };
+    }
+    TONE.with(Clone::clone)
+}
+
+fn vibrancy() -> skia_safe::ColorFilter {
+    const SATURATION: f32 = 1.5;
+    const GAIN: f32 = 1.08;
+    // Rec. 709 luma keeps greys neutral under the saturation boost.
+    let [r, g, b] = [0.2126, 0.7152, 0.0722].map(|luma| luma * (1.0 - SATURATION) * GAIN);
+    let s = SATURATION * GAIN;
+    #[rustfmt::skip]
+    let matrix = [
+        r + s, g,     b,     0.0, 0.0,
+        r,     g + s, b,     0.0, 0.0,
+        r,     g,     b + s, 0.0, 0.0,
+        0.0,   0.0,   0.0,   1.0, 0.0,
+    ];
+    skia_safe::color_filters::matrix_row_major(&matrix, None)
 }
 
 /// Paint the rim highlight and procedural grain over what is already beneath.
@@ -399,13 +576,40 @@ pub(crate) fn draw_rim(canvas: &Canvas, rect: Rect, radii: Corners, filter: Visu
     if (rim <= 0.0 && filter.grain <= 0.0) || rect.is_empty() {
         return false;
     }
-    if filter.grain <= 0.0 && !has_scoop(radii) && rim_cache::draw(canvas, rect, radii, rim) {
+    let light = RimLight::of(filter);
+    if filter.grain <= 0.0
+        && !has_scoop(radii)
+        && rim_cache::draw(canvas, rect, radii, rim, light)
+    {
         return true;
     }
-    draw_uncached_rim(canvas, rect, radii, rim, filter.grain)
+    draw_uncached_rim(canvas, rect, radii, rim, filter.grain, light)
 }
 
-fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) -> bool {
+/// The parts of a filter that shape the rim's lighting.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct RimLight {
+    pub(super) curve: f32,
+    pub(super) reflection: f32,
+}
+
+impl RimLight {
+    pub(super) fn of(filter: VisualFilter) -> Self {
+        Self {
+            curve: filter.refract_curve,
+            reflection: filter.reflection,
+        }
+    }
+}
+
+fn draw_uncached_rim(
+    canvas: &Canvas,
+    rect: Rect,
+    radii: Corners,
+    rim: f32,
+    grain: f32,
+    light: RimLight,
+) -> bool {
     let interiors = band_interior(rect, radii, rim);
     let clip = canvas.local_clip_bounds();
     if grain <= 0.0 && clip.is_some_and(|clip| interiors.iter().any(|r| r.contains(clip))) {
@@ -433,7 +637,7 @@ fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grai
         canvas.draw_paint(paint);
         return true;
     }
-    let Some(paint) = rim_paint(canvas, rect, radii, rim, grain) else {
+    let Some(paint) = rim_paint(canvas, rect, radii, rim, grain, light) else {
         return false;
     };
     let save_count = canvas.save();
@@ -455,9 +659,16 @@ fn draw_uncached_rim(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grai
     true
 }
 
-fn rim_paint(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) -> Option<Paint> {
+fn rim_paint(
+    canvas: &Canvas,
+    rect: Rect,
+    radii: Corners,
+    rim: f32,
+    grain: f32,
+    light: RimLight,
+) -> Option<Paint> {
     let radii = fitted_glass_radii(rect, radii);
-    let uniforms: [f32; 10] = [
+    let uniforms: [f32; 12] = [
         rect.left,
         rect.top,
         rect.width(),
@@ -468,6 +679,8 @@ fn rim_paint(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, grain: f32) 
         radii.bottom_left,
         rim,
         grain,
+        light.curve,
+        light.reflection,
     ];
     let bytes: Vec<u8> = uniforms
         .iter()
@@ -555,7 +768,7 @@ fn has_scoop(radii: Corners) -> bool {
 
 pub(crate) fn rim_width_for_edge(edge: f32) -> f32 {
     if edge > 0.0 {
-        (edge * 0.15).clamp(1.5, 5.0)
+        edge.clamp(1.5, 16.0)
     } else {
         0.0
     }
@@ -651,9 +864,22 @@ fn draw_backdrop(
         canvas.local_clip_bounds().is_some_and(|mut clip| {
             interior.contains(clip)
                 || clip.intersect(*interior) && clip.width() * clip.height() >= 512.0 * 1024.0
-        }) || !(crate::prepared_scene::recording_images() || canvas.recording_context().is_some())
+        }) || !gpu_canvas(canvas)
     });
     draw_lens(canvas, rect, radii, filter, backdrop, interior)
+}
+
+/// Whether `canvas` draws or records for Ganesh.
+fn gpu_canvas(canvas: &Canvas) -> bool {
+    #[cfg(feature = "renderer-gpu")]
+    {
+        crate::prepared_scene::recording_images() || canvas.recording_context().is_some()
+    }
+    #[cfg(not(feature = "renderer-gpu"))]
+    {
+        let _ = canvas;
+        false
+    }
 }
 
 fn flat_lens_interior(
@@ -747,7 +973,7 @@ fn lens_shader(
 ) -> Option<Shader> {
     let rim = rim_width_for_edge(filter.refract_edge);
     let radii = fitted_glass_radii(rect, radii);
-    let uniforms: [f32; 13] = [
+    let uniforms: [f32; 15] = [
         rect.left,
         rect.top,
         rect.width(),
@@ -761,6 +987,8 @@ fn lens_shader(
         filter.dispersion,
         rim,
         filter.grain,
+        filter.refract_curve,
+        filter.reflection,
     ];
     let bytes: Vec<u8> = uniforms
         .iter()

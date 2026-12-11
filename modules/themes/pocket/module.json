@@ -1,0 +1,39 @@
+{
+  "name": "@mesh/pocket",
+  "version": "0.1.0",
+  "description": "A four-tone handheld panel with a tile puzzle, tally counter and cartridge-style application picker.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "pocket",
+          "label": "Pocket",
+          "modes": {
+            "light": "theme.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/pocket-desktop",
+            "fonts": [
+              "IBM Plex Mono",
+              "monospace"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

@@ -34,6 +34,18 @@
         "service.weather.read"
       ]
     },
+    "theme": {
+      "tokens": {
+        "dashboard.surface": "var(--glass-surface-panel)",
+        "dashboard.tile": "var(--glass-fill-inset)",
+        "dashboard.radius.card": "22px",
+        "dashboard.radius.player": "26px",
+        "dashboard.radius.item": "16px",
+        "dashboard.radius.control": "12px",
+        "dashboard.radius.art": "10px",
+        "dashboard.radius.bar": "3px"
+      }
+    },
     "entry": "src/main.mesh",
     "surface": {
       "anchor": "top",

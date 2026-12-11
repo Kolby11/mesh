@@ -1,0 +1,23 @@
+{
+  "tap": "Ťuknúť",
+  "clearCue": "Vymazať značku",
+  "mark": "Označiť",
+  "recall": "Vrátiť sa",
+  "spectrum-bank": "Spektrum",
+  "track-credit": "Údaje o skladbe",
+  "jog-dial": "Posun v skladbe",
+  "cue-memory": "Značka v skladbe",
+  "tempo-pad": "Vyťukať tempo",
+  "tapAgain": "Ťuknite znova",
+  "resetTempo": "Vynulovať",
+  "trackIndex": "Index skladby",
+  "jumpTo": "Prejsť na {percent} % skladby",
+  "previous": "Predchádzajúca",
+  "play": "Prehrať",
+  "pause": "Pozastaviť",
+  "next": "Nasledujúca",
+  "elapsedTime": "Uplynutý čas {time}",
+  "remainingTime": "Zostávajúci čas {time}",
+  "showElapsed": "Zobraziť uplynutý čas",
+  "showRemaining": "Zobraziť zostávajúci čas"
+}

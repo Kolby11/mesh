@@ -45,7 +45,9 @@ static SOURCE_IDENTITY_CACHE: OnceLock<Mutex<ByteLruCache<Arc<Path>, CachedSourc
 const RASTER_CACHE_CAPACITY: usize = 256;
 const IMAGE_CACHE_CAPACITY: usize = 256;
 const SOURCE_IDENTITY_CACHE_CAPACITY: usize = 1024;
-const RASTER_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
+/// Holds the wallpaper picker's working set (16 panoramas at two scales);
+/// at 16 MiB scrolling it re-rasterized the same pictures every frame.
+const RASTER_CACHE_MAX_BYTES: usize = 48 * 1024 * 1024;
 const IMAGE_CACHE_MAX_BYTES: usize = 96 * 1024 * 1024;
 const METADATA_CACHE_MAX_BYTES: usize = 256 * 1024;
 const MAX_ICON_DIMENSION: u32 = 2048;

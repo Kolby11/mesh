@@ -10,6 +10,9 @@ pub(in crate::component) struct PressedTargetSnapshot {
     pub(super) activation_item: bool,
     pub(super) click_handler: Option<PressedHandlerSnapshot>,
     activate_handler: Option<PressedHandlerSnapshot>,
+    /// A `pointermove` handler has run for this press: the pointer drives
+    /// geometry directly until release.
+    pub(in crate::component) dragged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +80,7 @@ impl PressedTargetSnapshot {
             ),
             click_handler: PressedHandlerSnapshot::from_node(node, "click"),
             activate_handler: PressedHandlerSnapshot::from_node(node, "activate"),
+            dragged: false,
         }
     }
 }
@@ -168,6 +172,11 @@ impl FrontendSurfaceComponent {
         };
         if !node.event_handlers.contains_key(name) {
             return Ok(Vec::new());
+        }
+        if name == "pointermove"
+            && let Some(pressed) = self.pointer_down_target.as_mut()
+        {
+            pressed.dragged = true;
         }
         let mut event = self.build_click_event_for_pressed_target_button(
             tree,

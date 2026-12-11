@@ -1,0 +1,55 @@
+{
+  "name": "@mesh/kiln-workspace",
+  "version": "0.1.0",
+  "description": "An ochre weather station with a daylight clock, wind scale, heat reading, humidity dial and sun-exposure index.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.weather": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.weather.read"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      }
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Kiln"
+        }
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

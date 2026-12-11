@@ -1,0 +1,22 @@
+<template>
+    <column class="instrument processor-board">
+        <text class="name">{t("processor-board")}</text>
+        <text>{hw.cpu_model or "—"}</text><text>{hw.cpu_cores} {t("cores")} · {hw.cpu_threads} {t("threads")}</text>
+        {#if current ~= ""}<text>{current}</text>{/if}
+        {#if maximum ~= ""}<text>{maximum}</text>{/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local hw = require("mesh.hardware")
+local system = require("mesh.system")
+local function frequency(key, mhz)
+    if type(mhz) ~= "number" or mhz <= 0 then return "" end
+    return t(key, {ghz = mesh.locale.format_number(string.format("%.2f", mhz / 1000))})
+end
+effect(function()
+    current = frequency("meanFrequency", system.available and system.cpu_frequency_mhz)
+    maximum = frequency("maxFrequency", hw.available and hw.cpu_max_mhz)
+end)
+</script>

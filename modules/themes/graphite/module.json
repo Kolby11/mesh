@@ -1,0 +1,39 @@
+{
+  "name": "@mesh/graphite",
+  "version": "0.1.0",
+  "description": "A grayscale media rack with graphite ink, square keycaps and instant control transitions.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "graphite",
+          "label": "Graphite",
+          "modes": {
+            "light": "theme.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/spool-desktop",
+            "fonts": [
+              "DejaVu Sans Mono",
+              "monospace"
+            ],
+            "icons": [
+              "Papirus"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

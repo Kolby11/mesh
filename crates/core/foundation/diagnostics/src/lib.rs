@@ -114,8 +114,8 @@ pub enum DiagnosticCategory {
     /// generic runtime issue path until that contract is unified.
     Lifecycle,
     /// Reserved wire value for configuration diagnostics. Settings and config
-    /// producers currently expose their typed `ConfigDiagnostic` and
-    /// `SettingsDiagnostic` records through their owning APIs.
+    /// producers currently expose their typed `SettingsDiagnostic` records
+    /// through their owning APIs.
     Configuration,
     /// Reserved wire value for resource diagnostics. Resource discovery and
     /// resolution currently expose `ResourceExplanationSnapshot` records from

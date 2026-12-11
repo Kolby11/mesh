@@ -1,0 +1,14 @@
+{
+  "write": "Write a note",
+  "save": "Save note",
+  "begin": "Start {n} min",
+  "durationMinutes": "{n} minutes",
+  "cancel": "Cancel",
+  "clear": "Inbox is empty",
+  "dateline": "Desk journal",
+  "margin-note": "Margin note",
+  "bulletin": "Inbox digest",
+  "focus-session": "Focus session",
+  "session-stamp": "Since boot",
+  "discard": "Discard edits"
+}

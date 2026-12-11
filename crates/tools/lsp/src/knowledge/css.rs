@@ -274,6 +274,20 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &["visible", "hidden", "collapse"],
     },
     CssProp {
+        name: "pointer-events",
+        description: "Whether the element can be a pointer target; `none` lets input reach what it covers. Inherited; `auto` re-enables descendants.",
+        values: &["auto", "none"],
+    },
+    CssProp {
+        name: "cursor",
+        description: "Pointer cursor shape over the element and its descendants; `auto` keeps the shell's choice.",
+        values: &[
+            "auto", "default", "pointer", "text", "move", "grab", "grabbing", "not-allowed",
+            "crosshair", "wait", "progress", "help", "ew-resize", "ns-resize", "nesw-resize",
+            "nwse-resize", "col-resize", "row-resize", "zoom-in", "zoom-out",
+        ],
+    },
+    CssProp {
         name: "direction",
         description: "Text direction.",
         values: &["ltr", "rtl"],

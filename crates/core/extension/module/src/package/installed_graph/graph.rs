@@ -423,7 +423,13 @@ pub struct CompositionContext {
     pub icon_pack_chain: Option<Vec<String>>,
     pub font_pack_chain: Option<Vec<String>>,
     pub language_pack_chain: Option<Vec<String>>,
+    /// The composition module the active profile instantiates. Its closure
+    /// must contain a module able to switch profiles.
+    pub composition_module: Option<String>,
 }
+
+/// The capability that lets a module switch the active profile.
+const PROFILE_SWITCH_CAPABILITY: &str = "service.packages.control";
 
 fn select_resource_chain(
     configured: Option<Vec<String>>,
@@ -519,9 +525,6 @@ impl InstalledModuleGraph {
         }
 
         let mut graph_modules = HashMap::new();
-        let mut backend_providers: HashMap<String, Vec<BackendProviderNode>> = HashMap::new();
-        let mut frontend_requirements = HashMap::new();
-        let mut interface_declarations = HashMap::new();
         let mut contributions = ModuleContributionIndex::default();
         let mut manual_diagnostics: Vec<ModuleGraphDiagnostic> = Vec::new();
         let mut trust_ineligible = std::collections::BTreeMap::new();
@@ -604,49 +607,72 @@ impl InstalledModuleGraph {
         // Resolve module edges before indexing any contributions. A required
         // dependency failure disables only the affected module closure; an
         // optional edge is retained as a degraded record and never blocks its
-        // requester.
+        // requester. A mountable root whose required interface has no
+        // compatible provider becomes ineligible and the closure is resolved
+        // again, so modules requiring it are blocked as well. Every repeated
+        // pass blocks at least one more module, so the loop terminates.
         let enabled_ids = graph_modules
             .values()
             .filter(|module| module.enabled)
-            .map(|module| module.id.as_str())
+            .map(|module| module.id.clone())
             .collect::<Vec<_>>();
-        let enabled_manifests = graph_modules
-            .values()
-            .map(|module| &module.manifest)
-            .collect::<Vec<_>>();
-        let resolution = super::super::resolution::resolve_closure_with_ineligible(
-            enabled_ids.iter().copied(),
-            enabled_manifests,
-            &composition.dependency_forks,
-            &trust_ineligible,
-        );
-        let active_module_ids = resolution.active_modules(enabled_ids.iter().copied());
-        for node in graph_modules.values_mut() {
-            node.enabled = active_module_ids.contains(&node.id);
-        }
-        validate_unique_graph_identities(&graph_modules)?;
-        for (module_id, reasons) in &resolution.blocked {
-            manual_diagnostics.push(ModuleGraphDiagnostic {
-                module_id: module_id.clone(),
-                contribution_id: Some(format!("{module_id}:dependencies")),
-                status: "module_dependency_blocked".into(),
-                message: format!(
-                    "module {module_id} is not activated because {}",
-                    reasons.iter().cloned().collect::<Vec<_>>().join("; ")
-                ),
-            });
-        }
-        for conflict in &resolution.conflicts {
-            manual_diagnostics.push(ModuleGraphDiagnostic {
-                module_id: conflict.module_id.clone(),
-                contribution_id: Some(format!("{}:version", conflict.module_id)),
-                status: "module_version_conflict".into(),
-                message: conflict.message(),
-            });
-        }
-        for (dependency_id, requirers) in &resolution.missing {
-            for requester in requirers {
+        let mut interface_blocked = BTreeSet::<String>::new();
+        let mut interface_block_reasons = Vec::new();
+        let (
+            resolution,
+            active_module_ids,
+            frontend_requirements,
+            interface_declarations,
+            backend_providers,
+            interface_contracts,
+            capability_catalog,
+            active_providers,
+            pass_diagnostics,
+        ) = loop {
+            let mut manual_diagnostics = Vec::new();
+            let mut backend_providers: HashMap<String, Vec<BackendProviderNode>> = HashMap::new();
+            let mut frontend_requirements = HashMap::new();
+            let mut interface_declarations = HashMap::new();
+            let mut ineligible = trust_ineligible.clone();
+            for module_id in &interface_blocked {
+                ineligible.insert(
+                    module_id.clone(),
+                    "a required interface has no compatible provider".to_string(),
+                );
+            }
+            let resolution = super::super::resolution::resolve_closure_with_ineligible(
+                enabled_ids.iter().map(String::as_str),
+                graph_modules.values().map(|module| &module.manifest),
+                &composition.dependency_forks,
+                &ineligible,
+            );
+            let active_module_ids = resolution.active_modules(enabled_ids.iter());
+            let is_active = |module_id: &str| active_module_ids.contains(module_id);
+            for (module_id, reasons) in &resolution.blocked {
+                if interface_blocked.contains(module_id) {
+                    continue;
+                }
                 manual_diagnostics.push(ModuleGraphDiagnostic {
+                    module_id: module_id.clone(),
+                    contribution_id: Some(format!("{module_id}:dependencies")),
+                    status: "module_dependency_blocked".into(),
+                    message: format!(
+                        "module {module_id} is not activated because {}",
+                        reasons.iter().cloned().collect::<Vec<_>>().join("; ")
+                    ),
+                });
+            }
+            for conflict in &resolution.conflicts {
+                manual_diagnostics.push(ModuleGraphDiagnostic {
+                    module_id: conflict.module_id.clone(),
+                    contribution_id: Some(format!("{}:version", conflict.module_id)),
+                    status: "module_version_conflict".into(),
+                    message: conflict.message(),
+                });
+            }
+            for (dependency_id, requirers) in &resolution.missing {
+                for requester in requirers {
+                    manual_diagnostics.push(ModuleGraphDiagnostic {
                     module_id: requester.clone(),
                     contribution_id: Some(format!("{requester}:dependency:{dependency_id}")),
                     status: "missing_required_module_dependency".into(),
@@ -654,32 +680,30 @@ impl InstalledModuleGraph {
                         "module {requester} requires module {dependency_id}, but it is not installed"
                     ),
                 });
-            }
-        }
-        for optional in &resolution.optional {
-            manual_diagnostics.push(ModuleGraphDiagnostic {
-                module_id: optional.module_id.clone(),
-                contribution_id: Some(format!(
-                    "{}:dependency:{}",
-                    optional.module_id, optional.dependency_id
-                )),
-                status: optional.status.clone(),
-                message: format!("{} (requested {})", optional.message, optional.requirement),
-            });
-        }
-        for node in graph_modules.values().filter(|node| node.enabled) {
-            for (dependency_id, spec) in &node.manifest.mesh.dependencies.modules {
-                if !spec.is_optional() {
-                    continue;
                 }
-                let resolved = composition
-                    .dependency_forks
-                    .get(dependency_id)
-                    .unwrap_or(dependency_id);
-                if let Some(dependency) = graph_modules.get(resolved)
-                    && !dependency.enabled
-                {
-                    manual_diagnostics.push(ModuleGraphDiagnostic {
+            }
+            for optional in &resolution.optional {
+                manual_diagnostics.push(ModuleGraphDiagnostic {
+                    module_id: optional.module_id.clone(),
+                    contribution_id: Some(format!(
+                        "{}:dependency:{}",
+                        optional.module_id, optional.dependency_id
+                    )),
+                    status: optional.status.clone(),
+                    message: format!("{} (requested {})", optional.message, optional.requirement),
+                });
+            }
+            for node in graph_modules.values().filter(|node| is_active(&node.id)) {
+                for (dependency_id, spec) in &node.manifest.mesh.dependencies.modules {
+                    if !spec.is_optional() {
+                        continue;
+                    }
+                    let resolved = composition
+                        .dependency_forks
+                        .get(dependency_id)
+                        .unwrap_or(dependency_id);
+                    if graph_modules.contains_key(resolved) && !is_active(resolved) {
+                        manual_diagnostics.push(ModuleGraphDiagnostic {
                         module_id: node.id.clone(),
                         contribution_id: Some(format!(
                             "{}:dependency:{}",
@@ -691,85 +715,28 @@ impl InstalledModuleGraph {
                             node.id
                         ),
                     });
+                    }
                 }
             }
-        }
 
-        for node in graph_modules.values() {
-            if !node.enabled {
-                continue;
-            }
-            if node.kind.is_mountable_root() {
-                frontend_requirements.insert(
-                    node.id.clone(),
-                    FrontendRequirementSet::from_manifest(&node.id, &node.manifest),
-                );
-            }
-            if node.kind == ModuleKind::Interface
-                && let Some(interface) = &node.manifest.mesh.interface
-            {
-                let name = mesh_core_service::canonical_interface_name(&interface.name);
-                let declaration = InterfaceDeclarationNode {
-                    source: ContributionSource::new(node, &name),
-                    module_id: node.id.clone(),
-                    name: name.clone(),
-                    version: interface.version.clone(),
-                    contract: interface.contract.clone(),
-                    domain: interface.domain.clone(),
-                    extends: interface
-                        .extends
-                        .as_deref()
-                        .map(mesh_core_service::canonical_interface_name),
-                    relationship: interface.effective_relationship(),
-                    reason: interface.reason.clone(),
-                };
-                interface_declarations.insert(name, declaration);
-            }
-            if node.kind == ModuleKind::Backend {
-                for provided in node.manifest.mesh.implementations() {
-                    let interface =
-                        mesh_core_service::canonical_interface_name(&provided.interface);
-                    let provider = BackendProviderNode {
-                        source: ContributionSource::new(
-                            node,
-                            provided.provider.as_deref().unwrap_or(&interface),
-                        ),
-                        module_id: node.id.clone(),
-                        interface: interface.clone(),
-                        version: provided.version.clone(),
-                        base_module: provided.base_module.clone(),
-                        provider: provided.provider.clone(),
-                        label: provided.label.clone(),
-                        priority: provided.priority,
-                        features: provided.features.clone(),
-                        required_capabilities: node.manifest.mesh.capabilities.required.clone(),
-                        optional_capabilities: node.manifest.mesh.capabilities.optional.clone(),
-                    };
-                    backend_providers
-                        .entry(interface)
-                        .or_default()
-                        .push(provider);
+            for node in graph_modules.values() {
+                if !is_active(&node.id) {
+                    continue;
                 }
-            }
-        }
-
-        for providers in backend_providers.values_mut() {
-            providers.sort_by(|a, b| {
-                b.priority
-                    .cmp(&a.priority)
-                    .then_with(|| a.module_id.cmp(&b.module_id))
-            });
-        }
-
-        for node in graph_modules.values().filter(|node| node.enabled) {
-            for interface in &node.manifest.mesh.interfaces {
-                let name = mesh_core_service::canonical_interface_name(&interface.name);
-                interface_declarations.insert(
-                    name.clone(),
-                    InterfaceDeclarationNode {
+                if node.kind.is_mountable_root() {
+                    frontend_requirements.insert(
+                        node.id.clone(),
+                        FrontendRequirementSet::from_manifest(&node.id, &node.manifest),
+                    );
+                }
+                if node.kind == ModuleKind::Interface
+                    && let Some(interface) = &node.manifest.mesh.interface
+                {
+                    let name = mesh_core_service::canonical_interface_name(&interface.name);
+                    let declaration = InterfaceDeclarationNode {
                         source: ContributionSource::new(node, &name),
                         module_id: node.id.clone(),
-                        name,
+                        name: name.clone(),
                         version: interface.version.clone(),
                         contract: interface.contract.clone(),
                         domain: interface.domain.clone(),
@@ -779,19 +746,77 @@ impl InstalledModuleGraph {
                             .map(mesh_core_service::canonical_interface_name),
                         relationship: interface.effective_relationship(),
                         reason: interface.reason.clone(),
-                    },
-                );
+                    };
+                    interface_declarations.insert(name, declaration);
+                }
+                if node.kind == ModuleKind::Backend {
+                    for provided in node.manifest.mesh.implementations() {
+                        let interface =
+                            mesh_core_service::canonical_interface_name(&provided.interface);
+                        let provider = BackendProviderNode {
+                            source: ContributionSource::new(
+                                node,
+                                provided.provider.as_deref().unwrap_or(&interface),
+                            ),
+                            module_id: node.id.clone(),
+                            interface: interface.clone(),
+                            version: provided.version.clone(),
+                            base_module: provided.base_module.clone(),
+                            provider: provided.provider.clone(),
+                            label: provided.label.clone(),
+                            priority: provided.priority,
+                            features: provided.features.clone(),
+                            demand: provided.demand,
+                            required_capabilities: node.manifest.mesh.capabilities.required.clone(),
+                            optional_capabilities: node.manifest.mesh.capabilities.optional.clone(),
+                        };
+                        backend_providers
+                            .entry(interface)
+                            .or_default()
+                            .push(provider);
+                    }
+                }
             }
-        }
 
-        for (interface, module_id) in &root.providers {
-            let Some(node) = graph_modules.get(module_id) else {
-                return Err(ModuleManifestError::Validation(format!(
-                    "active provider {module_id} for {interface} is not installed"
-                )));
-            };
-            if !node.enabled {
-                manual_diagnostics.push(ModuleGraphDiagnostic {
+            for providers in backend_providers.values_mut() {
+                providers.sort_by(|a, b| {
+                    b.priority
+                        .cmp(&a.priority)
+                        .then_with(|| a.module_id.cmp(&b.module_id))
+                });
+            }
+
+            for node in graph_modules.values().filter(|node| is_active(&node.id)) {
+                for interface in &node.manifest.mesh.interfaces {
+                    let name = mesh_core_service::canonical_interface_name(&interface.name);
+                    interface_declarations.insert(
+                        name.clone(),
+                        InterfaceDeclarationNode {
+                            source: ContributionSource::new(node, &name),
+                            module_id: node.id.clone(),
+                            name,
+                            version: interface.version.clone(),
+                            contract: interface.contract.clone(),
+                            domain: interface.domain.clone(),
+                            extends: interface
+                                .extends
+                                .as_deref()
+                                .map(mesh_core_service::canonical_interface_name),
+                            relationship: interface.effective_relationship(),
+                            reason: interface.reason.clone(),
+                        },
+                    );
+                }
+            }
+
+            for (interface, module_id) in &root.providers {
+                let Some(node) = graph_modules.get(module_id) else {
+                    return Err(ModuleManifestError::Validation(format!(
+                        "active provider {module_id} for {interface} is not installed"
+                    )));
+                };
+                if !is_active(module_id) {
+                    manual_diagnostics.push(ModuleGraphDiagnostic {
                     module_id: module_id.clone(),
                     contribution_id: Some(format!("{module_id}:provider:{interface}")),
                     status: "active_provider_disabled".into(),
@@ -799,126 +824,148 @@ impl InstalledModuleGraph {
                         "active provider {module_id} for {interface} is disabled and cannot be activated"
                     ),
                 });
-                continue;
-            }
-            if node.kind != ModuleKind::Backend {
-                return Err(ModuleManifestError::Validation(format!(
-                    "active provider {module_id} for {interface} is not a backend module"
-                )));
-            }
-            let provides_interface = backend_providers
-                .get(interface)
-                .map(|providers| {
-                    providers
-                        .iter()
-                        .any(|provider| provider.module_id == *module_id)
-                })
-                .unwrap_or(false);
-            if !provides_interface {
-                return Err(ModuleManifestError::Validation(format!(
-                    "active provider {module_id} does not provide {interface}"
-                )));
-            }
-        }
-
-        // Parse every declared contract once. Invalid contracts become
-        // diagnostics and the interface simply has no typed contract.
-        let mut interface_contracts: HashMap<String, InterfaceContract> = HashMap::new();
-        for declaration in interface_declarations.values() {
-            let Some(value) = &declaration.contract else {
-                continue;
-            };
-            let version = declaration.version.as_deref().unwrap_or("1.0");
-            match parse_interface_contract(&declaration.name, version, value) {
-                Ok(contract) => {
-                    interface_contracts.insert(contract.interface.clone(), contract);
+                    continue;
                 }
-                Err(err) => manual_diagnostics.push(ModuleGraphDiagnostic {
-                    module_id: declaration.module_id.clone(),
-                    contribution_id: Some(format!(
-                        "{}:interface:{}",
-                        declaration.module_id, declaration.name
-                    )),
-                    status: "invalid_interface_contract".into(),
-                    message: format!(
-                        "interface {} declares an invalid contract: {err}",
-                        declaration.name
-                    ),
-                }),
+                if node.kind != ModuleKind::Backend {
+                    return Err(ModuleManifestError::Validation(format!(
+                        "active provider {module_id} for {interface} is not a backend module"
+                    )));
+                }
+                let provides_interface = backend_providers
+                    .get(interface)
+                    .map(|providers| {
+                        providers
+                            .iter()
+                            .any(|provider| provider.module_id == *module_id)
+                    })
+                    .unwrap_or(false);
+                if !provides_interface {
+                    return Err(ModuleManifestError::Validation(format!(
+                        "active provider {module_id} does not provide {interface}"
+                    )));
+                }
             }
-        }
 
-        // Interface-declared service permissions. Interfaces are visited in
-        // name order so ownership conflicts resolve the same way every build.
-        let mut permission_declarations = interface_contracts
-            .values()
-            .flat_map(|contract| {
-                contract
-                    .capabilities
-                    .permissions
-                    .iter()
-                    .map(
-                        |(permission, level)| mesh_core_capability::ServicePermissionDeclaration {
-                            interface: contract.interface.clone(),
-                            permission: permission.clone(),
-                            level: level.clone(),
-                        },
-                    )
-            })
-            .collect::<Vec<_>>();
-        permission_declarations.sort_by(|left, right| {
-            (&left.interface, &left.permission).cmp(&(&right.interface, &right.permission))
-        });
-        let (capability_catalog, permission_errors) =
-            mesh_core_capability::CapabilityCatalog::builtin()
-                .with_service_permissions(permission_declarations);
-        for error in permission_errors {
-            let module_id = interface_declarations
-                .get(&error.interface)
-                .map(|declaration| declaration.module_id.clone())
-                .unwrap_or_default();
-            manual_diagnostics.push(ModuleGraphDiagnostic {
-                contribution_id: Some(format!("{module_id}:permission:{}", error.permission)),
-                module_id,
-                status: "invalid_service_permission".into(),
-                message: error.to_string(),
-            });
-        }
+            // Parse every declared contract once. Invalid contracts become
+            // diagnostics and the interface simply has no typed contract.
+            let mut interface_contracts: HashMap<String, InterfaceContract> = HashMap::new();
+            for declaration in interface_declarations.values() {
+                let Some(value) = &declaration.contract else {
+                    continue;
+                };
+                let version = declaration.version.as_deref().unwrap_or("1.0");
+                match parse_interface_contract(&declaration.name, version, value) {
+                    Ok(contract) => {
+                        interface_contracts.insert(contract.interface.clone(), contract);
+                    }
+                    Err(err) => manual_diagnostics.push(ModuleGraphDiagnostic {
+                        module_id: declaration.module_id.clone(),
+                        contribution_id: Some(format!(
+                            "{}:interface:{}",
+                            declaration.module_id, declaration.name
+                        )),
+                        status: "invalid_interface_contract".into(),
+                        message: format!(
+                            "interface {} declares an invalid contract: {err}",
+                            declaration.name
+                        ),
+                    }),
+                }
+            }
 
-        let disabled_provider_interfaces = graph_modules
-            .values()
-            .filter(|node| !node.enabled && node.kind == ModuleKind::Backend)
-            .flat_map(|node| {
-                node.manifest.mesh.implementations().map(|implementation| {
-                    mesh_core_service::canonical_interface_name(&implementation.interface)
+            // Interface-declared service permissions. Interfaces are visited in
+            // name order so ownership conflicts resolve the same way every build.
+            let mut permission_declarations = interface_contracts
+                .values()
+                .flat_map(|contract| {
+                    contract
+                        .capabilities
+                        .permissions
+                        .iter()
+                        .map(|(permission, level)| {
+                            mesh_core_capability::ServicePermissionDeclaration {
+                                interface: contract.interface.clone(),
+                                permission: permission.clone(),
+                                level: level.clone(),
+                            }
+                        })
                 })
-            })
-            .collect::<BTreeSet<_>>();
-        let requested_providers = root
-            .providers
-            .iter()
-            .map(|(interface, module_id)| {
-                (
-                    mesh_core_service::canonical_interface_name(interface),
-                    module_id.clone(),
-                )
-            })
-            .collect::<HashMap<_, _>>();
-        let (active_providers, compatibility_diagnostics, blocked_frontends) =
-            resolve_active_providers(
-                &requested_providers,
-                &backend_providers,
-                &disabled_provider_interfaces,
-                &frontend_requirements,
-                &interface_declarations,
-                &interface_contracts,
-            );
-        manual_diagnostics.extend(compatibility_diagnostics);
-        for module_id in blocked_frontends {
-            if let Some(module) = graph_modules.get_mut(&module_id) {
-                module.enabled = false;
+                .collect::<Vec<_>>();
+            permission_declarations.sort_by(|left, right| {
+                (&left.interface, &left.permission).cmp(&(&right.interface, &right.permission))
+            });
+            let (capability_catalog, permission_errors) =
+                mesh_core_capability::CapabilityCatalog::builtin()
+                    .with_service_permissions(permission_declarations);
+            for error in permission_errors {
+                let module_id = interface_declarations
+                    .get(&error.interface)
+                    .map(|declaration| declaration.module_id.clone())
+                    .unwrap_or_default();
+                manual_diagnostics.push(ModuleGraphDiagnostic {
+                    contribution_id: Some(format!("{module_id}:permission:{}", error.permission)),
+                    module_id,
+                    status: "invalid_service_permission".into(),
+                    message: error.to_string(),
+                });
             }
-            frontend_requirements.remove(&module_id);
+
+            let disabled_provider_interfaces = graph_modules
+                .values()
+                .filter(|node| !is_active(&node.id) && node.kind == ModuleKind::Backend)
+                .flat_map(|node| {
+                    node.manifest.mesh.implementations().map(|implementation| {
+                        mesh_core_service::canonical_interface_name(&implementation.interface)
+                    })
+                })
+                .collect::<BTreeSet<_>>();
+            let requested_providers = root
+                .providers
+                .iter()
+                .map(|(interface, module_id)| {
+                    (
+                        mesh_core_service::canonical_interface_name(interface),
+                        module_id.clone(),
+                    )
+                })
+                .collect::<HashMap<_, _>>();
+            let (active_providers, compatibility_diagnostics, blocked_frontends) =
+                resolve_active_providers(
+                    &requested_providers,
+                    &backend_providers,
+                    &disabled_provider_interfaces,
+                    &frontend_requirements,
+                    &interface_declarations,
+                    &interface_contracts,
+                );
+            if blocked_frontends.is_empty() {
+                manual_diagnostics.extend(compatibility_diagnostics);
+                break (
+                    resolution,
+                    active_module_ids,
+                    frontend_requirements,
+                    interface_declarations,
+                    backend_providers,
+                    interface_contracts,
+                    capability_catalog,
+                    active_providers,
+                    manual_diagnostics,
+                );
+            }
+            interface_block_reasons.extend(
+                compatibility_diagnostics
+                    .into_iter()
+                    .filter(|diagnostic| blocked_frontends.contains(&diagnostic.module_id)),
+            );
+            interface_blocked.extend(blocked_frontends);
+        };
+        for node in graph_modules.values_mut() {
+            node.enabled = active_module_ids.contains(&node.id);
+        }
+        validate_unique_graph_identities(&graph_modules)?;
+        manual_diagnostics.extend(pass_diagnostics);
+        manual_diagnostics.extend(interface_block_reasons);
+        for module_id in &interface_blocked {
             manual_diagnostics.push(ModuleGraphDiagnostic {
                 module_id: module_id.clone(),
                 contribution_id: Some(format!("{module_id}:interfaces")),
@@ -1083,9 +1130,12 @@ impl InstalledModuleGraph {
         let own_contributions = extension_points
             .iter()
             .flat_map(|((_, point), entries)| {
-                entries
-                    .iter()
-                    .map(move |entry| ((point.clone(), entry.source_module_id.clone()), entry.clone()))
+                entries.iter().map(move |entry| {
+                    (
+                        (point.clone(), entry.source_module_id.clone()),
+                        entry.clone(),
+                    )
+                })
             })
             .fold(HashMap::new(), |mut own, (key, entry)| {
                 own.entry(key).or_insert(entry);
@@ -1130,7 +1180,10 @@ impl InstalledModuleGraph {
             let mut seen = std::collections::HashSet::new();
             entries.retain(|entry| {
                 !entry.contribution_id.is_empty()
-                    && seen.insert((entry.source_module_id.clone(), entry.contribution_id.clone()))
+                    && seen.insert((
+                        entry.source_module_id.clone(),
+                        entry.contribution_id.clone(),
+                    ))
             });
         }
         manual_diagnostics.extend(enforce_single_contributions(
@@ -1150,6 +1203,29 @@ impl InstalledModuleGraph {
                 status: "orphaned_profile_override".into(),
                 message: format!(
                     "profile override for {instance_id} has no matching root in the active composition; it is retained. Clear it with `mesh profile prune`"
+                ),
+            });
+        }
+
+        if let Some(composition_module) = &composition.composition_module
+            && !graph_modules.values().any(|node| {
+                node.enabled
+                    && node
+                        .manifest
+                        .mesh
+                        .capabilities
+                        .required
+                        .iter()
+                        .chain(&node.manifest.mesh.capabilities.optional)
+                        .any(|capability| capability == PROFILE_SWITCH_CAPABILITY)
+            })
+        {
+            manual_diagnostics.push(ModuleGraphDiagnostic {
+                module_id: composition_module.clone(),
+                contribution_id: Some(format!("{composition_module}:profile-switcher")),
+                status: "composition_without_profile_switcher".into(),
+                message: format!(
+                    "composition {composition_module} activates no module holding {PROFILE_SWITCH_CAPABILITY}, so it offers no profile switcher; only the shell keybind can leave it"
                 ),
             });
         }
@@ -2087,6 +2163,7 @@ pub struct BackendProviderNode {
     pub priority: u32,
     /// Contract features the provider advertises, as declared.
     pub features: Vec<String>,
+    pub demand: manifest::ProviderDemand,
     pub required_capabilities: Vec<String>,
     pub optional_capabilities: Vec<String>,
 }

@@ -8,7 +8,7 @@
     <popover
         open={open}
         class="menu-shell"
-        aria-label="Switch shell"
+        aria-label={t("switch")}
         anchor-ref="profileButton"
         anchor={props.side}
         gravity={props.side}
@@ -17,29 +17,49 @@
         open-on="click"
     >
         <column class="menu">
-            <text class="menu-title">Shell</text>
-            {#for profile in profiles key={profile.id}}
-                <button
-                    class="row"
-                    class:row-active={profile.active}
-                    class:row-pending={profile.pending}
-                    onclick={onSwitch(profile.id)}
-                    aria-pressed={profile.active}
-                >
-                    <text class="row-label">{profile.label}</text>
-                    <icon class="row-check" name="object-select" size="16" hidden={not profile.active} />
-                </button>
-            {/for}
+            <row class="menu-heading">
+                <text class="menu-title">{t("title")}</text>
+                {#if searchable and query ~= ""}
+                    <button ref="clearProfileFilter" onclick={clearFilter}>{t("clear-filter")}</button>
+                {/if}
+            </row>
+            {#if searchable}<input ref="profileFilter" class="filter" value={query} oninput={onFilter} onkeydown={onFilterKey} aria-label={t("filter")} placeholder={t("filter")} />{/if}
+            {#if empty}<text class="empty">{t("empty")}</text>{/if}
+            <scroll-area class="results" style={list_style} aria-label={t("profiles")}>
+                <column class="rows" role="menu" aria-label={t("profiles")}>
+                    {#for profile in profiles key={profile.id}}
+                        <button
+                            class="row"
+                            class:row-active={profile.active}
+                            class:row-pending={profile.pending}
+                            onclick={onSwitch(profile.id)}
+                            onkeydown={onRowKey}
+                            ref={profile.row_ref}
+                            role="menuitemradio"
+                            aria-label={profile.display}
+                            aria-checked={profile.active}
+                        >
+                            <text class="row-label">{profile.display}</text>
+                            <icon class="row-check" name="object-select" size="16" hidden={not profile.active} />
+                        </button>
+                    {/for}
+                </column>
+            </scroll-area>
         </column>
     </popover>
 </template>
 
 <script lang="luau">
+local t = import("mesh.i18n", "t")
 local packages = require("mesh.packages")
 
 -- Written by the core disclosure controller (`open-on="click"`).
 open = false
 profiles = {}
+query = ""
+searchable = false
+empty = false
+list_style = "height: 0px;"
 
 -- The profile this menu asked for, shown as pending until the transactional
 -- switch commits and `active_profile` reports it.
@@ -52,27 +72,75 @@ local function label(id)
     return string.upper(string.sub(spaced, 1, 1)) .. string.sub(spaced, 2)
 end
 
+local function searchWords(text)
+    local words = {}
+    for word in string.gmatch(string.lower(text), "[^%s_-]+") do
+        table.insert(words, word)
+    end
+    return words
+end
+
+local function matches(name, words)
+    for _, word in words do
+        if not string.find(name, word, 1, true) then return false end
+    end
+    return true
+end
+
 effect(function()
     local active = packages.active_profile or ""
     -- Clear the marker once the switch lands, once another switch supersedes
     -- it, or when the menu is reopened after a switch that never took effect.
     local reopened = open and not was_open
     was_open = open
+    if reopened then query = "" end
     if requested ~= nil and (requested == active or active ~= requested_from or reopened) then
         requested = nil
         requested_from = nil
     end
     local list = {}
-    for _, id in packages.profiles or {} do
+    local installed = packages.profiles or {}
+    searchable = #installed > 6
+    local words = searchWords(searchable and query or "")
+    local labelCounts = {}
+    for _, id in installed do
+        local name = label(id)
+        if not matches(string.lower(name), words) then continue end
+        local key = string.lower(name)
+        labelCounts[key] = (labelCounts[key] or 0) + 1
         list[#list + 1] = {
             id = id,
-            label = label(id),
+            label = name,
+            row_ref = "profile_" .. id,
             active = id == active,
             pending = id == requested,
         }
     end
+    for _, profile in list do
+        profile.display = labelCounts[string.lower(profile.label)] > 1 and profile.id or profile.label
+    end
     profiles = list
-    end)
+    empty = #list == 0
+    list_style = string.format("height: %dpx;", math.min(6, #list)*40)
+end)
+
+function onFilter(value)
+    query = tostring(type(value) == "table" and value.value or value or "")
+end
+
+function clearFilter()
+    if not open or not searchable then return end
+    query = ""
+    refs.profileFilter:focus()
+end
+
+function onRowKey(event)
+    if not open or not searchable then return end
+    local mods = event.modifiers
+    if mods.ctrl and not mods.alt and not mods.shift and string.lower(event.key) == "f" then
+        refs.profileFilter:focus()
+    end
+end
 
 function onSwitch(id)
     open = false
@@ -82,6 +150,33 @@ function onSwitch(id)
     requested = id
     requested_from = packages.active_profile or ""
     packages.switch_profile(id)
+end
+function onFilterKey(event)
+    if not event or not open or not searchable or #profiles == 0 then return end
+    if event.key == "ArrowDown" or event.key == "ArrowUp" then
+        local index = event.key == "ArrowDown" and 1 or #profiles
+        refs[profiles[index].row_ref]:focus()
+    elseif event.key == "Enter" then
+        local typed = string.lower(query):match("^%s*(.-)%s*$")
+        if not typed:find("[^%s_-]") then return end
+        local exactLabel = nil
+        local labelCount = 0
+        for _, profile in profiles do
+            if string.lower(profile.id) == typed then
+                onSwitch(profile.id)
+                return
+            end
+            if string.lower(profile.label) == typed then
+                exactLabel = profile.id
+                labelCount += 1
+            end
+        end
+        if #profiles == 1 then
+            onSwitch(profiles[1].id)
+        elseif labelCount == 1 then
+            onSwitch(exactLabel)
+        end
+    end
 end
 </script>
 
@@ -101,6 +196,12 @@ end
         box-shadow: var(--shadow-umbra-lg);
         animation: menu-in 220 cubic-bezier(0.05, 0.7, 0.1, 1) both;
     }
+
+    .results, .filter, .rows { width: 100%; }
+    .rows { gap: 4px; }
+    .empty { color: var(--color-on-surface-variant); }
+
+    .menu-heading { width: 100%; justify-content: space-between; align-items: center; }
 
     .menu-title {
         height: 20px;

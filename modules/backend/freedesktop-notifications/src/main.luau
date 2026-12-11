@@ -26,7 +26,7 @@ local EXPIRED, DISMISSED, CLOSED_BY_CALL = 1, 2, 3
 
 local SWEEP_MS = 500
 
-state = { available = false, notifications = {}, dnd = false }
+state = { available = false, notifications = {}, dnd = false, dnd_until = 0 }
 
 local service = nil
 local next_id = 1
@@ -100,10 +100,6 @@ local function find(id)
     return nil, nil
 end
 
-local function publish(list)
-    state = { available = state.available, notifications = list, dnd = state.dnd }
-end
-
 local function without(id)
     local list = {}
     for _, notification in state.notifications do
@@ -119,14 +115,22 @@ local function close(id, reason)
         return false
     end
     popup_deadline[id] = nil
-    publish(without(id))
+    state.notifications = without(id)
     if service then
         mesh.dbus_emit(service, "NotificationClosed", { id, reason })
     end
     return true
 end
 
+local function expire_snooze()
+    if state.dnd_until > 0 and os.time() >= state.dnd_until then
+        state.dnd = false
+        state.dnd_until = 0
+    end
+end
+
 local function notify(args)
+    expire_snooze()
     local app_name = plain(args[1]) or ""
     local replaces = plain(args[2]) or 0
     local app_icon = plain(args[3]) or ""
@@ -137,7 +141,8 @@ local function notify(args)
     local timeout = plain(args[8]) or -1
 
     local id = replaces
-    if id == 0 or not find(id) then
+    local fresh = id == 0 or not find(id)
+    if fresh then
         id = next_id
         next_id += 1
     end
@@ -154,10 +159,11 @@ local function notify(args)
         icon = app_icon
     end
 
-    local popup = not state.dnd or urgency >= 2
+    local quiet = state.dnd
     for muted in tostring(setting("muted_apps", "")):gmatch("[^,]+") do
-        if muted:gsub("^%s+", ""):gsub("%s+$", "") == tostring(app_name) and urgency < 2 then popup = false end
+        if muted:gsub("^%s+", ""):gsub("%s+$", "") == tostring(app_name) then quiet = true; break end
     end
+    local popup = not quiet or urgency >= 2
     local notification = {
         id = id,
         app_name = tostring(app_name),
@@ -198,7 +204,7 @@ local function notify(args)
             end
         end
     end
-    publish(list)
+    state.notifications = list
 
     if popup then
         if timeout == 0 or (timeout < 0 and urgency >= 2) then
@@ -209,6 +215,7 @@ local function notify(args)
             popup_deadline[id] = now_ms() + ms
         end
     end
+    if fresh and popup then return id, quiet or plain(hints["suppress-sound"]) == true end
     return id
 end
 
@@ -221,13 +228,15 @@ local function set_popup(id, popup)
     local updated = table.clone(notification)
     updated.popup = popup
     list[index] = updated
-    publish(list)
+    state.notifications = list
 end
 
-local function handle_call(call)
+local function handle_call(self, call)
     local args = call.body or {}
     if call.member == "Notify" then
-        mesh.dbus_reply(service, call.id, { notify(args) })
+        local id, silent = notify(args)
+        mesh.dbus_reply(service, call.id, { id })
+        if silent ~= nil then self.PopupShown:fire({ id = id, silent = silent }) end
     elseif call.member == "CloseNotification" then
         close(plain(args[1]) or 0, CLOSED_BY_CALL)
         mesh.dbus_reply(service, call.id, {})
@@ -261,22 +270,23 @@ function on_stream_event(self, event)
         return
     end
     if event.type == "started" then
-        state = { available = true, notifications = state.notifications, dnd = state.dnd }
+        state.available = true
     elseif event.type == "line" then
         local ok, call = pcall(mesh.json.decode, event.line)
         if ok and type(call) == "table" and call.type == "call" then
-            handle_call(call)
+            handle_call(self, call)
         end
     elseif event.type == "failed" then
         mesh.log.warn("notification daemon stopped: " .. tostring(event.error or ""))
     elseif event.type == "exited" then
         service = nil
-        state = { available = false, notifications = state.notifications, dnd = state.dnd }
+        state.available = false
         mesh.service.set_poll_interval(0)
     end
 end
 
 function on_poll(self)
+    expire_snooze()
     local current = now_ms()
     for id, deadline in popup_deadline do
         if current >= deadline then
@@ -323,7 +333,17 @@ function on_command_clear(self)
 end
 
 function on_command_set_dnd(self)
-    local enabled = mesh.service.payload().enabled == true
-    state = { available = state.available, notifications = state.notifications, dnd = enabled }
+    state.dnd = mesh.service.payload().enabled == true
+    state.dnd_until = 0
+    return { ok = true }
+end
+
+function on_command_snooze(self)
+    local minutes = mesh.service.payload().minutes
+    if type(minutes) ~= "number" or minutes ~= math.floor(minutes) or minutes < 1 or minutes > 1440 then
+        return { ok = false, error = "Duration must be a whole number from 1 to 1440 minutes" }
+    end
+    state.dnd_until = os.time() + minutes * 60
+    state.dnd = true
     return { ok = true }
 end

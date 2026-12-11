@@ -296,7 +296,7 @@ end
         max-height: 100%;
         background: transparent;
         background-image: var(--glass-settings-surface);
-        backdrop-filter: var(--glass-backdrop-panel);
+        backdrop-filter: var(--glass-settings-backdrop);
         box-shadow: var(--glass-shadow-card);
         color: var(--glass-settings-text);
         border-width: var(--glass-border-width);
@@ -429,7 +429,11 @@ end
         max-width: 55%;
         height: var(--glass-settings-toolbar-control-size, 34px);
         flex-shrink: 1;
+        /* The toolbar sets the height, so a theme's input padding must not
+        eat into it: tapedeck's 10px left no room in its 22px bar. */
+        padding-block: 0;
         padding-inline: var(--spacing-md);
+        align-items: center;
         border-radius: var(--glass-radius-control);
         border-width: var(--glass-border-width);
         border-style: solid;
@@ -509,6 +513,14 @@ end
         border-color: var(--glass-settings-selected-rim);
         color: var(--glass-settings-selected-text);
         box-shadow: var(--glass-settings-selected-shadow);
+    }
+
+    /* The selected rim, its shadow and the focus ring reach past the item's
+    box into the 2px gap; paint them above the next item, which would
+    otherwise cover them (notably when hovered). */
+    .settings-nav-item:selected,
+    .settings-nav-item:focus-visible {
+        z-index: 1;
     }
 
     .nav-title {

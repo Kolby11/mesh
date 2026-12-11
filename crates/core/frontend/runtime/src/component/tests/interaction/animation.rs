@@ -181,14 +181,16 @@ icon { width: 20px; height: 20px; transition: --icon-fill 2s linear; }
 #[test]
 fn animation_transition_dirty_uses_relayout_for_geometry_changes() {
     let mut component = test_frontend_component("<template><box /></template>");
+    // Box geometry animates through the layout animation; a font size is a
+    // style animation that moves layout.
     let mut previous = transition_test_tree(mesh_core_elements::TransitionProperties {
-        width: true,
+        font_size: true,
         ..mesh_core_elements::TransitionProperties::none()
     });
-    previous.children[0].computed_style.width = mesh_core_elements::Dimension::Px(80.0);
+    previous.children[0].computed_style.font_size = 12.0;
 
     let mut next = previous.clone();
-    next.children[0].computed_style.width = mesh_core_elements::Dimension::Px(140.0);
+    next.children[0].computed_style.font_size = 24.0;
 
     component.last_tree = Some(previous);
     component.dirty = false;
@@ -1593,7 +1595,9 @@ fn smooth_scroll_ticks_are_paint_only_and_do_not_request_a_second_pass() {
             start_time: Instant::now()
                 .checked_sub(Duration::from_millis(50))
                 .unwrap(),
-            duration: Duration::from_secs(60),
+            // Long enough to stay live, short enough that a tick moves the
+            // offset by whole device pixels.
+            duration: Duration::from_secs(1),
         },
     );
     component.invalidate(ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS);
@@ -1607,6 +1611,79 @@ fn smooth_scroll_ticks_are_paint_only_and_do_not_request_a_second_pass() {
     );
     assert!(component.wants_render());
     assert!(!component.wants_immediate_rerender());
+}
+
+/// Published scroll offsets land on device pixels, so scrolled content keeps
+/// its rounded-shape coverage and can move retained pixels in place. Finger
+/// deltas smaller than a pixel still accumulate, and a wheel scroll ends on
+/// its exact target.
+#[test]
+fn finger_and_wheel_scroll_offsets_land_on_device_pixels() {
+    let mut component = test_frontend_component(MOMENTUM_SCROLL_SOURCE);
+    let theme = default_theme();
+    let scale = 1.5;
+    let extent = SurfaceExtent::unpadded(160, 120);
+    let mut buffer = PixelBuffer::new(240, 180);
+    component
+        .paint_raster(&theme, extent, &mut buffer, scale)
+        .unwrap();
+    let node_id = runtime_node_id_for_key("root/0");
+    let on_device_pixel = |offset: f32| ((offset * scale) - (offset * scale).round()).abs() < 1e-3;
+
+    for _ in 0..10 {
+        component
+            .handle_input(
+                &theme,
+                160,
+                120,
+                ComponentInput::TwoFingerScroll {
+                    x: 50.0,
+                    y: 50.0,
+                    dx: 0.0,
+                    dy: -0.4,
+                },
+            )
+            .unwrap();
+        let offset = component
+            .scroll_offsets
+            .get(&node_id)
+            .copied()
+            .unwrap_or_default()
+            .y;
+        assert!(on_device_pixel(offset), "finger offset {offset}");
+    }
+    let finger = component.scroll_offsets[&node_id].y;
+    assert!((finger - 4.0).abs() <= 0.5 / scale, "sub-pixel deltas accumulate: {finger}");
+
+    component.scroll_inertia.clear();
+    component
+        .handle_input(
+            &theme,
+            160,
+            120,
+            ComponentInput::Scroll {
+                x: 50.0,
+                y: 50.0,
+                dx: 0.0,
+                dy: -1.0,
+            },
+        )
+        .unwrap();
+    let target = component.scroll_animations[&node_id].target.y;
+    let started = Instant::now();
+    while component.scroll_animations.contains_key(&node_id) {
+        assert!(started.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(8));
+        component
+            .paint_raster(&theme, extent, &mut buffer, scale)
+            .unwrap();
+        let offset = component.scroll_offsets[&node_id].y;
+        assert!(
+            on_device_pixel(offset) || offset == target,
+            "wheel offset {offset}"
+        );
+    }
+    assert_eq!(component.scroll_offsets[&node_id].y, target);
 }
 
 /// A declared transition makes every frame eligible for the style-animation
@@ -2002,8 +2079,11 @@ fn hover_and_transition_damage_matches_full_repaint() {
                     std::thread::sleep(Duration::from_millis(10));
                 }
             }
+            // A layout animation repaints the whole surface while painted
+            // boxes move; the other styles keep the retained diff.
+            let moves_layout = hover_style.starts_with("width");
             assert!(
-                partial_frames > 0,
+                partial_frames > 0 || moves_layout,
                 "retained diff must produce partial damage"
             );
         }
@@ -2501,8 +2581,9 @@ fn animation_reports_clamped_radius_even_when_the_effective_sample_is_unchanged(
     ));
 }
 
-/// A keyed-list `class:` patch must start its width transition in the frame
-/// that applies it; laying out the target first flashes the end state.
+/// A keyed-list `class:` patch must start its layout animation in the frame
+/// that applies it, painting from the old box rather than flashing the end
+/// state.
 #[test]
 fn keyed_list_class_patch_starts_layout_transition_in_its_own_frame() {
     let mut component = test_frontend_component(
@@ -2548,7 +2629,7 @@ end
                 .get(Prop::Class)
                 .is_some_and(|c| c.split_whitespace().any(|t| t == "dot"))
             {
-                out.push(node.layout.width);
+                out.push(node.paint_layout().width);
             }
             node.children.iter().for_each(|child| walk(child, out));
         }

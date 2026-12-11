@@ -1,0 +1,6 @@
+{
+  "shell": "Prostredie",
+  "active": "Prostredie: {name}",
+  "switch": "Prepnúť prostredie",
+  "switch-current": "Prepnúť prostredie, aktuálne: {name}"
+}

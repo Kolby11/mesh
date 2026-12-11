@@ -60,6 +60,7 @@ impl WaylandSurfaceBackend {
         let state = State {
             registry_state,
             output_state,
+            output_sizes: Default::default(),
             compositor_state,
             shm,
             layer_shell,
@@ -84,7 +85,7 @@ impl WaylandSurfaceBackend {
             surfaces: HashMap::new(),
             surface_ids_by_wl_id: HashMap::new(),
             next_object_generation: 1,
-            pointer_interactive: false,
+            pointer_cursor: CursorIcon::Default,
             input_seats: HashMap::new(),
             input_seat_order: Vec::new(),
             pointer_seats: HashMap::new(),
@@ -129,16 +130,15 @@ impl WaylandSurfaceBackend {
         self.namespace_suffix = suffix.to_owned();
     }
 
-    pub fn set_pointer_interactive(&mut self, interactive: bool) {
-        if self.state.pointer_interactive == interactive {
+    /// Show the CSS cursor `name` over MESH surfaces; unknown names show the
+    /// default arrow. SCTK sends it through `wp_cursor_shape_v1` when the
+    /// compositor offers it, and draws it from the cursor theme otherwise.
+    pub fn set_pointer_cursor(&mut self, name: &str) {
+        let icon = name.parse().unwrap_or(CursorIcon::Default);
+        if self.state.pointer_cursor == icon {
             return;
         }
-        self.state.pointer_interactive = interactive;
-        let icon = if interactive {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        };
+        self.state.pointer_cursor = icon;
         for seat in self.state.input_seats.values() {
             if let Some(pointer) = seat.pointer.as_ref()
                 && let Err(error) = pointer.set_cursor(&self._conn, icon)
@@ -843,7 +843,10 @@ impl WaylandSurfaceBackend {
             .surfaces
             .get(surface_id)
             .and_then(|entry| entry.active_output())?;
-        Self::logical_size_of(&self.state.output_state, output)
+        let mut sizes = self.state.output_sizes.lock().ok()?;
+        *sizes
+            .entry(output.id())
+            .or_insert_with(|| Self::logical_size_of(&self.state.output_state, output))
     }
 
     pub(crate) fn initial_style_container_size(&self, surface_id: &str) -> Option<(u32, u32)> {

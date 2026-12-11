@@ -315,6 +315,7 @@ fn load_installed_module_graph_with(
             }
         }
         composition.dependency_forks = profile.dependency_forks.clone();
+        composition.composition_module = profile.from.as_ref().map(|from| from.module.clone());
         composition.slots = resolved.spec.slots.clone();
         composition.icon_pack_chain = Some(resolved.spec.resources.icons().to_vec());
         composition.font_pack_chain = Some(resolved.spec.resources.fonts().to_vec());
@@ -450,18 +451,6 @@ fn snapshot_module_dirs(
         .values()
         .map(|module| store.object(&module.digest))
         .collect()
-}
-
-#[cfg(test)]
-pub(in crate::package) fn load_installed_module_graph_serial(
-    root_module_graph_path: &Path,
-) -> Result<InstalledModuleGraph, ModuleManifestError> {
-    load_installed_module_graph_with(root_module_graph_path, None, None, |module_dirs| {
-        module_dirs
-            .iter()
-            .map(|module_dir| load_module_manifest(module_dir))
-            .collect()
-    })
 }
 
 #[cfg(test)]

@@ -1,0 +1,47 @@
+<template>
+    <column>
+        <button aria-expanded={opened} onclick={toggle}>{t("tools")}</button>
+        <menu class="tools-list" open={opened} aria-label={t("tools")}>
+            <menu-item class="tools-row" aria-label={t("desktop")}>
+                <text>{t("desktop")} ›</text>
+                <menu class="flyout" open={desktop} open-on="hover" aria-label={t("desktop")}>
+                    <menu-item class="command" onclick={settings}>{t("settings")}</menu-item>
+                    <menu-item class="command" onclick={shortcuts}>{t("shortcuts")}</menu-item>
+                </menu>
+            </menu-item>
+            <menu-item class="tools-row" aria-label={t("diagnostics")}>
+                <text>{t("diagnostics")} ›</text>
+                <menu class="flyout" open={diagnostics} open-on="hover" aria-label={t("diagnostics")}>
+                    <menu-item class="command" onclick={inspect}>{t("inspect")}</menu-item>
+                </menu>
+            </menu-item>
+        </menu>
+    </column>
+</template>
+<script>
+local t = import("mesh.i18n", "t")
+opened = false
+desktop = false
+diagnostics = false
+function toggle()
+    opened = not opened
+    desktop = false
+    diagnostics = false
+end
+local function launch(id)
+    opened = false
+    desktop = false
+    diagnostics = false
+    mesh.shell.show_surface(id)
+end
+function settings() launch("@mesh/settings") end
+function shortcuts() launch("@mesh/keybind-help") end
+function inspect() launch("@mesh/debug-inspector") end
+</script>
+<style>
+.tools-list, .flyout { flex-direction: column; background: var(--color-surface); border: 1px solid var(--color-outline); }
+.tools-list, .tools-row { width: 120px; }
+.tools-row { min-height: 28px; }
+.flyout { position: absolute; left: 116px; top: 0; width: 150px; }
+.command { padding: 5px 8px; }
+</style>

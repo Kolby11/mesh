@@ -12,8 +12,8 @@
             ref="profileButton"
             class="trigger"
             aria-haspopup="true"
-            title={"Shell: " .. active_label}
-            aria-label={"Switch shell, current " .. active_label}
+            title={title_label}
+            aria-label={accessible_label}
         >
             <icon class="trigger-glyph" name="view-dual" size="18" />
         </button>
@@ -22,14 +22,16 @@
 </template>
 
 <script lang="luau">
+local t = import("mesh.i18n", "t")
 local packages = require("mesh.packages")
 local ProfileMenu = require("@mesh/profile-menu")
 
-active_label = ""
-
 effect(function()
     local active = packages.active_profile or ""
-    active_label = active ~= "" and (string.upper(string.sub(active, 1, 1)) .. string.sub(active, 2)) or "none"
+    local name = string.gsub(active, "[-_]", " ")
+    name = string.upper(string.sub(name, 1, 1)) .. string.sub(name, 2)
+    title_label = name == "" and t("shell") or t("active", {name = name})
+    accessible_label = name == "" and t("switch") or t("switch-current", {name = name})
 end)
 </script>
 

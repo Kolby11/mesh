@@ -133,12 +133,6 @@ pub struct ResourceCoverageAdvice {
     pub suggestions: Vec<ResourceChainSuggestion>,
 }
 
-impl ResourceCoverageAdvice {
-    pub fn has_gaps(&self) -> bool {
-        !self.semantic_gaps.is_empty() || !self.font_script_gaps.is_empty()
-    }
-}
-
 /// Read-only coverage analysis over one effective resource snapshot.
 pub struct ResourceCoverageAdvisor<'a> {
     snapshot: &'a ResourceExplanationSnapshot,

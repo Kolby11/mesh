@@ -21,6 +21,7 @@ pub fn find_focusable_at(node: &WidgetNode, x: f32, y: f32) -> Option<String> {
         y,
         root_transform(0.0, 0.0),
         &AffineClipStack::default(),
+        true,
     )
 }
 
@@ -159,6 +160,7 @@ fn find_focusable_at_with_transform(
     y: f32,
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
+    inherited_pointer: bool,
 ) -> Option<String> {
     if !node_allows(node, InteractionTarget::Focus) {
         return None;
@@ -172,18 +174,19 @@ fn find_focusable_at_with_transform(
         return None;
     }
 
+    let pointer = crate::hit_test::receives_pointer(node, inherited_pointer);
     let child_transform = child_world_transform(world, node);
     let child_clips = push_node_clip(clips, node, world);
 
     for child in mesh_core_elements::children_in_paint_order(node).rev() {
         if let Some(found) =
-            find_focusable_at_with_transform(child, x, y, child_transform, &child_clips)
+            find_focusable_at_with_transform(child, x, y, child_transform, &child_clips, pointer)
         {
             return Some(found);
         }
     }
 
-    if inside_self && node_is_pointer_focusable(node) {
+    if inside_self && pointer && node_is_pointer_focusable(node) {
         return node.mesh_key().map(str::to_owned);
     }
 

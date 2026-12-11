@@ -22,7 +22,9 @@ use crate::display_list::BackdropBlurPolicy;
 use crate::display_list::{DisplayPaintCommand, SelectedDisplayListPaint};
 use mesh_core_elements::NodeId;
 
-pub use backdrop::{BackdropFrame, has_backdrop_image, set_backdrop_image};
+pub use backdrop::{
+    BackdropFrame, has_backdrop_image, release_backdrop_source_pixels, set_backdrop_image,
+};
 pub use blur_cache::BackdropCacheMetrics;
 pub use buffer::{PixelBuffer, PixelCanvasSession};
 pub use canvas::{RasterCanvas, RasterReplay, SurfaceCanvas};

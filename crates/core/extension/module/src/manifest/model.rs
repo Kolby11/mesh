@@ -276,6 +276,26 @@ pub struct ProvidedInterface {
     pub optional_capabilities: Vec<String>,
 }
 
+/// When a backend provider does periodic work, declared per implementation
+/// as `mesh.implements[].demand`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProviderDemand {
+    /// Polls on its own schedule whether or not anything consumes it.
+    #[default]
+    Always,
+    /// Polls only while a consumer holds demand for the interface; the
+    /// runtime reports changes through `mesh.service.has_consumers()` and
+    /// `on_demand(self, active)`.
+    Consumers,
+}
+
+impl ProviderDemand {
+    pub fn is_always(&self) -> bool {
+        *self == Self::Always
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CompatibilitySection {
     #[serde(default)]
@@ -801,7 +821,7 @@ pub struct SurfaceLayoutSection {
     /// Fields that belong to the other role are rejected as manifest
     /// diagnostics rather than ignored — the compositor, not MESH, places a
     /// toplevel.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     /// Whether the surface may move between roles while running ("pop out" a
     /// panel widget into a window and dock it back).
@@ -810,45 +830,45 @@ pub struct SurfaceLayoutSection {
     /// role-mismatch diagnostic does not apply. Runtime role changes are
     /// refused without this: a component laid out for one role can look wrong
     /// in the other, so the author opts in.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promotable: Option<bool>,
     /// Screen edge: "top" | "bottom" | "left" | "right"
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
     /// Layer-shell stacking layer: "background" | "bottom" | "top" | "overlay"
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
     /// Whether this surface starts visible when Mesh boots.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible_on_start: Option<bool>,
     /// "none" | "on_demand" | "exclusive" (durable default; runtime may override)
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyboard_mode: Option<String>,
     /// Request whole-surface compositor blur by rule: gives the surface a
     /// `:blur`-suffixed layer-shell namespace that one compositor rule can
     /// target (Hyprland: `layerrule = blur, :blur$`). Element-precise blur of
     /// `backdrop-filter` regions goes through a blur protocol instead
     /// (styling spec §10) and needs no flag.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blur: Option<bool>,
     /// Center a `left`/`right` layer surface on its edge instead of pinning it
     /// to the top corner. Ignored for other anchors and for windows.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center: Option<bool>,
     /// Window title (`role: "window"` only). Localizable.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<LocalizedText>,
     /// `xdg_toplevel.set_app_id` (`role: "window"` only). Defaults to the
     /// module id so compositor window rules have something stable to match.
-    #[serde(default, rename = "appId")]
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "appId")]
     pub app_id: Option<String>,
     /// Whether the user may resize the window (`role: "window"` only).
     /// Defaults to true; false pins the window to its CSS-measured size.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resizable: Option<bool>,
     /// `"client"` (default, MESH draws its own chrome) or `"server"`
     /// (`role: "window"` only).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decorations: Option<String>,
 }
 

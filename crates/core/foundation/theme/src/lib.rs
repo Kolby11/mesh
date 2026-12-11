@@ -2056,7 +2056,12 @@ fn lower_theme_rules(
 ) -> Result<(), String> {
     for rule in rules {
         match rule {
-            css::Rule::Style(style_rule) => lower_theme_style_rule(style_rule, theme)?,
+            css::Rule::Style(style_rule) => lower_scoped_style_rule(
+                style_rule,
+                &mut theme.tokens,
+                &mut theme.defaults,
+                &mut theme.rules,
+            ),
             css::Rule::Keyframes(keyframes) => {
                 let stops = keyframes
                     .stops
@@ -2111,16 +2116,22 @@ fn lower_theme_rules(
     Ok(())
 }
 
-fn lower_theme_style_rule(rule: &css::StyleRule, theme: &mut Theme) -> Result<(), String> {
+/// Lower one style rule into a scope's tokens, tag defaults and selector rules.
+/// Global themes and `@module` blocks share this; only their at-rule policies
+/// differ.
+fn lower_scoped_style_rule(
+    rule: &css::StyleRule,
+    tokens: &mut HashMap<String, TokenValue>,
+    defaults: &mut ThemeDefaults,
+    rules: &mut Vec<ThemeStyleRule>,
+) {
     for selector in &rule.selectors {
         if is_root_selector(selector) {
             for declaration in &rule.declarations {
                 let Some(token_name) = css_variable_to_token_name(&declaration.property) else {
                     continue;
                 };
-                theme
-                    .tokens
-                    .insert(token_name, parse_token_value(&declaration.raw_value));
+                tokens.insert(token_name, parse_token_value(&declaration.raw_value));
             }
             continue;
         }
@@ -2136,67 +2147,29 @@ fn lower_theme_style_rule(rule: &css::StyleRule, theme: &mut Theme) -> Result<()
             .map(|declaration| (declaration.property.clone(), declaration.raw_value.clone()))
             .collect::<ComponentDefaults>();
         if component.is_empty() {
-            theme.rules.push(ThemeStyleRule {
+            rules.push(ThemeStyleRule {
                 selector: selector.clone(),
                 declarations,
             });
         } else {
-            theme
-                .defaults
+            defaults
                 .components
                 .entry(component.to_string())
                 .or_default()
                 .extend(declarations);
         }
     }
-    Ok(())
 }
 
 fn lower_theme_module_rules(rules: &[css::Rule], module: &mut ThemeModule) -> Result<(), String> {
     for rule in rules {
         match rule {
-            css::Rule::Style(style_rule) => {
-                for selector in &style_rule.selectors {
-                    if is_root_selector(selector) {
-                        for declaration in &style_rule.declarations {
-                            let Some(token_name) =
-                                css_variable_to_token_name(&declaration.property)
-                            else {
-                                continue;
-                            };
-                            module
-                                .tokens
-                                .insert(token_name, parse_token_value(&declaration.raw_value));
-                        }
-                        continue;
-                    }
-                    let component = match selector {
-                        css::Selector::Tag(tag) if tag == "node" => "base",
-                        css::Selector::Tag(tag) => tag.as_str(),
-                        _ => "",
-                    };
-                    let declarations = style_rule
-                        .declarations
-                        .iter()
-                        .map(|declaration| {
-                            (declaration.property.clone(), declaration.raw_value.clone())
-                        })
-                        .collect::<ComponentDefaults>();
-                    if component.is_empty() {
-                        module.rules.push(ThemeStyleRule {
-                            selector: selector.clone(),
-                            declarations,
-                        });
-                    } else {
-                        module
-                            .defaults
-                            .components
-                            .entry(component.to_string())
-                            .or_default()
-                            .extend(declarations);
-                    }
-                }
-            }
+            css::Rule::Style(style_rule) => lower_scoped_style_rule(
+                style_rule,
+                &mut module.tokens,
+                &mut module.defaults,
+                &mut module.rules,
+            ),
             css::Rule::Keyframes(_) => {
                 return Err("keyframes are not supported inside @module".into());
             }
@@ -2958,6 +2931,52 @@ mod tests {
                 .map(String::as_str),
             Some("var(--weather-color-sunny)")
         );
+    }
+
+    #[test]
+    fn global_and_module_scopes_lower_style_rules_identically() {
+        let rules = r#"
+            :root { --chip-color-fill: #111; --chip-color-fill: #222; }
+            node, .card { color: red; }
+            .card:hover { color: blue; color: green; }
+            chip { padding: 4px; }
+            chip { padding: 6px; margin: 1px; }
+        "#;
+        let global = parse_theme_css("global", "Global", rules).unwrap();
+        let scoped = parse_theme_css(
+            "scoped",
+            "Scoped",
+            &format!(r#"@module "@test/chip" {{ {rules} }}"#),
+        )
+        .unwrap();
+        let module = &scoped.modules["@test/chip"];
+        assert_eq!(global.tokens, module.tokens);
+        assert_eq!(
+            global.tokens.get("chip.color.fill").map(ToString::to_string),
+            Some("#222".into())
+        );
+        assert_eq!(
+            global.defaults.components, module.defaults.components,
+            "tag defaults merge later declarations over earlier ones"
+        );
+        let selectors = |rules: &[ThemeStyleRule]| {
+            rules
+                .iter()
+                .map(|rule| (rule.selector.to_string(), rule.declarations.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(selectors(&global.rules), selectors(&module.rules));
+        assert_eq!(
+            selectors(&module.rules)
+                .iter()
+                .map(|(selector, _)| selector.as_str())
+                .collect::<Vec<_>>(),
+            [".card", ".card:hover"]
+        );
+        let nested = r#"@module "@test/chip" { @module "@test/other" { chip { color: red; } } }"#;
+        assert!(parse_theme_css("nested", "Nested", nested).is_err());
+        let keyframes = r#"@module "@test/chip" { @keyframes pulse { from { opacity: 0; } } }"#;
+        assert!(parse_theme_css("keyframes", "Keyframes", keyframes).is_err());
     }
 
     #[test]

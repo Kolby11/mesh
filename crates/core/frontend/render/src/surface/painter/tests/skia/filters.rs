@@ -589,6 +589,7 @@ fn wallpaper_lens() -> (
     crate::set_backdrop_image(Some(std::path::Path::new(&path))).unwrap();
     let engine = FrontendRenderEngine::new();
     engine.set_backdrop_frame(crate::BackdropFrame {
+            compositor_glass: false,
         source_beneath: true,
         origin: (0.0, 0.0),
         output: (160.0, 96.0),
@@ -615,6 +616,7 @@ fn wallpaper_lens() -> (
         refract_edge: 8.0,
         dispersion: 3.0,
         grain: 0.05,
+        ..VisualFilter::NONE
     };
     root.children.push(lens);
     let mut list = RetainedDisplayList::default();
@@ -1710,6 +1712,7 @@ fn transformed_box_and_wallpaper_lens_share_device_geometry() {
     crate::set_backdrop_image(Some(std::path::Path::new(&path))).unwrap();
     let engine = FrontendRenderEngine::new();
     engine.set_backdrop_frame(crate::BackdropFrame {
+            compositor_glass: false,
         source_beneath: true,
         origin: (3.0, 4.0),
         output: (100.0, 64.0),
@@ -2034,6 +2037,7 @@ fn scooped_bezel_bends_wallpaper_and_lights_the_inward_arc() {
     crate::set_backdrop_image(Some(&path)).unwrap();
     let engine = FrontendRenderEngine::new();
     engine.set_backdrop_frame(crate::BackdropFrame {
+            compositor_glass: false,
         source_beneath: true,
         origin: (0.0, 0.0),
         output: (96.0, 80.0),
@@ -2084,8 +2088,13 @@ fn scooped_bezel_bends_wallpaper_and_lights_the_inward_arc() {
         assert_eq!(sample(&rim, 18.0, 18.0), ground);
         assert_eq!(sample(&lens, 18.0, 18.0), ground);
         assert_eq!(sample(&rim, 60.0, 44.0), ground);
-        let arc = sample(&rim, 31.0, 31.0);
-        assert!(arc.r > ground.r + 10, "scale={scale} gpu={gpu} rim={arc:?}");
+        // The glint sits a few pixels inside the arc, past the edge line.
+        let arc = (0..10)
+            .map(|step| 31.0 + step as f32 * 0.5)
+            .map(|at| sample(&rim, at, at).r)
+            .max()
+            .unwrap();
+        assert!(arc > ground.r + 10, "scale={scale} gpu={gpu} rim={arc}");
         let arc = sample(&lens, 31.0, 31.0);
         assert!(
             arc.b > arc.r && arc.b > 230,

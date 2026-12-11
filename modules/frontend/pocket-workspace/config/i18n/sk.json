@@ -1,0 +1,21 @@
+{
+  "open": "Spustiť",
+  "cycle": "Ďalšia aplikácia",
+  "empty": "Žiadne aplikácie",
+  "tile": "Políčko {n}",
+  "solved": "Vyriešené · hrať znova",
+  "restart": "Začať znova",
+  "minus": "Odčítať jeden",
+  "plus": "Pripočítať jeden",
+  "newScore": "Nové skóre",
+  "record": "Zapísať",
+  "cartridge-slot": "Kazeta",
+  "life-cells": "Články batérie",
+  "lights-out": "Zhasni svetlá",
+  "tally-wheel": "Počítadlo",
+  "score-register": "Osobný rekord",
+  "resetTally": "Vynulovať",
+  "undoReset": "Vrátiť reset",
+  "hint": "Nápoveda",
+  "hintTile": "Stlačte políčko {n}"
+}

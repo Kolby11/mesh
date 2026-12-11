@@ -42,26 +42,38 @@ end
 
 local FALLBACK_POLL_MS = 250
 local SAFETY_POLL_MS = 30000
+-- A native monitor that closes this soon after starting is failing, not
+-- interrupted; fall back instead of retrying it at once.
+local NATIVE_MIN_LIFETIME_S = 5
+
+local pw_mon_handle = nil
+local native_started_at = 0
+
+local function start_native()
+    local started = mesh.pipewire_subscribe()
+    if not started then return false end
+    native_stream = true
+    stream_active = true
+    monitor_program = started.program
+    native_started_at = os.time()
+    return true
+end
+
+local function start_pw_mon()
+    local args = { "--hide-props", "--hide-params", "--print-separator" }
+    if not mesh.service.can_exec("pw-mon", args) then return false end
+    local started = mesh.exec_stream("pw-mon", args)
+    if not started then return false end
+    pw_mon_handle = started
+    monitor_program = started.program
+    stream_active = true
+    return true
+end
 
 function start(self)
     mesh.service.set_poll_interval(FALLBACK_POLL_MS)
-
-    local started = mesh.pipewire_subscribe()
-    if started then
-        native_stream = true
-        stream_active = true
-        monitor_program = started.program
+    if start_native() or start_pw_mon() then
         mesh.service.set_poll_interval(SAFETY_POLL_MS)
-    else
-        local args = { "--hide-props", "--hide-params", "--print-separator" }
-        if mesh.service.can_exec("pw-mon", args) then
-            started = mesh.exec_stream("pw-mon", args)
-            if started then
-                monitor_program = started.program
-                stream_active = true
-                mesh.service.set_poll_interval(SAFETY_POLL_MS)
-            end
-        end
     end
 end
 
@@ -72,16 +84,27 @@ function on_stream_closed(self, program, _success)
     pending_self_noise = 0
     if native_stream then
         native_stream = false
-        local args = { "--hide-props", "--hide-params", "--print-separator" }
-        if mesh.service.can_exec("pw-mon", args) then
-            local started = mesh.exec_stream("pw-mon", args)
-            if started then
-                monitor_program = started.program
-                stream_active = true
-            end
+        local lived = os.time() - native_started_at >= NATIVE_MIN_LIFETIME_S
+        if not (lived and start_native()) then
+            start_pw_mon()
         end
+    else
+        pw_mon_handle = nil
     end
     mesh.service.set_poll_interval(stream_active and SAFETY_POLL_MS or FALLBACK_POLL_MS)
+end
+
+-- pw-mon sees every wpctl run as a client connect; return to the native
+-- monitor as soon as it works again.
+local function retry_native()
+    if native_stream or pw_mon_handle == nil then return end
+    local fallback = pw_mon_handle
+    if start_native() then
+        pw_mon_handle = nil
+        pending_self_noise = 0
+        mesh.close_stream(fallback)
+        mesh.service.set_poll_interval(SAFETY_POLL_MS)
+    end
 end
 
 local function resolve_sink_id()
@@ -205,6 +228,7 @@ local function resolve_sound_path(path)
 end
 
 function on_poll(self)
+    retry_native()
     refresh_state()
 end
 

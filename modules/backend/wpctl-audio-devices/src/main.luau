@@ -40,6 +40,8 @@ local function refresh()
     end
     local sinks, sources, streams = {}, {}, {}
     local section, in_audio = nil, false
+    -- A stream's ports are listed beneath it, indented further.
+    local stream_indent = nil
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         if line:match("^Audio") then
             in_audio = true
@@ -56,8 +58,10 @@ local function refresh()
                     if section == "sinks" then sinks[#sinks + 1] = node else sources[#sources + 1] = node end
                 end
             elseif section == "streams" and not line:find("[<>]") then
+                local indent = line:find("%d")
+                stream_indent = stream_indent or indent
                 local id, name = line:match("^%s+(%d+)%.%s+(.-)%s*$")
-                if id and name ~= "" then
+                if id and name ~= "" and indent == stream_indent then
                     local volume, muted = stream_volume(id)
                     streams[#streams + 1] = { id = tonumber(id), name = name, default = false, volume = volume, muted = muted }
                 end
@@ -67,14 +71,21 @@ local function refresh()
     state = { available = true, sinks = sinks, sources = sources, streams = streams }
 end
 
-function start(self)
+local function subscribe()
     local started = mesh.pipewire_subscribe()
     monitor = started and started.program or nil
     mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or POLL_MS)
+end
+
+function start(self)
+    subscribe()
     refresh()
 end
 
 function on_poll(self)
+    -- A native monitor that closed (PipeWire restarted, a connection error)
+    -- is retried here; polling every POLL_MS without it spawns wpctl forever.
+    if monitor == nil then subscribe() end
     refresh()
     if dirty then
         dirty = false

@@ -1,0 +1,11 @@
+<template>
+    <column class="instrument machine-plate">
+        <text class="name">{t("machine-plate")}</text>
+        <text class="value">{device.hostname or "—"}</text><text>{device.os_name} {device.os_version}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local device = require("mesh.device")
+</script>

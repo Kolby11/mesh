@@ -1,0 +1,18 @@
+<template>
+    <column class="instrument print-trim">
+        <text class="name">{t("print-trim")}</text>
+        <text>A4 · 210 × 297 mm</text><text class="reading">{model.w} × {model.h} mm</text><button onclick={dispatch()}>{t("bleed")} · {model.b} mm</button>
+    </column>
+</template>
+
+<script lang="js">
+const bleeds = [0, 3, 5, 10];
+let i = 0;
+const model = {w: 210, h: 297, b: 0};
+function dispatch() {
+    i = (i+1) % bleeds.length;
+    model.b = bleeds[i];
+    model.w = 210 + 2*model.b;
+    model.h = 297 + 2*model.b;
+}
+</script>

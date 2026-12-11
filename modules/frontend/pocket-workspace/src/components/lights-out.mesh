@@ -1,0 +1,96 @@
+<template>
+    <column class="instrument lights-out">
+        <text class="name">{t("lights-out")}</text>
+        {#for row in model.rows key={row.id}}
+            <row class="controls">
+                {#for tile in row.tiles key={tile.id}}
+                    <button class="key" class:selected={tile.on} class:hinted={tile.id == model.hint}
+                        ref={tile.ref} disabled={model.solved} aria-label={t("tile", {n = tostring(tile.id + 1)})}
+                        aria-pressed={tile.on} onclick={dispatch(tile.id)}>{tile.on and "●" or "○"}</button>
+                {/for}
+            </row>
+        {/for}
+        {#if not model.solved}
+            <button class="key" ref="puzzleHint" onclick={dispatch("hint")}>{t("hint")}</button>
+            {#if model.hint >= 0}
+                <text>{t("hintTile", {n = tostring(model.hint + 1)})}</text>
+            {/if}
+        {/if}
+        <button class="key" onclick={dispatch("restart")}>{model.solved and t("solved") or t("restart")}</button>
+    </column>
+</template>
+
+<script lang="ts">
+const values = new Array<boolean>(9).fill(false);
+let initialPresses = (1 << 0) | (1 << 4) | (1 << 7);
+let remainingPresses = 0;
+let hint = -1;
+
+function press(id: number) {
+    for (let i = 0; i < values.length; i++) {
+        const distance = Math.abs(i % 3 - id % 3) + Math.abs(Math.floor(i / 3) - Math.floor(id / 3));
+        if (distance <= 1) values[i] = !values[i];
+    }
+    // Each press is its own inverse, and presses commute. Replaying the
+    // odd-count presses therefore clears the board from its current state.
+    remainingPresses ^= 1 << id;
+}
+
+function setBoard(mask: number) {
+    values.fill(false);
+    remainingPresses = 0;
+    for (let i = 0; i < values.length; i++) {
+        if (mask & (1 << i)) press(i);
+    }
+}
+
+function snapshot() {
+    return {solved: values.every(v => !v), hint, rows: [0, 1, 2].map(row => ({
+        id: row, tiles: [0, 1, 2].map(column => {
+            const id = row * 3 + column;
+            return {id, ref: "puzzleTile" + id, on: values[id]};
+        })
+    }))};
+}
+
+setBoard(initialPresses);
+let model = snapshot();
+function saveState() {
+    return {initialPresses, remainingPresses, hint};
+}
+
+function isMask(value: unknown): value is number {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 511;
+}
+
+function restoreState(saved: unknown) {
+    if (typeof saved !== "object" || saved === null) return;
+    const state = saved as Partial<ReturnType<typeof saveState>>;
+    if (!isMask(state.initialPresses) || state.initialPresses === 0 || !isMask(state.remainingPresses)) return;
+    initialPresses = state.initialPresses;
+    setBoard(state.remainingPresses);
+    const tile = state.hint;
+    hint = isMask(tile) && tile < values.length && (remainingPresses & (1 << tile)) !== 0 ? tile : -1;
+    model = snapshot();
+}
+
+function dispatch(action: number | "restart" | "hint") {
+    hint = -1;
+    if (action === "restart") {
+        if (model.solved) {
+            // Advance by 1–510 through the 511 nonempty press masks.
+            initialPresses = (initialPresses + Math.floor(Math.random() * 510)) % 511 + 1;
+        }
+        setBoard(initialPresses);
+    } else if (action === "hint") {
+        hint = values.findIndex((_, id) => (remainingPresses & (1 << id)) !== 0);
+    } else if (!model.solved && Number.isInteger(action) && action >= 0 && action < values.length) {
+        press(action);
+    }
+    model = snapshot();
+}
+</script>
+
+<style>
+.hinted { border: 2px solid var(--color-primary); }
+</style>

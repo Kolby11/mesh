@@ -4,6 +4,8 @@
   "scopeName": "source.mesh",
   "patterns": [
     { "include": "#props-block" },
+    { "include": "#javascript-block" },
+    { "include": "#typescript-block" },
     { "include": "#script-block" },
     { "include": "#style-block" },
     { "include": "#template-block" },
@@ -144,6 +146,44 @@
       },
       "contentName": "meta.embedded.block.lua",
       "patterns": [{ "include": "source.lua" }]
+    },
+    "javascript-block": {
+      "begin": "(<)(script)\\s+(lang)\\s*(=)\\s*(\"(?:js|javascript)\"|'(?:js|javascript)')\\s*(>)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.mesh" },
+        "2": { "name": "entity.name.tag.mesh" },
+        "3": { "name": "variable.parameter.mesh" },
+        "4": { "name": "punctuation.separator.key-value.mesh" },
+        "5": { "name": "string.quoted.mesh" },
+        "6": { "name": "punctuation.definition.tag.end.mesh" }
+      },
+      "end": "(</)(script)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.mesh" },
+        "2": { "name": "entity.name.tag.mesh" },
+        "3": { "name": "punctuation.definition.tag.end.mesh" }
+      },
+      "contentName": "meta.embedded.block.js",
+      "patterns": [{ "include": "source.js" }]
+    },
+    "typescript-block": {
+      "begin": "(<)(script)\\s+(lang)\\s*(=)\\s*(\"(?:ts|typescript)\"|'(?:ts|typescript)')\\s*(>)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.mesh" },
+        "2": { "name": "entity.name.tag.mesh" },
+        "3": { "name": "variable.parameter.mesh" },
+        "4": { "name": "punctuation.separator.key-value.mesh" },
+        "5": { "name": "string.quoted.mesh" },
+        "6": { "name": "punctuation.definition.tag.end.mesh" }
+      },
+      "end": "(</)(script)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.mesh" },
+        "2": { "name": "entity.name.tag.mesh" },
+        "3": { "name": "punctuation.definition.tag.end.mesh" }
+      },
+      "contentName": "meta.embedded.block.ts",
+      "patterns": [{ "include": "source.ts" }]
     },
     "script-block": {
       "begin": "(<)(script)(?:\\s+([A-Za-z_][A-Za-z0-9_-]*)\\s*(=)\\s*(\"[^\"]*\"|'[^']*'))?\\s*(>)",

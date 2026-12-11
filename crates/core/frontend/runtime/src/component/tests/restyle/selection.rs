@@ -190,7 +190,18 @@ fn phase44_selection_restyle_keeps_focused_text_payload() {
         dragging: false,
     });
 
-    let theme = default_theme();
+    let mut theme = default_theme();
+    for (name, value) in [
+        ("color.selection-background", "var(--color-test-highlight)"),
+        ("color.test-highlight", "#a9e3be"),
+        ("color.selection-foreground", "var(--color-test-ink)"),
+        ("color.test-ink", "#172b20"),
+    ] {
+        theme.tokens_mut().insert(
+            name.into(),
+            mesh_core_theme::TokenValue::String(value.into()),
+        );
+    }
     let mut buffer = PixelBuffer::new(240, 160);
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(240, 160), &mut buffer, 1.0)
@@ -202,7 +213,8 @@ fn phase44_selection_restyle_keeps_focused_text_payload() {
     assert!(
         proof.nodes.iter().any(|node| {
             node.parley_text.as_ref().is_some_and(|text| {
-                text.selection_background.is_some() && text.selection_foreground.is_some()
+                text.selection_background.as_deref() == Some("#a9e3be")
+                    && text.selection_foreground.as_deref() == Some("#172b20")
             })
         }),
         "focused proof should preserve shell-annotated selection colors"

@@ -44,14 +44,29 @@ impl FrontendSurfaceComponent {
     ) -> Option<mesh_core_frontend_shell_adapter::TextInputState> {
         let focused_key = self.focused_key.as_deref()?;
         let tree = self.last_tree.as_ref()?;
-        if !is_input_key(tree, focused_key) {
-            return None;
-        }
-        let node = find_node_by_key(tree, focused_key)?;
-        let surrounding_text = self.input_values.get(&node.id).cloned().unwrap_or_default();
+        // The shell asks on every turn; resolving the key walks the tree.
+        let generation = self.retained_tree.generation();
+        let cached = self
+            .text_input_target
+            .borrow()
+            .as_ref()
+            .filter(|(cached_generation, key, _)| {
+                *cached_generation == generation && key.as_str() == focused_key
+            })
+            .map(|(_, _, target)| *target);
+        let target = cached.unwrap_or_else(|| {
+            let target = is_input_key(tree, focused_key)
+                .then(|| find_node_by_key(tree, focused_key).map(|node| node.id))
+                .flatten();
+            *self.text_input_target.borrow_mut() =
+                Some((generation, focused_key.to_owned(), target));
+            target
+        });
+        let node_id = target?;
+        let surrounding_text = self.input_values.get(&node_id).cloned().unwrap_or_default();
         let cursor = self
             .input_cursors
-            .get(&node.id)
+            .get(&node_id)
             .copied()
             .filter(|cursor| {
                 *cursor <= surrounding_text.len() && surrounding_text.is_char_boundary(*cursor)
@@ -240,6 +255,11 @@ impl FrontendSurfaceComponent {
                 self.handle_component_input_with_tree(tree, ComponentInput::PointerMove { x, y })?,
             );
         }
+        if matches!(input, ComponentInput::KeyPressed { .. } | ComponentInput::PointerButton { pressed: true, .. }) {
+            let focus = matches!(input, ComponentInput::KeyPressed { .. })
+                .then(|| self.focused_key.as_deref()).flatten();
+            self.disclosures.cancel_pointer_menu_intent(tree, focus);
+        }
         if let Some(primitive) = self.primitive_input(tree, &input)? {
             requests.extend(primitive);
             return Ok(requests);
@@ -315,15 +335,16 @@ impl FrontendSurfaceComponent {
             input,
             ComponentInput::PointerButton { button, pressed: false, .. } if button == primary
         );
+        let previous_pos = self.hovered_pos;
         let previous_path = hover_input.then(|| self.hovered_event_path.clone());
         requests.extend(self.dispatch_component_input_with_tree(tree, input)?);
         if released {
             self.disclosure_pointer_released();
         }
         if let Some(previous_path) = previous_path
-            && previous_path != self.hovered_event_path
+            && (previous_path != self.hovered_event_path || (previous_pos != self.hovered_pos && self.disclosures.pending_menu_open()))
         {
-            requests.extend(self.update_disclosure_hover(tree, &previous_path)?);
+            requests.extend(self.update_disclosure_hover(tree, &previous_path, previous_pos)?);
         }
         if moved_focus {
             requests.extend(self.disclosure_focus_moved(tree)?);
@@ -875,11 +896,31 @@ impl FrontendSurfaceComponent {
                     self.claim_scroll_owner(scroll_hit.node_id);
                     let now = Instant::now();
                     self.scroll_animations.remove(&scroll_hit.node_id);
-                    let current = self
+                    let published = self
                         .scroll_offsets
                         .get(&scroll_hit.node_id)
                         .copied()
                         .unwrap_or_default();
+                    // Finger deltas are fractional. The unsnapped position
+                    // lives in the gesture's inertia record; the published
+                    // offset lands on device pixels, like momentum frames.
+                    let scale = self.paint_scale.max(f32::EPSILON);
+                    let snap = |value: f32, max: f32| {
+                        if value >= max {
+                            max
+                        } else {
+                            (value * scale).round() / scale
+                        }
+                    };
+                    let current = self
+                        .scroll_inertia
+                        .get(&scroll_hit.node_id)
+                        .map(|inertia| inertia.position)
+                        .filter(|position| {
+                            snap(position.x, scroll_hit.max_x) == published.x
+                                && snap(position.y, scroll_hit.max_y) == published.y
+                        })
+                        .unwrap_or(published);
                     let next = ScrollOffsetState {
                         x: (current.x - dx).clamp(0.0, scroll_hit.max_x),
                         y: (current.y - dy).clamp(0.0, scroll_hit.max_y),
@@ -887,6 +928,14 @@ impl FrontendSurfaceComponent {
                     let moved = ScrollOffsetState {
                         x: next.x - current.x,
                         y: next.y - current.y,
+                    };
+                    let next_published = if self.motion_policy.reduced_motion {
+                        next
+                    } else {
+                        ScrollOffsetState {
+                            x: snap(next.x, scroll_hit.max_x),
+                            y: snap(next.y, scroll_hit.max_y),
+                        }
                     };
                     if moved.x.abs() > f32::EPSILON || moved.y.abs() > f32::EPSILON {
                         let previous = self
@@ -917,7 +966,9 @@ impl FrontendSurfaceComponent {
                         };
                         let old_velocity =
                             previous.map(|inertia| inertia.velocity).unwrap_or_default();
-                        self.scroll_offsets.insert(scroll_hit.node_id, next);
+                        let offset_changed =
+                            next_published.x != published.x || next_published.y != published.y;
+                        self.scroll_offsets.insert(scroll_hit.node_id, next_published);
                         if !self.motion_policy.reduced_motion {
                             self.scroll_inertia.insert(
                                 scroll_hit.node_id,
@@ -947,10 +998,12 @@ impl FrontendSurfaceComponent {
                                 },
                             );
                         }
-                        self.invalidate_scroll(
-                            ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS,
-                        );
-                        self.dirty = true;
+                        if offset_changed {
+                            self.invalidate_scroll(
+                                ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS,
+                            );
+                            self.dirty = true;
+                        }
                     }
                 }
             }

@@ -961,6 +961,8 @@ pub enum ScriptAliasTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptLang {
     Luau,
+    JavaScript,
+    TypeScript,
 }
 
 #[cfg(test)]

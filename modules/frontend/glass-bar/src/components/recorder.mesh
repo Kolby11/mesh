@@ -18,26 +18,35 @@ local recorder = require("mesh.recorder")
 recording = false
 elapsed = "00:00"
 
-local function render()
+local ticking = false
+local render
+
+-- The elapsed time advances once a second only while recording, so an idle
+-- bar does not wake for it.
+local function tick_while_recording()
+    if ticking then return end
+    ticking = true
+    task.spawn(function()
+        while recording do
+            task.sleep(1000)
+            if recording then render() end
+        end
+        ticking = false
+    end)
+end
+
+function render()
     recording = recorder.available == true and recorder.recording == true
     if not recording then
         elapsed = "00:00"
         return
     end
+    tick_while_recording()
     local seconds = math.max(0, os.time() - (recorder.started_at or os.time()))
     elapsed = string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
 effect(render)
-
-task.spawn(function()
-    while true do
-        task.sleep(1000)
-        if recording then
-            render()
-        end
-    end
-end)
 
 function onToggle()
     recorder.toggle()
@@ -48,7 +57,7 @@ end
     .pill {
         height: 36px;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
         background-image: var(--glass-surface-pill);
         box-shadow: var(--glass-shadow-pill);
@@ -69,7 +78,7 @@ end
     .dot {
         width: 10px;
         height: 10px;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         background: var(--glass-indicator);
     }
 

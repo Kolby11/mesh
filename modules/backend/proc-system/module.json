@@ -1,7 +1,7 @@
 {
   "name": "@mesh/proc-system",
   "version": "0.1.0",
-  "description": "Live system load from /proc and /sys: processor, memory, root disk, processor temperature and network throughput.",
+  "description": "Live system load from /proc and /sys: processor, graphics adapter, memory, root disk, temperatures and network throughput.",
   "private": true,
   "mesh": {
     "apiVersion": "0.1",
@@ -9,12 +9,18 @@
     "uses": {
       "capabilities": [
         "fs.read:/proc/stat",
+        "fs.read:/proc/cpuinfo",
         "fs.read:/proc/meminfo",
         "fs.read:/proc/net/dev",
         "fs.read:/proc/uptime",
         "fs.read:/sys/class/hwmon/hwmon*/name",
         "fs.read:/sys/class/hwmon/hwmon*/temp1_input",
-        "exec.argv:df:[\"-B1\",\"--output=size,used\",\"/\"]"
+        "fs.read:/sys/class/drm/card*/device/gpu_busy_percent",
+        "fs.read:/sys/class/drm/card*/device/power/runtime_status",
+        "fs.read:/sys/class/drm/card*/device/mem_info_vram_used",
+        "fs.read:/sys/class/drm/card*/device/mem_info_vram_total",
+        "fs.read:/sys/class/drm/card*/device/hwmon/hwmon*/temp1_input",
+        "exec.argv:df:[\"-B1\",\"--output=size,used,avail\",\"/\"]"
       ],
       "binaries": [
         {
@@ -29,17 +35,18 @@
         }
       ],
       "modules": {
-        "@mesh/system-interface": "^1.0.0"
+        "@mesh/system-interface": "^1.5.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.system",
-        "version": "1.0",
+        "version": "1.5",
         "provider": "proc",
         "label": "Linux /proc",
-        "priority": 100
+        "priority": 100,
+        "demand": "consumers"
       }
     ]
   }

@@ -295,6 +295,7 @@ fn ref_metrics_keep_scroll_offsets_from_unpublished_ancestors() {
         &mut elements,
         &mut refs,
         &mut ref_keys,
+        &mut HashMap::new(),
     );
 
     assert!(elements.is_empty());
@@ -329,6 +330,7 @@ fn element_metrics_move_last_preserves_all_publications() {
         &mut elements,
         &mut refs,
         &mut ref_keys,
+        &mut HashMap::new(),
     );
 
     let expected = elements.get("root/0").expect("element publication");

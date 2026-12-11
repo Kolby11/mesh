@@ -101,7 +101,7 @@ impl ModuleHealthRecord {
 }
 
 /// A live module instance tracked by the core.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ModuleInstance {
     pub manifest: Manifest,
     pub path: PathBuf,

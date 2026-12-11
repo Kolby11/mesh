@@ -284,7 +284,16 @@ pub(crate) fn parse_attributes(
     BTreeMap<String, HandlerTarget>,
     BTreeMap<String, EventHandlerCall>,
 ) {
-    parse_attributes_runtime(attrs, state, "", None, false)
+    let evaluator = state.map(crate::test_support::LuauExpressions);
+    parse_attributes_runtime(
+        attrs,
+        state,
+        "",
+        evaluator
+            .as_ref()
+            .map(|evaluator| evaluator as &dyn FrontendCompositionResolver),
+        false,
+    )
 }
 
 pub(super) fn parse_attributes_runtime(

@@ -5,15 +5,21 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command as StdCommand, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread::{self, JoinHandle};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
-const CANCEL_REAP_GRACE: Duration = Duration::from_millis(250);
+/// How long pipes are still read once the direct child has exited or been
+/// killed. A descendant that keeps a pipe open longer loses the rest of its
+/// output rather than holding the caller, its child budget or shutdown.
+const PIPE_DRAIN_GRACE: Duration = Duration::from_millis(100);
+/// Upper bound on [`ExecService::shutdown`] waiting for running commands. A
+/// command observes cancellation within one poll interval and then spends at
+/// most [`PIPE_DRAIN_GRACE`] draining; this covers a kill that is slow to reap.
+const SHUTDOWN_REAP_LIMIT: Duration = Duration::from_secs(2);
 
 /// Locale for every exec child unless the call asks for another one.
 /// Providers parse tool output, which must not follow the user's locale:
@@ -250,29 +256,23 @@ struct ExecOutcome {
     code: Option<i32>,
 }
 
-#[derive(Debug)]
-struct ExecJob {
-    cancel: Arc<AtomicBool>,
-    join: Option<JoinHandle<()>>,
-}
-
 #[derive(Debug, Default)]
 struct ExecServiceState {
     next_job: u64,
     shutting_down: bool,
-    jobs: HashMap<u64, ExecJob>,
+    jobs: HashMap<u64, Arc<AtomicBool>>,
 }
 
-/// Owns the worker jobs for one backend generation.
+/// Runs the commands of one backend generation and cancels them at shutdown.
 ///
-/// Luau host callbacks are synchronous, so the compatibility-shaped
-/// `mesh.exec` function still waits for its result. The process itself, its
-/// pipe readers, and its cancellation/reaping live on this worker instead of
-/// on the Tokio backend task. Waiting is bounded by the same deadline as the
-/// child, and dropping a backend cancels and joins every remaining job.
+/// Each command runs on its caller's thread: the backend VM thread for a
+/// synchronous `mesh.exec`, or a host I/O worker for a suspended one. The
+/// command enforces its own deadline and output limit and drains its pipes
+/// for a bounded time, so neither the caller nor shutdown waits on a
+/// descendant that outlives the child.
 #[derive(Debug, Clone)]
 pub(super) struct ExecService {
-    state: Arc<Mutex<ExecServiceState>>,
+    state: Arc<(Mutex<ExecServiceState>, Condvar)>,
     resources: ResourceBudget,
 }
 
@@ -285,7 +285,7 @@ enum ExecRunError {
 impl ExecService {
     pub(super) fn new(resources: ResourceBudget) -> Self {
         Self {
-            state: Arc::new(Mutex::new(ExecServiceState::default())),
+            state: Arc::default(),
             resources,
         }
     }
@@ -324,121 +324,65 @@ impl ExecService {
         self.resources
             .acquire_child()
             .map_err(ExecRunError::Resource)?;
-
+        let _child_budget = ChildBudgetGuard {
+            resources: self.resources.clone(),
+        };
         let cancel = Arc::new(AtomicBool::new(false));
-        let (result_tx, result_rx) = mpsc::channel();
-        let worker_cancel = Arc::clone(&cancel);
-        let worker_resources = self.resources.clone();
-        let program = program.to_string();
-        let argv0 = argv0.to_string();
-        let args = args.to_vec();
-        let locale = locale.clone();
-
-        let mut state = self.state.lock().unwrap();
-        if state.shutting_down {
-            self.resources.release_child();
-            return Err(ExecRunError::Internal(
-                "backend exec service is shutting down".to_string(),
-            ));
-        }
-        state.next_job = state.next_job.wrapping_add(1).max(1);
-        let job_id = state.next_job;
-        let join = match thread::Builder::new()
-            .name(format!("mesh-exec-{job_id}"))
-            .spawn(move || {
-                let _child_budget = ChildBudgetGuard {
-                    resources: worker_resources,
-                };
-                let result = run_bounded_command(
-                    &program,
-                    &argv0,
-                    &args,
-                    &locale,
-                    output_limit,
-                    timeout,
-                    worker_cancel,
-                );
-                let _ = result_tx.send(result);
-            }) {
-            Ok(join) => join,
-            Err(error) => {
-                self.resources.release_child();
-                return Err(ExecRunError::Internal(format!(
-                    "failed to start backend exec worker: {error}"
-                )));
+        let job_id = {
+            let mut state = self.state.0.lock().unwrap();
+            if state.shutting_down {
+                return Err(ExecRunError::Internal(
+                    "backend exec service is shutting down".to_string(),
+                ));
             }
+            state.next_job = state.next_job.wrapping_add(1).max(1);
+            let job_id = state.next_job;
+            state.jobs.insert(job_id, Arc::clone(&cancel));
+            job_id
         };
-        state.jobs.insert(
+        let _job = JobGuard {
+            service: self,
             job_id,
-            ExecJob {
-                cancel: Arc::clone(&cancel),
-                join: Some(join),
-            },
-        );
-        drop(state);
-
-        match result_rx.recv_timeout(timeout) {
-            Ok(result) => self.finish_job(job_id, result),
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                cancel.store(true, Ordering::Release);
-                match result_rx.recv_timeout(CANCEL_REAP_GRACE) {
-                    Ok(result) => self.finish_job(job_id, result).map(mark_deadline_outcome),
-                    Err(mpsc::RecvTimeoutError::Timeout) => Ok(ExecOutcome {
-                        success: false,
-                        stdout: String::new(),
-                        stderr: "process deadline exceeded".to_string(),
-                        code: None,
-                    }),
-                    Err(mpsc::RecvTimeoutError::Disconnected) => Err(ExecRunError::Internal(
-                        "backend exec worker disconnected after deadline".to_string(),
-                    )),
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(ExecRunError::Internal(
-                "backend exec worker disconnected".to_string(),
-            )),
-        }
-    }
-
-    fn finish_job(
-        &self,
-        job_id: u64,
-        result: std::io::Result<ExecOutcome>,
-    ) -> Result<ExecOutcome, ExecRunError> {
-        let job = self.state.lock().unwrap().jobs.remove(&job_id);
-        if let Some(mut job) = job {
-            if let Some(join) = job.join.take() {
-                join.join().map_err(|_| {
-                    ExecRunError::Internal("backend exec worker panicked".to_string())
-                })?;
-            }
-        }
-        result.map_err(|error| ExecRunError::Internal(error.to_string()))
-    }
-
-    /// Cancel and reap all jobs owned by this backend generation.
-    pub(super) fn shutdown(&self) {
-        let jobs = {
-            let mut state = self.state.lock().unwrap();
-            state.shutting_down = true;
-            state.jobs.drain().map(|(_, job)| job).collect::<Vec<_>>()
         };
-        for job in &jobs {
-            job.cancel.store(true, Ordering::Release);
+        run_bounded_command(program, argv0, args, locale, output_limit, timeout, &cancel)
+            .map_err(|error| ExecRunError::Internal(error.to_string()))
+    }
+
+    /// Cancel every running command of this backend generation and wait,
+    /// bounded, until each has reaped its child.
+    pub(super) fn shutdown(&self) {
+        let (lock, finished) = &*self.state;
+        let mut state = lock.lock().unwrap();
+        state.shutting_down = true;
+        for cancel in state.jobs.values() {
+            cancel.store(true, Ordering::Release);
         }
-        for mut job in jobs {
-            if let Some(join) = job.join.take() {
-                let _ = join.join();
+        let deadline = Instant::now() + SHUTDOWN_REAP_LIMIT;
+        while !state.jobs.is_empty() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                tracing::warn!(
+                    running = state.jobs.len(),
+                    "backend exec commands outlived shutdown"
+                );
+                return;
             }
+            state = finished.wait_timeout(state, remaining).unwrap().0;
         }
     }
 }
 
-fn mark_deadline_outcome(mut outcome: ExecOutcome) -> ExecOutcome {
-    outcome.success = false;
-    outcome.stderr = "process timed out".to_string();
-    outcome.code = None;
-    outcome
+struct JobGuard<'a> {
+    service: &'a ExecService,
+    job_id: u64,
+}
+
+impl Drop for JobGuard<'_> {
+    fn drop(&mut self) {
+        let (lock, finished) = &*self.service.state;
+        lock.lock().unwrap().jobs.remove(&self.job_id);
+        finished.notify_all();
+    }
 }
 
 struct ChildBudgetGuard {
@@ -565,41 +509,6 @@ enum Termination {
     OutputLimit,
 }
 
-#[derive(Debug)]
-struct OutputCapture {
-    used: AtomicUsize,
-    limit: usize,
-    overflowed: AtomicBool,
-}
-
-impl OutputCapture {
-    fn new(limit: usize) -> Self {
-        Self {
-            used: AtomicUsize::new(0),
-            limit,
-            overflowed: AtomicBool::new(false),
-        }
-    }
-
-    fn reserve(&self, requested: usize) -> usize {
-        let previous = self
-            .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
-                Some(used.saturating_add(requested).min(self.limit))
-            })
-            .unwrap_or(self.limit);
-        let remaining = self.limit.saturating_sub(previous);
-        if requested > remaining {
-            self.overflowed.store(true, Ordering::Release);
-        }
-        requested.min(remaining)
-    }
-
-    fn overflowed(&self) -> bool {
-        self.overflowed.load(Ordering::Acquire)
-    }
-}
-
 fn run_bounded_command(
     program: &str,
     argv0: &str,
@@ -607,7 +516,7 @@ fn run_bounded_command(
     locale: &ExecLocale,
     output_limit: usize,
     timeout: Duration,
-    cancel: Arc<AtomicBool>,
+    cancel: &AtomicBool,
 ) -> std::io::Result<ExecOutcome> {
     let mut command = StdCommand::new(program);
     if let Some(value) = locale.lc_all() {
@@ -629,51 +538,60 @@ fn run_bounded_command(
         .stderr
         .take()
         .ok_or_else(|| std::io::Error::other("stderr was not piped"))?;
-    let capture = Arc::new(OutputCapture::new(output_limit));
-    let stdout_capture = Arc::clone(&capture);
-    let stdout_reader = thread::spawn({
-        let cancel = Arc::clone(&cancel);
-        move || read_limited(stdout, stdout_capture, cancel)
-    });
-    let stderr_capture = Arc::clone(&capture);
-    let stderr_reader = thread::spawn({
-        let cancel = Arc::clone(&cancel);
-        move || read_limited(stderr, stderr_capture, cancel)
-    });
-
-    let started = Instant::now();
-    let mut termination = Termination::Completed;
+    let mut pipes = [OutputPipe::new(stdout.into())?, OutputPipe::new(stderr.into())?];
     let exit = ExitWaiter::new(&child);
-    let status = loop {
-        if cancel.load(Ordering::Acquire) {
-            termination = if capture.overflowed() {
-                Termination::OutputLimit
+    let started = Instant::now();
+    let mut remaining_output = output_limit;
+    let mut overflowed = false;
+    let mut termination = Termination::Completed;
+    let mut status = None;
+    let mut drain_until = None;
+    loop {
+        if status.is_none() {
+            let stop = if overflowed {
+                Some(Termination::OutputLimit)
+            } else if cancel.load(Ordering::Acquire) {
+                Some(Termination::Cancelled)
+            } else if started.elapsed() >= timeout {
+                Some(Termination::TimedOut)
             } else {
-                Termination::Cancelled
+                None
             };
-            terminate_child(&mut child);
-            break child.wait()?;
+            status = match stop {
+                Some(stop) => {
+                    termination = stop;
+                    terminate_child(&mut child);
+                    Some(child.wait()?)
+                }
+                None => child.try_wait()?,
+            };
+            if status.is_some() {
+                drain_until = Some(Instant::now() + PIPE_DRAIN_GRACE);
+            }
         }
-        if started.elapsed() >= timeout {
-            termination = Termination::TimedOut;
-            terminate_child(&mut child);
-            break child.wait()?;
+        let open = pipes.iter().any(OutputPipe::is_open);
+        let wait = match drain_until {
+            Some(_) if !open || overflowed => break,
+            Some(until) => match until.checked_duration_since(Instant::now()) {
+                Some(remaining) if !remaining.is_zero() => remaining,
+                _ => break,
+            },
+            None => exit.interval(timeout.saturating_sub(started.elapsed())),
+        };
+        let exit_fd = if status.is_none() { exit.fd() } else { None };
+        poll_output(&pipes, exit_fd, wait);
+        for pipe in &mut pipes {
+            let read = pipe.read_available(remaining_output);
+            remaining_output -= read.kept;
+            overflowed |= read.overflowed;
         }
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        exit.wait(timeout.saturating_sub(started.elapsed()));
-    };
-
-    let mut stdout = stdout_reader
-        .join()
-        .map_err(|_| std::io::Error::other("stdout reader panicked"))?;
-    let mut stderr = stderr_reader
-        .join()
-        .map_err(|_| std::io::Error::other("stderr reader panicked"))?;
-    if capture.overflowed() && termination == Termination::Completed {
+    }
+    if overflowed && termination == Termination::Completed {
         termination = Termination::OutputLimit;
     }
+    let status = status.expect("the loop exits only after the child is reaped");
+    let [stdout, stderr] = pipes;
+    let (mut stdout, mut stderr) = (stdout.output, stderr.output);
 
     let diagnostic = match termination {
         Termination::Completed => None,
@@ -704,9 +622,8 @@ fn configure_argv0(command: &mut StdCommand, argv0: &str) {
     command.arg0(argv0);
 }
 
-/// Sleeps until the child exits, bounded so cancellation and the deadline are
-/// still observed. A pidfd wakes on exit itself; without one the wait falls
-/// back to a short sleep between `try_wait` probes.
+/// Wakes the command loop when the child exits. A pidfd is polled with the
+/// pipes; without one the loop falls back to short `try_wait` probes.
 struct ExitWaiter(Option<std::os::fd::OwnedFd>);
 
 impl ExitWaiter {
@@ -721,47 +638,118 @@ impl ExitWaiter {
         Self((fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) }))
     }
 
-    fn wait(&self, remaining: Duration) {
+    fn fd(&self) -> Option<std::os::fd::RawFd> {
         use std::os::fd::AsRawFd;
-        let Some(fd) = &self.0 else {
-            thread::sleep(Self::PROBE.min(remaining));
-            return;
+        self.0.as_ref().map(AsRawFd::as_raw_fd)
+    }
+
+    /// How long one poll may sleep while the child runs, so cancellation and
+    /// the deadline are still observed.
+    fn interval(&self, remaining: Duration) -> Duration {
+        let step = if self.0.is_some() {
+            Self::CANCEL_CHECK
+        } else {
+            Self::PROBE
         };
-        let wait = Self::CANCEL_CHECK.min(remaining).max(Self::PROBE);
-        let mut poll = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: `poll` points at one valid pollfd for the duration of the call.
-        let ready = unsafe { libc::poll(&mut poll, 1, wait.as_millis() as libc::c_int) };
-        if ready < 0 {
-            thread::sleep(Self::PROBE);
-        }
+        step.min(remaining).max(Self::PROBE)
     }
 }
 
-fn read_limited(
-    mut reader: impl Read,
-    capture: Arc<OutputCapture>,
-    cancel: Arc<AtomicBool>,
-) -> Vec<u8> {
-    let mut output = Vec::new();
-    let mut buffer = [0_u8; 8 * 1024];
-    loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => {
-                let kept = capture.reserve(read);
-                output.extend_from_slice(&buffer[..kept]);
-                if kept < read {
-                    cancel.store(true, Ordering::Release);
+/// One nonblocking output pipe and the bytes kept from it. Closed at EOF, on
+/// a read error, or when dropped with the command.
+struct OutputPipe {
+    file: Option<fs::File>,
+    output: Vec<u8>,
+}
+
+struct PipeRead {
+    kept: usize,
+    overflowed: bool,
+}
+
+impl OutputPipe {
+    fn new(fd: std::os::fd::OwnedFd) -> std::io::Result<Self> {
+        use std::os::fd::AsRawFd;
+        let raw = fd.as_raw_fd();
+        // SAFETY: fcntl on a descriptor this function owns.
+        let flags = unsafe { libc::fcntl(raw, libc::F_GETFL) };
+        if flags == -1 || unsafe { libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self {
+            file: Some(fd.into()),
+            output: Vec::new(),
+        })
+    }
+
+    fn is_open(&self) -> bool {
+        self.file.is_some()
+    }
+
+    /// Read what the pipe holds now, keeping at most `budget` bytes.
+    fn read_available(&mut self, budget: usize) -> PipeRead {
+        let mut read = PipeRead {
+            kept: 0,
+            overflowed: false,
+        };
+        let Some(file) = &mut self.file else {
+            return read;
+        };
+        let mut buffer = [0_u8; 8 * 1024];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => {
+                    self.file = None;
+                    break;
+                }
+                Ok(count) => {
+                    let kept = count.min(budget - read.kept);
+                    self.output.extend_from_slice(&buffer[..kept]);
+                    read.kept += kept;
+                    if kept < count {
+                        read.overflowed = true;
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    self.file = None;
+                    break;
                 }
             }
-            Err(_) => break,
+        }
+        read
+    }
+}
+
+/// Sleep until a pipe or the exit descriptor is ready, or `wait` elapses.
+fn poll_output(pipes: &[OutputPipe], exit: Option<std::os::fd::RawFd>, wait: Duration) {
+    use std::os::fd::AsRawFd;
+    let mut fds = Vec::with_capacity(3);
+    for pipe in pipes {
+        if let Some(file) = &pipe.file {
+            fds.push(libc::pollfd {
+                fd: file.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            });
         }
     }
-    output
+    if let Some(fd) = exit {
+        fds.push(libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        });
+    }
+    let millis = wait.as_millis().clamp(1, libc::c_int::MAX as u128) as libc::c_int;
+    // SAFETY: `fds` holds valid pollfds for the duration of the call.
+    let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, millis) };
+    if ready < 0 {
+        std::thread::sleep(ExitWaiter::PROBE);
+    }
 }
 
 fn append_diagnostic(stdout: &mut Vec<u8>, stderr: &mut Vec<u8>, limit: usize, diagnostic: &[u8]) {
@@ -812,6 +800,8 @@ fn exec_outcome_to_lua(lua: &Lua, outcome: ExecOutcome) -> mlua::Result<LuaValue
 mod tests {
     use super::*;
     use mesh_core_runtime::SandboxConfig;
+    use std::sync::atomic::AtomicUsize;
+    use std::thread;
 
     fn service(config: SandboxConfig) -> ExecService {
         ExecService::new(ResourceBudget::new(config))
@@ -979,6 +969,76 @@ mod tests {
         service.shutdown();
         let result = join.join().unwrap();
         assert!(!result.success);
+    }
+
+    #[test]
+    fn a_descendant_holding_the_pipes_cannot_hold_the_caller() {
+        let mut config = SandboxConfig::default();
+        config.child_process_budget = 1;
+        let service = service(config);
+        let started = Instant::now();
+        let result = service
+            .run(
+                "sh",
+                &["-c".to_string(), "sleep 3 & echo done".to_string()],
+                1024,
+                Duration::from_secs(10),
+            )
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        assert!(result.success, "{result:?}");
+        assert_eq!(result.stdout, "done\n");
+        let next = service.run("true", &[], 1024, Duration::from_secs(2)).unwrap();
+        assert!(next.success, "the child budget was released: {next:?}");
+        service.shutdown();
+    }
+
+    #[test]
+    fn a_timeout_kills_the_group_and_stops_waiting_for_escaped_descendants() {
+        let service = service(SandboxConfig::default());
+        let started = Instant::now();
+        let result = service
+            .run(
+                "sh",
+                &[
+                    "-c".to_string(),
+                    "setsid sleep 3 & sleep 60 & echo started; wait".to_string(),
+                ],
+                1024,
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        assert!(!result.success);
+        assert!(result.stdout.starts_with("started"), "{result:?}");
+        assert!(result.stderr.contains("timed out"), "{result:?}");
+        service.shutdown();
+    }
+
+    #[test]
+    fn shutdown_is_bounded_by_a_descendant_holding_the_pipes() {
+        let service = service(SandboxConfig::default());
+        let clone = service.clone();
+        let join = thread::spawn(move || {
+            clone.run(
+                "sh",
+                &["-c".to_string(), "setsid sleep 3 & sleep 60".to_string()],
+                1024,
+                Duration::from_secs(60),
+            )
+        });
+        let registered = Instant::now() + Duration::from_secs(2);
+        while service.state.0.lock().unwrap().jobs.is_empty() {
+            assert!(Instant::now() < registered);
+            thread::sleep(Duration::from_millis(1));
+        }
+        let started = Instant::now();
+        service.shutdown();
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        let result = join.join().unwrap().unwrap();
+        assert!(!result.success);
+        assert!(result.stderr.contains("cancelled"), "{result:?}");
+        assert!(service.run("true", &[], 1024, Duration::from_secs(1)).is_err());
     }
 
     #[test]

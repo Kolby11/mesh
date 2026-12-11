@@ -1,0 +1,56 @@
+{
+  "name": "@mesh/switchyard-workspace",
+  "version": "0.1.0",
+  "description": "A network status board with a route inspector, channel occupancy, saved connections and an IPv4 subnet calculator.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.network-details": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.network-details.read",
+        "service.network-details.control"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      }
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Switchyard"
+        }
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

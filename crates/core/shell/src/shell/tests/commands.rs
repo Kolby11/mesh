@@ -233,6 +233,7 @@ fn set_volume_updates_canonical_audio_percent_until_backend_confirms() {
                 update_services: vec!["audio".to_string()],
                 cached_update_services: Vec::new(),
                 interface_events: Vec::new(),
+                ..Default::default()
             }))),
             state,
         )));

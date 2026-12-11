@@ -20,45 +20,18 @@ pub(super) fn evaluate_template_expression(
         return serde_json::Value::Null;
     };
 
-    let empty_locals = serde_json::Map::new();
-    let locals = || {
-        state
-            .template_locals()
-            .map(Arc::as_ref)
-            .unwrap_or(&empty_locals)
+    // Expressions are Luau; only a resolver backed by the script runtime can
+    // evaluate them, so a build without one has no values.
+    let Some(composition) = composition else {
+        return serde_json::Value::Null;
     };
-    if let Some(composition) = composition
-        && let Some(result) =
-            composition.evaluate_template_expression(instance_key, &compiled, locals())
-    {
-        state.record_template_service_reads(&result.service_reads);
-        return result.value;
-    }
-
-    #[cfg(test)]
-    {
-        let mut context = mesh_core_scripting::ScriptContext::new(
-            "@test/frontend-expression",
-            Default::default(),
-        )
-        .unwrap();
-        context
-            .compile_and_execute_component_with_compiled("", &[], &[compiled.clone()])
-            .unwrap();
-        for name in state.keys() {
-            if let Some(value) = state.get_ref(&name).cloned().or_else(|| state.get(&name)) {
-                if !value.is_null() {
-                    context.seed_context_global(&name, value).unwrap();
-                }
-            }
-        }
-        context
-            .evaluate_compiled_template_expression(&compiled, locals())
-            .map(|(value, _)| value)
-            .unwrap_or(serde_json::Value::Null)
-    }
-    #[cfg(not(test))]
-    serde_json::Value::Null
+    let Some(result) =
+        composition.evaluate_template_expression_in(instance_key, &compiled, state.template_locals())
+    else {
+        return serde_json::Value::Null;
+    };
+    state.record_template_service_reads(&result.service_reads);
+    result.value
 }
 
 pub(super) fn template_value_to_string(value: serde_json::Value) -> String {
@@ -72,12 +45,10 @@ pub(super) fn template_value_to_string(value: serde_json::Value) -> String {
 pub(super) fn handler_locals(
     locals: Option<&mesh_core_elements::TemplateLocals>,
     expression: &mesh_core_expression::CompiledExpression,
-) -> mesh_core_elements::TemplateLocals {
-    expression
-        .referenced_identifiers()
-        .iter()
-        .filter_map(|name| Some((name.clone(), locals?.get(name)?.clone())))
-        .collect()
+) -> serde_json::Map<String, serde_json::Value> {
+    locals
+        .map(|locals| locals.select(expression.referenced_identifiers()))
+        .unwrap_or_default()
 }
 
 pub(crate) fn collect_component_tags(nodes: &[TemplateNode], tags: &mut Vec<String>) {

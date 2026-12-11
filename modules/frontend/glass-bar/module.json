@@ -57,6 +57,13 @@
         "@mesh/volume-presentation": ">=0.1.0"
       }
     },
+    "theme": {
+      "tokens": {
+        "island.surface": "var(--glass-surface-panel)",
+        "date.panel.radius": "40px",
+        "controls.link.radius": "10px"
+      }
+    },
     "entry": "src/main.mesh",
     "surface": {
       "anchor": "top",

@@ -16,7 +16,106 @@
       "mesh.brightness": "@mesh/backlight-brightness"
     },
     "capabilityApprovals": {
+      "@mesh/switchyard-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.network-details.read",
+        "service.network-details.control"
+      ],
+      "@mesh/sorbet-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read"
+      ],
+      "@mesh/phosphor-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read"
+      ],
+      "@mesh/kiln-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.weather.read"
+      ],
+      "@mesh/workbench-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.device.read",
+        "service.hardware.read",
+        "service.system.read"
+      ],
+      "@mesh/spool-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.media.read",
+        "service.media.control",
+        "service.visualizer.read"
+      ],
+      "@mesh/draftboard-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read"
+      ],
+      "@mesh/pocket-workspace": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.power.read"
+      ],
+      "@mesh/ledger-workspace": [
+        "service.sounds.read",
+        "service.sounds.play",
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.device.read",
+        "service.notifications.read",
+        "service.system.read"
+      ],
+      "@mesh/observatory-instruments": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.system.read",
+        "service.weather.read",
+        "service.power.read"
+      ],
+      "@mesh/meridian-console": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.wm.read",
+        "service.notifications.read",
+        "service.media.read",
+        "service.power.read",
+        "service.wm.control",
+        "service.notifications.control",
+        "service.media.control"
+      ],
+      "@mesh/meridian-ribbon": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "@mesh/pipewire-sounds": [
+        "exec.argv:sh:[\"-c\",\"command -v pw-play >/dev/null || exit 1\\nsystem_dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\nIFS=:\\nset -f\\nfor dir in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" $system_dirs; do\\n    [ \\\"${dir#/}\\\" != \\\"$dir\\\" ] || continue\\n    stem=\\\"$dir/sounds/freedesktop/stereo/$1\\\"\\n    [ -f \\\"$stem.disabled\\\" ] && exit 1\\n    for ext in oga ogg wav; do\\n        file=\\\"$stem.$ext\\\"\\n        if [ -f \\\"$file\\\" ] && [ -r \\\"$file\\\" ]; then\\n            printf %s \\\"$file\\\"\\n            exit 0\\n        fi\\n    done\\ndone\\nexit 1\",\"sh\",\"audio-volume-change\"]",
+        "exec.argv:sh:[\"-c\",\"command -v pw-play >/dev/null || exit 1\\nsystem_dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\nIFS=:\\nset -f\\nfor dir in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" $system_dirs; do\\n    [ \\\"${dir#/}\\\" != \\\"$dir\\\" ] || continue\\n    stem=\\\"$dir/sounds/freedesktop/stereo/$1\\\"\\n    [ -f \\\"$stem.disabled\\\" ] && exit 1\\n    for ext in oga ogg wav; do\\n        file=\\\"$stem.$ext\\\"\\n        if [ -f \\\"$file\\\" ] && [ -r \\\"$file\\\" ]; then\\n            printf %s \\\"$file\\\"\\n            exit 0\\n        fi\\n    done\\ndone\\nexit 1\",\"sh\",\"complete\"]",
+        "exec.argv:sh:[\"-c\",\"command -v pw-play >/dev/null || exit 1\\nsystem_dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\nIFS=:\\nset -f\\nfor dir in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" $system_dirs; do\\n    [ \\\"${dir#/}\\\" != \\\"$dir\\\" ] || continue\\n    stem=\\\"$dir/sounds/freedesktop/stereo/$1\\\"\\n    [ -f \\\"$stem.disabled\\\" ] && exit 1\\n    for ext in oga ogg wav; do\\n        file=\\\"$stem.$ext\\\"\\n        if [ -f \\\"$file\\\" ] && [ -r \\\"$file\\\" ]; then\\n            printf %s \\\"$file\\\"\\n            exit 0\\n        fi\\n    done\\ndone\\nexit 1\",\"sh\",\"message\"]",
+        "exec.argv:pw-play:[\"--media-role\",\"Event\",\"--volume\",\"*\",\"--\",\"*\"]"
+      ],
       "@mesh/nmcli-network-details": [
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager",
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Device",
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Device.Wireless",
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.AccessPoint",
         "dbus.subscribe:system:org.freedesktop.NetworkManager",
         "exec.argv:nmcli:[\"-t\",\"-e\",\"yes\",\"-f\",\"IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY\",\"device\",\"wifi\",\"list\",\"--rescan\",\"no\"]",
         "exec.argv:nmcli:[\"-t\",\"-e\",\"yes\",\"-f\",\"NAME,UUID,TYPE,AUTOCONNECT,ACTIVE\",\"connection\",\"show\"]",
@@ -94,9 +193,7 @@
       ],
       "@mesh/power-profiles-daemon": [
         "dbus.subscribe:system:net.hadess.PowerProfiles",
-        "exec.argv:powerprofilesctl:[\"get\"]",
-        "exec.argv:powerprofilesctl:[\"list\"]",
-        "exec.argv:powerprofilesctl:[\"set\",\"*\"]"
+        "dbus.call:system:net.hadess.PowerProfiles:org.freedesktop.DBus.Properties"
       ],
       "@mesh/timedatectl-time": [
         "dbus.subscribe:system:org.freedesktop.timedate1",
@@ -213,6 +310,8 @@
         "locale.read",
         "service.notifications.control",
         "service.notifications.read",
+        "service.sounds.read",
+        "service.sounds.play",
         "shell.surface",
         "theme.read"
       ],
@@ -320,6 +419,7 @@
         "shell.surface",
         "theme.read"
       ],
+      "@mesh/prism-shelf": ["shell.surface", "theme.read", "locale.read", "service.wm.read", "service.network.read", "service.power.read", "service.system.read", "service.media.read", "service.audio.read", "service.brightness.read", "service.bluetooth.read", "service.notifications.read", "service.display.read", "service.wm.control", "service.media.control", "service.audio.control", "service.brightness.control", "service.bluetooth.control", "service.notifications.control", "service.display.control", "service.session.read", "service.session.control"],
       "@mesh/orbit-bar": ["shell.surface", "theme.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.network.read", "service.power.read"],
       "@mesh/orbit-widgets": ["shell.surface", "theme.read"],
       "@mesh/opacity-test": ["shell.surface", "theme.read"],
@@ -333,20 +433,27 @@
         "exec.argv:pw-mon:[\"--hide-props\",\"--hide-params\",\"--print-separator\"]"
       ],
       "@mesh/proc-system": [
-        "exec.argv:df:[\"-B1\",\"--output=size,used\",\"/\"]",
+        "exec.argv:df:[\"-B1\",\"--output=size,used,avail\",\"/\"]",
+        "fs.read:/proc/cpuinfo",
         "fs.read:/proc/meminfo",
         "fs.read:/proc/net/dev",
         "fs.read:/proc/stat",
         "fs.read:/proc/uptime",
+        "fs.read:/sys/class/drm/card*/device/gpu_busy_percent",
+        "fs.read:/sys/class/drm/card*/device/hwmon/hwmon*/temp1_input",
+        "fs.read:/sys/class/drm/card*/device/mem_info_vram_total",
+        "fs.read:/sys/class/drm/card*/device/mem_info_vram_used",
+        "fs.read:/sys/class/drm/card*/device/power/runtime_status",
         "fs.read:/sys/class/hwmon/hwmon*/name",
         "fs.read:/sys/class/hwmon/hwmon*/temp1_input"
       ],
       "@mesh/profile-menu": [
+        "locale.read",
         "service.packages.control",
         "service.packages.read",
         "theme.read"
       ],
-      "@mesh/profile-switcher": ["service.packages.read", "theme.read"],
+      "@mesh/profile-switcher": ["service.packages.read", "theme.read", "locale.read"],
       "@mesh/pulseaudio-audio": [
         "exec.argv:pactl:[\"get-sink-mute\",\"@DEFAULT_SINK@\"]",
         "exec.argv:pactl:[\"get-sink-volume\",\"@DEFAULT_SINK@\"]",
@@ -367,6 +474,8 @@
         "theme.read"
       ],
       "@mesh/settings": [
+        "service.sounds.read",
+        "service.sounds.play",
         "locale.read",
         "locale.write",
         "service.apps.launch",
@@ -480,6 +589,47 @@
         "service.weather.read",
         "service.media.read",
         "service.media.control"
+      ],
+      "@mesh/zenith-frame": [
+        "shell.surface",
+        "theme.read",
+        "locale.read"
+      ],
+      "@mesh/zenith-bar": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.wm.read",
+        "service.wm.control",
+        "service.network.read",
+        "service.power.read",
+        "service.bluetooth.read"
+      ],
+      "@mesh/zenith-dashboard": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.system.read",
+        "service.media.read",
+        "service.media.control",
+        "service.weather.read",
+        "service.device.read"
+      ],
+      "@mesh/zenith-session": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.session.read",
+        "service.session.control"
+      ],
+      "@mesh/zenith-osd": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.audio.read",
+        "service.brightness.read"
       ]
     },
     "schemaVersion": 1

@@ -303,6 +303,8 @@ fn geometry_patch_frames_scale_with_the_change() {
             let source = visible_geometry_source(siblings, case);
             let mut patched = test_frontend_component(&source);
             let mut full = test_frontend_component(&source);
+            reduce_motion(&mut patched);
+            reduce_motion(&mut full);
             full.force_full_template_build = true;
             let mut actual = PixelBuffer::new(320, 1100);
             let mut expected = PixelBuffer::new(320, 1100);
@@ -551,7 +553,8 @@ end
                 );
                 let mut patched = test_frontend_component(&source);
                 let mut full = test_frontend_component(&source);
-                patched.motion_policy.reduced_motion = true;
+                reduce_motion(&mut patched);
+                reduce_motion(&mut full);
                 full.motion_policy.reduced_motion = true;
                 full.force_full_template_build = true;
                 let (mut actual, mut expected) =

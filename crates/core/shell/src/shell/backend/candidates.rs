@@ -259,6 +259,7 @@ pub(in crate::shell) fn launch_candidate_for_provider_with_capabilities<
         settings,
         command_registry,
         event_registry,
+        demand: provider.demand,
     })
 }
 

@@ -1,0 +1,209 @@
+<template>
+    <column class="drawer" aria-live="polite">
+        <box class="fillet">
+            <box class="fillet-cut fillet-cut-top" />
+        </box>
+        <row class="panel">
+            <column class="level" class:level-active={active == "volume"} aria-label={volume_label}>
+                <box class="track">
+                    <box class="fill" style:transform={volume_scale} />
+                    <icon class="glyph" class:glyph-on-fill={volume_level >= 18} name={volume_glyph} size="20" aria-hidden="true" />
+                </box>
+                <text class="value">{volume_text}</text>
+            </column>
+            <column class="level" class:level-active={active == "brightness"} hidden={not brightness_present} aria-label={brightness_label}>
+                <box class="track">
+                    <box class="fill fill-brightness" style:transform={brightness_scale} />
+                    <icon class="glyph" class:glyph-on-fill={brightness_level >= 18} name="display-brightness-high" size="20" aria-hidden="true" />
+                </box>
+                <text class="value">{brightness_text}</text>
+            </column>
+        </row>
+        <box class="fillet">
+            <box class="fillet-cut fillet-cut-bottom" />
+        </box>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local audio_ok, audio = pcall(require, "mesh.audio")
+if not audio_ok then audio = nil end
+local brightness_ok, brightness = pcall(require, "mesh.brightness")
+if not brightness_ok then brightness = nil end
+local volume = require("@mesh/volume-presentation/volume")
+
+local SURFACE = "@mesh/zenith-osd"
+local TRACK = 150
+local HIDE_MS = 1800
+
+active = ""
+volume_level = 0
+volume_scale = "scaleY(0)"
+volume_glyph = "audio-volume-high"
+volume_text = "--"
+volume_label = t("osd.volume")
+brightness_present = false
+brightness_level = 0
+brightness_scale = "scaleY(0)"
+brightness_text = "--"
+brightness_label = t("osd.brightness")
+
+local timer
+local last_volume, last_mute, last_brightness
+
+local function scale(level)
+    return string.format("scaleY(%.6f)", math.floor(TRACK * math.clamp(level, 0, 100) / 100 + 0.5) / TRACK)
+end
+
+-- Initial samples only seed the comparison; the drawer appears on changes.
+local function reveal(kind)
+    active = kind
+    if timer then
+        task.cancel(timer)
+    else
+        mesh.shell.show_surface(SURFACE)
+    end
+    timer = task.delay(HIDE_MS, function()
+        timer = nil
+        mesh.shell.hide_surface(SURFACE)
+    end)
+end
+
+effect(function()
+    if audio == nil or not audio.available then
+        last_volume, last_mute = nil, nil
+        return
+    end
+    local level, mute = volume.percent(audio.percent), audio.muted == true
+    volume_level = mute and 0 or level
+    volume_scale = scale(volume_level)
+    volume_glyph = volume.icon(level, mute)
+    volume_text = mute and t("osd.muted") or tostring(level)
+    volume_label = mute and t("osd.muted") or t("osd.volume_value", { value = tostring(level) })
+    if last_volume ~= nil and (last_volume ~= level or last_mute ~= mute) then
+        reveal("volume")
+    end
+    last_volume, last_mute = level, mute
+end)
+
+effect(function()
+    brightness_present = brightness ~= nil and brightness.available == true
+    if not brightness_present then
+        last_brightness = nil
+        return
+    end
+    local level = math.clamp(math.round(brightness.level or 0), 0, 100)
+    brightness_level = level
+    brightness_scale = scale(level)
+    brightness_text = tostring(level)
+    brightness_label = t("osd.brightness_value", { value = tostring(level) })
+    if last_brightness ~= nil and last_brightness ~= level then
+        reveal("brightness")
+    end
+    last_brightness = level
+end)
+</script>
+
+<style>
+    /* A narrow drawer out of the right frame edge, like the session menu. */
+    .drawer {
+        width: fit;
+        gap: 0;
+        align-items: flex-end;
+        overflow: hidden;
+        exclusive-zone: none;
+        background: transparent;
+    }
+
+    .panel {
+        padding: 14px 12px;
+        gap: 10px;
+        border-radius: 25px 0 0 25px;
+        background: var(--color-surface);
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .fillet {
+        position: relative;
+        width: 25px;
+        height: 25px;
+        overflow: hidden;
+        background: transparent;
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .fillet-cut {
+        position: absolute;
+        left: -25px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        outline: 30px solid var(--color-surface);
+        outline-offset: 0px;
+        background: transparent;
+    }
+
+    .fillet-cut-top { top: -25px; }
+    .fillet-cut-bottom { top: 0px; }
+
+    .panel.mesh-surface-entering,
+    .fillet.mesh-surface-entering,
+    .panel.mesh-surface-exiting,
+    .fillet.mesh-surface-exiting {
+        transform: translateX(110px);
+    }
+
+    .level {
+        gap: 8px;
+        align-items: center;
+        opacity: 0.72;
+        transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .level-active { opacity: 1; }
+
+    .track {
+        position: relative;
+        width: 34px;
+        height: 150px;
+        justify-content: flex-end;
+        overflow: hidden;
+        border-radius: 9999px;
+        background: var(--color-surface-container-highest);
+    }
+
+    .fill {
+        position: absolute;
+        left: 0px;
+        bottom: 0px;
+        width: 34px;
+        height: 150px;
+        transform-origin: 50% 100%;
+        border-radius: 9999px;
+        background: var(--color-primary);
+        transition: transform var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    .fill-brightness { background: var(--color-tertiary); }
+
+    .glyph {
+        position: absolute;
+        left: 7px;
+        bottom: 8px;
+        width: 20px;
+        height: 20px;
+        color: var(--color-on-surface);
+    }
+
+    .glyph-on-fill { color: var(--color-on-primary); }
+
+    .value {
+        height: 18px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--color-on-surface-variant);
+    }
+</style>

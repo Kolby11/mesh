@@ -365,7 +365,17 @@ pub(crate) struct FinalizedStyle {
     theme_revision: u64,
     index_revision: u64,
     props: HashMap<String, StyleValue>,
-    container: (f32, f32),
+    container: super::index::ContainerKey,
+}
+
+fn container_key(
+    index: &StyleRuleIndex,
+    resolver: &super::StyleResolver<'_>,
+    context: StyleContext,
+) -> super::index::ContainerKey {
+    // Matching divides the UI scale out the same way.
+    let scale = resolver.theme.ui_scale();
+    index.container_key(context.container_width / scale, context.container_height / scale)
 }
 
 impl FinalizedStyle {
@@ -410,7 +420,7 @@ impl FinalizedStyle {
             theme_revision: resolver.theme.revision(),
             index_revision: index.revision,
             props: resolver.props.as_ref().clone(),
-            container: (context.container_width, context.container_height),
+            container: container_key(index, resolver, context),
         }
     }
 
@@ -423,7 +433,7 @@ impl FinalizedStyle {
     ) -> bool {
         self.theme_revision == resolver.theme.revision()
             && self.index_revision == index.revision
-            && self.container == (context.container_width, context.container_height)
+            && self.container == container_key(index, resolver, context)
             && self.props == *resolver.props
             && self.parent.as_ref() == parent
     }

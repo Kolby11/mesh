@@ -1,0 +1,6 @@
+{
+  "shell": "Shell",
+  "active": "Shell: {name}",
+  "switch": "Switch shell",
+  "switch-current": "Switch shell, current {name}"
+}

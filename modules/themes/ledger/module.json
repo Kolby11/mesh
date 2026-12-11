@@ -1,0 +1,44 @@
+{
+  "name": "@mesh/ledger",
+  "version": "0.1.0",
+  "description": "A monochrome desk folio for a running note, a focus session and a daily reading list.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "ledger",
+          "label": "Ledger",
+          "modes": {
+            "light": "theme.css",
+            "dark": "dark.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            },
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/ledger-desktop",
+            "fonts": [
+              "Noto Serif",
+              "Noto Sans"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

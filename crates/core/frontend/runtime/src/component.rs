@@ -28,6 +28,7 @@ mod diagnostics;
 mod disclosure;
 mod input;
 mod interaction_state;
+mod layout_animation;
 mod memo;
 mod primitives;
 mod rendering;
@@ -445,6 +446,10 @@ bitflags::bitflags! {
         /// but the authoritative retained diff avoids forcing a full-surface
         /// repaint for ordinary bound-value changes.
         const SCRIPT_NARROW = 1 << 9;
+        /// The style container (surface) size changed. Resolved before the
+        /// frame: it becomes STYLE only when a container query's outcome
+        /// changed, so a resize that crosses no breakpoint only relayouts.
+        const CONTAINER = 1 << 10;
     }
 }
 
@@ -508,6 +513,12 @@ impl ComponentDirtyFlags {
         .union(Self::PAINT)
         .union(Self::ACCESSIBILITY)
         .union(Self::METRICS);
+
+    /// Invalidations a frame serves with the retained computed styles as
+    /// they are: repaint, measurement and surface configuration.
+    pub(super) const STYLES_KEPT: Self = Self::PAINT
+        .union(Self::METRICS)
+        .union(Self::SURFACE_CONFIG);
 
     pub(super) const VISUAL_REPAINT: Self = Self::STYLE
         .union(Self::PAINT)
@@ -805,6 +816,8 @@ pub struct FrontendSurfaceComponent {
     test_storage_root: Option<tempfile::TempDir>,
     pub(super) visible: bool,
     surface_exiting: bool,
+    /// The surface leaves because the shell switched profile.
+    profile_exiting: bool,
     /// A paint has applied the exiting styles, so `transitions` and keyframe
     /// state describe the exit that is actually running.
     exit_frame_painted: bool,
@@ -988,6 +1001,9 @@ pub struct FrontendSurfaceComponent {
     /// An empty display list for the tooltip popup's frame: its paint pass
     /// clears the buffer and overlays the tooltip on that frame plan.
     tooltip_popup_display_list: RefCell<RetainedDisplayList>,
+    /// Compositor blur regions of the tooltip painted in place, in surface
+    /// coordinates; empty while it animates or has no backdrop blur.
+    tooltip_blur_regions: Vec<DamageRect>,
     runtimes: Arc<Mutex<HashMap<Arc<str>, EmbeddedFrontendRuntime>>>,
     instance_keys: RefCell<InstanceKeyInterner>,
     composition_occurrences: RefCell<HashMap<(Arc<str>, usize, Option<Arc<str>>), usize>>,
@@ -1016,6 +1032,9 @@ pub struct FrontendSurfaceComponent {
     last_definite_root_size: (Option<u32>, Option<u32>),
     initial_style_container_size: Option<(u32, u32)>,
     last_surface_size: Option<(u32, u32)>,
+    /// The surface size changed since the last layout animation step; its
+    /// geometry changes land at once.
+    surface_resized: bool,
     /// The compositor's toplevel states for this surface, projected onto every
     /// node at annotation time so `:fullscreen`, `:maximized`, `:activated`,
     /// and `:tiled` can be styled. Stays default for layer surfaces.
@@ -1150,7 +1169,17 @@ pub struct FrontendSurfaceComponent {
     /// (`refs.<name>:focus()`) resolve a script-facing ref name back to the
     /// retained node it targets.
     ref_node_keys: RefCell<HashMap<String, String>>,
+    /// Nodes whose snapshots the last element-metric publication included,
+    /// with the hash of the attributes each snapshot was built from.
+    element_metric_nodes: RefCell<HashMap<NodeId, u64>>,
+    #[cfg(test)]
+    element_metric_publications: std::cell::Cell<u64>,
     transitions: TransitionAnimator,
+    layout_animator: mesh_core_animation::layout::LayoutAnimator,
+    /// The last style animation pass sampled a layout-affecting value
+    /// (font size, border width, a keyframe), so its layout changes are not
+    /// interpolated again by the layout animator.
+    style_animation_moves_layout: bool,
     keyframe_animations:
         HashMap<AnimationInstanceId, mesh_core_animation::keyframes::ActiveKeyframeAnimation>,
     keyframe_rules: HashMap<AnimationInstanceId, animation::CompiledKeyframeRule>,
@@ -1282,6 +1311,11 @@ pub struct FrontendSurfaceComponent {
     /// across restyle passes; `is_for()` verifies identity against the rules
     /// slice before each restyle so a rules rebuild forces a rebuild here too.
     cached_style_rule_index: Option<mesh_core_elements::style::StyleRuleIndex>,
+    /// Container-query outcome the retained styles were resolved against,
+    /// with the revision of the rule index that computed it.
+    /// The rule-index revision and container-query matches the styles were
+    /// resolved under, and the UI scale bits the queries were measured at.
+    style_container_key: Option<((u64, mesh_core_elements::style::ContainerKey), u32)>,
     /// Incremented whenever the flattened rule cache is rebuilt. Runtime
     /// diagnostic fingerprints include this generation so source/rule reloads
     /// can never reuse a result produced from the previous rule set.
@@ -1290,6 +1324,19 @@ pub struct FrontendSurfaceComponent {
     /// rebuilds often reproduce an identical selector-facing tree; retaining
     /// this lets them skip a second full style resolution per node.
     runtime_style_diagnostic_fingerprint: Option<RuntimeStyleDiagnosticFingerprint>,
+    /// On a frame that only relaid the retained tree, the nodes whose
+    /// runtime annotations changed; every other node kept its style,
+    /// attributes, state and children.
+    relaid_changed_nodes: Option<HashSet<NodeId>>,
+    /// The focused text input resolved for a retained-tree generation and
+    /// focused key; `None` inside when that key is not a text input.
+    text_input_target: std::cell::RefCell<Option<(u64, String, Option<NodeId>)>>,
+    /// The earliest script task deadline across runtimes, with the task
+    /// schedule revision it was computed at.
+    script_task_deadline: std::cell::Cell<Option<(u64, Option<Instant>)>>,
+    /// Per node, the inputs its runtime animation diagnostics were last
+    /// computed from under the current fingerprint.
+    runtime_style_diagnostic_inputs: std::cell::RefCell<HashMap<NodeId, u64>>,
     /// Which per-element host metric tables this module can observe. When both
     /// flags are false, `publish_element_metrics` is skipped: building the JSON
     /// snapshots costs meaningful interaction-frame time and is wasted on
@@ -1453,6 +1500,7 @@ impl FrontendSurfaceComponent {
             test_storage_root: None,
             visible: settings_state.layout.visible_on_start,
             surface_exiting: false,
+            profile_exiting: false,
             exit_frame_painted: false,
             surface_entering: false,
             snap_transitions_once: false,
@@ -1534,6 +1582,7 @@ impl FrontendSurfaceComponent {
             tooltip_popup: None,
             tooltip_popup_handled_generation: Cell::new(None),
             tooltip_popup_display_list: RefCell::new(RetainedDisplayList::default()),
+            tooltip_blur_regions: Vec::new(),
             runtimes: Arc::new(Mutex::new(HashMap::new())),
             instance_keys: RefCell::new(InstanceKeyInterner::default()),
             composition_occurrences: RefCell::new(HashMap::new()),
@@ -1545,6 +1594,7 @@ impl FrontendSurfaceComponent {
             unmeasured_root_axes: (false, false),
             last_definite_root_size: (None, None),
             initial_style_container_size: None,
+            surface_resized: false,
             last_surface_size: None,
             // A surface declared `role: "window"` is windowed from its first
             // frame; only role changes flip it later.
@@ -1615,7 +1665,12 @@ impl FrontendSurfaceComponent {
             pending_component_prop_refreshes: Vec::new(),
             component_callbacks: RefCell::new(HashMap::new()),
             ref_node_keys: RefCell::new(HashMap::new()),
+            element_metric_nodes: RefCell::new(HashMap::new()),
+            #[cfg(test)]
+            element_metric_publications: std::cell::Cell::new(0),
             transitions: TransitionAnimator::new(),
+            layout_animator: mesh_core_animation::layout::LayoutAnimator::new(),
+            style_animation_moves_layout: false,
             keyframe_animations: HashMap::new(),
             keyframe_rules: HashMap::new(),
             keyframe_sources: HashMap::new(),
@@ -1670,8 +1725,13 @@ impl FrontendSurfaceComponent {
             cached_layout_state_dependencies: StyleStateDependencies::default(),
             cached_restyle_rules_animate: false,
             cached_style_rule_index: None,
+            style_container_key: None,
             style_rules_generation: 0,
             runtime_style_diagnostic_fingerprint: None,
+            relaid_changed_nodes: None,
+            text_input_target: Default::default(),
+            script_task_deadline: Default::default(),
+            runtime_style_diagnostic_inputs: Default::default(),
             element_metric_usage,
             virtual_lists_seen: virtual_list::VirtualListsSeen::default(),
             virtual_window_changed: false,
@@ -1871,7 +1931,9 @@ impl FrontendSurfaceComponent {
                 return;
             }
         };
-        self.last_frontend_frame = Some(frame);
+        if let Some(previous) = self.last_frontend_frame.replace(frame) {
+            crate::deferred_drop::defer_drop(previous);
+        }
     }
 
     pub fn with_locale_snapshot(mut self, snapshot: Arc<LocaleSnapshot>) -> Self {
@@ -2058,15 +2120,23 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    /// An edit changes only the edited node's annotation inputs (its value,
+    /// caret and selection), which the retained path re-projects, so typing
+    /// does not rebuild the surface's tree.
     pub(super) fn invalidate_text_state(&mut self) {
-        self.invalidate(ComponentDirtyFlags::TEXT_RELAYOUT);
+        let flags = ComponentDirtyFlags::TEXT_RELAYOUT.difference(ComponentDirtyFlags::TEXT);
+        self.invalidate_style_path(flags);
+        self.surface_pixels_invalid |= invalidation_requires_pixel_repaint(flags);
     }
 
     /// Painted extents for pruning pointer hit tests, available only while
     /// the retained display list describes the live tree. Any pending change
     /// can move or add nodes the list has not seen.
     pub(super) fn painted_extents(&self) -> Option<PaintedBounds<'_>> {
+        // Painted boxes lag the final layout that input targets while a
+        // layout animation runs, so their extents cannot prune hit tests.
         let settled = self.child_input_offset.is_none()
+            && self.layout_animator.is_idle()
             && !self.dirty
             && !self.style_only_dirty
             && !self.animation_only_dirty

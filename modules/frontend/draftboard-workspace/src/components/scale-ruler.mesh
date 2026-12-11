@@ -1,0 +1,17 @@
+<template>
+    <column class="instrument scale-ruler">
+        <text class="name">{t("scale-ruler")}</text>
+        <text class="reading">1 ∶ {model.scale}</text><text>10 mm → {model.mm} mm</text><button onclick={dispatch()}>{t("changeScale")}</button>
+    </column>
+</template>
+
+<script lang="js">
+const scales = [1, 2, 5, 10, 20, 50, 100];
+let index = 0;
+const model = {scale: 1, mm: 10};
+function dispatch() {
+    index = (index + 1) % scales.length;
+    model.scale = scales[index];
+    model.mm = 10 * model.scale;
+}
+</script>

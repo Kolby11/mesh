@@ -15,6 +15,14 @@ use super::{ModuleManifestError, NodeSlotOverride, ShellProfile};
 pub const FORK_STATE_DIR: &str = ".mesh-fork";
 const RECORD_FILE: &str = "fork.json";
 const BASE_DIR: &str = "base";
+/// A rebase in progress inside [`FORK_STATE_DIR`]: the staged snapshot, the
+/// originals of every file it rewrites, and the journal that marks it
+/// prepared. Its presence after a failure means the rebase must be undone.
+const REBASE_DIR: &str = "rebase";
+const REBASE_JOURNAL: &str = "journal.json";
+const REBASE_BASE: &str = "base";
+const REBASE_PREVIOUS_BASE: &str = "previous-base";
+const REBASE_ORIGINALS: &str = "originals";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -196,6 +204,8 @@ fn top_level_string_value(text: &str, key: &str) -> Option<std::ops::Range<usize
     None
 }
 
+/// Replace the record through a rename, so it always names one complete
+/// snapshot version.
 fn write_record(fork_dir: &Path, record: &ForkRecord) -> Result<(), ModuleManifestError> {
     let path = fork_dir.join(FORK_STATE_DIR).join(RECORD_FILE);
     let mut text =
@@ -204,7 +214,9 @@ fn write_record(fork_dir: &Path, record: &ForkRecord) -> Result<(), ModuleManife
             source,
         })?;
     text.push('\n');
-    std::fs::write(&path, text).map_err(|error| io_error(&path, error))
+    let staged = path.with_extension("json.next");
+    std::fs::write(&staged, text).map_err(|error| io_error(&staged, error))?;
+    std::fs::rename(&staged, &path).map_err(|error| io_error(&path, error))
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), ModuleManifestError> {
@@ -281,6 +293,7 @@ pub struct ForkDiff {
 }
 
 pub fn diff_fork(fork_dir: &Path, upstream_dir: &Path) -> Result<ForkDiff, ModuleManifestError> {
+    recover_fork(fork_dir)?;
     let base = fork_dir.join(FORK_STATE_DIR).join(BASE_DIR);
     Ok(ForkDiff {
         upstream: diff_trees(&base, upstream_dir)?,
@@ -345,18 +358,115 @@ pub struct RebaseOutcome {
 /// Merge upstream changes since the snapshot into the fork, then make the
 /// current upstream the new snapshot. Conflicts are written in place with
 /// markers; the fork's record advances to `upstream_version`.
+///
+/// The rebase is a transaction over the fork's files, its snapshot and its
+/// record. Every result is computed and the new snapshot and the originals
+/// are staged before the first file is rewritten. A failure afterwards
+/// restores the fork; an interrupted rebase is undone by the next
+/// [`recover_fork`], which this and [`diff_fork`] run first.
 pub fn rebase_fork(
     fork_dir: &Path,
     upstream_dir: &Path,
     upstream_version: &str,
 ) -> Result<RebaseOutcome, ModuleManifestError> {
-    let mut record = fork_record(fork_dir)?
+    recover_fork(fork_dir)?;
+    let record = fork_record(fork_dir)?
         .ok_or_else(|| invalid(format!("{} is not a tracked fork", fork_dir.display())))?;
+    let (writes, outcome) = plan_rebase(fork_dir, upstream_dir)?;
+    let journal = RebaseJournal {
+        previous_version: record.upstream_version.clone(),
+        next_version: upstream_version.to_string(),
+        touched: writes
+            .iter()
+            .map(|(path, _)| TouchedFile {
+                path: path.clone(),
+                existed: std::fs::symlink_metadata(fork_dir.join(path)).is_ok(),
+            })
+            .collect(),
+    };
+    let rebase_dir = fork_dir.join(FORK_STATE_DIR).join(REBASE_DIR);
+    if let Err(error) = stage_rebase(fork_dir, upstream_dir, &journal) {
+        let _ = std::fs::remove_dir_all(&rebase_dir);
+        return Err(error);
+    }
+    let next = ForkRecord {
+        upstream_version: upstream_version.to_string(),
+        ..record
+    };
+    if let Err(error) = commit_rebase(fork_dir, &writes, &next) {
+        if !fail_point::crashed() {
+            roll_back_rebase(fork_dir, &journal)?;
+        }
+        return Err(error);
+    }
+    std::fs::remove_dir_all(&rebase_dir).map_err(|error| io_error(&rebase_dir, error))?;
+    Ok(outcome)
+}
+
+/// Finish what an interrupted [`rebase_fork`] left behind: a rebase whose
+/// record already advanced is complete and only its staging is removed; any
+/// other is rolled back to the fork's state before it started.
+pub fn recover_fork(fork_dir: &Path) -> Result<(), ModuleManifestError> {
+    let rebase_dir = fork_dir.join(FORK_STATE_DIR).join(REBASE_DIR);
+    if !rebase_dir.exists() {
+        return Ok(());
+    }
+    let journal_path = rebase_dir.join(REBASE_JOURNAL);
+    let journal = match std::fs::read_to_string(&journal_path) {
+        Ok(text) => serde_json::from_str::<RebaseJournal>(&text).map_err(|source| {
+            ModuleManifestError::Json {
+                path: journal_path.clone(),
+                source,
+            }
+        })?,
+        // No journal: the rebase stopped while staging, before any fork file
+        // was touched.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return std::fs::remove_dir_all(&rebase_dir)
+                .map_err(|error| io_error(&rebase_dir, error));
+        }
+        Err(error) => return Err(io_error(&journal_path, error)),
+    };
+    // The staged snapshot is published only after every file write, and the
+    // record only after that, so both together mean the rebase completed.
+    let committed = fork_record(fork_dir)?
+        .is_some_and(|record| record.upstream_version == journal.next_version)
+        && !rebase_dir.join(REBASE_BASE).exists();
+    if !committed {
+        roll_back_rebase(fork_dir, &journal)?;
+        return Ok(());
+    }
+    std::fs::remove_dir_all(&rebase_dir).map_err(|error| io_error(&rebase_dir, error))
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RebaseJournal {
+    previous_version: String,
+    next_version: String,
+    touched: Vec<TouchedFile>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TouchedFile {
+    path: PathBuf,
+    existed: bool,
+}
+
+type PlannedWrite = (PathBuf, Option<Vec<u8>>);
+
+/// Every file write the rebase makes, without touching the fork.
+fn plan_rebase(
+    fork_dir: &Path,
+    upstream_dir: &Path,
+) -> Result<(Vec<PlannedWrite>, RebaseOutcome), ModuleManifestError> {
     let base_dir = fork_dir.join(FORK_STATE_DIR).join(BASE_DIR);
     let paths = tree_files(&base_dir)?
         .into_iter()
         .chain(tree_files(upstream_dir)?)
         .collect::<BTreeSet<_>>();
+    let mut writes = Vec::new();
     let mut outcome = RebaseOutcome::default();
     for path in paths {
         let base = read_optional(&base_dir.join(&path))?;
@@ -364,13 +474,12 @@ pub fn rebase_fork(
         if upstream == base {
             continue;
         }
-        let target = fork_dir.join(&path);
-        let fork = read_optional(&target)?;
+        let fork = read_optional(&fork_dir.join(&path))?;
         if fork == upstream {
             continue;
         }
         if fork == base {
-            write_optional(&target, upstream.as_deref())?;
+            writes.push((path.clone(), upstream));
             outcome.updated.push(path);
             continue;
         }
@@ -385,7 +494,7 @@ pub fn rebase_fork(
                 if fork_exists_or_upstream(&fork, &upstream) =>
             {
                 let (merged, clean) = merge3(base, fork, upstream);
-                write_optional(&target, Some(merged.as_bytes()))?;
+                writes.push((path.clone(), Some(merged.into_bytes())));
                 if clean {
                     outcome.merged.push(path);
                 } else {
@@ -393,18 +502,154 @@ pub fn rebase_fork(
                 }
             }
             _ => {
-                let mut side = target.clone().into_os_string();
+                let mut side = path.clone().into_os_string();
                 side.push(".upstream");
-                write_optional(Path::new(&side), upstream.as_deref())?;
+                writes.push((PathBuf::from(side), upstream));
                 outcome.conflicts.push(path);
             }
         }
     }
-    std::fs::remove_dir_all(&base_dir).map_err(|error| io_error(&base_dir, error))?;
-    copy_tree(upstream_dir, &base_dir)?;
-    record.upstream_version = upstream_version.to_string();
-    write_record(fork_dir, &record)?;
-    Ok(outcome)
+    Ok((writes, outcome))
+}
+
+/// Stage the new snapshot and the originals of every touched file, then
+/// publish the journal that marks the rebase prepared.
+fn stage_rebase(
+    fork_dir: &Path,
+    upstream_dir: &Path,
+    journal: &RebaseJournal,
+) -> Result<(), ModuleManifestError> {
+    let rebase_dir = fork_dir.join(FORK_STATE_DIR).join(REBASE_DIR);
+    std::fs::create_dir_all(&rebase_dir).map_err(|error| io_error(&rebase_dir, error))?;
+    copy_tree(upstream_dir, &rebase_dir.join(REBASE_BASE))?;
+    let originals = rebase_dir.join(REBASE_ORIGINALS);
+    for touched in journal.touched.iter().filter(|touched| touched.existed) {
+        let target = originals.join(&touched.path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
+        }
+        std::fs::copy(fork_dir.join(&touched.path), &target)
+            .map_err(|error| io_error(&target, error))?;
+    }
+    let journal_path = rebase_dir.join(REBASE_JOURNAL);
+    let staged = rebase_dir.join("journal.json.next");
+    let text = serde_json::to_vec_pretty(journal).map_err(|source| ModuleManifestError::Json {
+        path: journal_path.clone(),
+        source,
+    })?;
+    std::fs::write(&staged, text).map_err(|error| io_error(&staged, error))?;
+    std::fs::rename(&staged, &journal_path).map_err(|error| io_error(&journal_path, error))
+}
+
+/// Rewrite the fork's files, swap in the staged snapshot, then advance the
+/// record. The record write is the commit point.
+fn commit_rebase(
+    fork_dir: &Path,
+    writes: &[PlannedWrite],
+    next: &ForkRecord,
+) -> Result<(), ModuleManifestError> {
+    let state = fork_dir.join(FORK_STATE_DIR);
+    let rebase_dir = state.join(REBASE_DIR);
+    for (index, (path, bytes)) in writes.iter().enumerate() {
+        fail_point::check(fail_point::Step::Write(index))?;
+        write_optional(&fork_dir.join(path), bytes.as_deref())?;
+    }
+    fail_point::check(fail_point::Step::RetireBase)?;
+    let base = state.join(BASE_DIR);
+    let previous = rebase_dir.join(REBASE_PREVIOUS_BASE);
+    std::fs::rename(&base, &previous).map_err(|error| io_error(&base, error))?;
+    fail_point::check(fail_point::Step::PublishBase)?;
+    let staged = rebase_dir.join(REBASE_BASE);
+    std::fs::rename(&staged, &base).map_err(|error| io_error(&base, error))?;
+    fail_point::check(fail_point::Step::Record)?;
+    write_record(fork_dir, next)
+}
+
+/// Put back every touched file, the previous snapshot and the previous
+/// record, then drop the staging.
+fn roll_back_rebase(fork_dir: &Path, journal: &RebaseJournal) -> Result<(), ModuleManifestError> {
+    let state = fork_dir.join(FORK_STATE_DIR);
+    let rebase_dir = state.join(REBASE_DIR);
+    let originals = rebase_dir.join(REBASE_ORIGINALS);
+    for touched in &journal.touched {
+        let target = fork_dir.join(&touched.path);
+        if touched.existed {
+            let original = std::fs::read(originals.join(&touched.path))
+                .map_err(|error| io_error(&originals.join(&touched.path), error))?;
+            write_optional(&target, Some(&original))?;
+        } else {
+            write_optional(&target, None)?;
+        }
+    }
+    let previous = rebase_dir.join(REBASE_PREVIOUS_BASE);
+    if previous.exists() {
+        let base = state.join(BASE_DIR);
+        if base.exists() {
+            std::fs::remove_dir_all(&base).map_err(|error| io_error(&base, error))?;
+        }
+        std::fs::rename(&previous, &base).map_err(|error| io_error(&base, error))?;
+    }
+    if let Some(record) = fork_record(fork_dir)?
+        && record.upstream_version != journal.previous_version
+    {
+        write_record(
+            fork_dir,
+            &ForkRecord {
+                upstream_version: journal.previous_version.clone(),
+                ..record
+            },
+        )?;
+    }
+    std::fs::remove_dir_all(&rebase_dir).map_err(|error| io_error(&rebase_dir, error))
+}
+
+/// Injected rebase failures for tests. A crash leaves the fork exactly as the
+/// failed step found it, without the in-process rollback.
+mod fail_point {
+    use super::ModuleManifestError;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Step {
+        Write(usize),
+        RetireBase,
+        PublishBase,
+        Record,
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static FAIL: std::cell::Cell<Option<(Step, bool)>> =
+            const { std::cell::Cell::new(None) };
+        static CRASHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    #[cfg(test)]
+    pub(super) fn check(step: Step) -> Result<(), ModuleManifestError> {
+        match FAIL.with(std::cell::Cell::get) {
+            Some((failing, crash)) if failing == step => {
+                CRASHED.with(|crashed| crashed.set(crash));
+                Err(ModuleManifestError::Validation(format!(
+                    "injected failure at {step:?}"
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn crashed() -> bool {
+        CRASHED.with(|crashed| crashed.replace(false))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn check(_step: Step) -> Result<(), ModuleManifestError> {
+        Ok(())
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn crashed() -> bool {
+        false
+    }
 }
 
 /// A deletion on one side against an edit on the other is a conflict that
@@ -779,7 +1024,10 @@ mod tests {
         assert!(original.module("@mesh/component").unwrap().enabled);
         assert!(mapped.module("@local/component").unwrap().enabled);
         assert!(!mapped.module("@mesh/component").unwrap().enabled);
-        assert_eq!(mapped.theme_token_families("@mesh/panel"), ["@local/component"]);
+        assert_eq!(
+            mapped.theme_token_families("@mesh/panel"),
+            ["@local/component"]
+        );
         assert_ne!(original.revision(), mapped.revision());
         std::fs::remove_file(fork.join(FORK_STATE_DIR).join(RECORD_FILE)).unwrap();
         assert!(
@@ -810,7 +1058,9 @@ mod tests {
             Some(r#"{"description":"say \"name\": \"@mesh/clock\"","name":"@me/clock"}"#)
         );
         assert!(rename_manifest(minified, "@mesh/other", "@me/clock").is_none());
-        assert!(rename_manifest(r#"{"mesh":{"name":"@mesh/clock"}}"#, "@mesh/clock", "@me/x").is_none());
+        assert!(
+            rename_manifest(r#"{"mesh":{"name":"@mesh/clock"}}"#, "@mesh/clock", "@me/x").is_none()
+        );
     }
 
     #[test]
@@ -818,8 +1068,11 @@ mod tests {
         let root = temp_dir("fork-failure");
         let upstream = root.join("upstream");
         std::fs::create_dir_all(&upstream).unwrap();
-        std::fs::write(upstream.join("module.json"), r#"{"name":"@mesh/clock","version":"1"}"#)
-            .unwrap();
+        std::fs::write(
+            upstream.join("module.json"),
+            r#"{"name":"@mesh/clock","version":"1"}"#,
+        )
+        .unwrap();
         std::os::unix::fs::symlink(upstream.join("module.json"), upstream.join("link.json"))
             .unwrap();
         let modules = root.join("modules");
@@ -908,6 +1161,114 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    fn every_file(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = std::collections::BTreeMap::new();
+        let mut pending = vec![root.to_path_buf()];
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    files.insert(path.strip_prefix(root).unwrap().to_path_buf(), bytes);
+                }
+            }
+        }
+        files
+    }
+
+    /// A fork with a local edit, and an upstream that changed, added and
+    /// removed files since the fork's snapshot.
+    fn diverged_fork(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = temp_dir(name);
+        let upstream = root.join("upstream");
+        std::fs::create_dir_all(upstream.join("src")).unwrap();
+        std::fs::write(
+            upstream.join("module.json"),
+            "{\n  \"name\": \"@mesh/clock\",\n  \"version\": \"0.1.0\"\n}\n",
+        )
+        .unwrap();
+        std::fs::write(upstream.join("src/main.mesh"), "one\ntwo\nthree\nfour\n").unwrap();
+        std::fs::write(upstream.join("src/old.mesh"), "old\n").unwrap();
+        let fork = root.join("fork");
+        create_fork(&upstream, "@mesh/clock", "0.1.0", "@me/clock", &fork).unwrap();
+        std::fs::write(fork.join("src/main.mesh"), "ONE\ntwo\nthree\nfour\n").unwrap();
+        std::fs::write(upstream.join("src/main.mesh"), "one\ntwo\nthree\nFOUR\n").unwrap();
+        std::fs::write(upstream.join("src/new.mesh"), "new\n").unwrap();
+        std::fs::remove_file(upstream.join("src/old.mesh")).unwrap();
+        (root, upstream, fork)
+    }
+
+    #[test]
+    fn a_failed_rebase_restores_files_snapshot_and_record() {
+        let steps = [
+            fail_point::Step::Write(0),
+            fail_point::Step::Write(2),
+            fail_point::Step::RetireBase,
+            fail_point::Step::PublishBase,
+            fail_point::Step::Record,
+        ];
+        for (index, step) in steps.into_iter().enumerate() {
+            for crash in [false, true] {
+                let (root, upstream, fork) =
+                    diverged_fork(&format!("rebase-failure-{index}-{crash}"));
+                let before = every_file(&fork);
+
+                fail_point::FAIL.with(|fail| fail.set(Some((step, crash))));
+                let result = rebase_fork(&fork, &upstream, "0.2.0");
+                fail_point::FAIL.with(|fail| fail.set(None));
+                assert!(result.is_err(), "{step:?} must fail");
+
+                if crash {
+                    assert!(fork.join(FORK_STATE_DIR).join(REBASE_DIR).exists());
+                    recover_fork(&fork).unwrap();
+                }
+                assert_eq!(every_file(&fork), before, "{step:?} crash={crash}");
+
+                let outcome = rebase_fork(&fork, &upstream, "0.2.0").unwrap();
+                assert!(outcome.conflicts.is_empty(), "{outcome:?}");
+                assert_eq!(
+                    std::fs::read_to_string(fork.join("src/main.mesh")).unwrap(),
+                    "ONE\ntwo\nthree\nFOUR\n"
+                );
+                assert!(!fork.join("src/old.mesh").exists());
+                assert_eq!(
+                    fork_record(&fork).unwrap().unwrap().upstream_version,
+                    "0.2.0"
+                );
+                assert!(!fork.join(FORK_STATE_DIR).join(REBASE_DIR).exists());
+                std::fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn recovery_keeps_a_rebase_that_reached_its_record() {
+        let (root, upstream, fork) = diverged_fork("rebase-committed");
+        rebase_fork(&fork, &upstream, "0.2.0").unwrap();
+        let after = every_file(&fork);
+        let rebase_dir = fork.join(FORK_STATE_DIR).join(REBASE_DIR);
+        std::fs::create_dir_all(rebase_dir.join(REBASE_PREVIOUS_BASE)).unwrap();
+        std::fs::write(
+            rebase_dir.join(REBASE_JOURNAL),
+            serde_json::to_vec(&RebaseJournal {
+                previous_version: "0.1.0".into(),
+                next_version: "0.2.0".into(),
+                touched: vec![TouchedFile {
+                    path: "src/main.mesh".into(),
+                    existed: true,
+                }],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        recover_fork(&fork).unwrap();
+        assert_eq!(every_file(&fork), after);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn rewiring_replaces_roots_providers_and_slot_references() {
         let profile: ShellProfile =
@@ -928,8 +1289,14 @@ mod tests {
             vec!["@mesh/clock:clock".to_string()],
         )];
         let none = std::collections::BTreeMap::new();
-        let (next, changed) =
-            rewire_profile(&profile, &effective, &none, &defaults, "@mesh/clock", "@me/clock");
+        let (next, changed) = rewire_profile(
+            &profile,
+            &effective,
+            &none,
+            &defaults,
+            "@mesh/clock",
+            "@me/clock",
+        );
         assert!(changed);
         let start = &next.node_slots["@mesh/bar#default"]["start"].nodes;
         assert_eq!(start[0].contribution, "@me/clock:clock");
@@ -992,17 +1359,22 @@ mod tests {
         let mut fork = bar.clone();
         fork.name = "@me/bar".into();
         let manifests = [&desk, &bar, &fork];
-        let profile = ShellProfile::from_json_str(
-            r#"{"schemaVersion":3,"from":{"module":"@me/desk"}}"#,
-        )
-        .unwrap();
+        let profile =
+            ShellProfile::from_json_str(r#"{"schemaVersion":3,"from":{"module":"@me/desk"}}"#)
+                .unwrap();
         let effective = crate::package::resolve_composition(&profile, manifests)
             .unwrap()
             .to_profile();
         let inherited = crate::package::inherited_roots(&profile, manifests).unwrap();
 
-        let (next, changed) =
-            rewire_profile(&profile, &effective, &inherited, &[], "@mesh/bar", "@me/bar");
+        let (next, changed) = rewire_profile(
+            &profile,
+            &effective,
+            &inherited,
+            &[],
+            "@mesh/bar",
+            "@me/bar",
+        );
         assert!(changed);
         next.validate().unwrap();
         assert_eq!(next.roots["@mesh/bar#top"].active, Some(false));
@@ -1012,7 +1384,11 @@ mod tests {
         assert_eq!(next.settings["@me/bar#top"]["props"]["dense"], true);
 
         let rewired = crate::package::resolve_composition(&next, manifests).unwrap();
-        assert!(rewired.orphaned_overrides.is_empty(), "{:?}", rewired.orphaned_overrides);
+        assert!(
+            rewired.orphaned_overrides.is_empty(),
+            "{:?}",
+            rewired.orphaned_overrides
+        );
         let runtime = rewired.to_profile();
         assert!(!runtime.roots["@mesh/bar#top"].is_active());
         assert!(runtime.roots["@me/bar#top"].is_active());

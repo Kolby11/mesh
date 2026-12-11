@@ -1,0 +1,28 @@
+<template>
+    <column class="instrument">
+        <text class="name">{t("graphicsAdapters")}</text>
+        {#if not hw.available or adapters[1] == nil}
+            <text class="adapter">{hw.available and t("noAdapters") or "—"}</text>
+        {:else}
+            {#for adapter in adapters key={adapter.index}}
+                <text class="adapter" selectable="true">{adapter.name}</text>
+            {/for}
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local hw = require("mesh.hardware")
+effect(function()
+    local rows = {}
+    for index, name in hw.gpus or {} do
+        if name:find("%S") then table.insert(rows, {index = index, name = name}) end
+    end
+    adapters = rows
+end)
+</script>
+
+<style>
+.adapter { width: 100%; height: fit-content; white-space: normal; }
+</style>

@@ -1,0 +1,51 @@
+<template>
+    <column class="instrument epoch-decoder">
+        <text class="name">{t("epoch-decoder")}</text>
+        <input value={model.input} aria-label={model.unit == "s" and t("seconds") or t("milliseconds")} oninput={dispatch} />
+        <row class="epoch-controls">
+            <button class:epoch-selected={model.unit == "s"} aria-pressed={model.unit == "s"} onclick={dispatch("unit", "s")}>{t("secondsLabel")}</button>
+            <button class:epoch-selected={model.unit == "ms"} aria-pressed={model.unit == "ms"} onclick={dispatch("unit", "ms")}>{t("millisecondsLabel")}</button>
+            <button onclick={dispatch("now", true)}>{t("now")}</button>
+        </row>
+        {#if model.out ~= ""}
+            <text class="output" selectable="true">{model.out}</text>
+        {:else}
+            <text>{model.unit == "s" and t("secondsHint") or t("millisecondsHint")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="js">
+const model = {input: "", unit: "s", out: ""};
+
+function decode() {
+    const text = model.input.trim();
+    const parts = /^([+-]?)([0-9]+)(?:\.([0-9]{1,3}))?$/.exec(text);
+    if (!parts || (model.unit === "ms" && parts[3])) return "";
+    const whole = Number(parts[2]);
+    const fraction = Number((parts[3] ?? "").padEnd(3, "0"));
+    const magnitude = model.unit === "s" ? whole * 1000 + fraction : whole;
+    if (!Number.isSafeInteger(magnitude)) return "";
+    const date = new Date(parts[1] === "-" ? -magnitude : magnitude);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : "";
+}
+
+function dispatch(action, argument) {
+    if (action === "unit" && (argument === "s" || argument === "ms")) {
+        model.unit = argument;
+    } else if (action === "now" && argument === true) {
+        const now = Date.now();
+        model.input = String(model.unit === "s" ? Math.floor(now / 1000) : now);
+    } else {
+        model.input = String(action?.value ?? action ?? "");
+    }
+    model.out = decode();
+}
+
+dispatch("now", true);
+</script>
+
+<style>
+.epoch-controls { gap: 4px; flex-wrap: wrap; }
+.epoch-selected { background: var(--color-primary); color: var(--color-on-primary); }
+</style>

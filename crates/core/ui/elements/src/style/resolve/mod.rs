@@ -19,7 +19,10 @@ mod value;
 
 pub use attrs::StyleNodeAttrs;
 pub(super) use declaration::lowered_css_properties;
-pub use index::{StyleRuleAttribution, StyleRuleAttributionEntry, StyleRuleIndex};
+pub use index::{
+    ContainerKey, StyleRuleAttribution, StyleRuleAttributionEntry, StyleRuleIndex,
+    container_query_key,
+};
 pub use matching::selector_matches_attrs;
 pub(super) use value::ResolutionContext;
 

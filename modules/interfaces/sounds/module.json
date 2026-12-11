@@ -1,0 +1,42 @@
+{
+  "name": "@mesh/sounds-interface",
+  "version": "1.1.0",
+  "description": "Semantic desktop interaction sounds.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.sounds",
+      "version": "1.1",
+      "domain": "sounds",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": "boolean",
+          "cues": {
+            "type": "string[]",
+            "description": "Semantic cue names available for playback on this provider."
+          }
+        },
+        "methods": {
+          "play": "(cue: string) -> Result"
+        },
+        "events": {},
+        "capabilities": {
+          "required": [
+            "service.sounds.read"
+          ],
+          "methods": {
+            "play": [
+              "service.sounds.play"
+            ]
+          },
+          "permissions": {
+            "service.sounds.read": "standard",
+            "service.sounds.play": "standard"
+          }
+        }
+      }
+    }
+  }
+}

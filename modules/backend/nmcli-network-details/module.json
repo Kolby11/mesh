@@ -8,6 +8,10 @@
     "kind": "backend",
     "uses": {
       "capabilities": [
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.AccessPoint",
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Device.Wireless",
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Device",
+        "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager",
         "dbus.subscribe:system:org.freedesktop.NetworkManager",
         "exec.argv:nmcli:[\"-t\",\"-e\",\"yes\",\"-f\",\"IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY\",\"device\",\"wifi\",\"list\",\"--rescan\",\"no\"]",
         "exec.argv:nmcli:[\"-t\",\"-e\",\"yes\",\"-f\",\"NAME,UUID,TYPE,AUTOCONNECT,ACTIVE\",\"connection\",\"show\"]",
@@ -52,7 +56,8 @@
         "version": "1.0",
         "provider": "nmcli-network-details",
         "label": "NetworkManager nmcli",
-        "priority": 100
+        "priority": 100,
+        "demand": "consumers"
       }
     ]
   }

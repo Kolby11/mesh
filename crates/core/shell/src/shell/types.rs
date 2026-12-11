@@ -67,13 +67,18 @@ pub(super) struct SurfaceTarget {
     pub(super) popover_relationship: Option<PopoverSurfaceRelationship>,
     /// Last size handed to `configure_popup`; used to skip redundant calls.
     pub(super) last_popup_size: Option<(u32, u32)>,
-    pub(super) last_region_state: Option<(u64, u64, Option<(u32, u32)>, Option<(u32, u32)>)>,
+    /// Display-list generation, resource revision, surface size, content
+    /// size and a hash of the tooltip blur regions behind the last pushed
+    /// opaque and blur regions.
+    pub(super) last_region_state:
+        Option<(u64, u64, Option<(u32, u32)>, Option<(u32, u32)>, u64)>,
     /// Resource revision used by the pixels most recently painted into this
     /// target's buffer. It is separate from compositor region state because a
     /// resource replacement can require a new raster even when the tree and
     /// region geometry are unchanged.
     pub(super) last_paint_resource_revision: Option<u64>,
     pub(super) last_wallpaper_frame: Option<mesh_core_render::BackdropFrame>,
+    pub(super) backdrop_scans: super::runtime::BackdropScans,
 }
 
 impl SurfaceTarget {
@@ -94,6 +99,7 @@ impl SurfaceTarget {
             last_region_state: None,
             last_paint_resource_revision: None,
             last_wallpaper_frame: None,
+            backdrop_scans: Default::default(),
         }
     }
 }
@@ -186,6 +192,9 @@ pub(super) struct ServiceDeliveryIndex {
     pub(super) component_epochs: Vec<u64>,
     /// Each component's observation token at its last summary check.
     pub(super) observation_tokens: Vec<Option<u64>>,
+    /// Per-interface consumer demand derived from these summaries. It
+    /// outlives index rebuilds.
+    pub(super) demand: ServiceDemand,
 }
 
 impl Default for ServiceDeliveryIndex {
@@ -203,6 +212,7 @@ impl Default for ServiceDeliveryIndex {
             delivery_epoch: 0,
             component_epochs: Vec::new(),
             observation_tokens: Vec::new(),
+            demand: ServiceDemand::default(),
         }
     }
 }
@@ -255,6 +265,161 @@ impl ServiceDeliveryIndex {
             self.component_epochs.resize(component_count, 0);
         }
         self.delivery_epoch
+    }
+}
+
+/// How long an interface keeps demand after its last consumer leaves, so a
+/// surface that closes and reopens does not restart provider work.
+pub(super) const SERVICE_DEMAND_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Why a consumer holds demand for an interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum ServiceDemandReason {
+    /// A template read on a visible surface.
+    VisibleRead,
+    /// A read outside template evaluation (effect, task, handler or
+    /// top-level script), which may make a hidden surface show itself.
+    BackgroundRead,
+    EventSubscription,
+    /// The component has no observation summary, so it may read anything.
+    NoSummary,
+    /// A shell subsystem reads the interface from Rust.
+    CorePin,
+}
+
+impl ServiceDemandReason {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::VisibleRead => "visible_read",
+            Self::BackgroundRead => "background_read",
+            Self::EventSubscription => "event_subscription",
+            Self::NoSummary => "no_summary",
+            Self::CorePin => "core_pin",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct ServiceDemandHolder {
+    /// The component's surface id, or `@mesh/shell` for a core pin.
+    pub(super) holder: String,
+    pub(super) reason: ServiceDemandReason,
+}
+
+/// Consumer demand per service, delivered to providers that declared
+/// `demand: "consumers"`. Keys are service names (`network-details` for
+/// `mesh.network-details`), matching observation summaries. Rising demand is
+/// delivered at once; falling demand after [`SERVICE_DEMAND_GRACE`].
+#[derive(Debug, Default)]
+pub(super) struct ServiceDemand {
+    /// One channel per service, shared by every runtime generation of its
+    /// provider so a restart starts from the current value.
+    channels: HashMap<String, tokio::sync::watch::Sender<bool>>,
+    holders: HashMap<String, Vec<ServiceDemandHolder>>,
+    /// Components without a summary: each holds every service.
+    unsummarized: Vec<String>,
+    /// When a service that lost its holders is told so.
+    falling: HashMap<String, std::time::Instant>,
+    /// Fingerprint of the inputs the holders were computed from; `None`
+    /// before the first computation.
+    inputs: Option<u64>,
+    /// Bumped by every delivery index rebuild.
+    pub(super) summary_revision: u64,
+    /// Bumped when holders or delivered demand change.
+    pub(super) revision: u64,
+}
+
+impl ServiceDemand {
+    /// A receiver for `service`'s demand. Before the first computation every
+    /// service starts with demand, since no consumer has reported yet.
+    pub(super) fn receiver(&mut self, service: &str) -> tokio::sync::watch::Receiver<bool> {
+        let initial = self.inputs.is_none() || self.wants(service);
+        self.channels
+            .entry(service.to_string())
+            .or_insert_with(|| tokio::sync::watch::channel(initial).0)
+            .subscribe()
+    }
+
+    pub(super) fn inputs(&self) -> Option<u64> {
+        self.inputs
+    }
+
+    pub(super) fn set_holders(
+        &mut self,
+        inputs: u64,
+        holders: HashMap<String, Vec<ServiceDemandHolder>>,
+        unsummarized: Vec<String>,
+    ) {
+        self.inputs = Some(inputs);
+        if self.holders != holders || self.unsummarized != unsummarized {
+            self.holders = holders;
+            self.unsummarized = unsummarized;
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
+    pub(super) fn wants(&self, service: &str) -> bool {
+        !self.unsummarized.is_empty() || self.holders.contains_key(service)
+    }
+
+    /// The demand most recently delivered to `service`'s provider.
+    pub(super) fn delivered(&self, service: &str) -> Option<bool> {
+        self.channels.get(service).map(|channel| *channel.borrow())
+    }
+
+    pub(super) fn holders(&self, service: &str) -> Vec<ServiceDemandHolder> {
+        let mut holders = self.holders.get(service).cloned().unwrap_or_default();
+        holders.extend(self.unsummarized.iter().map(|holder| ServiceDemandHolder {
+            holder: holder.clone(),
+            reason: ServiceDemandReason::NoSummary,
+        }));
+        holders
+    }
+
+    #[cfg(test)]
+    pub(super) fn services(&self) -> impl Iterator<Item = &str> {
+        self.channels.keys().map(String::as_str)
+    }
+
+    /// Deliver rising demand now and falling demand whose grace has passed.
+    pub(super) fn apply(&mut self, now: std::time::Instant) {
+        let mut changes = Vec::new();
+        for (service, channel) in &self.channels {
+            let wanted = !self.unsummarized.is_empty() || self.holders.contains_key(service);
+            let delivered = *channel.borrow();
+            if wanted || !delivered {
+                self.falling.remove(service);
+                if wanted && !delivered {
+                    channel.send_replace(true);
+                    changes.push((service.clone(), true));
+                }
+                continue;
+            }
+            let due = *self
+                .falling
+                .entry(service.clone())
+                .or_insert(now + SERVICE_DEMAND_GRACE);
+            if due <= now {
+                self.falling.remove(service);
+                channel.send_replace(false);
+                changes.push((service.clone(), false));
+            }
+        }
+        if !changes.is_empty() {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        for (service, active) in changes {
+            tracing::debug!(
+                service,
+                active,
+                holders = ?self.holders(&service),
+                "service demand changed"
+            );
+        }
+    }
+
+    pub(super) fn next_deadline(&self) -> Option<std::time::Instant> {
+        self.falling.values().min().copied()
     }
 }
 
@@ -441,8 +606,12 @@ pub(super) struct LatestServiceState {
     pub(super) provider_id: String,
     pub(super) generation: u64,
     pub(super) identity: BackendIdentity,
-    pub(super) state: serde_json::Value,
+    /// Shared with the frontend delivery of this snapshot.
+    pub(super) state: std::sync::Arc<serde_json::Value>,
     pub(super) layer_origins: Option<std::sync::Arc<super::surface_geometry::LayerOrigins>>,
+    /// Keeps the blobs `state` references resolvable until this snapshot is
+    /// replaced, whatever the provider does with candidate snapshots meanwhile.
+    pub(super) blob_lease: Option<std::sync::Arc<mesh_core_resources::blob::BlobLease>>,
 }
 
 impl LatestServiceState {
@@ -458,10 +627,39 @@ impl LatestServiceState {
             provider_id,
             generation,
             identity,
-            state,
+            blob_lease: lease_state_blobs(&state),
+            state: std::sync::Arc::new(state),
             layer_origins: None,
         }
     }
+}
+
+fn lease_state_blobs(
+    state: &serde_json::Value,
+) -> Option<std::sync::Arc<mesh_core_resources::blob::BlobLease>> {
+    fn collect<'a>(value: &'a serde_json::Value, handles: &mut Vec<&'a str>) {
+        match value {
+            serde_json::Value::String(text)
+                if text.starts_with(mesh_core_resources::blob::BLOB_SCHEME) =>
+            {
+                handles.push(text)
+            }
+            serde_json::Value::Array(items) => {
+                items.iter().for_each(|item| collect(item, handles))
+            }
+            serde_json::Value::Object(fields) => {
+                fields.values().for_each(|field| collect(field, handles))
+            }
+            _ => {}
+        }
+    }
+    let mut handles = Vec::new();
+    collect(state, &mut handles);
+    if handles.is_empty() {
+        return None;
+    }
+    let lease = mesh_core_resources::blob::BlobLease::new(handles);
+    (!lease.is_empty()).then(|| std::sync::Arc::new(lease))
 }
 
 #[derive(Debug)]
@@ -558,8 +756,9 @@ pub(super) enum ShellMessage {
         generation: u64,
     },
     Ipc(CoreRequest),
+    /// `None` switches to the profile after the active one.
     IpcProfileSwitch {
-        profile_id: String,
+        profile_id: Option<String>,
         response: IpcProfileSwitchResponseSender,
     },
     ThemePreparationFinished {

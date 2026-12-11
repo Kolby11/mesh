@@ -1,0 +1,102 @@
+<template>
+    <column class="instrument focus-session">
+        <text class="name">{t("focus-session")}</text>
+        <text class="headline">{remaining}</text>
+        {#if not running}
+            <row class="durations">
+                {#for preset in presets key={preset}}
+                    <button class="duration" class:chosen={minutes == preset} ref={"focusPreset" .. tostring(preset)}
+                        aria-pressed={minutes == preset} aria-label={t("durationMinutes", {n = preset})}
+                        onclick={chooseDuration(preset)}>{preset}</button>
+                {/for}
+            </row>
+        {/if}
+        <button class="key" ref="focusToggle" onclick={toggle}>{running and t("cancel") or t("begin", {n = minutes})}</button>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local has_sounds, sounds = pcall(require, "mesh.sounds")
+presets = {5, 25, 50}
+minutes = 25
+local store
+local ticker
+remaining = "25:00"
+running = false
+
+local function stopTicker()
+    if ticker then
+        task.cancel(ticker)
+        ticker = nil
+    end
+end
+
+local function update(deadline)
+    local seconds = math.clamp(deadline - os.time(), 0, minutes * 60)
+    remaining = string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
+    running = seconds > 0
+    if not running then store.focus_deadline = nil end
+    return running
+end
+
+local function resume(deadline)
+    if not update(deadline) then return end
+    ticker = task.spawn(function()
+        while running do
+            task.sleep(1000)
+            if not update(deadline) then
+                ticker = nil
+                if has_sounds and sounds.available then
+                    local cues = sounds.cues
+                    if type(cues) ~= "table" or table.find(cues, "confirm") then sounds.play("confirm") end
+                end
+                return
+            end
+        end
+    end)
+end
+
+function init(self)
+    store = self.storage
+    if table.find(presets, store.focus_minutes) then minutes = store.focus_minutes end
+    remaining = string.format("%02d:00", minutes)
+    local deadline = store.focus_deadline
+    if type(deadline) == "number" and deadline > 0 and deadline == math.floor(deadline)
+        and deadline <= os.time() + minutes * 60 then
+        resume(deadline)
+    elseif deadline ~= nil then
+        store.focus_deadline = nil
+    end
+end
+
+function chooseDuration(value)
+    if running or not table.find(presets, value) then return end
+    minutes = value
+    store.focus_minutes = value
+    remaining = string.format("%02d:00", minutes)
+end
+
+function toggle()
+    if running then
+        stopTicker()
+        running = false
+        remaining = string.format("%02d:00", minutes)
+        store.focus_deadline = nil
+    else
+        local deadline = os.time() + minutes * 60
+        store.focus_deadline = deadline
+        resume(deadline)
+    end
+end
+
+function unmount()
+    stopTicker()
+end
+</script>
+
+<style>
+.durations { gap: 4px; flex-wrap: wrap; }
+.duration { padding: 3px 6px; border: 1px solid var(--color-outline); }
+.chosen { background: var(--color-surface); color: var(--color-on-surface); }
+</style>

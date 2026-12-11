@@ -889,9 +889,12 @@ impl TransitionAnimator {
 
         for index in 0..entry_count {
             let mut entry = node.computed_style.transitions[index];
+            // Box geometry animates through the painted-rect layout
+            // animation, which lays out once at the final state.
             entry.properties = entry
                 .properties
-                .difference(claimed_after(&node.computed_style.transitions, index));
+                .difference(claimed_after(&node.computed_style.transitions, index))
+                .difference(TransitionProperties::box_geometry());
 
             let slot = running.iter().position(|instance| instance.entry == index);
             let duration =
@@ -1133,8 +1136,10 @@ fn lerp_visual_filter(from: VisualFilter, to: VisualFilter, progress: f32) -> Vi
         refract: to.refract,
         refract_depth: from.refract_depth.lerp(to.refract_depth, progress),
         refract_edge: from.refract_edge.lerp(to.refract_edge, progress),
+        refract_curve: from.refract_curve.lerp(to.refract_curve, progress),
         dispersion: from.dispersion.lerp(to.dispersion, progress),
         grain: from.grain.lerp(to.grain, progress),
+        reflection: from.reflection.lerp(to.reflection, progress),
     }
 }
 
@@ -1341,7 +1346,7 @@ mod tests {
     }
 
     #[test]
-    fn a_laid_out_node_still_animates_a_real_size_change() {
+    fn box_geometry_transitions_leave_size_changes_to_the_layout_animation() {
         let mut node = WidgetNode::new("box");
         node.computed_style.transitions = vec![animating(mesh_core_elements::TransitionProperties {
             width: true,
@@ -1360,8 +1365,12 @@ mod tests {
         let previous = AnimatableStyle::from_style_and_layout(&earlier, layout(100.0));
         let mut animator = TransitionAnimator::new();
         let key = node.id;
-        assert!(animator.step_node(key, &mut node, previous, Instant::now()));
-        assert!(animator.contains_key(key));
+        assert!(!animator.step_node(key, &mut node, previous, Instant::now()));
+        assert!(!animator.contains_key(key));
+        assert_eq!(
+            node.computed_style.width,
+            mesh_core_elements::style::Dimension::Px(200.0)
+        );
     }
 
     #[test]
@@ -1424,63 +1433,6 @@ mod tests {
             MotionPolicy::default(),
         );
         assert_eq!(step.lifecycle, AnimationLifecycle::Reversed);
-    }
-
-    #[test]
-    fn mixed_transition_lengths_use_measured_layout_endpoints() {
-        for (from, to, old_width, new_width) in [
-            (Dimension::Percent(50.0), Dimension::Px(120.0), 80.0, 120.0),
-            (Dimension::Auto, Dimension::Px(100.0), 40.0, 100.0),
-            (Dimension::Px(20.0), Dimension::Fit, 20.0, 60.0),
-            (Dimension::Content, Dimension::Percent(75.0), 40.0, 120.0),
-        ] {
-            let mut node = WidgetNode::new("box");
-            node.layout.width = old_width;
-            node.computed_style.width = from;
-            let previous = AnimatableStyle::from_node(&node);
-            node.layout.width = new_width;
-            node.computed_style.width = to;
-            node.computed_style.transitions = vec![TransitionStyle {
-                duration_ms: 100,
-                easing: mesh_core_elements::TransitionEasing::Linear,
-                properties: TransitionProperties::of_property("width"),
-                ..Default::default()
-            }];
-            let mut animator = TransitionAnimator::new();
-            let start = Instant::now();
-            let key = node.id;
-            assert!(animator.step_node(key, &mut node, previous, start));
-            let displayed = animator
-                .displayed_style(key, start + Duration::from_millis(50), previous)
-                .unwrap();
-            assert_eq!(
-                displayed.width,
-                Dimension::Px((old_width + new_width) / 2.0)
-            );
-        }
-    }
-
-    #[test]
-    fn percentage_lengths_interpolate_as_percentages() {
-        // The layout still holds the old, collapsed size when the transition
-        // starts; the percentages, not that size, are the endpoints.
-        let mut node = WidgetNode::new("box");
-        node.computed_style.width = Dimension::Percent(0.0);
-        let previous = AnimatableStyle::from_node(&node);
-        node.computed_style.width = Dimension::Percent(100.0);
-        node.computed_style.transitions = vec![TransitionStyle {
-            duration_ms: 100,
-            easing: mesh_core_elements::TransitionEasing::Linear,
-            properties: TransitionProperties::of_property("width"),
-            ..Default::default()
-        }];
-        let mut animator = TransitionAnimator::new();
-        let start = Instant::now();
-        assert!(animator.step_node(node.id, &mut node, previous, start));
-        let displayed = animator
-            .displayed_style(node.id, start + Duration::from_millis(25), previous)
-            .unwrap();
-        assert_eq!(displayed.width, Dimension::Percent(25.0));
     }
 
     #[test]

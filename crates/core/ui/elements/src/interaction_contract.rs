@@ -562,14 +562,18 @@ pub fn transformed_offset(node: &WidgetNode, offset_x: f32, offset_y: f32) -> (f
 /// rotation, skew and scale (in that order) use the resolved CSS transform
 /// origin in local space.
 pub fn local_transform(node: &WidgetNode) -> AffineTransform {
-    AffineTransform::translation(node.layout.x, node.layout.y).then(node_transform_effect(node))
+    local_transform_for(node, node.layout)
 }
 
-fn node_transform_effect(node: &WidgetNode) -> AffineTransform {
+fn local_transform_for(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
+    AffineTransform::translation(rect.x, rect.y).then(node_transform_effect(node, rect))
+}
+
+fn node_transform_effect(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
     let transform = node.computed_style.transform;
     let origin = node.computed_style.transform_origin;
-    let origin_x = origin.x.resolve(node.layout.width);
-    let origin_y = origin.y.resolve(node.layout.height);
+    let origin_x = origin.x.resolve(rect.width);
+    let origin_y = origin.y.resolve(rect.height);
     let geometric = AffineTransform::translation(origin_x, origin_y)
         .then(AffineTransform::rotation(transform.rotation))
         .then(AffineTransform::skew(transform.skew_x, transform.skew_y))
@@ -586,6 +590,12 @@ pub fn node_transform(parent: AffineTransform, node: &WidgetNode) -> AffineTrans
     parent.then(local_transform(node))
 }
 
+/// [`node_transform`] for the box the node paints, which differs from its
+/// layout while a layout animation moves it.
+pub fn paint_node_transform(parent: AffineTransform, node: &WidgetNode) -> AffineTransform {
+    parent.then(local_transform_for(node, node.paint_layout()))
+}
+
 /// Transform used for a tree root before visiting its local layout box.
 pub const fn root_transform(offset_x: f32, offset_y: f32) -> AffineTransform {
     AffineTransform::translation(offset_x, offset_y)
@@ -599,29 +609,68 @@ pub fn child_transform(
     scroll_x: f32,
     scroll_y: f32,
 ) -> AffineTransform {
-    let parent = local_transform(node)
+    child_transform_for(node_world, node, node.layout, scroll_x, scroll_y)
+}
+
+/// [`child_transform`] for a `node_world` built by [`paint_node_transform`].
+/// Children keep their own painted boxes in the shared surface coordinates.
+pub fn paint_child_transform(
+    node_world: AffineTransform,
+    node: &WidgetNode,
+    scroll_x: f32,
+    scroll_y: f32,
+) -> AffineTransform {
+    child_transform_for(node_world, node, node.paint_layout(), scroll_x, scroll_y)
+}
+
+fn child_transform_for(
+    node_world: AffineTransform,
+    node: &WidgetNode,
+    rect: LayoutRect,
+    scroll_x: f32,
+    scroll_y: f32,
+) -> AffineTransform {
+    let parent = local_transform_for(node, rect)
         .inverse()
         .map(|inverse| node_world.then(inverse))
         .unwrap_or_default();
     parent
-        .then(AffineTransform::translation(node.layout.x, node.layout.y))
-        .then(node_transform_effect(node))
-        .then(AffineTransform::translation(-node.layout.x, -node.layout.y))
+        .then(AffineTransform::translation(rect.x, rect.y))
+        .then(node_transform_effect(node, rect))
+        .then(AffineTransform::translation(-rect.x, -rect.y))
         .then(AffineTransform::translation(-scroll_x, -scroll_y))
+}
+
+fn local_box(rect: LayoutRect) -> LayoutRect {
+    LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: rect.width.max(0.0),
+        height: rect.height.max(0.0),
+    }
 }
 
 /// The transformed border-box AABB for a node in surface coordinates.
 pub fn node_layout_bounds(node: &WidgetNode, transform: AffineTransform) -> LayoutRect {
-    transform.transform_rect(LayoutRect {
-        x: 0.0,
-        y: 0.0,
-        width: node.layout.width.max(0.0),
-        height: node.layout.height.max(0.0),
-    })
+    transform.transform_rect(local_box(node.layout))
+}
+
+/// [`node_layout_bounds`] for the box the node paints.
+pub fn paint_node_layout_bounds(node: &WidgetNode, transform: AffineTransform) -> LayoutRect {
+    transform.transform_rect(local_box(node.paint_layout()))
 }
 
 /// A clip matching a node's overflow content box in surface coordinates.
 pub fn node_clip(node: &WidgetNode, transform: AffineTransform) -> AffineClip {
+    clip_for(node, transform, node.layout)
+}
+
+/// [`node_clip`] for the box the node paints.
+pub fn paint_node_clip(node: &WidgetNode, transform: AffineTransform) -> AffineClip {
+    clip_for(node, transform, node.paint_layout())
+}
+
+fn clip_for(node: &WidgetNode, transform: AffineTransform, rect: LayoutRect) -> AffineClip {
     AffineClip {
         transform,
         radii: node.computed_style.border_radius,
@@ -631,12 +680,7 @@ pub fn node_clip(node: &WidgetNode, transform: AffineTransform) -> AffineClip {
                 .filter(ShapeGeometry::is_filled)
                 .map_or(AffineClipMask::Empty, AffineClipMask::Shape)
         }),
-        rect: LayoutRect {
-            x: 0.0,
-            y: 0.0,
-            width: node.layout.width.max(0.0),
-            height: node.layout.height.max(0.0),
-        },
+        rect: local_box(rect),
     }
 }
 

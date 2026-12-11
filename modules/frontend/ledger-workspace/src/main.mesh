@@ -1,0 +1,57 @@
+<template>
+    <column class="surface-area">
+        <column class="folio">
+            <row class="mast">
+                <Dateline />
+                <box class="fill" />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+            <row class="columns">
+                <column class="wide">
+                    <MarginNote />
+                    <Bulletin />
+                </column>
+                <column class="narrow">
+                    <FocusSession />
+                    <SessionStamp />
+                </column>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script>
+local Switcher = require("@mesh/profile-switcher")
+local Dateline = require("./components/dateline.mesh")
+local MarginNote = require("./components/margin-note.mesh")
+local Bulletin = require("./components/bulletin.mesh")
+local FocusSession = require("./components/focus-session.mesh")
+local SessionStamp = require("./components/session-stamp.mesh")
+</script>
+
+<style>
+.folio { width: 94%; max-width: 580px; margin: 6px; padding: 18px; gap: 12px; background: var(--color-background); border: 2px solid var(--color-on-surface); }
+.mast, .columns { gap: 12px; }
+.mast { align-items: center; border-bottom: 3px solid var(--color-on-surface); }
+.fill, .wide { flex-grow: 1; min-width: 0; }
+.narrow { width: 150px; }
+@container (max-width: 650px) { .folio { width: 94%; margin: 5px; }
+.columns { flex-direction: column; }
+.narrow { width: 100%; } }
+.profile { width: 36px; height: 36px; }
+.instrument { padding: 7px 2px; gap: 5px; }
+.name { font-size: 13px; min-height: 20px; font-weight: 700; color: var(--color-primary); }
+.headline { font-size: 24px; min-height: 31px; }
+.rule { border-top: 1px solid var(--color-outline); padding: 4px 0; }
+.key { padding: 4px 10px; border-radius: 0; border: 1px solid var(--color-outline); }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.wide, .dateline { width: 310px; flex-grow: 0; }
+.narrow { width: 154px; flex-grow: 0; }
+.margin-note, .bulletin { width: 300px; }
+.focus-session, .session-stamp { width: 148px; }
+@container (max-width: 650px) { .wide, .narrow, .instrument { width: 272px; } }
+button, input { background: var(--color-primary); color: var(--color-on-primary); }
+input { padding: 4px; }
+</style>

@@ -1,7 +1,7 @@
 mod update;
 
 use mesh_core_module::ModuleType;
-use mesh_core_shell::{Shell, default_ipc_socket_path};
+use mesh_core_shell::{Shell, default_ipc_socket_path, limit_allocator_arenas};
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -20,6 +20,7 @@ static GLOBAL: mesh_core_debug::allocation::CountingAllocator<std::alloc::System
     mesh_core_debug::allocation::CountingAllocator::new(std::alloc::System);
 
 fn main() {
+    limit_allocator_arenas();
     init_tracing();
 
     let args: Vec<String> = std::env::args().collect();
@@ -195,8 +196,11 @@ fn cmd_types(args: &[String]) {
         "docs" => ("md", |contract| {
             Ok(mesh_core_service::generate_contract_documentation(contract))
         }),
+        "typescript" => ("d.ts", |contract| {
+            Ok(mesh_core_service::generate_typescript_types(contract))
+        }),
         other => exit_error(format!(
-            "unknown types target: {other} (luau, luau-provider, luau-mock, rust, descriptor, docs)"
+            "unknown types target: {other} (luau, luau-provider, luau-mock, rust, descriptor, docs, typescript)"
         )),
     };
 
@@ -218,6 +222,12 @@ fn cmd_types(args: &[String]) {
     }
     if let Err(error) = std::fs::create_dir_all(&out_dir) {
         exit_error(format!("failed to create {}: {error}", out_dir.display()));
+    }
+    if target == "typescript" {
+        let path = out_dir.join("mesh.d.ts");
+        if let Err(error) = std::fs::write(&path, mesh_core_service::TYPESCRIPT_PRELUDE) {
+            exit_error(format!("failed to write {}: {error}", path.display()));
+        }
     }
     for (interface, contract) in contracts {
         let compiled = contract
@@ -834,6 +844,23 @@ fn cmd_profile(args: &[String]) {
             .unwrap_or_else(|error| exit_error(error));
             println!("created profile {profile_id}; add roots, then select it with 'profile use'");
         }
+        Some("next") => match try_send_ipc_command("shell:switch_profile_next") {
+            Ok(response) => match serde_json::from_str::<ProfileSwitchAck>(response.trim()) {
+                Ok(ProfileSwitchAck::Committed {
+                    profile_id,
+                    generation,
+                }) => println!(
+                    "profile switched live: {profile_id} (activation generation {generation})"
+                ),
+                Ok(ProfileSwitchAck::Rejected { reason, .. }) => {
+                    exit_error(format!("live profile switch rejected: {reason}"))
+                }
+                Err(error) => exit_error(format!(
+                    "live profile switch returned an invalid acknowledgement: {error}"
+                )),
+            },
+            Err(error) => exit_error(format!("live profile switch failed: {error}")),
+        },
         Some("use") => {
             let profile_id = required_arg(args, 1, "mesh-shell profile use <profile>");
             // Validate before changing the pointer. A malformed profile never
@@ -2029,7 +2056,7 @@ fn cmd_help() {
         "            [<interface>...] [--out <dir>] [--target <name>]  (default dir: mesh-types)"
     );
     println!(
-        "            targets: luau (default), luau-provider, luau-mock, rust, descriptor, docs"
+        "            targets: luau (default), luau-provider, luau-mock, rust, descriptor, docs, typescript"
     );
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
@@ -2047,6 +2074,7 @@ fn cmd_help() {
     println!("            list                 list profiles (* is active)");
     println!("            create <profile>     create an empty profile");
     println!("            use <profile>        select the active profile");
+    println!("            next                 switch the running shell to the next profile");
     println!("            show [profile]       print a profile");
     println!("            add <profile> <module>  add/enable a frontend instance");
     println!("            enable|disable <profile> <module#instance>");

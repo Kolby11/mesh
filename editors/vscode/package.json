@@ -40,6 +40,8 @@
         "path": "./syntaxes/mesh.tmLanguage.json",
         "embeddedLanguages": {
           "meta.embedded.block.lua": "lua",
+          "meta.embedded.block.js": "javascript",
+          "meta.embedded.block.ts": "typescript",
           "meta.embedded.block.css": "css",
           "meta.embedded.inline.lua": "lua"
         }

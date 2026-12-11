@@ -1,0 +1,7 @@
+{
+  "osd.volume": "Hlasitosť",
+  "osd.volume_value": "Hlasitosť {value} %",
+  "osd.muted": "Stlmené",
+  "osd.brightness": "Jas",
+  "osd.brightness_value": "Jas {value} %"
+}

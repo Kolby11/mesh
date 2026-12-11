@@ -1,0 +1,45 @@
+{
+  "name": "@mesh/ledger-desktop",
+  "version": "0.1.0",
+  "description": "A monochrome desk folio for a running note, a focus session and a daily reading list.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "extends": "@mesh/prism-desktop",
+    "uses": {
+      "modules": {
+        "@mesh/ledger-workspace": ">=0.1.0",
+        "@mesh/ledger": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/ledger-workspace#default": {
+          "module": "@mesh/ledger-workspace",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "top",
+            "layer": "bottom",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        }
+      },
+      "providers": {
+        "mesh.device": "@mesh/device-info",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.system": "@mesh/proc-system"
+      },
+      "resources": {
+        "theme": "@mesh/ledger"
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "Noto Serif"
+          }
+        }
+      }
+    }
+  }
+}

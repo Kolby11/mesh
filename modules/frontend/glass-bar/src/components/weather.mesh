@@ -44,7 +44,7 @@ end)
     .pill {
         height: 36px;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
         background-image: var(--glass-surface-pill);
         box-shadow: var(--glass-shadow-pill);

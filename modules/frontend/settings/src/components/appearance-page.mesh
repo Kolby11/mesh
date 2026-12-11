@@ -16,7 +16,7 @@
                     </box>
                     <column class="theme-option-copy">
                         <row class="theme-title-row">
-                            <text class="theme-title">{row.label}</text>
+                            <text class="theme-title" class:on-selected={row.active}>{row.label}</text>
                         </row>
                     </column>
                 </button>
@@ -68,10 +68,10 @@
                 {#for row in icon_theme_rows key={row.id}}
                     <button class="resource-option language-option" class:language-option-active={row.id == icon_theme_value} onclick={onIconThemeSelect(row.id)}>
                         <column class="settings-card-copy">
-                            <text class="settings-card-title">{row.name}</text>
-                            <text class="settings-card-meta">{row.detail}</text>
+                            <text class="settings-card-title" class:on-selected={row.id == icon_theme_value}>{row.name}</text>
+                            <text class="settings-card-meta" class:on-selected={row.id == icon_theme_value}>{row.detail}</text>
                         </column>
-                        <text class="language-check" hidden={row.id ~= icon_theme_value}>{t('common.selected')}</text>
+                        <text class="language-check on-selected" hidden={row.id ~= icon_theme_value}>{t('common.selected')}</text>
                     </button>
                 {/for}
             </scroll>
@@ -82,10 +82,10 @@
                 {#for row in font_rows key={row.name}}
                     <button class="resource-option language-option" class:language-option-active={row.name == font_value} style:font-family={row.family} onclick={onFontSelect(row.name)}>
                         <column class="settings-card-copy">
-                            <text class="settings-card-title">{row.name}</text>
-                            <text class="settings-card-meta">{row.detail}</text>
+                            <text class="settings-card-title" class:on-selected={row.name == font_value}>{row.name}</text>
+                            <text class="settings-card-meta" class:on-selected={row.name == font_value}>{row.detail}</text>
                         </column>
-                        <text class="language-check" hidden={row.name ~= font_value}>{t('common.selected')}</text>
+                        <text class="language-check on-selected" hidden={row.name ~= font_value}>{t('common.selected')}</text>
                     </button>
                 {/for}
             </scroll>
@@ -452,7 +452,9 @@ local function sync_theme(theme_id)
                 local name = type(mode) == "table" and mode.name or mode
                 if type(name) == "string" then
                     local label = name
-                    if name == "light" or name == "dark" then label = t("appearance.mode." .. name) end
+                    if name == "light" or name == "dark" or name == "high-contrast" then
+                        label = t("appearance.mode." .. name)
+                    end
                     modes[#modes + 1] = { name = name, label = label, active = theme.mode == name }
                 end
             end
@@ -522,9 +524,9 @@ end
 -- `glass.strength.*` overrides record the choice, and the backdrop overrides
 -- apply it to every module that uses @mesh/glass-material.
 local GLASS_PRESETS = {
-    liquid = { blur = 10, liquid = 100 },
+    liquid = { blur = 5, liquid = 100 },
     soft = { blur = 45, liquid = 45 },
-    frosted = { blur = 100, liquid = 0 },
+    frosted = { blur = 100, liquid = 25 },
 }
 
 local function stored_tokens()
@@ -940,6 +942,19 @@ end
         background: transparent;
         background-image: var(--glass-settings-selected);
         border-color: var(--glass-control-rim-focus);
+    }
+
+    /* A selected fill can be as dark as the ordinary text (tapedeck's navy),
+    so text on it takes the theme's selected foreground. */
+    .settings-card-title.on-selected,
+    .language-check.on-selected,
+    .theme-title.on-selected {
+        color: var(--glass-settings-selected-text);
+    }
+
+    .settings-card-meta.on-selected {
+        color: var(--glass-settings-selected-text);
+        opacity: 0.78;
     }
 
     .settings-segmented {

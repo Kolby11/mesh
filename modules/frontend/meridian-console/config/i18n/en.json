@@ -1,0 +1,15 @@
+{
+  "decks": "Workspaces",
+  "deck": "Workspace {n}, {w} windows",
+  "quiet": "Quiet",
+  "alerts": "Alerts",
+  "player": "Playback",
+  "silent": "No track",
+  "toggle": "Play or pause",
+  "next": "Next track",
+  "reserve": "Energy",
+  "health": "Battery health",
+  "charging": "Charging",
+  "onBattery": "On battery",
+  "noBattery": "No battery"
+}

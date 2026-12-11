@@ -2,7 +2,7 @@ use super::super::luau_scan;
 use mesh_core_component::{
     Attribute, AttributeValue, ComponentFile, SourceTag, TemplateNode, parse_component,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn extract_icon_names_from_component(component: &ComponentFile) -> Vec<String> {
     let mut names = Vec::new();
@@ -343,19 +343,38 @@ pub(super) const MAX_SOURCE_FILE_BYTES: u64 = 1024 * 1024;
 pub(super) const MAX_MODULE_SOURCE_BYTES: u64 = 16 * 1024 * 1024;
 /// Matching source files read from one module's scan root.
 pub(super) const MAX_MODULE_SOURCE_FILES: usize = 2048;
+/// Directory levels below the scan root that are walked.
+pub(super) const MAX_SCAN_DEPTH: usize = 32;
+/// Directory entries of any kind examined under one scan root.
+pub(super) const MAX_SCAN_ENTRIES: usize = 16 * 1024;
+/// Individually recorded rejections; further ones are counted in one summary.
+pub(super) const MAX_SCAN_REJECTIONS: usize = 64;
 
 /// Sources read from one scan root, plus the paths refused by the budgets
 /// above with a one-line reason each.
 #[derive(Debug, Default)]
 pub(super) struct ScannedSources {
-    pub(super) files: Vec<(std::path::PathBuf, String)>,
-    pub(super) rejected: Vec<(std::path::PathBuf, String)>,
+    pub(super) files: Vec<(PathBuf, String)>,
+    pub(super) rejected: Vec<(PathBuf, String)>,
 }
 
 #[derive(Default)]
 struct ScanBudget {
     bytes: u64,
     files: usize,
+    entries: usize,
+    omitted_rejections: usize,
+    entries_exhausted: bool,
+}
+
+impl ScanBudget {
+    fn reject(&mut self, results: &mut ScannedSources, path: PathBuf, reason: String) {
+        if results.rejected.len() < MAX_SCAN_REJECTIONS {
+            results.rejected.push((path, reason));
+        } else {
+            self.omitted_rejections += 1;
+        }
+    }
 }
 
 pub(super) fn scan_mesh_files_recursive(dir: &Path) -> Vec<(std::path::PathBuf, String)> {
@@ -388,20 +407,40 @@ pub(super) fn scan_sources(dir: &Path, extension: &str) -> ScannedSources {
     let mut budget = ScanBudget::default();
     scan_files_recursive_into(
         dir,
+        0,
         &root,
         extension,
         &mut visited,
         &mut budget,
         &mut results,
     );
+    if budget.entries_exhausted {
+        budget.reject(
+            &mut results,
+            dir.to_path_buf(),
+            format!(
+                "module exceeds the {MAX_SCAN_ENTRIES}-entry scan budget; the rest was not scanned"
+            ),
+        );
+    }
+    if budget.omitted_rejections > 0 {
+        results.rejected.push((
+            dir.to_path_buf(),
+            format!(
+                "{} more sources were rejected by the scan budgets",
+                budget.omitted_rejections
+            ),
+        ));
+    }
     results
 }
 
 fn scan_files_recursive_into(
     dir: &Path,
+    depth: usize,
     root: &Path,
     extension: &str,
-    visited: &mut std::collections::HashSet<std::path::PathBuf>,
+    visited: &mut std::collections::HashSet<PathBuf>,
     budget: &mut ScanBudget,
     results: &mut ScannedSources,
 ) {
@@ -415,6 +454,11 @@ fn scan_files_recursive_into(
         return;
     };
     for entry in entries.flatten() {
+        if budget.entries >= MAX_SCAN_ENTRIES {
+            budget.entries_exhausted = true;
+            return;
+        }
+        budget.entries += 1;
         let path = entry.path();
         let Ok(metadata) = std::fs::symlink_metadata(&path) else {
             continue;
@@ -423,32 +467,45 @@ fn scan_files_recursive_into(
             continue;
         }
         if metadata.is_dir() {
-            scan_files_recursive_into(&path, root, extension, visited, budget, results);
+            if depth >= MAX_SCAN_DEPTH {
+                budget.reject(
+                    results,
+                    path,
+                    format!(
+                        "directory is nested deeper than the {MAX_SCAN_DEPTH}-level scan budget"
+                    ),
+                );
+                continue;
+            }
+            scan_files_recursive_into(&path, depth + 1, root, extension, visited, budget, results);
         } else if metadata.is_file() && path.extension().and_then(|e| e.to_str()) == Some(extension)
         {
             if budget.files >= MAX_MODULE_SOURCE_FILES {
-                results.rejected.push((
+                budget.reject(
+                    results,
                     path,
                     format!("module exceeds the {MAX_MODULE_SOURCE_FILES}-file source budget"),
-                ));
+                );
                 continue;
             }
             if metadata.len() > MAX_SOURCE_FILE_BYTES {
-                results.rejected.push((
+                budget.reject(
+                    results,
                     path,
                     format!(
                         "source file is {} bytes, over the {MAX_SOURCE_FILE_BYTES}-byte budget",
                         metadata.len()
                     ),
-                ));
+                );
                 continue;
             }
             let remaining = MAX_MODULE_SOURCE_BYTES.saturating_sub(budget.bytes);
             if metadata.len() > remaining {
-                results.rejected.push((
+                budget.reject(
+                    results,
                     path,
                     format!("module exceeds the {MAX_MODULE_SOURCE_BYTES}-byte source budget"),
-                ));
+                );
                 continue;
             }
             // Bound the read itself: the file may grow between stat and read.
@@ -458,7 +515,7 @@ fn scan_files_recursive_into(
                     budget.bytes += content.len() as u64;
                     results.files.push((path, content));
                 }
-                Some(Err(reason)) => results.rejected.push((path, reason)),
+                Some(Err(reason)) => budget.reject(results, path, reason),
                 None => {}
             }
         }
@@ -509,6 +566,71 @@ mod source_budget_tests {
         assert_eq!(scanned.rejected.len(), 1);
         assert!(scanned.rejected[0].0.ends_with("huge.mesh"));
         assert!(scanned.rejected[0].1.contains("budget"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "mesh-scan-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn deep_trees_stop_at_the_depth_budget() {
+        let dir = scratch_dir("depth");
+        let mut deepest = dir.clone();
+        for level in 0..MAX_SCAN_DEPTH + 4 {
+            deepest = deepest.join(format!("d{level}"));
+        }
+        std::fs::create_dir_all(&deepest).unwrap();
+        std::fs::write(deepest.join("unreachable.mesh"), "<box/>").unwrap();
+        std::fs::write(dir.join("d0/shallow.mesh"), "<box/>").unwrap();
+
+        let scanned = scan_mesh_sources(&dir);
+        assert_eq!(scanned.files.len(), 1);
+        assert!(scanned.files[0].0.ends_with("shallow.mesh"));
+        assert_eq!(scanned.rejected.len(), 1);
+        assert!(scanned.rejected[0].1.contains("scan budget"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn non_source_entries_count_against_the_entry_budget() {
+        let dir = scratch_dir("entries");
+        for index in 0..MAX_SCAN_ENTRIES + 8 {
+            std::fs::write(dir.join(format!("{index}.txt")), "").unwrap();
+        }
+
+        let scanned = scan_mesh_sources(&dir);
+        assert!(scanned.files.is_empty());
+        assert_eq!(scanned.rejected.len(), 1);
+        assert!(scanned.rejected[0].1.contains("entry scan budget"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn many_rejected_sources_are_summarized() {
+        let dir = scratch_dir("rejections");
+        for index in 0..MAX_SCAN_REJECTIONS + 10 {
+            std::fs::File::create(dir.join(format!("{index}.mesh")))
+                .unwrap()
+                .set_len(MAX_SOURCE_FILE_BYTES + 1)
+                .unwrap();
+        }
+
+        let scanned = scan_mesh_sources(&dir);
+        assert_eq!(scanned.rejected.len(), MAX_SCAN_REJECTIONS + 1);
+        assert_eq!(
+            scanned.rejected.last().unwrap().1,
+            "10 more sources were rejected by the scan budgets"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

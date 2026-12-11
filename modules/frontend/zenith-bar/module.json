@@ -1,0 +1,70 @@
+{
+  "name": "@mesh/zenith-bar",
+  "version": "0.1.0",
+  "description": "Vertical bar forming the left edge of the Zenith frame: application launcher, workspace dots with a travelling active pill, the active window title, a stacked clock that opens the dashboard, network, Bluetooth and battery status, the shell switcher and a power button that opens the session menu.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "interfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.network": ">=1.0",
+        "mesh.power": ">=1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.bluetooth": ">=1.0"
+      },
+      "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/glass-material": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.wm.read",
+        "service.wm.control",
+        "service.network.read",
+        "service.power.read",
+        "service.bluetooth.read"
+      ]
+    },
+    "surface": {
+      "anchor": "left",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Zenith bar"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

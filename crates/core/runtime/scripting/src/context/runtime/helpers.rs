@@ -21,6 +21,199 @@ pub(super) fn is_proxyable_lua_scalar(value: &LuaValue) -> bool {
     )
 }
 
+/// A hash of everything about a Lua value that `from_value` reads when it
+/// converts the value to JSON, walking tables through the raw stack instead of
+/// converting each entry. Equal fingerprints mean the value converts to the
+/// same JSON as before, up to hash collisions; a table iterated in another
+/// order hashes differently, which only costs a conversion. `None` for values
+/// too deep to walk.
+///
+/// Luau cannot modify a frozen (`table.freeze`) table, so a frozen table whose
+/// nested tables are all frozen keeps its fingerprint for its lifetime. Those
+/// fingerprints are cached in a weak-keyed registry table and reused without
+/// walking the table again; the host must never clear a table's readonly flag.
+pub(super) fn lua_value_fingerprint(lua: &Lua, value: &LuaValue) -> Option<u64> {
+    let mut fingerprint = None;
+    // SAFETY: the closure reads the value passed as its single argument,
+    // touches no table but the fingerprint cache, and empties its stack frame
+    // so it returns no values.
+    let result = unsafe {
+        lua.exec_raw::<()>(value, |state| {
+            fingerprint = raw_fingerprint::value(state, 1);
+            mlua::ffi::lua_settop(state, 0);
+        })
+    };
+    result.ok().and(fingerprint)
+}
+
+mod raw_fingerprint {
+    use mlua::ffi;
+    use std::ffi::{c_int, c_void};
+    use std::hash::{BuildHasher, Hasher};
+
+    const MAX_DEPTH: u32 = 64;
+    const CACHE_KEY: &std::ffi::CStr = c"mesh.frozen_table_fingerprints";
+
+    type FingerprintHasher = ahash::AHasher;
+
+    pub(super) unsafe fn value(state: *mut ffi::lua_State, index: c_int) -> Option<u64> {
+        unsafe {
+            let cache = frozen_cache(state)?;
+            let mut hasher = new_hasher();
+            let mut frozen = true;
+            walk(state, index, cache, 0, &mut hasher, &mut frozen)?;
+            Some(hasher.finish())
+        }
+    }
+
+    fn new_hasher() -> FingerprintHasher {
+        ahash::RandomState::with_seeds(0x6d65_7368, 0x6670, 0x7461_626c, 0x65).build_hasher()
+    }
+
+    /// Push the cache table and return its absolute stack index.
+    unsafe fn frozen_cache(state: *mut ffi::lua_State) -> Option<c_int> {
+        unsafe {
+            if ffi::lua_checkstack(state, 8) == 0 {
+                return None;
+            }
+            if ffi::lua_rawgetfield(state, ffi::LUA_REGISTRYINDEX, CACHE_KEY.as_ptr())
+                != ffi::LUA_TTABLE
+            {
+                ffi::lua_pop(state, 1);
+                ffi::lua_createtable(state, 0, 0);
+                ffi::lua_createtable(state, 0, 1);
+                ffi::lua_pushstring(state, c"k".as_ptr());
+                ffi::lua_setfield(state, -2, c"__mode".as_ptr());
+                ffi::lua_setmetatable(state, -2);
+                ffi::lua_pushvalue(state, -1);
+                ffi::lua_setfield(state, ffi::LUA_REGISTRYINDEX, CACHE_KEY.as_ptr());
+            }
+            Some(ffi::lua_gettop(state))
+        }
+    }
+
+    /// Hash the value at absolute `index`. `frozen` is cleared when the value
+    /// can change without a new value being stored in its place.
+    unsafe fn walk(
+        state: *mut ffi::lua_State,
+        index: c_int,
+        cache: c_int,
+        depth: u32,
+        hasher: &mut FingerprintHasher,
+        frozen: &mut bool,
+    ) -> Option<()> {
+        unsafe {
+            match ffi::lua_type(state, index) {
+                ffi::LUA_TNIL => hasher.write_u8(0),
+                ffi::LUA_TBOOLEAN => {
+                    hasher.write_u8(1);
+                    hasher.write_u8(ffi::lua_toboolean(state, index) as u8);
+                }
+                ffi::LUA_TNUMBER => {
+                    hasher.write_u8(2);
+                    hasher.write_u64(ffi::lua_tonumber(state, index).to_bits());
+                }
+                ffi::LUA_TSTRING => {
+                    let mut len = 0;
+                    let bytes = ffi::lua_tolstring(state, index, &mut len);
+                    hasher.write_u8(3);
+                    hasher.write_usize(len);
+                    hasher.write(std::slice::from_raw_parts(bytes.cast::<u8>(), len));
+                }
+                ffi::LUA_TTABLE => {
+                    if depth >= MAX_DEPTH || ffi::lua_checkstack(state, 4) == 0 {
+                        return None;
+                    }
+                    table(state, index, cache, depth, hasher, frozen)?;
+                }
+                ffi::LUA_TVECTOR => {
+                    let components = ffi::lua_tovector(state, index);
+                    hasher.write_u8(5);
+                    for offset in 0..3 {
+                        hasher.write_u32((*components.add(offset)).to_bits());
+                    }
+                }
+                ffi::LUA_TBUFFER => {
+                    let mut len = 0;
+                    let bytes = ffi::lua_tobuffer(state, index, &mut len);
+                    hasher.write_u8(6);
+                    hasher.write_usize(len);
+                    hasher.write(std::slice::from_raw_parts(bytes.cast::<u8>(), len));
+                    *frozen = false;
+                }
+                kind => {
+                    if kind == ffi::LUA_TUSERDATA {
+                        *frozen = false;
+                    }
+                    hasher.write_u8(7);
+                    hasher.write_i32(kind);
+                    hasher.write_usize(ffi::lua_topointer(state, index) as usize);
+                }
+            }
+            Some(())
+        }
+    }
+
+    unsafe fn table(
+        state: *mut ffi::lua_State,
+        index: c_int,
+        cache: c_int,
+        depth: u32,
+        hasher: &mut FingerprintHasher,
+        frozen: &mut bool,
+    ) -> Option<()> {
+        unsafe {
+            let readonly = ffi::lua_getreadonly(state, index) != 0;
+            if readonly {
+                ffi::lua_pushvalue(state, index);
+                if ffi::lua_rawget(state, cache) == ffi::LUA_TLIGHTUSERDATA {
+                    let cached = ffi::lua_tolightuserdata(state, -1) as usize as u64;
+                    ffi::lua_pop(state, 1);
+                    hasher.write_u8(4);
+                    hasher.write_u64(cached);
+                    return Some(());
+                }
+                ffi::lua_pop(state, 1);
+            } else {
+                *frozen = false;
+            }
+            let mut own = new_hasher();
+            let mut own_frozen = readonly;
+            // `from_value` encodes a table with a nonzero border or the array
+            // metatable as an array of that length, so both decide its JSON.
+            own.write_usize(ffi::lua_objlen(state, index));
+            if ffi::lua_getmetatable(state, index) != 0 {
+                own.write_usize(ffi::lua_topointer(state, -1) as usize);
+                ffi::lua_pop(state, 1);
+            } else {
+                own.write_usize(0);
+            }
+            ffi::lua_pushnil(state);
+            while ffi::lua_next(state, index) != 0 {
+                let top = ffi::lua_gettop(state);
+                let entry = walk(state, top - 1, cache, depth + 1, &mut own, &mut own_frozen)
+                    .and_then(|()| walk(state, top, cache, depth + 1, &mut own, &mut own_frozen));
+                if entry.is_none() {
+                    ffi::lua_pop(state, 2);
+                    return None;
+                }
+                ffi::lua_pop(state, 1);
+            }
+            let fingerprint = own.finish();
+            if own_frozen {
+                ffi::lua_pushvalue(state, index);
+                ffi::lua_pushlightuserdata(state, fingerprint as usize as *mut c_void);
+                ffi::lua_rawset(state, cache);
+            } else {
+                *frozen = false;
+            }
+            hasher.write_u8(4);
+            hasher.write_u64(fingerprint);
+            Some(())
+        }
+    }
+}
+
 pub(super) fn lua_scalar_matches_json(lua_value: &LuaValue, json_value: &Value) -> bool {
     match (lua_value, json_value) {
         (LuaValue::Boolean(left), Value::Bool(right)) => left == right,
@@ -261,6 +454,124 @@ mod tests {
     use mesh_core_locale::{LocaleEngine, compile_catalog};
     use std::hint::black_box;
     use std::time::Instant;
+
+    #[test]
+    fn table_fingerprints_follow_converted_content() {
+        let lua = Lua::new();
+        let fingerprint = |source: &str| {
+            let value: LuaValue = lua.load(source).eval().unwrap();
+            lua_value_fingerprint(&lua, &value)
+        };
+        assert_eq!(
+            fingerprint("{ 1, 2, { a = 'x' } }"),
+            fingerprint("{ 1, 2, { a = 'x' } }")
+        );
+        assert_ne!(fingerprint("{ 1, 2 }"), fingerprint("{ 1, 2.5 }"));
+        assert_ne!(fingerprint("{ a = 1 }"), fingerprint("{ a = '1' }"));
+        assert_ne!(fingerprint("{}"), fingerprint("{ {} }"));
+        assert_eq!(
+            fingerprint("table.freeze({ table.freeze({ 1 }) })"),
+            fingerprint("{ { 1 } }"),
+            "frozenness is not content"
+        );
+        let frozen: LuaValue = lua
+            .load("table.freeze({ table.freeze({ 1 }) })")
+            .eval()
+            .unwrap();
+        assert_eq!(
+            lua_value_fingerprint(&lua, &frozen),
+            lua_value_fingerprint(&lua, &frozen),
+            "a cached frozen table hashes as its walk did"
+        );
+        let deep = (0..80).fold(String::from("1"), |inner, _| format!("{{ {inner} }}"));
+        assert_eq!(fingerprint(&deep), None);
+    }
+
+    /// The launcher's per-keystroke fingerprint: 300 six-field rows, walked
+    /// by the former `for_each`/SipHash walk, the raw-stack walk, and the raw
+    /// walk over a fresh list of frozen rows.
+    #[test]
+    #[ignore = "release-only fingerprint workload"]
+    fn launcher_rows_fingerprint_workload() {
+        fn previous(value: &LuaValue, hasher: &mut std::collections::hash_map::DefaultHasher) {
+            use std::hash::Hash;
+            match value {
+                LuaValue::Nil => 0u8.hash(hasher),
+                LuaValue::Boolean(value) => (1u8, *value).hash(hasher),
+                LuaValue::Integer(value) => (2u8, *value).hash(hasher),
+                LuaValue::Number(value) => (3u8, value.to_bits()).hash(hasher),
+                LuaValue::String(value) => {
+                    4u8.hash(hasher);
+                    value.as_bytes().hash(hasher);
+                }
+                LuaValue::Table(table) => {
+                    5u8.hash(hasher);
+                    table
+                        .for_each::<LuaValue, LuaValue>(|key, value| {
+                            previous(&key, hasher);
+                            previous(&value, hasher);
+                            Ok(())
+                        })
+                        .unwrap();
+                }
+                other => (7u8, other.to_pointer() as usize).hash(hasher),
+            }
+        }
+        const ROUNDS: usize = 2_000;
+        let lua = Lua::new();
+        let rows = |freeze: bool| -> Table {
+            lua.load(
+                "local freeze = ...\n\
+                 local wrap = freeze and table.freeze or function(t) return t end\n\
+                 local rows = {}\n\
+                 for index = 1, 300 do\n\
+                     rows[index] = wrap({ id = 'app-' .. index, name = 'Application ' .. index,\n\
+                         icon = '/usr/share/icons/app-' .. index .. '.png', has_file = true,\n\
+                         running = index % 7 == 0, status = 'Installed' })\n\
+                 end\n\
+                 return rows",
+            )
+            .call(freeze)
+            .unwrap()
+        };
+        let mutable = LuaValue::Table(rows(false));
+        let frozen = rows(true);
+        let fresh_list = lua
+            .load("local rows = ... local list = table.create(#rows) for i, row in rows do list[i] = row end return list")
+            .into_function()
+            .unwrap();
+        let time = |label: &str, run: &dyn Fn() -> u64| {
+            let mut samples = Vec::new();
+            for _ in 0..5 {
+                let started = Instant::now();
+                let mut checksum = 0u64;
+                for _ in 0..ROUNDS {
+                    checksum = checksum.wrapping_add(run());
+                }
+                black_box(checksum);
+                samples.push(started.elapsed().as_secs_f64() * 1e6 / ROUNDS as f64);
+            }
+            samples.sort_by(f64::total_cmp);
+            eprintln!("{label}: {samples:.1?} us per 300-row fingerprint");
+        };
+        time("previous for_each/SipHash walk", &|| {
+            use std::hash::Hasher;
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            previous(&mutable, &mut hasher);
+            hasher.finish()
+        });
+        time("raw walk, mutable rows", &|| {
+            lua_value_fingerprint(&lua, &mutable).unwrap()
+        });
+        time("raw walk, new list of frozen rows", &|| {
+            let list: LuaValue = fresh_list.call(frozen.clone()).unwrap();
+            lua_value_fingerprint(&lua, &list).unwrap()
+        });
+        time("new list of frozen rows, list only", &|| {
+            let list: LuaValue = fresh_list.call(frozen.clone()).unwrap();
+            list.to_pointer() as u64
+        });
+    }
 
     #[test]
     #[ignore = "release-only Luau translation workload"]

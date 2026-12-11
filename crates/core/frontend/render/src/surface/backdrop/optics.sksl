@@ -1,16 +1,16 @@
-float4 glass_ray(float3 shape, float depth, float edge) {
+float4 glass_ray(float3 shape, float depth, float edge, float curve) {
     float2 n = shape.xy;
     float dist = shape.z;
-    // Convex bezel: height h(u) = (1 - (1 - u)^4)^(1/4) rises from the rim to a
-    // flat top over `edge` pixels. A vertical ray refracts (n = 1.5) through the
-    // surface tilted by the slope of h and lands that far along the back face.
+    // Convex bezel: height h(u) = (1 - (1 - u)^k)^(1/k) rises from the rim to
+    // a flat top over `edge` pixels; k = `curve`. A vertical ray refracts
+    // (n = 1.5) through the surface tilted by the slope of h and lands that
+    // far along the back face.
     float bezel = max(edge, 1.0);
     float u = clamp(-dist / bezel, 0.0, 1.0);
     float inv = 1.0 - u;
-    float inv4 = inv * inv * inv * inv;
-    float body = max(1.0 - inv4, 0.0001);
-    float h = sqrt(sqrt(body));
-    float slope = inv * inv * inv * h / body;
+    float body = max(1.0 - pow(inv, curve), 0.0001);
+    float h = pow(body, 1.0 / curve);
+    float slope = pow(inv, curve - 1.0) * h / body;
     float m = min(slope * depth / bezel, 8.0);
     // Snell's law for a vertical incident ray and eta = 2/3. Projecting
     // directly onto the base plane cancels the normal's length from xy/z.
@@ -19,4 +19,54 @@ float4 glass_ray(float3 shape, float depth, float edge) {
     float travel = -5.0 * m / (2.0 * bend + 9.0);
     float2 lateral = edge > 0.0 && depth > 0.0 ? n * travel * depth * (0.35 + h) : float2(0.0);
     return float4(lateral, m2, u);
+}
+
+// Light on the bezel seen from straight above. `n` is the outward rim normal,
+// `m2` the squared surface slope and `dist` the signed distance to the outline
+// (negative inside). x is the light to add and y the fraction of light to
+// remove; both are exactly zero where the surface is flat, which lets the
+// interior skip this shader.
+float2 glass_light(float2 n, float m2, float dist, float curve, float reflection) {
+    if (m2 <= 0.0) {
+        return float2(0.0);
+    }
+    float cosine = 1.0 / sqrt(1.0 + m2);
+    float tilt = 1.0 - cosine;
+    float3 normal = float3(n * sqrt(m2) * cosine, cosine);
+    // A key light from the upper left. The rim catches it where it faces it
+    // and, reflected through the slab, on the opposite side: two bright
+    // corners joined by dimmer sides rather than an even outline.
+    const float2 key_dir = float2(-0.5812382, -0.8137335);
+    float facing = dot(n, key_dir);
+    float front = max(facing, 0.0);
+    float back = max(-facing, 0.0);
+    float front2 = front * front;
+    float back2 = back * back;
+    float glint = front2 * front2 + 0.6 * back2 * back2;
+    float glow = front2 + 0.45 * back2;
+    // The specular edge: a line about 1.5 px wide on the outline itself.
+    float line = clamp(1.0 + dist / 1.5, 0.0, 1.0);
+    line *= line;
+    // Blinn-Phong half vectors for the key, normalize(-0.45, -0.63, 0.63),
+    // and its reflection opposite.
+    const float3 key_half = float3(-0.2496048, -0.3494468, 0.9030971);
+    const float3 bounce_half = float3(0.2496048, 0.3494468, 0.9030971);
+    float flat_top = pow(key_half.z, 40.0);
+    // A round bezel spreads every tilt across its width, so these point
+    // glints would sit inside it as specks; it keeps the line and sheen.
+    float point = clamp(curve * 0.5 - 1.0, 0.0, 1.0);
+    float key = point * max(pow(max(dot(normal, key_half), 0.0), 40.0) - flat_top, 0.0);
+    float bounce = point * max(pow(max(dot(normal, bounce_half), 0.0), 40.0) - flat_top, 0.0);
+    // Schlick's approximation for glass (F0 = 0.04): the steep bezel reflects
+    // the surroundings as an inner sheen. The F0 term is uniform and left to
+    // the fill.
+    float fresnel = 0.96 * pow(tilt, 5.0);
+    // `reflection` also brightens the edge line and lays a broad reflected
+    // highlight over the steep part of the bezel.
+    float light = line * (0.12 + 0.88 * glint) * (1.0 + 2.5 * reflection)
+        + 0.3 * key + 0.15 * bounce
+        + fresnel * (0.25 + 0.75 * glow)
+        + (0.1 + 0.6 * reflection) * tilt * tilt * glow;
+    float shade = 0.12 * (1.0 - cosine * cosine) * (0.5 - 0.5 * facing);
+    return float2(light, shade);
 }

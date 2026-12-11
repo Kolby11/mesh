@@ -1,0 +1,189 @@
+use super::*;
+use mesh_core_elements::style::{BoxShadow, Color, Overflow, Position};
+
+fn keyed(tag: &str, key: &str, (x, y, width, height): (f32, f32, f32, f32)) -> WidgetNode {
+    let mut node = WidgetNode::new(tag);
+    node.set_mesh_key(key);
+    node.layout = LayoutRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    node
+}
+
+fn shadow(blur_radius: f32) -> BoxShadow {
+    BoxShadow {
+        offset_x: 0.0,
+        offset_y: 4.0,
+        blur_radius,
+        spread_radius: 1.0,
+        color: Color {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 160,
+        },
+        inset: false,
+    }
+}
+
+/// A trigger and an open popover whose rows sit in a clipping viewport,
+/// as the launcher's results do. Rows carry shadows the viewport clips.
+fn launcher(rows: usize) -> WidgetNode {
+    let mut root = keyed("row", "root", (0.0, 0.0, 400.0, 40.0));
+    let mut trigger = keyed("button", "root/trigger", (20.0, 0.0, 20.0, 20.0));
+    trigger.attributes.insert(Prop::Ref, "trigger".into());
+    root.children.push(trigger);
+    let mut popup = keyed("popover", "root/popup", (20.0, 60.0, 300.0, 400.0));
+    popup.attributes.insert(Prop::Open, "true".into());
+    popup.attributes.insert(Prop::AnchorRef, "trigger".into());
+    let mut search = keyed("input", "root/popup/search", (30.0, 70.0, 280.0, 30.0));
+    search.computed_style.box_shadow = shadow(6.0);
+    popup.children.push(search);
+    let mut viewport = keyed("box", "root/popup/results", (30.0, 110.0, 280.0, 340.0));
+    viewport.computed_style.overflow_y = Overflow::Hidden;
+    for index in 0..rows {
+        let y = 110.0 + index as f32 * 40.0;
+        let mut row = keyed("button", &format!("root/popup/results/{index}"), (30.0, y, 280.0, 36.0));
+        row.computed_style.box_shadow = shadow(12.0);
+        row.attributes.insert(Prop::Ref, format!("row{index}"));
+        row.children.push(keyed(
+            "text",
+            &format!("root/popup/results/{index}/label"),
+            (40.0, y + 4.0, 200.0, 20.0),
+        ));
+        viewport.children.push(row);
+    }
+    popup.children.push(viewport);
+    root.children.push(popup);
+    root
+}
+
+fn assert_matches_full_walk(cache: &ChildSurfaceCache, root: &WidgetNode, stage: &str) {
+    let (mut requests, mut diagnostics) = (Vec::new(), Vec::new());
+    collect_child_surface_requests_with_diagnostics(root, root, &mut requests, &mut diagnostics);
+    assert_eq!(cache.requests(), requests, "{stage}");
+    assert_eq!(cache.diagnostics(), diagnostics, "{stage}");
+}
+
+fn row_label(root: &mut WidgetNode, row: usize) -> &mut WidgetNode {
+    &mut root.children[1].children[1].children[row].children[0]
+}
+
+#[test]
+fn popover_padding_skips_rows_inside_a_covered_clip() {
+    let mut visits = Vec::new();
+    for rows in [16, 1024] {
+        let root = launcher(rows);
+        let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+        let mut cache = ChildSurfaceCache::default();
+        cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1, &|_| None);
+        assert_matches_full_walk(&cache, &root, "rebuild");
+        assert_ne!(cache.requests()[0].content_padding, (0, 0, 0, 0));
+
+        let mut root = root;
+        let label = row_label(&mut root, 3);
+        label.layout.width += 10.0;
+        let changed = label.id;
+        let next = FrameSnapshot::complete(&root, 2, Some(&snapshot)).unwrap();
+        let scope = mesh_core_elements::frame_work::Scope::new(true);
+        cache.update(&root, Some(&next), &HashSet::from([changed]), false, 2, &|_| None);
+        visits.push(scope.snapshot()["child_surface_requests"]);
+        drop(scope);
+        assert_matches_full_walk(&cache, &root, "row patch");
+    }
+    assert_eq!(visits[0], visits[1]);
+}
+
+#[test]
+fn popover_padding_keeps_fixed_descendants_of_clipped_rows() {
+    let mut root = launcher(32);
+    let label = row_label(&mut root, 20);
+    label.computed_style.position = Position::Fixed;
+    label.layout.y = 900.0;
+    label.computed_style.box_shadow = shadow(20.0);
+    let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+    let mut cache = ChildSurfaceCache::default();
+    cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1, &|_| None);
+    assert_matches_full_walk(&cache, &root, "fixed at rebuild");
+    let escaped = cache.requests()[0].content_padding;
+
+    // A row that becomes fixed without a structural change still escapes.
+    let label = row_label(&mut root, 20);
+    label.computed_style.position = Position::Static;
+    let unfixed = label.id;
+    let next = FrameSnapshot::complete(&root, 2, Some(&snapshot)).unwrap();
+    cache.update(&root, Some(&next), &HashSet::from([unfixed]), false, 2, &|_| None);
+    assert_matches_full_walk(&cache, &root, "unfixed");
+    assert_ne!(cache.requests()[0].content_padding, escaped);
+
+    let label = row_label(&mut root, 20);
+    label.computed_style.position = Position::Fixed;
+    let refixed = label.id;
+    let last = FrameSnapshot::complete(&root, 3, Some(&next)).unwrap();
+    cache.update(&root, Some(&last), &HashSet::from([refixed]), false, 3, &|_| None);
+    assert_matches_full_walk(&cache, &root, "refixed");
+    assert_eq!(cache.requests()[0].content_padding, escaped);
+}
+
+#[test]
+fn popover_padding_follows_descendant_shadows_outside_the_clip() {
+    let mut root = launcher(64);
+    let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+    let mut cache = ChildSurfaceCache::default();
+    cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1, &|_| None);
+    let before = cache.requests()[0].content_padding;
+    let search = &mut root.children[1].children[0];
+    search.computed_style.box_shadow = shadow(30.0);
+    let changed = search.id;
+    let next = FrameSnapshot::complete(&root, 2, Some(&snapshot)).unwrap();
+    cache.update(&root, Some(&next), &HashSet::from([changed]), false, 2, &|_| None);
+    assert_matches_full_walk(&cache, &root, "search shadow");
+    assert_ne!(cache.requests()[0].content_padding, before);
+}
+
+#[test]
+fn popover_triggers_follow_reference_changes_without_indexing_every_name() {
+    let mut root = launcher(8);
+    let mut snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+    let mut cache = ChildSurfaceCache::default();
+    cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1, &|_| None);
+    assert_matches_full_walk(&cache, &root, "initial");
+    assert_eq!(cache.references.len(), 1);
+    let stages: [(&str, fn(&mut WidgetNode) -> NodeId); 5] = [
+        ("unrelated rename", |root| {
+            let row = &mut root.children[1].children[1].children[5];
+            row.attributes.insert(Prop::Ref, "renamed".into());
+            row.id
+        }),
+        ("trigger renamed", |root| {
+            let trigger = &mut root.children[0];
+            trigger.attributes.insert(Prop::Ref, "other".into());
+            trigger.id
+        }),
+        ("later node takes the reference", |root| {
+            let search = &mut root.children[1].children[0];
+            search.attributes.insert(Prop::Ref, "trigger".into());
+            search.id
+        }),
+        ("earlier node takes the reference", |root| {
+            let trigger = &mut root.children[0];
+            trigger.attributes.insert(Prop::Ref, "trigger".into());
+            trigger.id
+        }),
+        ("popover anchors elsewhere", |root| {
+            let popup = &mut root.children[1];
+            popup.attributes.insert(Prop::AnchorRef, "row2".into());
+            popup.id
+        }),
+    ];
+    for (revision, (stage, change)) in (2..).zip(stages) {
+        let changed = change(&mut root);
+        snapshot = FrameSnapshot::complete(&root, revision, Some(&snapshot)).unwrap();
+        cache.update(&root, Some(&snapshot), &HashSet::from([changed]), false, revision, &|_| None);
+        assert_matches_full_walk(&cache, &root, stage);
+    }
+    assert_eq!(cache.requests()[0].popover_trigger.as_ref().unwrap().reference, "row2");
+}

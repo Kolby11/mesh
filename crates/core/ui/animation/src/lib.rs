@@ -13,6 +13,7 @@ pub mod easing;
 pub mod instance;
 pub mod interpolate;
 pub mod keyframes;
+pub mod layout;
 pub mod policy;
 pub mod transform;
 pub mod transition;

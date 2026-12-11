@@ -1,0 +1,79 @@
+<template>
+    <row class="shelf">
+        <row class="spaces">
+            {#for space in spaces key={space.id}}
+                <button class="space" onclick={switchSpace(space.id)} aria-label={space.label} aria-pressed={space.active}>
+                    <box class="dot" class:selected={space.active} />
+                </button>
+            {/for}
+        </row>
+        <button class="summary" ref="prismControls" aria-haspopup="true" aria-label={t("controls")}>
+            <text class="stat" hidden={load == ""}>{load}</text>
+            <text class="stat memory" hidden={ram == ""}>{ram}</text>
+            <text class="time">{clock}</text>
+            <icon name={network_icon} size="15" />
+            <icon name={sound_icon} size="15" />
+            <icon name="battery-good" size="16" hidden={battery == ""} />
+            <text class="stat" hidden={battery == ""}>{battery}</text>
+            <Controls />
+        </button>
+        <button class="apps" ref="glassLauncher" aria-label={t("apps")} aria-haspopup="true">
+            <icon name="view-grid" size="14" />
+            <Launcher side="top" />
+        </button>
+    </row>
+</template>
+
+<script lang="luau">
+local Controls = require("./controls.mesh")
+local Launcher = require("@mesh/app-launcher")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local power = require("mesh.power")
+local system = require("mesh.system")
+local network = require("mesh.network")
+local audio = require("mesh.audio")
+
+clock = os.date("%H:%M")
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        clock = os.date("%H:%M")
+    end
+end)
+
+effect(function()
+    local list = {}
+    local active = wm.active_workspace or 1
+    local first = math.max(1, active - 3)
+    for id = first, first + 3 do
+        list[#list + 1] = { id = id, active = active == id, label = t("space", { id = tostring(id) }) }
+    end
+    spaces = list
+    load = system.available and mesh.locale.format_percent(math.round(system.cpu or 0)) or ""
+    ram = system.available and string.format("RAM  %.1f/%.0fG", (system.memory_used or 0) / 1073741824, (system.memory_total or 0) / 1073741824) or ""
+    battery = power.available and mesh.locale.format_percent(math.round(power.level or 0)) or ""
+    network_icon = network.available and network.kind ~= "none" and "network-wireless-signal-excellent" or "network-wireless-offline"
+    sound_icon = audio.available and not audio.muted and "audio-volume-high" or "audio-volume-muted"
+end)
+
+function switchSpace(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+</script>
+
+<style>
+    .shelf { width: fit; height: 46px; margin-bottom: 12px; padding: 4px 12px; gap: 8px; align-items: center; border-radius: 24px; border: 1px solid var(--color-outline-variant); background: var(--color-surface); color: var(--color-on-surface); }
+    .spaces, .summary { width: fit; align-items: center; background: transparent; }
+    .spaces { gap: 0; }
+    .space, .apps { height: 30px; padding: 0; align-items: center; justify-content: center; background: transparent; border-radius: 15px; }
+    .space { width: 18px; }
+    .apps { width: 28px; }
+    .dot { width: 4px; height: 4px; border-radius: 4px; background: var(--color-outline-variant); }
+    .selected { width: 14px; background: var(--color-primary); }
+    .summary { height: 34px; padding: 0 6px; gap: 10px; border-radius: 16px; }
+    .stat { font-size: 11px; color: var(--color-on-surface-variant); }
+    .time { font-size: 15px; font-weight: 550; color: var(--color-on-surface); }
+    .summary:hover, .apps:hover, .space:hover { background: var(--color-surface-container-high); }
+    @container (max-width: 420px) { .memory { display: none; } }
+</style>

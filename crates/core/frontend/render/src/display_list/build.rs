@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mesh_core_elements::style::{BlendMode, Position};
 use mesh_core_elements::{
     AffineClipStack, AffineTransform, BoxShadow, InteractionTarget, LayoutRect, NodeId, WidgetNode,
-    child_transform, node_eligibility, node_transform, root_transform,
+    paint_child_transform, node_eligibility, paint_node_transform, root_transform,
 };
 
 use super::paint_node::*;
@@ -150,6 +150,13 @@ impl FloatBounds {
         }
     }
 
+    fn contains(self, other: Self) -> bool {
+        self.left <= other.left
+            && self.top <= other.top
+            && self.right >= other.right
+            && self.bottom >= other.bottom
+    }
+
     pub(super) fn union(self, other: Self) -> Self {
         Self {
             left: self.left.min(other.left),
@@ -249,12 +256,29 @@ pub(super) fn collect_node_entries(
             key,
             DisplayListEntry {
                 bounds,
-                signature: primitive_signature_for_paint(paint.expect("selected node paint"), slot),
+                signature: primitive_signature_for_paint(paint.expect("selected node paint"), slot)
+                    ^ content_size_salt(node),
                 batch_signature,
                 barrier,
             },
         );
     });
+}
+
+/// Content lays out at the final size while an animated box paints at
+/// another one; a final-size change alone must still damage the content.
+fn content_size_salt(node: &WidgetNode) -> u64 {
+    match node.paint_geometry {
+        Some(painted)
+            if painted.width != node.layout.width || painted.height != node.layout.height =>
+        {
+            let mut hasher = DisplaySignatureHasher::default();
+            hasher.write_u32(node.layout.width.to_bits());
+            hasher.write_u32(node.layout.height.to_bits());
+            hasher.finish() | 1
+        }
+        _ => 0,
+    }
 }
 
 fn collect_display_entries_with_transform(
@@ -271,7 +295,7 @@ fn collect_display_entries_with_transform(
         return;
     }
 
-    let world_transform = node_transform(parent_transform, node);
+    let world_transform = paint_node_transform(parent_transform, node);
 
     let selected = selected_node_ids.is_none_or(|node_ids| node_ids.contains(&node.id));
     collect_node_entries(
@@ -296,7 +320,7 @@ fn collect_display_entries_with_transform(
     let scroll = node.resolved_scroll_metrics();
     let retain_content =
         scroll_viewport.is_none() && can_retain_scroll_content(node, world_transform);
-    let child_transform = child_transform(
+    let child_transform = paint_child_transform(
         world_transform,
         node,
         if retain_content { 0.0 } else { scroll.x },
@@ -304,7 +328,7 @@ fn collect_display_entries_with_transform(
     );
     let viewport = scroll_viewport.or_else(|| {
         retain_content.then(|| {
-            let rect = mesh_core_elements::node_layout_bounds(node, world_transform);
+            let rect = mesh_core_elements::paint_node_layout_bounds(node, world_transform);
             FractionalScale::identity()
                 .device_layout_rect(rect)
                 .to_nonnegative_damage_rect()
@@ -403,7 +427,7 @@ pub(super) fn build_paint_subtree(
     next_subtrees: &mut HashMap<NodeId, Arc<RetainedPaintSubtree>>,
     metrics: &mut LocalReuseMetrics,
     backdrop_blur_policy: BackdropBlurPolicy,
-    refraction_source: bool,
+    refraction_source: RefractionBackdrop,
     scroll_only: bool,
 ) -> Arc<RetainedPaintSubtree> {
     build_paint_subtree_with_transform(
@@ -441,7 +465,7 @@ fn build_paint_subtree_with_transform(
     next_subtrees: &mut HashMap<NodeId, Arc<RetainedPaintSubtree>>,
     metrics: &mut LocalReuseMetrics,
     backdrop_blur_policy: BackdropBlurPolicy,
-    refraction_source: bool,
+    refraction_source: RefractionBackdrop,
     in_scroll_content: bool,
     scroll_only: bool,
 ) -> Arc<RetainedPaintSubtree> {
@@ -476,7 +500,7 @@ fn build_paint_subtree_with_transform(
         return subtree;
     }
 
-    let world_transform = node_transform(parent_transform, node);
+    let world_transform = paint_node_transform(parent_transform, node);
     let previous_paint_node = previous_subtrees
         .get(&node.id)
         .and_then(|subtree| subtree.commands.first())
@@ -491,8 +515,8 @@ fn build_paint_subtree_with_transform(
         && (node.computed_style.opacity >= 1.0
             || (!node.children.is_empty() && previous.style.opacity == node.computed_style.opacity))
         && previous.transform == world_transform
-        && previous.local_layout.width == node.layout.width.max(0.0)
-        && previous.local_layout.height == node.layout.height.max(0.0)
+        && previous.local_layout.width == node.paint_layout().width.max(0.0)
+        && previous.local_layout.height == node.paint_layout().height.max(0.0)
         && previous.ancestor_clips.len() == ancestor_clips.as_slice().len()
         && previous
             .ancestor_clips
@@ -536,7 +560,7 @@ fn build_paint_subtree_with_transform(
         && !filter_layer
         && paint_node.style.mix_blend_mode == BlendMode::Normal
         && (backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0)
-        && !(backdrop.has_refraction() && refraction_source)
+        && !(backdrop.has_refraction() && refraction_source.source)
         && backdrop_blur_policy != BackdropBlurPolicy::Rejected
         && !node.children.iter().any(subtree_reads_backdrop)
     {
@@ -568,7 +592,7 @@ fn build_paint_subtree_with_transform(
         // Refraction samples the shell backdrop source only where that source is
         // what lies beneath the surface. Elsewhere its blur takes the ordinary
         // backdrop route so the compositor blurs the real backdrop (04 §11).
-        let samples_source = backdrop.has_refraction() && refraction_source;
+        let samples_source = backdrop.has_refraction() && refraction_source.source;
         if samples_source {
             subtree.push_command(DisplayPaintCommand {
                 node: Arc::clone(&paint_node),
@@ -586,7 +610,10 @@ fn build_paint_subtree_with_transform(
             metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
         }
         if !samples_source
-            && (backdrop.grain > 0.0 || (backdrop.has_refraction() && backdrop.refract_edge > 0.0))
+            && (backdrop.grain > 0.0
+                || (!refraction_source.compositor_glass
+                    && backdrop.has_refraction()
+                    && backdrop.refract_edge > 0.0))
         {
             subtree.push_command(DisplayPaintCommand {
                 node: Arc::clone(&paint_node),
@@ -619,7 +646,7 @@ fn build_paint_subtree_with_transform(
         } else {
             can_retain_scroll_content(node, world_transform)
         };
-    let child_transform = child_transform(
+    let child_transform = paint_child_transform(
         world_transform,
         node,
         if retain_content { 0.0 } else { scroll_x },
@@ -636,7 +663,7 @@ fn build_paint_subtree_with_transform(
     let child_ancestor_clips = if retain_content {
         AffineClipStack::default()
     } else if clips_contents {
-        ancestor_clips.push(mesh_core_elements::node_clip(node, world_transform))
+        ancestor_clips.push(mesh_core_elements::paint_node_clip(node, world_transform))
     } else {
         ancestor_clips.clone()
     };
@@ -645,7 +672,7 @@ fn build_paint_subtree_with_transform(
     let scope_node = retain_content.then(|| {
         let mut scope_node = (*paint_node).clone();
         scope_node.ancestor_clips = ancestor_clips
-            .push(mesh_core_elements::node_clip(node, world_transform))
+            .push(mesh_core_elements::paint_node_clip(node, world_transform))
             .as_slice()
             .into();
         Arc::new(scope_node)
@@ -876,7 +903,7 @@ pub(super) fn append_child_paint_subtree(
     next_subtrees: &mut HashMap<NodeId, Arc<RetainedPaintSubtree>>,
     metrics: &mut LocalReuseMetrics,
     backdrop_blur_policy: BackdropBlurPolicy,
-    refraction_source: bool,
+    refraction_source: RefractionBackdrop,
     in_scroll_content: bool,
     scroll_only: bool,
 ) {
@@ -1004,7 +1031,7 @@ fn subtree_bounds_reach_clip(
     if node_is_explicitly_hidden(node) {
         return false;
     }
-    let world_transform = node_transform(parent_transform, node);
+    let world_transform = paint_node_transform(parent_transform, node);
     if let Some(own) = node_visual_bounds_at_with_transform(node, world_transform) {
         let union = bounds.map_or(own, |existing| existing.union(own));
         *bounds = Some(union);
@@ -1013,7 +1040,7 @@ fn subtree_bounds_reach_clip(
         }
     }
     let scroll = node.resolved_scroll_metrics();
-    let child_transform = child_transform(world_transform, node, scroll.x, scroll.y);
+    let child_transform = paint_child_transform(world_transform, node, scroll.x, scroll.y);
     node.children.iter().any(|child| {
         let mut fixed_bounds = None;
         let (transform, (child_clip, child_bounds)) = child_paint_space(
@@ -1041,7 +1068,26 @@ pub(super) fn subtree_bounds_at_with_visit(
     offset_y: f32,
     visit: &mut impl FnMut(),
 ) -> Option<FloatBounds> {
-    subtree_bounds_at_with_transform(node, root_transform(offset_x, offset_y), None, visit)
+    subtree_bounds_at_with_transform(
+        node,
+        root_transform(offset_x, offset_y),
+        None,
+        visit,
+        &|_| true,
+    )
+}
+
+/// The same union as [`subtree_bounds_at_with_visit`], without walking a
+/// child whose paint clip the union already contains: every bound beneath it
+/// is intersected with that clip, so the union cannot change. Only a
+/// `position: fixed` descendant leaves the clip, so `may_contain_fixed` must
+/// return `true` for every node that is or contains one.
+pub(super) fn subtree_bounds_skipping_covered_clips(
+    node: &WidgetNode,
+    visit: &mut impl FnMut(),
+    may_contain_fixed: &impl Fn(&WidgetNode) -> bool,
+) -> Option<FloatBounds> {
+    subtree_bounds_at_with_transform(node, root_transform(0.0, 0.0), None, visit, may_contain_fixed)
 }
 
 fn subtree_bounds_at_with_transform(
@@ -1049,13 +1095,14 @@ fn subtree_bounds_at_with_transform(
     parent_transform: AffineTransform,
     ancestor_clip: Option<FloatBounds>,
     visit: &mut impl FnMut(),
+    may_contain_fixed: &impl Fn(&WidgetNode) -> bool,
 ) -> Option<FloatBounds> {
     visit();
     if node_is_explicitly_hidden(node) {
         return None;
     }
 
-    let world_transform = node_transform(parent_transform, node);
+    let world_transform = paint_node_transform(parent_transform, node);
     let mut bounds = node_visual_bounds_at_with_transform(node, world_transform)
         .map(|bounds| ancestor_clip.map_or(bounds, |clip| bounds.intersection(clip)))
         .filter(|bounds| bounds.right > bounds.left && bounds.bottom > bounds.top);
@@ -1063,8 +1110,8 @@ fn subtree_bounds_at_with_transform(
         let rect = world_transform.transform_rect(LayoutRect {
             x: 0.0,
             y: 0.0,
-            width: node.layout.width.max(0.0),
-            height: node.layout.height.max(0.0),
+            width: node.paint_layout().width.max(0.0),
+            height: node.paint_layout().height.max(0.0),
         });
         let clip = FloatBounds {
             left: rect.x,
@@ -1077,10 +1124,17 @@ fn subtree_bounds_at_with_transform(
         ancestor_clip
     };
     let scroll = node.resolved_scroll_metrics();
-    let child_transform = child_transform(world_transform, node, scroll.x, scroll.y);
+    let child_transform = paint_child_transform(world_transform, node, scroll.x, scroll.y);
     for child in &node.children {
         let (transform, clip) = child_paint_space(child, child_transform, child_clip, None);
-        if let Some(child_bounds) = subtree_bounds_at_with_transform(child, transform, clip, visit)
+        if let (Some(clip), Some(bounds)) = (clip, bounds)
+            && bounds.contains(clip)
+            && !may_contain_fixed(child)
+        {
+            continue;
+        }
+        if let Some(child_bounds) =
+            subtree_bounds_at_with_transform(child, transform, clip, visit, may_contain_fixed)
         {
             bounds = Some(match bounds {
                 Some(existing) => existing.union(child_bounds),
@@ -1098,7 +1152,7 @@ pub(super) fn node_visual_bounds_at(
 ) -> Option<FloatBounds> {
     node_visual_bounds_at_with_transform(
         node,
-        node_transform(root_transform(offset_x, offset_y), node),
+        paint_node_transform(root_transform(offset_x, offset_y), node),
     )
 }
 
@@ -1106,18 +1160,21 @@ fn node_visual_bounds_at_with_transform(
     node: &WidgetNode,
     world_transform: AffineTransform,
 ) -> Option<FloatBounds> {
-    (node.layout.width > 0.0 && node.layout.height > 0.0 && world_transform.inverse().is_some())
+    (node.paint_layout().width > 0.0 && node.paint_layout().height > 0.0 && world_transform.inverse().is_some())
         .then(|| {
             // The same box `visual_clip_for` computes for this node's paint
             // node, without building one (it clones fonts and text content).
             let style = &node.computed_style;
             let visual = visual_layout_from_parts(
                 world_transform,
-                LayoutRect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: node.layout.width,
-                    height: node.layout.height,
+                {
+                    let (width, height) = painted_content_extent(node);
+                    LayoutRect {
+                        x: 0.0,
+                        y: 0.0,
+                        width,
+                        height,
+                    }
                 },
                 style.box_shadow,
                 &style.additional_box_shadows,
@@ -1144,8 +1201,8 @@ fn count_pruned_subtree_with_transform(
 
     let mut counts = count_pruned_node(node);
     let scroll = node.resolved_scroll_metrics();
-    let world_transform = node_transform(parent_transform, node);
-    let child_transform = child_transform(world_transform, node, scroll.x, scroll.y);
+    let world_transform = paint_node_transform(parent_transform, node);
+    let child_transform = paint_child_transform(world_transform, node, scroll.x, scroll.y);
     for child in &node.children {
         let child_counts = count_pruned_subtree_with_transform(child, child_transform, false);
         counts.nodes = counts.nodes.saturating_add(child_counts.nodes);
@@ -1155,7 +1212,7 @@ fn count_pruned_subtree_with_transform(
 }
 
 fn count_pruned_node(node: &WidgetNode) -> PrunedSubtreeCounts {
-    if node.layout.width > 0.0 && node.layout.height > 0.0 {
+    if node.paint_layout().width > 0.0 && node.paint_layout().height > 0.0 {
         PrunedSubtreeCounts {
             nodes: 1,
             commands: 2,
@@ -1196,9 +1253,14 @@ pub(super) fn node_clip_for(node: &DisplayPaintNode) -> DisplayListClip {
 }
 
 pub(super) fn visual_clip_for(node: &DisplayPaintNode) -> DisplayListClip {
+    let mut local_layout = node.local_layout;
+    if let Some((width, height)) = node.content_size {
+        local_layout.width = local_layout.width.max(width);
+        local_layout.height = local_layout.height.max(height);
+    }
     visual_clip_from_parts(
         node.transform,
-        node.local_layout,
+        local_layout,
         node.style.box_shadow,
         &node.style.additional_box_shadows,
         node.style.outline.extent(),

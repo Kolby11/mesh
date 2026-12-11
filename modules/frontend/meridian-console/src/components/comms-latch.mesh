@@ -1,0 +1,19 @@
+<template>
+<button class="comms" class:quiet={muted} disabled={not notifications.available} onclick={toggle} aria-pressed={muted}>
+    <text>{muted and t("quiet") or t("alerts")}</text><text class="count">{count}</text>
+</button>
+</template>
+<script>
+local t = import("mesh.i18n", "t")
+local notifications = require("mesh.notifications")
+effect(function()
+    muted = notifications.dnd == true
+    count = #(notifications.notifications or {})
+end)
+function toggle() notifications.set_dnd(not muted) end
+</script>
+<style>
+.comms { height: 48px; width: 128px; padding: 4px 10px; flex-direction: row; justify-content: space-between; border-radius: 0; background: var(--color-info); color: var(--color-on-info); }
+.quiet { background: var(--color-surface-container-high); color: var(--color-on-surface); }
+.count { font-size: 20px; font-weight: 700; }
+</style>

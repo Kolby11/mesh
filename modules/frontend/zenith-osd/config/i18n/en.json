@@ -1,0 +1,7 @@
+{
+  "osd.volume": "Volume",
+  "osd.volume_value": "Volume {value}%",
+  "osd.muted": "Muted",
+  "osd.brightness": "Brightness",
+  "osd.brightness_value": "Brightness {value}%"
+}

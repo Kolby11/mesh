@@ -17,6 +17,15 @@
         "service.keybinds.control"
       ]
     },
+    "theme": {
+      "tokens": {
+        "keybind.radius.panel": "24px",
+        "keybind.radius.search": "14px",
+        "keybind.radius.row": "12px",
+        "keybind.radius.keycap": "8px",
+        "keybind.radius.round": "999px"
+      }
+    },
     "entry": "src/main.mesh",
     "iconRequirements": {
       "optional": [

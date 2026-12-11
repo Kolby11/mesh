@@ -1,7 +1,7 @@
 use mesh_core_elements::{VariableStore, VirtualRange};
 use mesh_core_locale::{LocalizedTextResolution, ModuleTranslator};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -15,6 +15,20 @@ use std::sync::{Arc, Mutex};
 pub struct ServiceContextState {
     generation: u64,
     payloads: HashMap<String, ServicePayload>,
+    read_origins: ServiceReadOrigins,
+}
+
+/// Which services a context's proxies were read from, split by whether a
+/// template expression was being evaluated. A template read only matters
+/// while its surface shows; any other read (effect, task, handler, top-level
+/// script) can act on a hidden surface.
+#[derive(Debug, Default)]
+struct ServiceReadOrigins {
+    template_depth: u32,
+    foreground: HashSet<String>,
+    background: HashSet<String>,
+    /// Sum of [`crate::observation_item_hash`] over both sets.
+    fingerprint: u64,
 }
 
 #[derive(Debug)]
@@ -119,6 +133,7 @@ impl ServiceContextState {
     }
 
     pub fn clear(&mut self) {
+        self.read_origins = ServiceReadOrigins::default();
         if self.payloads.is_empty() {
             return;
         }
@@ -147,6 +162,44 @@ impl ServiceContextState {
         self.payloads
             .get(service)
             .map(|payload| Arc::clone(&payload.value))
+    }
+
+    /// Attribute a proxy read of `service` to template evaluation when one is
+    /// in progress, and to background work otherwise.
+    pub(crate) fn record_read(&mut self, service: &str) {
+        let origins = &mut self.read_origins;
+        let (set, kind) = if origins.template_depth > 0 {
+            (&mut origins.foreground, 3)
+        } else {
+            (&mut origins.background, 4)
+        };
+        if !set.contains(service) {
+            set.insert(service.to_string());
+            origins.fingerprint = origins
+                .fingerprint
+                .wrapping_add(crate::observation_item_hash(kind, service, ""));
+        }
+    }
+
+    pub(crate) fn enter_template(&mut self) {
+        self.read_origins.template_depth += 1;
+    }
+
+    pub(crate) fn exit_template(&mut self) {
+        self.read_origins.template_depth = self.read_origins.template_depth.saturating_sub(1);
+    }
+
+    pub(crate) fn foreground_reads(&self) -> &HashSet<String> {
+        &self.read_origins.foreground
+    }
+
+    pub(crate) fn background_reads(&self) -> &HashSet<String> {
+        &self.read_origins.background
+    }
+
+    /// Changes whenever a service enters either read set.
+    pub(crate) fn read_origin_fingerprint(&self) -> u64 {
+        self.read_origins.fingerprint
     }
 }
 
@@ -491,8 +544,30 @@ impl ScriptState {
     }
 }
 
-fn reactive_values_equal(previous: &Value, next: &Value) -> bool {
-    previous == next
+/// JSON equality where numbers compare by value. Luau has only doubles, so a
+/// host's integer `14` reads back from a script as `14.0`; `serde_json` would
+/// call those different and report an unchanged member as written.
+pub(in crate::context) fn reactive_values_equal(previous: &Value, next: &Value) -> bool {
+    match (previous, next) {
+        (Value::Number(previous), Value::Number(next)) => {
+            previous == next || previous.as_f64() == next.as_f64()
+        }
+        (Value::Array(previous), Value::Array(next)) => {
+            previous.len() == next.len()
+                && previous
+                    .iter()
+                    .zip(next)
+                    .all(|(previous, next)| reactive_values_equal(previous, next))
+        }
+        (Value::Object(previous), Value::Object(next)) => {
+            previous.len() == next.len()
+                && previous.iter().all(|(key, previous)| {
+                    next.get(key)
+                        .is_some_and(|next| reactive_values_equal(previous, next))
+                })
+        }
+        _ => previous == next,
+    }
 }
 
 impl Default for ScriptState {
@@ -642,8 +717,9 @@ impl fmt::Debug for ScriptState {
 
 /// A `VariableStore` that combines script state with locale engine access.
 ///
-/// Pass this to `build_preview_tree_with_state` so that template expressions
-/// like `{t("greeting")}` resolve through the active locale engine.
+/// The component host builds each instance's tree from one of these, so
+/// translation lookups and localized-text misses go through the module's
+/// translator.
 pub struct LocaleBoundState<'state, 'locale> {
     state: &'state ScriptState,
     translator: ModuleTranslator<'locale>,

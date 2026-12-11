@@ -43,7 +43,7 @@ pub enum ParseError {
         span: SourceSpan,
     },
 
-    #[error("unsupported script language `{language}` at {span:?}; expected `luau`")]
+    #[error("unsupported script language `{language}` at {span:?}; expected `luau`, `js`, or `ts`")]
     UnsupportedScriptLanguage { language: String, span: SourceSpan },
 
     #[error("unexpected top-level content at {span:?}: {message}")]
@@ -288,7 +288,21 @@ fn parse_component_impl(
 
     let (imports, script) = if let Some(block) = blocks.iter().find(|block| block.name == "script")
     {
-        let result = parse_script(&source[block.content.start..block.content.end]);
+        let body = &source[block.content.start..block.content.end];
+        let result = match javascript_language(&block.attributes) {
+            Some(lang) => Ok((Vec::new(), crate::ScriptBlock {
+                lang,
+                source: body.to_owned(),
+                span: block.content,
+                metadata: crate::ScriptMetadata {
+                    state_vars: vec!["model".into()],
+                    functions: vec!["dispatch".into()],
+                    public_functions: vec!["dispatch".into()],
+                    ..Default::default()
+                },
+            })),
+            None => parse_script(body),
+        };
         let parsed = match result {
             Ok(parsed) => Some(parsed),
             Err(_error) if recover => Some((
@@ -609,7 +623,7 @@ fn parse_top_level_blocks_impl(
         }
 
         let content_start = opening.end;
-        let (content_end, close_end) = find_block_close(source, content_start, &opening.name);
+        let (content_end, close_end) = find_block_close(source, content_start, &opening.name, javascript_language(&opening.attributes).is_some());
         let Some((content_end, close_end)) = content_end.zip(close_end) else {
             if !recover_unclosed {
                 return Err(ParseError::UnclosedBlock {
@@ -780,11 +794,11 @@ fn validate_block_attributes(start: usize, opening: &OpeningTag) -> Result<(), P
             if opening.attributes.len() != 1 || attribute.name != "lang" {
                 return Err(ParseError::InvalidBlockAttributes {
                     name: opening.name.clone(),
-                    message: "only lang=\"luau\" is supported".into(),
+                    message: "only the lang attribute is supported".into(),
                     span: SourceSpan::new(start, opening.end),
                 });
             }
-            if attribute.value != "luau" {
+            if attribute.value != "luau" && javascript_language(&opening.attributes).is_none() {
                 return Err(ParseError::UnsupportedScriptLanguage {
                     language: attribute.value.clone(),
                     span: attribute.value_span,
@@ -806,7 +820,26 @@ fn validate_block_attributes(start: usize, opening: &OpeningTag) -> Result<(), P
     Ok(())
 }
 
-fn find_block_close(source: &str, start: usize, name: &str) -> (Option<usize>, Option<usize>) {
+fn javascript_language(attributes: &[BlockAttribute]) -> Option<crate::ScriptLang> {
+    match attributes.first()?.value.as_str() {
+        "js" | "javascript" => Some(crate::ScriptLang::JavaScript),
+        "ts" | "typescript" => Some(crate::ScriptLang::TypeScript),
+        _ => None,
+    }
+}
+
+fn find_block_close(source: &str, start: usize, name: &str, javascript: bool) -> (Option<usize>, Option<usize>) {
+    if name == "script" && javascript {
+        for (offset, _) in source[start..].match_indices("</script") {
+            let at = start + offset;
+            if let Some((tag, end)) = parse_close_tag(source, at)
+                && tag == name
+            {
+                return (Some(at), Some(end));
+            }
+        }
+        return (None, None);
+    }
     let mut cursor = start;
     let mut nested = 0usize;
     let mut quote = None;
@@ -1126,6 +1159,14 @@ mod tests {
         },
         template::{AttributeValue, TemplateNode},
     };
+
+    #[test]
+    fn javascript_raw_text_accepts_quotes_in_regex_literals() {
+        let source = r#"<template><text>{model}</text></template>
+            <script lang="js">const model = /'/.test("don't");</script>"#;
+        let component = parse_component(source).unwrap();
+        assert_eq!(component.script.unwrap().lang, ScriptLang::JavaScript);
+    }
 
     #[test]
     fn memoized_parses_match_a_fresh_parse_and_follow_source_edits() {
@@ -2747,7 +2788,7 @@ local Thing = require("@mesh/thing")
         .unwrap();
         assert_eq!(
             style,
-            r#""padding: 2px; " .. (((tint) == nil or (tint) == false) and "" or ("background-color: " .. (tint) .. "; "))"#
+            r#""padding: 2px; " .. __mesh_style_declaration("background-color", (tint))"#
         );
 
         let bound = element_binding(

@@ -1,0 +1,55 @@
+<template>
+    <column class="instrument margin-note">
+        <text class="name">{t("margin-note")}</text>
+        <input value={draft} oninput={edit} onkeydown={onKey} aria-label={t("margin-note")} placeholder={t("write")} />
+        <row class="note-actions">
+            <button class="key" disabled={draft == saved} onclick={save}>{t("save")}</button>
+            {#if draft ~= saved}
+                <button class="key" onclick={discard}>{t("discard")}</button>
+            {/if}
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local store
+saved = ""
+draft = ""
+
+function init(self)
+    store = self.storage
+    saved = tostring(store.note or "")
+    draft = type(store.pending_note) == "string" and store.pending_note or saved
+end
+
+function edit(event)
+    draft = tostring(type(event) == "table" and event.value or event)
+end
+
+function save()
+    if not store or draft == saved then return end
+    store.note = draft
+    store.pending_note = nil
+    saved = draft
+end
+
+function discard()
+    draft = saved
+    store.pending_note = nil
+end
+
+function onKey(event)
+    if event.key == "Enter" then save() end
+end
+
+function unmount(self)
+    local pending = draft ~= saved and draft or nil
+    if self.storage.pending_note ~= pending then
+        self.storage.pending_note = pending
+    end
+end
+</script>
+<style>
+.note-actions { gap: 6px; flex-wrap: wrap; }
+</style>

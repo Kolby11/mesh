@@ -1,0 +1,33 @@
+<template>
+    <column class="instrument memory-banks">
+        <text class="name">{t("memory-banks")}</text>
+        <text class="value">{available_memory}</text>
+        <text>{t("available")}</text>
+        {#if usage_label ~= ""}
+            <progress min="0" max="100" value={percent} aria-label={t("usedMemory")} />
+            <text>{usage_label}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local hw = require("mesh.hardware")
+local function gib(bytes)
+    return mesh.locale.format_number(math.round(bytes / 1073741824 * 10) / 10)
+end
+
+effect(function()
+    local available = hw.memory_available_bytes
+    local total = hw.memory_total_bytes
+    local has_total = total ~= nil and total > 0
+    local valid = hw.available and available ~= nil and available >= 0
+        and (not has_total or available <= total) and (has_total or available > 0)
+    available_memory = valid and t("sizeGiB", {amount = gib(available)}) or "—"
+    usage_label = ""
+    if valid and has_total then
+        percent = math.round((total - available) * 100 / total)
+        usage_label = t("memoryUsage", {percent = mesh.locale.format_percent(percent), total = gib(total)})
+    end
+end)
+</script>

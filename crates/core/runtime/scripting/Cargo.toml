@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+rquickjs = { version = "0.12", features = ["parallel"] }
+swc_ts_fast_strip = "61"
+swc_common = "28"
 ahash = "0.8"
 mesh-core-component = { workspace = true }
 mesh-core-expression = { workspace = true }

@@ -1,0 +1,19 @@
+<template><column class="elbow"><text class="hour">{hour}</text><text class="date">{date}</text></column></template>
+<script>
+hour = ""
+date = ""
+local function update()
+    local now = os.time()
+    hour = mesh.locale.format_time(now)
+    date = mesh.locale.format_date(now, "short")
+end
+update()
+task.spawn(function()
+    while true do task.sleep((60 - os.time() % 60) * 1000); update() end
+end)
+</script>
+<style>
+.elbow { width: 128px; height: 48px; padding: 2px 12px; align-items: flex-end; justify-content: center; border-top-left-radius: 25px; background: var(--color-primary); color: var(--color-on-primary); }
+.hour { font-size: 19px; font-weight: 700; }
+.date { font-size: 10px; }
+</style>

@@ -1,38 +1,28 @@
-<props>
-{ rail = { type = "bool", default = false } }
-</props>
-
 <template>
-    <popover class="notification-shell" open={open} anchor-ref="notificationsTrigger" anchor={props.rail and "right" or "bottom"} gravity={props.rail and "right" or "bottom"} offset-x={props.rail and 12 or 0} offset-y={props.rail and 0 or 12} open-on="click" grab="click" aria-label={t("notifications.title")}>
-        <column class="notification-panel">
-            <row class="notification-header">
-                <text class="notification-title">{t("notifications.title")}</text>
-                <button class="notification-button" onclick={clear} disabled={not available or not has_items}>
-                    <text>{t("notifications.clear")}</text>
-                </button>
-            </row>
-            <row class="notification-header">
-                <text>{t("notifications.dnd")}</text>
-                <switch class="notification-switch" checked={dnd} disabled={not available} onchange={setDnd} aria-label={t("notifications.dnd")} />
-            </row>
-            <text class="notification-muted" hidden={has_items}>{available and t("notifications.empty") or t("controls.unavailable")}</text>
-            <scroll class="notification-scroll" hidden={not has_items}>
-                <column class="notification-list">
+    <column class="notice-column">
+        {#if available and (has_items or query ~= "")}
+            <input class="notice-search" ref="notificationSearch" value={query} oninput={changeSearch}
+                aria-label={t("notifications.search")} placeholder={t("notifications.search")} />
+        {/if}
+        {#if has_items}
+            <text class="notice-muted notice-no-matches" hidden={items[1] ~= nil}>{t("notifications.noMatches")}</text>
+            <scroll class="notice-scroll" hidden={items[1] == nil}>
+                <column class="notice-list">
                     {#for item in items key={item.id}}
-                        <column class="notification-card">
-                            <row class="notification-header">
-                                <column class="notification-copy">
-                                    <text class="notification-muted" hidden={item.app_name == ""}>{item.app_name}</text>
-                                    <text class="notification-summary">{item.summary}</text>
+                        <column class="notice-card">
+                            <row class="notice-header">
+                                <column class="notice-copy">
+                                    <text class="notice-muted" hidden={item.app_name == ""}>{item.app_name}</text>
+                                    <text class="notice-summary">{item.summary}</text>
                                     <text hidden={item.body == ""}>{item.body}</text>
                                 </column>
-                                <button class="notification-dismiss notification-button" onclick={dismiss(item.id)} aria-label={t("notifications.dismiss")}>
+                                <button class="notice-dismiss notice-button" onclick={dismiss(item.id)} aria-label={t("notifications.dismiss")}>
                                     <icon name="window-close" size="16" />
                                 </button>
                             </row>
-                            <row class="notification-actions" hidden={item.actions[1] == nil}>
+                            <row class="notice-actions" hidden={item.actions[1] == nil}>
                                 {#for action in item.actions key={action.key}}
-                                    <button class="notification-button" onclick={invoke(item.id, action.key)}>
+                                    <button class="notice-button" onclick={invoke(item.id, action.key)}>
                                         <text>{action.label}</text>
                                     </button>
                                 {/for}
@@ -41,25 +31,67 @@
                     {/for}
                 </column>
             </scroll>
-        </column>
-    </popover>
+        {:else}
+            <column class="notice-empty">
+                <icon class="notice-bell" name="notifications" size="110" />
+                <text class="notice-empty-label">{available and t("notifications.empty") or t("controls.unavailable")}</text>
+            </column>
+        {/if}
+        <row class="notice-footer">
+            {#if query ~= ""}
+                <button class="notice-clear" onclick={resetSearch}><text>{t("notifications.resetSearch")}</text></button>
+            {:else}
+                <button class="notice-clear" onclick={clear} disabled={not available or not has_items}>
+                    <text>{t("notifications.clear")}</text>
+                </button>
+            {/if}
+            <row class="notice-dnd">
+                <text class="notice-muted">{t("notifications.dnd")}</text>
+                <switch class="notice-switch" checked={dnd} disabled={not available} onchange={setDnd} aria-label={t("notifications.dnd")} />
+            </row>
+        </row>
+        {#if resume_time ~= ""}<text class="notice-muted notice-resume">{t("notifications.resumeAt", {time = resume_time})}</text>{/if}
+    </column>
 </template>
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local ok, notifications = pcall(require, "mesh.notifications")
-open = false
 available = false
 dnd = false
+resume_time = ""
 items = {}
 has_items = false
+query = ""
+
+local function matching(history, text)
+    local words = {}
+    for word in string.lower(text):gmatch("%S+") do table.insert(words, word) end
+    if #words == 0 then return history end
+    local result = {}
+    for _, item in history do
+        local content = string.lower(table.concat({item.app_name or "", item.summary or "", item.body or ""}, " "))
+        local match = true
+        for _, word in words do
+            if not string.find(content, word, 1, true) then
+                match = false
+                break
+            end
+        end
+        if match then table.insert(result, item) end
+    end
+    return result
+end
 
 if ok then
     effect(function()
         available = notifications.available == true
         dnd = notifications.dnd == true
-        items = notifications.notifications or {}
-        has_items = items[1] ~= nil
+        local deadline = tonumber(notifications.dnd_until) or 0
+        resume_time = dnd and deadline > 0 and mesh.locale.format_time(deadline) or ""
+        local history = notifications.notifications or {}
+        has_items = history[1] ~= nil
+        items = matching(history, query)
     end)
 end
 
@@ -67,8 +99,16 @@ function setDnd(value)
     if available then notifications.set_dnd(value) end
 end
 
+function changeSearch(event)
+    query = tostring(type(event) == "table" and event.value or event or "")
+end
+
+function resetSearch()
+    query = ""
+end
+
 function clear()
-    if available then notifications.clear() end
+    if available and query == "" then notifications.clear() end
 end
 
 function dismiss(id)
@@ -81,58 +121,69 @@ end
 </script>
 
 <style>
-    .notification-shell { width: fit; height: fit; padding: 16px; background: transparent; }
-    .notification-panel {
-        width: 392px;
-        padding: 16px;
-        gap: 14px;
-        color: var(--glass-text);
-        border-radius: var(--glass-radius-window);
-        border-width: var(--glass-border-width);
-        border-style: solid;
-        border-color: var(--glass-rim);
-        background-image: var(--glass-surface-panel);
-        box-shadow: var(--glass-shadow-card);
-        backdrop-filter: var(--glass-backdrop-panel);
+    .notice-column { width: 368px; flex-grow: 1; min-height: 0; gap: 12px; color: var(--glass-text-strong); }
+    .notice-search {
+        width: 100%;
+        height: 36px;
+        padding-inline: 14px;
+        padding-block: 0;
+        align-items: center;
+        border-radius: var(--glass-radius-control);
+        border: var(--glass-border-width) solid var(--glass-rim-inset);
+        background: var(--glass-fill-inset);
+        color: var(--glass-text-strong);
     }
-    .notification-header { width: 100%; align-items: center; justify-content: space-between; gap: 12px; }
-    .notification-title { font-size: 20px; font-weight: 700; font-family: var(--typography-family-brand); }
-    .notification-scroll { width: 100%; height: fit; max-height: 430px; overflow-y: auto; overflow-x: hidden; }
-    .notification-list { width: 100%; gap: 8px; padding: 1px 5px 5px 1px; }
-    .notification-card {
+    .notice-scroll { width: 100%; flex-grow: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+    .notice-list { width: 100%; gap: 8px; padding: 1px 5px 5px 1px; }
+    .notice-card {
         width: 100%;
         flex-shrink: 0;
-        padding: 12px;
+        padding: 12px 14px;
         gap: 8px;
         background: var(--glass-fill-inset);
         border-radius: var(--glass-radius-card);
-        border-width: var(--glass-border-width);
-        border-style: solid;
-        border-color: var(--glass-rim-inset);
+        border: var(--glass-border-width) solid var(--glass-rim-inset);
         box-shadow: var(--glass-shadow-group);
     }
-    .notification-copy { flex-grow: 1; min-width: 0; gap: 4px; }
-    .notification-summary { font-weight: 700; }
-    .notification-muted { color: var(--glass-text-muted); }
-    .notification-actions { width: 100%; flex-wrap: wrap; gap: 6px; }
-    .notification-button {
-        min-height: 32px;
+    .notice-header { width: 100%; align-items: center; justify-content: space-between; gap: 12px; }
+    .notice-copy { flex-grow: 1; min-width: 0; gap: 4px; }
+    .notice-summary { font-weight: 700; }
+    .notice-muted { color: var(--glass-text-muted); }
+    .notice-no-matches { padding: 8px 2px; }
+    .notice-actions { width: 100%; flex-wrap: wrap; gap: 6px; }
+    .notice-button {
+        min-height: 30px;
         align-items: center;
         justify-content: center;
         padding: 4px 10px;
         color: var(--glass-control-text);
         border-radius: var(--glass-radius-control);
-        border-width: var(--glass-border-width);
-        border-style: solid;
-        border-color: var(--glass-control-rim);
+        border: var(--glass-border-width) solid var(--glass-control-rim);
         background-image: var(--glass-surface-control);
         box-shadow: var(--glass-control-shadow);
     }
-    .notification-button:hover { border-color: var(--glass-control-rim-hover); }
-    .notification-button:disabled { opacity: 0.55; }
-    .notification-switch::track,
-    .notification-switch::thumb {
+    .notice-button:hover { border-color: var(--glass-control-rim-hover); }
+    .notice-dismiss { width: 30px; padding: 0; flex-shrink: 0; }
+    .notice-empty { width: 100%; flex-grow: 1; min-height: 0; gap: 14px; justify-content: center; align-items: center; --icon-fill: 0; --icon-weight: 300; }
+    .notice-bell { width: 110px; height: 110px; color: var(--glass-text-strong); }
+    .notice-empty-label { font-size: 17px; font-weight: 700; color: var(--glass-text-strong); }
+    .notice-footer { width: 100%; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; }
+    .notice-clear {
+        height: 28px;
+        padding: 0 10px;
+        align-items: center;
+        border-radius: var(--glass-radius-control);
+        background: transparent;
+        color: var(--glass-text-muted);
+        font-size: 13px;
+        font-weight: 600;
+    }
+    .notice-clear:hover { background: var(--glass-hover); }
+    .notice-clear:disabled { opacity: 0.45; }
+    .notice-dnd { align-items: center; gap: 8px; font-size: 13px; }
+    .notice-switch::track,
+    .notice-switch::thumb {
         border-radius: var(--glass-radius-switch);
     }
-    .notification-dismiss { width: 32px; padding: 0; flex-shrink: 0; }
+    .notice-resume { font-size: 12px; }
 </style>

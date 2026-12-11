@@ -240,6 +240,18 @@ fn create_service_proxy(
         })
         .collect::<HashMap<_, _>>();
 
+    // Served from `__index` rather than stored on the table, so the proxy's
+    // raw contents stay what Luau scripts already see.
+    let snapshot = service_snapshot_function(
+        lua,
+        contract.as_deref(),
+        &features,
+        &service_name,
+        &service_context_state,
+        &tracked_service_fields,
+        &absent_state,
+    )?;
+
     let contract_for_index = contract.clone();
     let index_scope = scope.clone();
     meta.set(
@@ -250,6 +262,9 @@ fn create_service_proxy(
             }
             if key == "events" {
                 return Ok(LuaValue::Table(events_for_index.clone()));
+            }
+            if key == SNAPSHOT_MEMBER {
+                return Ok(LuaValue::Function(snapshot.clone()));
             }
             if key == mesh_core_service::SUPPORTS_MEMBER {
                 let features = features.clone();
@@ -694,6 +709,72 @@ fn create_service_state_proxy(
     Ok(state)
 }
 
+/// Proxy member returning the service's whole state, its method names and its
+/// event names as one JSON document, for bridges that hand a service to
+/// another language. Reading it tracks every contract state field, so an
+/// effect that takes the snapshot reruns on any change.
+pub(crate) const SNAPSHOT_MEMBER: &str = "__mesh_snapshot";
+
+fn service_snapshot_function(
+    lua: &Lua,
+    contract: Option<&InterfaceContract>,
+    features: &FeatureGate,
+    service_name: &str,
+    service_context_state: &Arc<Mutex<ServiceContextState>>,
+    tracked_service_fields: &Arc<Mutex<HashMap<String, HashSet<String>>>>,
+    absent_state: &Arc<serde_json::Map<String, Value>>,
+) -> mlua::Result<mlua::Function> {
+    let visible = |name: &String| features.unsupported(name).is_none();
+    let fields: Vec<String> = contract
+        .map(|contract| {
+            contract
+                .state_fields
+                .iter()
+                .map(|field| field.name.clone())
+                .filter(visible)
+                .collect()
+        })
+        .unwrap_or_default();
+    let methods: Vec<String> = contract
+        .map(|contract| contract.methods.iter().map(|m| m.name.clone()).collect())
+        .unwrap_or_default();
+    let events: Vec<String> = contract
+        .map(|contract| contract.events.iter().map(|e| e.name.clone()).filter(visible).collect())
+        .unwrap_or_default();
+    let features = features.clone();
+    let service_name = service_name.to_string();
+    let service_context_state = Arc::clone(service_context_state);
+    let tracked_service_fields = Arc::clone(tracked_service_fields);
+    let absent_state = Arc::clone(absent_state);
+    lua.create_function(move |_, _: mlua::Variadic<LuaValue>| {
+        let payload = {
+            let mut state = service_context_state.lock().unwrap();
+            state.record_read(&service_name);
+            state.payload(&service_name)
+        };
+        let mut state = match payload.as_deref() {
+            Some(Value::Object(payload)) => payload.clone(),
+            Some(_) => serde_json::Map::new(),
+            None => (*absent_state).clone(),
+        };
+        state.retain(|name, _| features.unsupported(name).is_none());
+        let tracked: Vec<&String> = if fields.is_empty() {
+            state.keys().collect()
+        } else {
+            fields.iter().collect()
+        };
+        for field in tracked {
+            record_tracked_field_once(&tracked_service_fields, &service_name, field);
+        }
+        Ok(serde_json::json!({
+            "state": state,
+            "methods": methods,
+            "events": events,
+        })
+        .to_string())
+    })
+}
+
 fn record_tracked_field_once(
     tracked_service_fields: &Arc<Mutex<HashMap<String, HashSet<String>>>>,
     service_name: &str,
@@ -723,7 +804,11 @@ fn service_payload_field(
 ) -> mlua::Result<LuaValue> {
     // Hold the lock only long enough to share the payload; the conversion
     // reads the field in place instead of deep-cloning it first.
-    let payload = service_context_state.lock().unwrap().payload(service_name);
+    let payload = {
+        let mut state = service_context_state.lock().unwrap();
+        state.record_read(service_name);
+        state.payload(service_name)
+    };
     let value = match payload.as_deref() {
         Some(payload) => payload.get(key),
         None => absent_state.get(key),

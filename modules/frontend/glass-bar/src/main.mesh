@@ -31,12 +31,6 @@
         </row>
 
         <row class="cluster cluster-end">
-            <row class="pill">
-                <button class="glyph-btn" ref="notificationsTrigger" aria-haspopup="true" aria-label={t("notifications.title")} title={t("notifications.title")}>
-                    <icon class="glyph" name="notifications" size="16" />
-                    <NotificationCenter />
-                </button>
-            </row>
             <Status />
         </row>
     </row>
@@ -90,10 +84,6 @@
             {/if}
 
             <row class="end" class:rail-group={props.desktop_layout == "rail"}>
-                <button class="bar-button" class:rail-button={props.desktop_layout == "rail"} ref="notificationsTrigger" title={t("notifications.title")} aria-label={t("notifications.title")} aria-haspopup="true">
-                    <icon name="notifications" size="17" />
-                    <NotificationCenter rail={props.desktop_layout == "rail"} />
-                </button>
                 <Status compact={true} rail={props.desktop_layout == "rail"} />
                 {#if props.desktop_layout ~= "floating"}
                     <Clock compact={true} rail={props.desktop_layout == "rail"} lcd={props.desktop_layout == "tapedeck"} />
@@ -112,7 +102,6 @@ local NowPlaying = require("./components/now-playing.mesh")
 local Recorder = require("./components/recorder.mesh")
 local Weather = require("./components/weather.mesh")
 local Status = require("./components/status.mesh")
-local NotificationCenter = require("./components/notification-center.mesh")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
 local theme = require("mesh.theme")
@@ -254,7 +243,7 @@ function onActivate(id) apps.activate(id) end
         padding: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         background: transparent;
         color: var(--glass-text);
     }
@@ -394,7 +383,7 @@ function onActivate(id) apps.activate(id) end
 
     .bar-button:hover { background: var(--glass-hover); }
     .brand { font-family: var(--typography-family-brand); font-size: 15px; }
-    .rail-button { width: 40px; height: 36px; border-radius: 999px; }
+    .rail-button { width: 40px; height: 36px; border-radius: var(--glass-radius-round); }
     .rail-menu {
         width: 44px;
         height: 44px;

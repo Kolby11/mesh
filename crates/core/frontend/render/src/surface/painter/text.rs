@@ -1355,61 +1355,26 @@ impl FrontendRenderEngine {
             return;
         }
 
-        let apply_opacity =
-            |c: mesh_core_elements::style::Color| mesh_core_elements::style::Color {
-                r: c.r,
-                g: c.g,
-                b: c.b,
-                a: (c.a as f32 * opacity) as u8,
-            };
-        let bg = apply_opacity(style.background);
-        let border = apply_opacity(style.border);
-        let text_color = apply_opacity(style.foreground);
+        let text_color = with_opacity(style.foreground, opacity);
         let radius = ((style.radius * scale) * anim_scale).max(0.0);
-        let border_width = if border.a == 0 {
-            0
-        } else {
-            (style.border_width * scale).round().max(0.0) as i32
-        };
-
-        // Isolate tooltip chrome so rounded-corner antialiasing is resolved
-        // against a transparent layer before compositing onto panel content.
-        // The border is drawn outside the box, so it never shifts the text.
-        let layer_bounds = ClipRect {
-            x: tx - border_width,
-            y: ty - border_width,
-            width: draw_w + border_width * 2,
-            height: draw_h + border_width * 2,
-        };
-        let clipped_layer_bounds = intersect_clip(layer_bounds, tooltip_clip);
-        if clipped_layer_bounds.width <= 0 || clipped_layer_bounds.height <= 0 {
-            return;
-        }
-        let mut chrome = vec![PainterCommand::PushLayer(PainterLayer::isolated(
-            clipped_layer_bounds,
-            1.0,
-            PainterBlendMode::SrcOver,
-        ))];
-        if border_width > 0 {
-            chrome.push(PainterCommand::DrawRoundedRect {
-                rect: layer_bounds,
-                radii: mesh_core_elements::style::Corners::all(radius + border_width as f32),
-                paint: PainterPaint::fill(border),
-                clip: tooltip_clip,
-            });
-        }
-        chrome.push(PainterCommand::DrawRoundedRect {
-            rect: ClipRect {
+        let border_width = (style.border_width * scale).round().max(0.0) as i32;
+        let chrome = self.tooltip_chrome_commands(
+            &style,
+            ClipRect {
                 x: tx,
                 y: ty,
                 width: draw_w,
                 height: draw_h,
             },
-            radii: mesh_core_elements::style::Corners::all(radius),
-            paint: PainterPaint::fill(bg),
-            clip: tooltip_clip,
-        });
-        chrome.push(PainterCommand::PopLayer);
+            radius,
+            border_width,
+            scale * anim_scale,
+            opacity,
+            tooltip_clip,
+        );
+        if chrome.is_empty() {
+            return;
+        }
         self.execute_painter_commands_in_session(session, &chrome);
         // Clip text to the scaled box so it doesn't bleed outside during grow.
         let text_clip = intersect_clip(
@@ -1445,6 +1410,135 @@ impl FrontendRenderEngine {
                 Some(max_text_w),
             );
         });
+    }
+
+    /// Tooltip chrome around `rect`, whose border is drawn outside it. Shadows
+    /// and the backdrop filter go straight onto the surface, so the filter
+    /// reads what is already painted beneath; the fill, gradient and border
+    /// follow in an isolated layer so rounded edges antialias against
+    /// transparency. `metric_scale` scales shadow and filter lengths. Empty
+    /// when nothing is visible inside `clip`.
+    #[allow(clippy::too_many_arguments)]
+    fn tooltip_chrome_commands(
+        &self,
+        style: &TooltipPaintStyle,
+        rect: ClipRect,
+        radius: f32,
+        border_width: i32,
+        metric_scale: f32,
+        opacity: f32,
+        clip: ClipRect,
+    ) -> Vec<PainterCommand> {
+        let border = with_opacity(style.border, opacity);
+        let border_width = if border.a == 0 { 0 } else { border_width };
+        let outer = ClipRect {
+            x: rect.x - border_width,
+            y: rect.y - border_width,
+            width: rect.width + border_width * 2,
+            height: rect.height + border_width * 2,
+        };
+        // `border-radius` rounds the outer edge, as in CSS, so a square box
+        // keeps square outer corners whatever its border width.
+        let outer_radius = if radius > 0.0 {
+            radius + border_width as f32
+        } else {
+            0.0
+        };
+        let outer_radii = Corners::all(outer_radius);
+        let layer = intersect_clip(outer, clip);
+        if layer.width <= 0 || layer.height <= 0 {
+            return Vec::new();
+        }
+        let mut commands = Vec::new();
+        for shadow in style
+            .shadows
+            .iter()
+            .rev()
+            .filter(|shadow| !shadow.is_none() && !shadow.inset)
+        {
+            commands.push(PainterCommand::DrawShadow {
+                rect: outer,
+                radii: outer_radii,
+                shadow: BoxShadow {
+                    offset_x: shadow.offset_x * metric_scale,
+                    offset_y: shadow.offset_y * metric_scale,
+                    blur_radius: shadow.blur_radius * metric_scale,
+                    spread_radius: shadow.spread_radius * metric_scale,
+                    color: with_opacity(shadow.color, opacity),
+                    inset: false,
+                },
+                clip,
+            });
+        }
+        if !style.backdrop.is_none() && opacity > 0.0 {
+            let filter = VisualFilter {
+                blur_radius: style.backdrop.blur_radius * metric_scale,
+                refract_depth: style.backdrop.refract_depth * metric_scale,
+                refract_edge: style.backdrop.refract_edge * metric_scale,
+                ..style.backdrop
+            };
+            if filter.blur_radius > 0.0 || filter.grain > 0.0 {
+                commands.push(PainterCommand::ApplyFilter {
+                    rect: outer,
+                    radii: outer_radii,
+                    filter: PainterFilter::Backdrop(
+                        VisualFilter {
+                            refract: false,
+                            ..filter
+                        },
+                        None,
+                    ),
+                    clip,
+                });
+            }
+            // Under compositor glass the compositor draws the edge itself.
+            if filter.has_refraction()
+                && filter.refract_edge > 0.0
+                && !self.backdrop_frame().compositor_glass
+            {
+                commands.push(PainterCommand::DrawGlassRim {
+                    rect: outer,
+                    radii: outer_radii,
+                    filter,
+                    clip,
+                });
+            }
+        }
+        commands.push(PainterCommand::PushLayer(PainterLayer::isolated(
+            layer,
+            1.0,
+            PainterBlendMode::SrcOver,
+        )));
+        let inner_radii = Corners::all(radius.max(0.0));
+        commands.push(PainterCommand::DrawRoundedRect {
+            rect,
+            radii: inner_radii,
+            paint: PainterPaint::fill(with_opacity(style.background, opacity)),
+            clip,
+        });
+        if let Some((from, to)) = style.background_gradient {
+            commands.push(PainterCommand::DrawLinearGradient {
+                gradient: PainterLinearGradient {
+                    intermediate: Vec::new(),
+                    from: with_opacity(from, opacity),
+                    to: with_opacity(to, opacity),
+                },
+                rect,
+                radii: inner_radii,
+                clip,
+            });
+        }
+        if border_width > 0 {
+            commands.push(PainterCommand::DrawBorder {
+                rect: outer,
+                radii: outer_radii,
+                widths: Edges::all(border_width as f32),
+                paint: PainterPaint::fill(border),
+                clip,
+            });
+        }
+        commands.push(PainterCommand::PopLayer);
+        commands
     }
 
     /// Draws a small key cap in a corner of each hinted control, styled like a
@@ -1527,29 +1621,15 @@ impl FrontendRenderEngine {
             if visible.width <= 0 || visible.height <= 0 {
                 continue;
             }
-            let mut commands = Vec::with_capacity(2);
-            let border_width = (style.border_width * scale).round().max(0.0) as i32;
-            if style.border.a > 0 && border_width > 0 {
-                commands.push(PainterCommand::DrawRoundedRect {
-                    rect: ClipRect {
-                        x: x - border_width,
-                        y: y - border_width,
-                        width: box_w + border_width * 2,
-                        height: box_h + border_width * 2,
-                    },
-                    radii: mesh_core_elements::style::Corners::all(
-                        style.radius * scale + border_width as f32,
-                    ),
-                    paint: PainterPaint::fill(style.border),
-                    clip: paint_clip,
-                });
-            }
-            commands.push(PainterCommand::DrawRoundedRect {
+            let commands = self.tooltip_chrome_commands(
+                &style,
                 rect,
-                radii: mesh_core_elements::style::Corners::all(style.radius * scale),
-                paint: PainterPaint::fill(style.background),
-                clip: paint_clip,
-            });
+                style.radius * scale,
+                (style.border_width * scale).round().max(0.0) as i32,
+                scale,
+                1.0,
+                paint_clip,
+            );
             self.execute_painter_commands_in_session(session, &commands);
             let text_clip = (
                 visible.x.max(0) as u32,
@@ -1574,6 +1654,13 @@ impl FrontendRenderEngine {
                 );
             });
         }
+    }
+}
+
+fn with_opacity(color: Color, opacity: f32) -> Color {
+    Color {
+        a: (color.a as f32 * opacity) as u8,
+        ..color
     }
 }
 

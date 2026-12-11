@@ -224,6 +224,7 @@ props! {
     TooltipFor = "tooltip-for": Text, A11Y | STRUCTURE;
     Type = "type": Text, STYLE | PAINT | A11Y;
     Value = "value": Text, STYLE | LAYOUT | PAINT | A11Y;
+    Values = "values": Text, PAINT | HIT;
     Variant = "variant": Token, STYLE;
     Width = "width": Text, LAYOUT;
     ViewBox = "view-box": Text, PAINT | HIT;

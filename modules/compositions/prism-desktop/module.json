@@ -1,0 +1,84 @@
+{
+  "name": "@mesh/prism-desktop",
+  "version": "0.1.0",
+  "description": "Prism desktop with a bottom capsule, tiled control center and graphite settings.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/prism-shelf": ">=0.1.0",
+        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/debug-inspector": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/prism": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/prism-shelf#default": {
+          "module": "@mesh/prism-shelf",
+          "entrypoint": "main"
+        },
+        "@mesh/glass-wallpaper#default": {
+          "module": "@mesh/glass-wallpaper",
+          "entrypoint": "main"
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main"
+        },
+        "@mesh/debug-inspector#default": {
+          "module": "@mesh/debug-inspector",
+          "entrypoint": "main"
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main"
+        }
+      },
+      "providers": {
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
+        "mesh.display": "@mesh/hyprland-display",
+        "mesh.session": "@mesh/systemd-session"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ],
+        "theme": "@mesh/prism"
+      },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ],
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "Noto Sans"
+          }
+        }
+      }
+    }
+  }
+}

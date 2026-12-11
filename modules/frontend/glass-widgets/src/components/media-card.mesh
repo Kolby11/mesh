@@ -6,13 +6,13 @@
 </props>
 
 <template>
-    <row style:width={props.card_width ~= "auto" and props.card_width or nil} style:height={props.card_height ~= "auto" and props.card_height or nil} class="media-card" class:media-card-idle={not has_track}>
-        <box class="media-art-frame" class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
-            <image class="media-art" src={art} alt={t("media.artwork")} hidden={art == ""} />
+    <row style:width={props.card_width ~= "auto" and props.card_width or nil} style:height={props.card_height ~= "auto" and props.card_height or nil} class="media-card" class:media-card-idle={not has_track} class:media-stacked={layout(props.card_width, props.card_height).stacked}>
+        <box class="media-art-frame" style:width={layout(props.card_width, props.card_height).art} style:height={layout(props.card_width, props.card_height).art} style:max-height={layout(props.card_width, props.card_height).art} class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
+            <image class="media-art" style:width={layout(props.card_width, props.card_height).art} style:height={layout(props.card_width, props.card_height).art} src={art} alt={t("media.artwork")} hidden={art == ""} />
             <icon class="media-art-glyph" name="audio-x-generic" size="44" hidden={art ~= ""} />
         </box>
-        <column class="media-body" class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
-            <text class="media-title">{title}</text>
+        <column class="media-body" class:media-body-stacked={layout(props.card_width, props.card_height).stacked} class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
+            <text class="media-title" class:media-title-large={layout(props.card_width, props.card_height).large}>{title}</text>
             <text class="media-artist">{artist}</text>
             <row class="media-progress">
                 <text class="media-time">{position_text}</text>
@@ -48,6 +48,7 @@
 
 local media = require("mesh.media")
 local t = import("mesh.i18n", "t")
+
 
 has_track = false
 playing = false
@@ -97,6 +98,21 @@ local function update_progress()
     position_text = clock(position)
 end
 
+-- Position advances once a second only while playing, so an idle card does
+-- not wake.
+local ticking = false
+local function tick_while_playing()
+    if ticking then return end
+    ticking = true
+    task.spawn(function()
+        while playing do
+            task.sleep(1000)
+            if playing then update_progress() end
+        end
+        ticking = false
+    end)
+end
+
 effect(function()
     local track = table.concat({ media.player or "", media.title or "", media.artist or "", media.album or "" }, "\t")
     if track ~= last_track then
@@ -122,15 +138,7 @@ effect(function()
     length = math.max(1, math.floor(media.length or 0))
     length_text = clock(media.length)
     update_progress()
-end)
-
-task.spawn(function()
-    while true do
-        task.sleep(1000)
-        if playing then
-            update_progress()
-        end
-    end
+    if playing then tick_while_playing() end
 end)
 
 local function seek_value(value)
@@ -179,6 +187,30 @@ function onSeekRelease(value)
     end
 end
 
+-- The card lays itself out for the size its host gives it: artwork beside the
+-- text while that leaves the larger picture, above it once the card is tall
+-- enough for the stack to win. Unsized cards keep the stylesheet's layout.
+local BODY_HEIGHT = 168
+local PADDING = 18
+local UNSIZED = { stacked = false, large = false, art = nil }
+local layouts = {}
+local function pixels(value)
+    return type(value) == "string" and tonumber(string.match(value, "^(%d+%.?%d*)px$")) or nil
+end
+function layout(card_width, card_height)
+    local width, height = pixels(card_width), pixels(card_height)
+    if not width and not height then return UNSIZED end
+    width, height = width or 360, height or 168
+    local key = width * 10000 + height
+    if layouts[key] then return layouts[key] end
+    local beside = math.min(height - 2 * PADDING, math.floor(width * 0.45))
+    local above = math.min(width - 2 * PADDING, height - 2 * PADDING - BODY_HEIGHT)
+    local stacked = above > beside * 1.15
+    local art = math.max(64, math.floor(stacked and above or beside))
+    layouts[key] = { stacked = stacked, large = art >= 200, art = tostring(art) .. "px" }
+    return layouts[key]
+end
+
 function onPrevious()
     direction = "previous"
     media.previous()
@@ -201,7 +233,7 @@ end
         gap: 18px;
         padding: 18px;
         align-items: center;
-        border-radius: 25px;
+        border-radius: var(--glass-radius-card);
         border: 1px solid var(--glass-rim);
         background-image: var(--glass-surface-media);
         box-shadow: var(--glass-shadow-card);
@@ -244,7 +276,7 @@ end
         flex-shrink: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 20px;
+        border-radius: var(--glass-radius-control);
         border: 1px solid var(--glass-rim-inset);
         background: var(--glass-fill-artwork);
         box-shadow: var(--glass-shadow-artwork);
@@ -254,7 +286,7 @@ end
     .media-art {
         width: 142px;
         height: 142px;
-        border-radius: 20px;
+        border-radius: var(--glass-radius-control);
     }
 
     .media-art-glyph {
@@ -320,7 +352,7 @@ end
         padding: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 11px;
+        border-radius: var(--glass-radius-control);
         border: 1px solid var(--glass-rim-control);
         background-image: var(--glass-surface-control);
     }
@@ -380,7 +412,7 @@ end
         transform: scale(var(--animation-scale-press));
         transition-duration: var(--animation-duration-fast);
     }
-    .media-ctl-main { width: 56px; border-radius: 999px; background-image: var(--glass-surface-active); }
+    .media-ctl-main { width: 56px; border-radius: var(--glass-radius-round); background-image: var(--glass-surface-active); }
     .media-ctl-glyph-main { color: var(--glass-text-on-accent); }
     @container (max-width: 800px) {
         .media-card { width: 360px; height: 168px; gap: 12px; padding: 14px; }
@@ -392,4 +424,11 @@ end
         .media-controls { height: 38px; margin-top: 2px; gap: 8px; }
         .media-ctl { height: 36px; }
     }
+    /* The card follows its handle while resized: its size never animates. */
+    .media-art-frame, .media-art, .media-body, .media-title, .media-artist, .media-progress, .media-controls { transition: none; }
+
+    .media-stacked { flex-direction: column; gap: 12px; }
+    .media-body-stacked { width: 100%; height: fit; flex-grow: 0; }
+    .media-title-large { height: 40px; font-size: 26px; }
+
 </style>

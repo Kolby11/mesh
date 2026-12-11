@@ -1,0 +1,57 @@
+{
+  "name": "@mesh/meridian-console",
+  "version": "0.1.0",
+  "description": "Meridian touch console",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {},
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.media": ">=1.0",
+        "mesh.power": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.wm.read",
+        "service.notifications.read",
+        "service.media.read",
+        "service.power.read",
+        "service.wm.control",
+        "service.notifications.control",
+        "service.media.control"
+      ]
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Meridian touch console"
+        }
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

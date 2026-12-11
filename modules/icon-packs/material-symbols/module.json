@@ -107,6 +107,8 @@
             "memory": "ms/memory",
             "drive-harddisk": "ms/hard_drive",
             "sensors-temperature": "ms/device_thermostat",
+            "go-previous": "ms/chevron_left",
+            "go-next": "ms/chevron_right",
             "go-down": "ms/arrow_downward",
             "go-up": "ms/arrow_upward",
             "avatar-default": "ms/person",

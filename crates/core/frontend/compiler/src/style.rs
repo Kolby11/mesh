@@ -117,20 +117,14 @@ fn selector_key(selector: &Selector) -> SelectorKey<'_> {
 
 #[derive(Default)]
 struct InheritedStyleRuleIndex {
-    rules_ptr: usize,
-    rules_len: usize,
+    revision: Option<u64>,
     non_container: InheritedStyleCandidateBuckets,
     container: InheritedStyleCandidateBuckets,
 }
 
 impl InheritedStyleRuleIndex {
-    fn is_for(&self, rules: &[StyleRule]) -> bool {
-        self.rules_ptr == rules.as_ptr() as usize && self.rules_len == rules.len()
-    }
-
-    fn rebuild(&mut self, rules: &[StyleRule]) {
-        self.rules_ptr = rules.as_ptr() as usize;
-        self.rules_len = rules.len();
+    fn rebuild(&mut self, rules: &[StyleRule], revision: u64) {
+        self.revision = Some(revision);
         self.non_container.clear();
         self.container.clear();
 
@@ -202,6 +196,7 @@ pub(crate) fn inherit_text_style(
 
 pub(crate) fn inherited_style_mask(
     rules: &[StyleRule],
+    index: &mesh_core_elements::StyleRuleIndex,
     tag: &str,
     classes: &[String],
     id: Option<&str>,
@@ -210,8 +205,8 @@ pub(crate) fn inherited_style_mask(
 ) -> StylePropertyMask {
     INHERITED_STYLE_RULE_INDEX.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if !cache.is_for(rules) {
-            cache.rebuild(rules);
+        if cache.revision != Some(index.revision()) {
+            cache.rebuild(rules, index.revision());
         }
 
         let attrs = StyleNodeAttrs::new(tag, classes, id, state);
@@ -526,6 +521,7 @@ mod inherited_mask_tests {
     #[test]
     fn bucketed_inherited_mask_matches_full_scan() {
         let rules = representative_rules();
+        let index = mesh_core_elements::StyleRuleIndex::new(&rules);
         let state = NodeState::default();
         for context in [
             StyleContext {
@@ -539,7 +535,7 @@ mod inherited_mask_tests {
         ] {
             for (tag, classes, id) in cases() {
                 let bucketed =
-                    inherited_style_mask(&rules, tag, &classes, id.as_deref(), state, context);
+                    inherited_style_mask(&rules, &index, tag, &classes, id.as_deref(), state, context);
                 let scanned =
                     inherited_style_mask_scan(&rules, tag, &classes, id.as_deref(), state, context);
                 assert!(
@@ -552,13 +548,15 @@ mod inherited_mask_tests {
 
     #[test]
     fn bucketed_inherited_mask_rebuilds_for_a_new_rule_set() {
-        let first = vec![rule(Selector::Tag("row".to_string()), "color")];
-        let second = vec![rule(Selector::Tag("row".to_string()), "font-size")];
+        let mut rules = vec![rule(Selector::Tag("row".to_string()), "color")];
         let context = StyleContext::default();
         let state = NodeState::default();
-        let first_mask = inherited_style_mask(&first, "row", &[], None, state, context);
+        let index = mesh_core_elements::StyleRuleIndex::new(&rules);
+        let first_mask = inherited_style_mask(&rules, &index, "row", &[], None, state, context);
         assert!(first_mask.color && !first_mask.font_size);
-        let second_mask = inherited_style_mask(&second, "row", &[], None, state, context);
+        rules[0] = rule(Selector::Tag("text".to_string()), "font-size");
+        let index = mesh_core_elements::StyleRuleIndex::new(&rules);
+        let second_mask = inherited_style_mask(&rules, &index, "text", &[], None, state, context);
         assert!(second_mask.font_size && !second_mask.color);
     }
 
@@ -578,13 +576,14 @@ mod inherited_mask_tests {
             ),
         ];
         let context = StyleContext::default();
+        let index = mesh_core_elements::StyleRuleIndex::new(&rules);
         let inactive = NodeState::default();
         let active = NodeState::HOVERED | NodeState::DISABLED;
 
-        let inactive_mask = inherited_style_mask(&rules, "button", &[], None, inactive, context);
+        let inactive_mask = inherited_style_mask(&rules, &index, "button", &[], None, inactive, context);
         assert!(!inactive_mask.color && !inactive_mask.font_size);
 
-        let active_mask = inherited_style_mask(&rules, "button", &[], None, active, context);
+        let active_mask = inherited_style_mask(&rules, &index, "button", &[], None, active, context);
         assert!(active_mask.color && active_mask.font_size);
         assert_eq!(
             active_mask,

@@ -19,9 +19,13 @@ pub(super) struct WatchSet {
 }
 
 impl WatchSet {
+    /// Paths in byte order without repeats. The set is rebuilt on every
+    /// reconcile tick; comparing raw bytes is several times cheaper than
+    /// `Path`'s component-wise order, and only equality with the previous
+    /// set matters.
     pub(super) fn new(generation: u64, mut paths: Vec<PathBuf>) -> Self {
-        paths.sort();
-        paths.dedup();
+        paths.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+        paths.dedup_by(|a, b| a.as_os_str() == b.as_os_str());
         Self { generation, paths }
     }
 }

@@ -218,6 +218,11 @@ impl KeyboardRepeatState {
 pub(super) struct State {
     pub(super) registry_state: RegistryState,
     pub(super) output_state: OutputState,
+    /// Logical sizes read from `output_state`, whose `info` copies the whole
+    /// output description; cleared by every output event.
+    pub(super) output_sizes: std::sync::Mutex<
+        std::collections::HashMap<wayland_client::backend::ObjectId, Option<(u32, u32)>>,
+    >,
     pub(super) compositor_state: CompositorState,
     pub(super) shm: Shm,
     pub(super) layer_shell: LayerShell,
@@ -244,7 +249,8 @@ pub(super) struct State {
     /// reused after a failed create or a successful replacement, so a late
     /// callback cannot be mistaken for the new role under the same surface id.
     pub(super) next_object_generation: u64,
-    pub(super) pointer_interactive: bool,
+    /// The cursor shown over MESH surfaces, restored on each pointer enter.
+    pub(super) pointer_cursor: CursorIcon,
     /// `zwp_pointer_gestures_v1` global, bound when the compositor advertises
     /// it. `None` on compositors without the protocol — gesture events simply
     /// never fire, matching the graceful-degradation pattern used for the

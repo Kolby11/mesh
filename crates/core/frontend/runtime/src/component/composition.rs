@@ -23,6 +23,77 @@ pub(super) struct ComponentPropRecipe {
 }
 
 impl FrontendSurfaceComponent {
+    /// The local component `alias` names inside `host` (or inside the
+    /// contribution that owns `owner_source_path`), with the module that
+    /// compiled it.
+    fn local_component(
+        &self,
+        host: &mesh_core_module::Manifest,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<(
+        &mesh_core_frontend::CompiledFrontendModule,
+        mesh_core_frontend::ResolvedLocalComponent,
+    )> {
+        let primary_compiled = self
+            .frontend_catalog
+            .modules
+            .get(&host.package.id)
+            .map(|entry| &entry.compiled);
+        // A contribution root carries its own local components. Resolve the
+        // owner first, then resolve the alias inside that owner's namespace;
+        // another recursive owner using the same alias must not participate.
+        let local_compiled = if let Some(owner) = owner_source_path {
+            primary_compiled
+                .filter(|compiled| compiled.owns_component_path(owner))
+                .or_else(|| {
+                    self.frontend_catalog
+                        .contribution_entries_for(&host.package.id)
+                        .find(|compiled| compiled.owns_component_path(owner))
+                })
+        } else {
+            primary_compiled
+                .filter(|compiled| compiled.has_local_component(None, alias))
+                .or_else(|| {
+                    self.frontend_catalog
+                        .contribution_entries_for(&host.package.id)
+                        .find(|compiled| compiled.has_local_component(None, alias))
+                })
+                .or(primary_compiled)
+        }?;
+        let resolved = local_compiled.local_component_for(owner_source_path, alias)?;
+        Some((local_compiled, resolved))
+    }
+
+    /// Push `recipe`'s current prop values into the existing runtime of the
+    /// local child `instance_key`, as a rebuild of that child would, without
+    /// building it. `false` when the child is not a live local component.
+    pub(super) fn refresh_local_component_props(
+        &self,
+        instance_key: &str,
+        recipe: &ComponentPropRecipe,
+    ) -> bool {
+        if !self.runtimes.lock().unwrap().contains_key(instance_key) {
+            return false;
+        }
+        let Some((compiled, resolved)) =
+            self.local_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
+        else {
+            return false;
+        };
+        let props_json = normalized_runtime_props_json(&recipe.props, &resolved.component);
+        self.ensure_local_component_runtime(
+            instance_key,
+            &compiled.manifest.package.id,
+            &compiled.manifest,
+            &recipe.alias,
+            &resolved.component,
+            &resolved.source_path,
+            &props_json,
+        )
+        .is_ok()
+    }
+
     fn record_component_instance_build(
         &self,
         instance_key: &str,
@@ -111,6 +182,12 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         expression: &mesh_core_expression::CompiledExpression,
         locals: &serde_json::Map<String, serde_json::Value>,
     ) -> Option<mesh_core_frontend::TemplateExpressionResult> {
+        if let Some(value) = local_style_binding(expression, |name| locals.get(name)) {
+            return Some(mesh_core_frontend::TemplateExpressionResult {
+                value,
+                service_reads: Vec::new(),
+            });
+        }
         let runtimes = self.runtimes.lock().ok()?;
         let runtime = runtimes.get(instance_key)?;
         match runtime
@@ -132,6 +209,40 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             }
         }
     }
+    fn evaluate_template_expression_in(
+        &self,
+        instance_key: &str,
+        expression: &mesh_core_expression::CompiledExpression,
+        locals: Option<&std::sync::Arc<mesh_core_elements::TemplateLocals>>,
+    ) -> Option<mesh_core_frontend::TemplateExpressionResult> {
+        if let Some(value) = local_style_binding(expression, |name| locals?.get(name)) {
+            return Some(mesh_core_frontend::TemplateExpressionResult {
+                value,
+                service_reads: Vec::new(),
+            });
+        }
+        let runtimes = self.runtimes.lock().ok()?;
+        let runtime = runtimes.get(instance_key)?;
+        match runtime
+            .script_ctx
+            .evaluate_compiled_template_expression_in(expression, locals)
+        {
+            Ok((value, service_reads)) => {
+                Some(mesh_core_frontend::TemplateExpressionResult {
+                    value,
+                    service_reads,
+                })
+            }
+            Err(error) => {
+                self.record_template_expression_failure(instance_key, expression.source(), error);
+                Some(mesh_core_frontend::TemplateExpressionResult {
+                    value: serde_json::Value::Null,
+                    service_reads: Vec::new(),
+                })
+            }
+        }
+    }
+
 
     fn render_import(
         &self,
@@ -183,35 +294,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             repeated_by_loop,
             loop_identity,
         );
-        let primary_compiled = self
-            .frontend_catalog
-            .modules
-            .get(&host.package.id)
-            .map(|entry| &entry.compiled);
-        // A contribution root carries its own local components. Resolve the
-        // owner first, then resolve the alias inside that owner's namespace;
-        // another recursive owner using the same alias must not participate.
-        let local_compiled = if let Some(owner) = owner_source_path {
-            primary_compiled
-                .filter(|compiled| compiled.owns_component_path(owner))
-                .or_else(|| {
-                    self.frontend_catalog
-                        .contribution_entries_for(&host.package.id)
-                        .find(|compiled| compiled.owns_component_path(owner))
-                })
-        } else {
-            primary_compiled
-                .filter(|compiled| compiled.has_local_component(None, alias))
-                .or_else(|| {
-                    self.frontend_catalog
-                        .contribution_entries_for(&host.package.id)
-                        .find(|compiled| compiled.has_local_component(None, alias))
-                })
-                .or(primary_compiled)
-        };
-        if let Some(compiled) = local_compiled
-            && let Some(resolved) = compiled.local_component_for(owner_source_path, alias)
-        {
+        if let Some((compiled, resolved)) = self.local_component(host, owner_source_path, alias) {
             let instance_key = self.instance_keys.borrow_mut().intern_embedded_occurrence(
                 host_instance_key,
                 "local",
@@ -227,6 +310,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             if let Some(mut node) = self.lookup_component_memo(
                 &instance_key,
                 props_fingerprint,
+                memo::MemoPropsRef::Component(props, prop_handler_calls),
                 container_width,
                 container_height,
             ) {
@@ -269,6 +353,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             self.store_component_memo(
                 &instance_key,
                 props_fingerprint,
+                memo::MemoPropsRef::Component(props, prop_handler_calls),
                 container_width,
                 container_height,
                 marks_before,
@@ -352,6 +437,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         if let Some(mut node) = self.lookup_component_memo(
             &instance_key,
             props_fingerprint,
+            memo::MemoPropsRef::Component(props, prop_handler_calls),
             container_width,
             container_height,
         ) {
@@ -398,6 +484,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         self.store_component_memo(
             &instance_key,
             props_fingerprint,
+            memo::MemoPropsRef::Component(props, prop_handler_calls),
             container_width,
             container_height,
             marks_before,
@@ -559,6 +646,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             let mut node = if let Some(node) = self.lookup_component_memo(
                 &instance_key,
                 contribution.props_fingerprint,
+                super::memo::MemoPropsRef::Slot(&contribution.props),
                 container_width,
                 container_height,
             ) {
@@ -583,6 +671,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 self.store_component_memo(
                     &instance_key,
                     contribution.props_fingerprint,
+                    super::memo::MemoPropsRef::Slot(&contribution.props),
                     container_width,
                     container_height,
                     marks_before,
@@ -645,6 +734,52 @@ fn runtime_props_json(props: &AttributeMap) -> HashMap<String, serde_json::Value
 /// number, boolean, or duration prop; dynamic bindings retain their JSON type
 /// and must use the strict JSON conversion instead of receiving literal
 /// syntax coercion.
+/// A style binding made of literal text and `style:prop={item.field}`
+/// directives whose paths start at template locals (loop items), evaluated
+/// without the script runtime: such bindings read no component member. A
+/// value the helper would not simply append (a number, a table, an error)
+/// leaves it to the runtime.
+fn local_style_binding<'a>(
+    expression: &mesh_core_expression::CompiledExpression,
+    local: impl Fn(&str) -> Option<&'a serde_json::Value>,
+) -> Option<serde_json::Value> {
+    use mesh_core_expression::StylePart;
+    let parts = expression.style_parts()?;
+    let mut style = String::new();
+    for part in parts {
+        match part {
+            StylePart::Literal(text) => style.push_str(text),
+            StylePart::Declaration { property, path } => {
+                let (root, fields) = path.split_first()?;
+                let mut value = local(root)?;
+                for (index, field) in fields.iter().enumerate() {
+                    match value {
+                        serde_json::Value::Object(object) => match object.get(field) {
+                            Some(next) => value = next,
+                            None if index + 1 == fields.len() => {
+                                value = &serde_json::Value::Null;
+                            }
+                            None => return None,
+                        },
+                        _ => return None,
+                    }
+                }
+                match value {
+                    serde_json::Value::Null | serde_json::Value::Bool(false) => {}
+                    serde_json::Value::String(text) => {
+                        style.push_str(property);
+                        style.push_str(": ");
+                        style.push_str(text);
+                        style.push_str("; ");
+                    }
+                    _ => return None,
+                }
+            }
+        }
+    }
+    Some(serde_json::Value::String(style))
+}
+
 fn normalized_runtime_props_json(
     props: &ComponentCompositionProps,
     component: &mesh_core_component::ComponentFile,

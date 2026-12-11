@@ -1,0 +1,129 @@
+<template>
+    <column class="card">
+        <text class="heading">{t("network")}</text>
+        <row class="transfer-controls">
+            <button ref="toggleTransferUnit" aria-pressed={bits} aria-label={t("showBitRates")}
+                title={t(bits and "switchToBytes" or "showBitRates")} onclick={toggleUnit}>{bits and "bit/s" or "B/s"}</button>
+            {#if #bars > 0 or paused}
+                <button ref="toggleTransferHistory" onclick={toggleHistory}
+                    aria-label={t(paused and "resumeChart" or "pauseChart")}>{t(paused and "resume" or "pause")}</button>
+            {/if}
+        </row>
+        {#if paused}
+            <text class="small">{t("samplePosition", {index = selected, count = #bars})}</text>
+            {#if sample_time ~= ""}<text class="small">{sample_time}</text>{/if}
+            <row class="transfer-controls">
+                <button ref="previousTransferSample" disabled={selected <= 1} aria-label={t("previousSample")} onclick={moveSample(-1)}>←</button>
+                <button ref="nextTransferSample" disabled={selected >= #bars} aria-label={t("nextSample")} onclick={moveSample(1)}>→</button>
+            </row>
+        {/if}
+        <row class="line"><text class="small">{t("rx")}</text><text>{incoming}</text></row>
+        {#if #bars > 0}
+            <row class="transfer-bars" aria-hidden="true">{#for bar in bars key={bar.id}}<box class="transfer-bar rx" class:inspected={paused and bar.id == selected} style:height={bar.rx} />{/for}</row>
+            {#if paused}<text class="small">{t("sampleRate", {rate = rx_sample})}</text>{/if}
+            <text class="small">{t("recentPeak", {rate = rx_peak})}</text>
+        {/if}
+        <row class="line"><text class="small">{t("tx")}</text><text>{outgoing}</text></row>
+        {#if #bars > 0}
+            <row class="transfer-bars" aria-hidden="true">{#for bar in bars key={bar.id}}<box class="transfer-bar tx" class:inspected={paused and bar.id == selected} style:height={bar.tx} />{/for}</row>
+            {#if paused}<text class="small">{t("sampleRate", {rate = tx_sample})}</text>{/if}
+            <text class="small">{t("recentPeak", {rate = tx_peak})}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+local byte_units = {"B/s", "KiB/s", "MiB/s", "GiB/s", "TiB/s"}
+local bit_units = {"bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s"}
+local snapshot = {}
+bits = false
+paused = false
+selected = 0
+
+local function rate(bytes)
+    if type(bytes) ~= "number" or bytes < 0 then return "—" end
+    local units = bits and bit_units or byte_units
+    local base = bits and 1000 or 1024
+    local value = bits and bytes * 8 or bytes
+    if value > 0 and value < 1 then
+        return "<" .. mesh.locale.format_number(1) .. " " .. units[1]
+    end
+    local index = 1
+    while value >= base and index < #units do
+        value /= base
+        index += 1
+    end
+    local number = string.format(index == 1 and "%.0f" or "%.1f", value)
+    return mesh.locale.format_number(number) .. " " .. units[index]
+end
+
+effect(function()
+    incoming = rate(system.available and system.net_rx)
+    outgoing = rate(system.available and system.net_tx)
+end)
+
+effect(function()
+    local samples = paused and snapshot or system.available and system.net_history or {}
+    local first = math.max(1, #samples - 29)
+    local rx_max, tx_max = 0, 0
+    for i = first, #samples do
+        rx_max = math.max(rx_max, samples[i].rx)
+        tx_max = math.max(tx_max, samples[i].tx)
+    end
+    rx_peak = rate(rx_max)
+    tx_peak = rate(tx_max)
+    local scale = math.max(rx_max, tx_max, 1)
+    local points = {}
+    local function height(value)
+        return tostring(math.max(1, math.round(value / scale * 16))) .. "px"
+    end
+    for i = first, #samples do
+        points[#points + 1] = {id = i, rx = height(samples[i].rx), tx = height(samples[i].tx)}
+    end
+    bars = points
+    if paused and samples[selected] then
+        local last = samples[#samples].uptime
+        local ending = samples[selected].uptime
+        sample_time = ""
+        if selected == #samples then
+            sample_time = t("captureEnd")
+        elseif type(last) == "number" and type(ending) == "number" and last >= ending then
+            local seconds = mesh.locale.format_number(math.round((last - ending) * 100) / 100)
+            sample_time = t("beforeCaptureEnd", {seconds = seconds})
+        end
+        rx_sample = rate(samples[selected].rx)
+        tx_sample = rate(samples[selected].tx)
+    end
+end)
+
+function toggleHistory()
+    table.clear(snapshot)
+    if not paused then
+        local samples = system.available and system.net_history or {}
+        for i = math.max(1, #samples - 29), #samples do
+            snapshot[#snapshot + 1] = {uptime = samples[i].uptime, rx = samples[i].rx, tx = samples[i].tx}
+        end
+    end
+    selected = #snapshot
+    paused = #snapshot > 0
+end
+
+function moveSample(delta)
+    if paused then selected = math.clamp(selected + delta, 1, #snapshot) end
+end
+
+function toggleUnit()
+    bits = not bits
+end
+</script>
+
+<style>
+.transfer-controls { gap: 4px; flex-wrap: wrap; }
+.transfer-bars { height: 16px; gap: 1px; align-items: flex-end; }
+.transfer-bar { width: 3px; }
+.rx { background: var(--color-primary); }
+.tx { background: var(--color-secondary); }
+.inspected { background: var(--color-on-surface); }
+</style>

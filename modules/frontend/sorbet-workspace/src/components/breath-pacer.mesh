@@ -1,0 +1,27 @@
+<template>
+    <column class="instrument breath-pacer">
+        <text class="name">{t("breath-pacer")}</text>
+        <text class="value">{prompt}</text><button onclick={toggle}>{running and t("stop") or t("start")}</button>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local gen = 0
+running = false
+prompt = "—"
+function toggle()
+    gen += 1
+    running = not running
+    if not running then prompt = "—"; return end
+    local id = gen
+    task.spawn(function()
+        local inhale = true
+        while id == gen do
+            prompt = t(inhale and "inhale" or "exhale")
+            task.sleep(inhale and 4000 or 6000)
+            inhale = not inhale
+        end
+    end)
+end
+</script>

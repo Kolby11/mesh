@@ -1,0 +1,347 @@
+<props>
+{
+    slots = { type = "number", default = 5, min = 1, max = 10, step = 1, label = t("var.slots", "Workspace slots") },
+    show_window = { type = "bool", default = true, label = t("var.show_window", "Show the active window") },
+}
+</props>
+
+<template>
+    <column class="bar" aria-label={t("bar.label")}>
+        <button class="logo" ref="glassLauncher" title={t("bar.apps")} aria-label={t("bar.apps")} aria-haspopup="true">
+            <icon class="logo-glyph" name="applications-all" size="22" />
+            <Launcher side="right" />
+        </button>
+
+        <column class="workspaces" aria-label={t("bar.workspaces")}>
+            {#for workspace in workspaces key={workspace.id}}
+                <button class="ws" onclick={onWorkspace(workspace.id)} title={workspace.label} aria-label={workspace.label} aria-pressed={workspace.active}>
+                    <box class="ws-dot" class:ws-occupied={workspace.occupied} class:ws-active={workspace.active} />
+                </button>
+            {/for}
+        </column>
+
+        <box class="spacer" />
+
+        <column class="window" hidden={window_title == ""} title={window_title}>
+            <icon class="window-glyph" name="window-restore" size="18" aria-hidden="true" />
+            <box class="window-slot">
+                <text class="window-title">{window_title}</text>
+            </box>
+        </column>
+
+        <box class="spacer" />
+
+        <button class="clock" onclick={onDashboard} title={date_label} aria-label={t("bar.clock", { time = hour .. ":" .. minute })}>
+            <text class="clock-hour">{hour}</text>
+            <text class="clock-minute">{minute}</text>
+        </button>
+
+        <column class="status">
+            <icon class="status-glyph" name={network_glyph} size="18" title={network_label} aria-label={network_label} />
+            <icon class="status-glyph" class:status-off={not bluetooth_on} name="bluetooth" size="18" hidden={not bluetooth_present} title={bluetooth_label} aria-label={bluetooth_label} />
+            <icon class="status-glyph" class:status-low={battery_low} name={battery_glyph} size="18" hidden={not battery_present} title={battery_label} aria-label={battery_label} />
+        </column>
+
+        <box class="switcher-slot">
+            <ProfileSwitcher side="right" trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" />
+        </box>
+
+        <button class="power" onclick={onSession} title={t("bar.session")} aria-label={t("bar.session")} aria-haspopup="true">
+            <icon class="power-glyph" name="system-shutdown" size="20" />
+        </button>
+    </column>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local bluetooth_ok, bluetooth = pcall(require, "mesh.bluetooth")
+if not bluetooth_ok then bluetooth = nil end
+
+local DASHBOARD = "@mesh/zenith-dashboard"
+local SESSION = "@mesh/zenith-session"
+
+workspaces = {}
+window_title = ""
+hour = "00"
+minute = "00"
+date_label = ""
+network_glyph = "network-wireless-offline"
+network_label = t("status.offline")
+bluetooth_present = false
+bluetooth_on = false
+bluetooth_label = t("status.bluetooth_off")
+battery_present = false
+battery_glyph = "battery-full"
+battery_label = t("status.battery")
+battery_low = false
+
+-- A fixed run of slots, so the active pill visibly travels between
+-- positions; occupied workspaces beyond the run extend it.
+effect(function()
+    local occupied = {}
+    local highest = math.clamp(math.floor(tonumber(props.slots) or 5), 1, 10)
+    local active = wm.active_workspace
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, math.min(workspace.id, 10))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            label = t("bar.workspace", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    workspaces = list
+end)
+
+effect(function()
+    local window = wm.available and wm.active_window or nil
+    window_title = props.show_window and window and (window.title or "") or ""
+end)
+
+effect(function()
+    if network.available ~= true or network.kind == "none" then
+        network_glyph = "network-wireless-offline"
+        network_label = t("status.offline")
+    elseif network.kind == "ethernet" then
+        network_glyph = "network-wired"
+        network_label = t("status.wired")
+    else
+        local signal = network.signal or 0
+        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
+            or signal >= 33 and "network-wireless-signal-ok"
+            or "network-wireless-signal-weak"
+        local name = (network.ssid or "") ~= "" and network.ssid or t("status.wifi")
+        network_label = t("status.wifi_value", { name = name, signal = tostring(signal) })
+    end
+end)
+
+effect(function()
+    bluetooth_present = bluetooth ~= nil and bluetooth.available == true
+    bluetooth_on = bluetooth_present and bluetooth.powered == true
+    bluetooth_label = bluetooth_on and t("status.bluetooth_on") or t("status.bluetooth_off")
+end)
+
+effect(function()
+    battery_present = power.available == true
+    if not battery_present then return end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_low = level <= 15 and not power.charging
+    battery_glyph = power.charging and "battery-full-charging"
+        or level >= 90 and "battery-full"
+        or level >= 50 and "battery-good"
+        or level >= 20 and "battery-low"
+        or "battery-caution"
+    battery_label = t(power.charging and "status.battery_charging" or "status.battery_value", { value = tostring(level) })
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        hour = string.format("%02d", parts.hour)
+        minute = string.format("%02d", parts.min)
+    end
+    date_label = mesh.locale.format_date(now, "full")
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onWorkspace(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function onDashboard()
+    pcall(mesh.shell.toggle_surface, DASHBOARD)
+end
+
+function onSession()
+    pcall(mesh.shell.toggle_surface, SESSION)
+end
+</script>
+
+<style>
+    /* The bar is the frame's left edge: same surface, flush to the screen,
+    no rounding of its own. The frame canvas draws the inner corners. */
+    .bar {
+        width: 52px;
+        height: 100%;
+        padding: 12px 0 10px;
+        gap: 10px;
+        align-items: center;
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+    }
+
+    .logo,
+    .power {
+        width: 38px;
+        height: 38px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        transform: scale(1);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .logo { color: var(--color-primary); }
+    .power { color: var(--color-error); }
+
+    .logo:hover,
+    .power:hover,
+    .clock:hover {
+        background: var(--color-surface-container-high);
+        transform: scale(var(--animation-scale-hover));
+    }
+
+    .logo:active,
+    .power:active,
+    .clock:active {
+        transform: scale(var(--animation-scale-press));
+    }
+
+    .logo-glyph { width: 24px; height: 24px; color: inherit; }
+    .power-glyph { width: 20px; height: 20px; color: inherit; }
+
+    .workspaces {
+        width: 34px;
+        padding: 6px 0;
+        gap: 0;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--color-surface-container);
+    }
+
+    .ws {
+        width: 34px;
+        height: 22px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+    }
+
+    .ws:hover { background: var(--color-surface-container-high); }
+
+    .ws-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 9999px;
+        background: var(--color-outline-variant);
+        transition: height var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
+            width var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
+            background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .ws-occupied { background: var(--color-on-surface-variant); }
+
+    .ws-active {
+        width: 10px;
+        height: 20px;
+        background: var(--color-primary);
+    }
+
+    .spacer { flex-grow: 1; }
+
+    .window {
+        width: 34px;
+        padding: 10px 0;
+        gap: 8px;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--color-surface-container);
+        color: var(--color-on-surface-variant);
+    }
+
+    .window-glyph { width: 18px; height: 18px; color: var(--color-tertiary); }
+
+    /* The title is laid out horizontally and turned to read top to bottom;
+    the slot reserves the rotated footprint. */
+    .window-slot {
+        position: relative;
+        width: 18px;
+        height: 150px;
+        overflow: hidden;
+    }
+
+    .window-title {
+        position: absolute;
+        left: -66px;
+        top: 66px;
+        width: 150px;
+        height: 18px;
+        font-size: 12px;
+        line-height: 1.4;
+        text-overflow: ellipsis;
+        color: var(--color-on-surface-variant);
+        transform: rotate(90deg);
+    }
+
+    .clock {
+        width: 40px;
+        padding: 6px 0;
+        gap: 0;
+        flex-direction: column;
+        align-items: center;
+        border-radius: 14px;
+        background: transparent;
+        transform: scale(1);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .clock-hour,
+    .clock-minute {
+        height: 20px;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.2;
+    }
+
+    .clock-hour { color: var(--color-primary); }
+    .clock-minute { color: var(--color-on-surface); }
+
+    .status {
+        width: 34px;
+        padding: 9px 0;
+        gap: 9px;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--color-surface-container);
+    }
+
+    .status-glyph { width: 18px; height: 18px; color: var(--color-on-surface); }
+    .status-off { color: var(--color-outline); }
+    .status-low { color: var(--color-error); }
+
+    .switcher-slot {
+        width: 32px;
+        height: 32px;
+        justify-content: center;
+        align-items: center;
+        flex-shrink: 0;
+    }
+</style>

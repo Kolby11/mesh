@@ -1,0 +1,39 @@
+{
+  "name": "@mesh/spool",
+  "version": "0.1.0",
+  "description": "A rack player with a spectrum display, cue points, jog controls, a tap-tempo pad and a track credit display.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "spool",
+          "label": "Spool",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/spool-desktop",
+            "fonts": [
+              "Barlow Condensed",
+              "sans-serif"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

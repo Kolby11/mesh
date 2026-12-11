@@ -1,0 +1,35 @@
+<template>
+    <column class="instrument">
+        <row>
+            <button ref="urlEncode" aria-pressed={not model.decode} onclick={dispatch("mode", false)}>{t("encode")}</button>
+            <button ref="urlDecode" aria-pressed={model.decode} onclick={dispatch("mode", true)}>{t("decode")}</button>
+        </row>
+        <input ref="urlInput" aria-label={t(model.decode and "decodeInput" or "encodeInput")}
+            placeholder={t(model.decode and "decodeInput" or "encodeInput")} value={model.input} oninput={dispatch} />
+        {#if model.error}
+            <text>{t(model.decode and "decodeError" or "encodeError")}</text>
+        {:else}
+            <text class="output" selectable="true">{model.result}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="ts">
+const model = {input: "", decode: false, result: "", error: false};
+
+function dispatch(event: unknown, decode?: boolean) {
+    if (event === "mode" && typeof decode === "boolean") {
+        model.decode = decode;
+    } else {
+        const value = typeof event === "object" && event !== null && "value" in event ? event.value : event;
+        model.input = String(value ?? "");
+    }
+    try {
+        model.result = model.decode ? decodeURIComponent(model.input) : encodeURIComponent(model.input);
+        model.error = false;
+    } catch {
+        model.result = "";
+        model.error = true;
+    }
+}
+</script>

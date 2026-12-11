@@ -434,6 +434,7 @@ fn is_easing_token(token: &str) -> bool {
         "linear" | "ease" | "ease-in" | "ease-out" | "ease-in-out" | "step-start" | "step-end"
     ) || token.starts_with("cubic-bezier(")
         || token.starts_with("steps(")
+        || token.starts_with("spring(")
 }
 
 pub(super) fn looks_like_time(token: &str) -> bool {
@@ -716,9 +717,10 @@ pub(super) fn parse_filter(value: &str) -> VisualFilter {
 }
 
 /// `backdrop-filter`: a space-separated list of `blur(<px>)`,
-/// `refract(<depth> [<edge>])`, `dispersion(<px>)` and `grain(<opacity>)`. An unknown function
-/// rejects the whole value, like an invalid `filter`.
-pub(super) fn parse_backdrop_filter(value: &str) -> VisualFilter {
+/// `refract(<depth> [<edge>] [circle | squircle])`, `dispersion(<px>)`,
+/// `grain(<opacity>)` and `reflection(<amount>)`. An unknown function rejects the whole value, like an
+/// invalid `filter`.
+pub fn parse_backdrop_filter(value: &str) -> VisualFilter {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "none" {
         return VisualFilter::NONE;
@@ -733,11 +735,21 @@ pub(super) fn parse_backdrop_filter(value: &str) -> VisualFilter {
             return VisualFilter::NONE;
         };
         let name = rest[..open].trim();
-        let args: Vec<f32> = rest[open + 1..close]
+        let mut words: Vec<&str> = rest[open + 1..close]
             .split(|c: char| c == ',' || c.is_whitespace())
             .filter(|arg| !arg.is_empty())
-            .map(parse_px)
             .collect();
+        if name == "refract" {
+            match words.last() {
+                Some(&"circle") => filter.refract_curve = VisualFilter::CIRCLE,
+                Some(&"squircle") => filter.refract_curve = VisualFilter::SQUIRCLE,
+                _ => {}
+            }
+            if matches!(words.last(), Some(&("circle" | "squircle"))) {
+                words.pop();
+            }
+        }
+        let args: Vec<f32> = words.into_iter().map(parse_px).collect();
         match (name, args.as_slice()) {
             ("blur", [radius]) => filter.blur_radius = radius.max(0.0),
             ("refract", [depth]) => {
@@ -751,14 +763,18 @@ pub(super) fn parse_backdrop_filter(value: &str) -> VisualFilter {
                 filter.refract_edge = edge.max(0.0);
             }
             ("dispersion", [amount]) => filter.dispersion = amount.max(0.0),
-            ("grain", [_]) => {
+            ("grain" | "reflection", [_]) => {
                 let Ok(amount) = rest[open + 1..close].trim().parse::<f32>() else {
                     return VisualFilter::NONE;
                 };
                 if !amount.is_finite() {
                     return VisualFilter::NONE;
                 }
-                filter.grain = amount.clamp(0.0, 1.0);
+                if name == "grain" {
+                    filter.grain = amount.clamp(0.0, 1.0);
+                } else {
+                    filter.reflection = amount.clamp(0.0, 1.0);
+                }
             }
             _ => return VisualFilter::NONE,
         }
@@ -767,7 +783,7 @@ pub(super) fn parse_backdrop_filter(value: &str) -> VisualFilter {
     filter
 }
 
-pub(super) fn parse_background_image(value: &str) -> BackgroundPaint {
+pub fn parse_background_image(value: &str) -> BackgroundPaint {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "none" {
         return BackgroundPaint::None;
@@ -1146,7 +1162,7 @@ fn resolve_gradient_stops(colors: Vec<Color>, authored: Vec<Option<f32>>) -> Vec
         .collect()
 }
 
-pub(super) fn parse_box_shadows(value: &str) -> Vec<BoxShadow> {
+pub fn parse_box_shadows(value: &str) -> Vec<BoxShadow> {
     if value.trim() == "none" {
         return Vec::new();
     }

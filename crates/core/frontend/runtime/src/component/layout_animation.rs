@@ -1,0 +1,342 @@
+//! Drives the painted-rect layout animation from each frame's layout changes.
+//!
+//! Layout runs once at the final state; the animator moves each changed
+//! node's painted box from its previous on-screen rect. Samples are written
+//! onto the retained tree as paint geometry, so animation-only frames stay on
+//! the retained path without another Taffy pass.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use mesh_core_animation::Easing;
+use mesh_core_animation::layout::LayoutTiming;
+use mesh_core_elements::style::Display;
+use mesh_core_elements::{
+    ControlPart, LayoutChange, LayoutRect, NodeId, PopoverPlacement, Prop, TransitionProperties, WidgetNode,
+};
+use mesh_core_theme::Theme;
+
+use super::rendering::lifecycle_node_by_id_mut;
+use super::{ComponentDirtyFlags, FrontendSurfaceComponent};
+
+const FALLBACK_DURATION: Duration = Duration::from_millis(250);
+const FALLBACK_EASING: Easing = Easing::CubicBezier(0.2, 0.0, 0.0, 1.0);
+
+/// Why this frame's layout changes land at once instead of animating.
+fn snap_reason(component: &FrontendSurfaceComponent, style_geometry_sampled: bool) -> bool {
+    // A style animation that moves layout (font-size, keyframes) already
+    // changes geometry every frame; interpolating it again would fight it.
+    style_geometry_sampled
+        // After a reset there is no on-screen frame to animate from.
+        || component.last_frame_snapshot.is_none()
+        || component.surface_entering
+        || component.surface_exiting
+        || component.motion_policy.reduced_motion
+}
+
+fn center(rect: LayoutRect) -> (f32, f32) {
+    (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+}
+
+fn centered_on(rect: LayoutRect, (cx, cy): (f32, f32)) -> LayoutRect {
+    LayoutRect {
+        x: cx - rect.width / 2.0,
+        y: cy - rect.height / 2.0,
+        ..rect
+    }
+}
+
+impl FrontendSurfaceComponent {
+    /// Pointer-driven geometry follows the pointer exactly.
+    fn direct_manipulation_active(&self) -> bool {
+        self.gesture_capture.is_some()
+            || self.active_slider_id.is_some()
+            || self.active_scrollbar_drag.is_some()
+            || self.selection.as_ref().is_some_and(|selection| selection.dragging)
+            || self
+                .pointer_down_target
+                .as_ref()
+                .is_some_and(|pressed| pressed.dragged)
+    }
+
+    /// Start, retarget or snap layout animations for this frame's layout
+    /// changes, then write every changed painted rect onto `tree`. Returns the
+    /// nodes whose painted geometry changed this frame.
+    pub(super) fn advance_layout_animation(
+        &mut self,
+        tree: &mut WidgetNode,
+        theme: &Theme,
+        style_geometry_sampled: bool,
+        now: Instant,
+    ) -> Vec<NodeId> {
+        let changes = std::mem::take(&mut self.layout_state.layout_changes);
+        // A resized surface follows its new size, as a drag does the pointer.
+        let surface_resized = std::mem::take(&mut self.surface_resized);
+        if !changes.is_empty() {
+            if surface_resized || snap_reason(self, style_geometry_sampled) {
+                self.layout_animator
+                    .snap(changes.iter().map(|change| change.id));
+            } else if self.direct_manipulation_active() {
+                self.follow_direct_manipulation(tree, theme, changes, now);
+            } else {
+                let (animated, snapped) = self.partition_layout_changes(changes);
+                self.layout_animator
+                    .snap(snapped.iter().map(|change| change.id));
+                if !animated.is_empty() {
+                    let timing = self.layout_timing(tree, theme, &animated);
+                    let animated = self.pin_promoted_popover_origins(tree, animated);
+                    self.layout_animator.start(&animated, timing, now);
+                }
+            }
+        }
+        if self.layout_animator.is_idle() {
+            return Vec::new();
+        }
+        let samples = self.layout_animator.sample(now);
+        let mut painted = Vec::with_capacity(samples.len());
+        for sample in samples {
+            let Some(node) =
+                lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), sample.id)
+            else {
+                continue;
+            };
+            let rect = sample.rect.filter(|rect| *rect != node.layout);
+            if node.paint_geometry != rect {
+                node.paint_geometry = rect;
+                painted.push(sample.id);
+            }
+        }
+        if self.layout_animator.is_animating() {
+            self.invalidate_animation_style_path(ComponentDirtyFlags::VISUAL_REPAINT);
+        }
+        painted
+    }
+
+    /// Geometry a drag moves follows the pointer at once. A thumb that also
+    /// resizes for the pressed state resizes about its final centre, and
+    /// keeps resizing there while the drag moves it.
+    fn follow_direct_manipulation(
+        &mut self,
+        tree: &WidgetNode,
+        theme: &Theme,
+        changes: Vec<LayoutChange>,
+        now: Instant,
+    ) {
+        let mut resized = Vec::new();
+        for change in changes {
+            let size_changed = change.before.width != change.after.width
+                || change.before.height != change.after.height;
+            let part = tree.find(change.id).is_some_and(|node| {
+                matches!(
+                    node.control_part(),
+                    Some(ControlPart::SliderThumb | ControlPart::SwitchThumb)
+                )
+            });
+            if part && size_changed {
+                let current = self
+                    .layout_animator
+                    .current(change.id, now)
+                    .unwrap_or(change.before);
+                resized.push(LayoutChange {
+                    before: centered_on(current, center(change.after)),
+                    ..change
+                });
+            } else if part && self.layout_animator.contains(change.id) {
+                let (from, to) = (center(change.before), center(change.after));
+                self.layout_animator
+                    .translate(change.id, to.0 - from.0, to.1 - from.1);
+            } else {
+                self.layout_animator.snap([change.id]);
+            }
+        }
+        if !resized.is_empty() {
+            let timing = self.layout_timing(tree, theme, &resized);
+            self.layout_animator.start(&resized, timing, now);
+        }
+    }
+
+    /// Changes that animate, and those that land at once: windowed list
+    /// spacers and everything their window moves, and subtrees of child
+    /// surfaces that are entering or exiting.
+    fn partition_layout_changes(
+        &self,
+        changes: Vec<LayoutChange>,
+    ) -> (Vec<LayoutChange>, Vec<LayoutChange>) {
+        let Some(snapshot) = self.last_frame_snapshot.as_ref() else {
+            return (changes, Vec::new());
+        };
+        let mut excluded: Vec<Vec<usize>> = Vec::new();
+        for change in &changes {
+            let Some(path) = snapshot.node_path(change.id) else {
+                continue;
+            };
+            if snapshot
+                .node_by_id(change.id)
+                .is_some_and(|node| node.attributes().get(Prop::DataMeshVirtualList).is_some())
+            {
+                excluded.push(path[..path.len().saturating_sub(1)].to_vec());
+            }
+        }
+        for key in self.entering_child_keys.iter().chain(&self.closing_child_keys) {
+            if let Some(path) =
+                snapshot.node_path(crate::runtime_node_id_for_key(key))
+            {
+                excluded.push(path.to_vec());
+            }
+        }
+        if excluded.is_empty() {
+            return (changes, Vec::new());
+        }
+        changes.into_iter().partition(|change| {
+            !snapshot.node_path(change.id).is_some_and(|path| {
+                excluded
+                    .iter()
+                    .any(|prefix| path.len() >= prefix.len() && path.starts_with(prefix))
+            })
+        })
+    }
+
+    /// One timing for the whole change: the box-geometry `transition` entry
+    /// of the topmost changed node, or the theme's medium standard motion.
+    fn layout_timing(&self, tree: &WidgetNode, theme: &Theme, changes: &[LayoutChange]) -> LayoutTiming {
+        let depth = |id: NodeId| {
+            self.last_frame_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.node_path(id))
+                .map_or(usize::MAX, <[usize]>::len)
+        };
+        let topmost = changes.iter().map(|change| change.id).min_by_key(|&id| depth(id));
+        let geometry = TransitionProperties::box_geometry();
+        let authored = topmost
+            .and_then(|id| tree.find(id))
+            .and_then(|node| {
+                node.computed_style
+                    .transitions
+                    .iter()
+                    .rev()
+                    .find(|entry| !entry.properties.intersection(geometry).is_empty())
+                    .copied()
+            });
+        match authored {
+            Some(entry) => LayoutTiming {
+                duration: Duration::from_millis(u64::from(entry.duration_ms)),
+                delay: Duration::from_millis(u64::from(entry.delay_ms)),
+                easing: entry.easing.into(),
+            },
+            None => theme_layout_timing(theme),
+        }
+    }
+}
+
+/// `--animation-duration-medium` with `--animation-curves-bezier-standard`.
+fn theme_layout_timing(theme: &Theme) -> LayoutTiming {
+    let duration = theme
+        .resolve_token_references("var(--animation-duration-medium)")
+        .ok()
+        .and_then(|value| parse_duration(&value))
+        .unwrap_or(FALLBACK_DURATION);
+    let easing = theme
+        .resolve_token_references("var(--animation-curves-bezier-standard)")
+        .ok()
+        .and_then(|value| mesh_core_component::style::parse_easing(&value))
+        .map_or(FALLBACK_EASING, Easing::from);
+    LayoutTiming::new(duration, easing)
+}
+
+fn parse_duration(value: &str) -> Option<Duration> {
+    let value = value.trim();
+    let millis = if let Some(ms) = value.strip_suffix("ms") {
+        ms.trim().parse::<f32>().ok()?
+    } else if let Some(seconds) = value.strip_suffix('s') {
+        seconds.trim().parse::<f32>().ok()? * 1000.0
+    } else {
+        value.parse::<f32>().ok()?
+    };
+    (millis.is_finite() && millis >= 0.0)
+        .then(|| Duration::from_micros((f64::from(millis) * 1000.0).round() as u64))
+}
+
+impl FrontendSurfaceComponent {
+    /// Express each promoted popup's previous content in its new layout
+    /// coordinates. A popup is placed by its anchor and gravity, not by its
+    /// position in the parent tree, so resizing it moves its content on
+    /// screen by the gravity's share of the size change. Shifting the start
+    /// rects of the popup and of every descendant by that amount makes the
+    /// animation begin exactly where the old content was.
+    fn pin_promoted_popover_origins(
+        &self,
+        tree: &WidgetNode,
+        mut changes: Vec<LayoutChange>,
+    ) -> Vec<LayoutChange> {
+        let mut shifts = Vec::new();
+        for change in &changes {
+            let Some(node) = tree.find(change.id).filter(|node| node.is_promoted_popover()) else {
+                continue;
+            };
+            let gravity = PopoverPlacement::from_node(node)
+                .map(|placement| placement.gravity)
+                .unwrap_or_default();
+            let (before_x, before_y) = gravity.extent_before_anchor();
+            let shift = (
+                change.after.x - change.before.x
+                    + (change.after.width - change.before.width) * before_x,
+                change.after.y - change.before.y
+                    + (change.after.height - change.before.height) * before_y,
+            );
+            if shift != (0.0, 0.0) {
+                shifts.push((change.id, shift));
+            }
+        }
+        for (popover, (dx, dy)) in shifts {
+            let Some(node) = tree.find(popover) else {
+                continue;
+            };
+            let mut subtree = HashMap::new();
+            collect_visible_layouts(node, &mut subtree);
+            // Content that first appears with the new layout had no previous
+            // place on screen; it lands where it is laid out.
+            if let Some(snapshot) = self.last_frame_snapshot.as_ref() {
+                subtree.retain(|id, _| snapshot.node_by_id(*id).is_some());
+            }
+            for change in &mut changes {
+                if subtree.remove(&change.id).is_some() {
+                    change.before.x += dx;
+                    change.before.y += dy;
+                }
+            }
+            changes.extend(subtree.into_iter().map(|(id, layout)| LayoutChange {
+                id,
+                before: LayoutRect {
+                    x: layout.x + dx,
+                    y: layout.y + dy,
+                    ..layout
+                },
+                after: layout,
+            }));
+        }
+        changes
+    }
+}
+
+fn collect_visible_layouts(node: &WidgetNode, layouts: &mut HashMap<NodeId, LayoutRect>) {
+    if node.computed_style.display == Display::None {
+        return;
+    }
+    layouts.insert(node.id, node.layout);
+    for child in &node.children {
+        collect_visible_layouts(child, layouts);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations_parse_like_css_times() {
+        assert_eq!(parse_duration("280"), Some(Duration::from_millis(280)));
+        assert_eq!(parse_duration("280ms"), Some(Duration::from_millis(280)));
+        assert_eq!(parse_duration("0.3s"), Some(Duration::from_millis(300)));
+        assert_eq!(parse_duration("fast"), None);
+    }
+}

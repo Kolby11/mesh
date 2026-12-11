@@ -18,6 +18,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
+- [ ] Continue extending the theme and component collection and improving shell interactions after the first ten themes and fifty components.
 - [ ] Settings pages and shell surfaces: add the controls that have no backend yet (Wi-Fi static IP/DNS and metered connections, Bluetooth per-device rename, per-app sound routing, keyboard layouts, screen reader, sticky keys, banner position, notification grouping, lock-screen content, privacy indicators, default apps, startup apps, device rename); build the session lock screen and window switcher. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
 - [ ] Finish the remaining shell artboard details: Bubblegum's desktop calendar and task cards, Paper's agenda, Tapedeck's file shortcuts, and the context-menu and dialog treatments. Calendar events and tasks need providers. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
 - [ ] Measure per-target resource-tracking overhead on unchanged, idle frames. The dock profile covers hover during Settings preview loading.
@@ -30,23 +31,13 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Isolate hyprglass/compositor GPU cost during widget resize; native-namespace replay confirms plugin draws and removes parent rebuilds, but plugin stage timers remain disabled and display latency is unmeasured.
 - [ ] Continue the whole-codebase audit: sections 01–09 have review reports; sections 10–16 plus cross-section review and final inventory reconciliation remain.
       Resume the three review layers and file coverage in [the current inventory](../.planning/codebase/audits/2026-11-06-whole-codebase/00-coverage.md); [section 10](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md) remains partial.
-- [ ] Make cross-slot composition moves atomic or revision-bound with recovery; the editor removes the source before an uncorrelated later target insertion. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md).
 - [ ] Frames still compute the service-observation token by walking every embedded runtime; the summary and diagnostics they publish are cached on it (2026-12-11 performance log). [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md).
-- [ ] Remove the production-only cost of the test-only forward service-dependency map and unused Settings audio label writes; preserve reverse lookups and locale behavior. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md).
-- [ ] Keep backend blob leases attached to the last accepted state until a replacement commits; constructing an aborted or rejected candidate can release blobs still referenced by consumers.
-- [ ] Invalidate cached style rule indexes when rules change in place; pointer and length reuse can retain old declarations. [Audit](../.planning/codebase/audits/2026-10-29-whole-codebase/sections/08-ui-element-core.md).
-- [ ] Bound command pipe capture and shutdown when descendants outlive the direct child; retained pipes can block worker cleanup. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
-- [ ] Review and consolidate the unused public config diagnostic model and redundant settings accessors; repository consumers use the newer settings contracts. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/sections/01-core-foundation-contracts.md).
-- [ ] Make fork rebases recoverable across partial writes and baseline replacement; failures can leave edits and upstream records out of sync. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
-- [ ] Bound authoring source-scan traversal and rejection records; source byte limits do not limit directory depth or entries. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 - [ ] Measure per-module signature verification cost during graph loading; signed modules currently launch serial verifier processes. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 - [ ] Build an author-facing component test harness after SH-08, with deterministic services, time and input plus semantic, request and render assertions; current reusable fixtures are shell-private Rust tests. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 - [ ] Add repeatable component profiling scenarios and run metadata; report failed CPU decoding as unavailable and index activity windows instead of rescanning every sample. [Earlier audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md), [tooling evidence](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/16-developer-and-authoring-tools.md).
 - [ ] Correlate input and service changes with `display_latency` (commit to presentation feedback is recorded); still missing is the link from the originating input or service event to that commit, and the compositor presentation timestamp. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
-- [ ] Propagate interface-compatibility blocking through module dependency closure and retire no-longer-reachable dependencies. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
-- [ ] Share theme style-rule lowering between global and module scopes; duplicated token, default and selector logic can drift. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
+- [ ] Retire profile-inferred dependencies that only an interface-blocked root needed; the profile closure enables them as roots before graph resolution blocks the frontend, so they stay active. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 - [ ] Align icon coverage advice with live alias, dash fallback and owner-scoped resolution; advice can report gaps for icons that resolve. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
-- [ ] Evaluate `style:` directive expressions once without marking the binding as a function call; wrapping the value in an inline function made binding patches visit every target (`binding_patch_visits_no_target_discovery`). [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 
 - [ ] Build interchangeable shell compositions, configurable `.mesh` components and independently switchable themes that can realize the diverse [shell references](reference/shells/); the full range is not yet available.
       Support live shell and theme switching and hot reload with a polished transition effect, respecting reduced-motion preferences.
@@ -54,9 +45,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Animate appearance switches: crossfade theme/mode changes, icon-theme changes and font-family changes instead of snapping, honouring reduced motion.
       Today each switch swaps tokens, icon resolutions or glyph metrics in one frame. Design: [appearance transitions](../.planning/todos/pending/2026-10-28-appearance-transitions.md).
 - [ ] Patch changed props through retained child bindings; parent-preserving child-subtree refresh is shipped, but the child template and conservative surface finalization still run.
-- [ ] Extend `mesh.weather` (sun times, high/low, humidity, wind, UV) and `mesh.system` (GPU, battery, CPU frequency, swap, network history) and their providers; reference-shell widgets need these fields.
 - [ ] Finish the keybind system: a settings page for `key_priority`, hint mode and corner; inline remap and "reassign all" in the help window; `mesh-shell keys help|hints` for compositor binds; ordinal keys for repeated items; verify key hints on a live GPU surface and in promoted popups. Design and status: [keybind system](../.planning/todos/pending/2026-10-28-keybind-system.md).
-- [ ] Add one shell-switch keybind that works in any profile, and require the profile switcher in every new composition; today switching relies on each shell's own bar button.
 - [ ] Connect Orbit's market, activity and usage cards to real data sources and complete their reference visuals; those sources and graph/grid views are not implemented yet.
 - [ ] Verify Orbit's desktop-card appearance and component interactions on a clear Wayland desktop, including narrow outputs; live activation and profile switching work, but the cards were obscured by windows.
 
@@ -83,6 +72,8 @@ Scope and source evidence: [capability assessment](../.planning/todos/pending/20
 - [ ] Verify interruptible animation lifecycle across keyframes, delays and surface show/hide; sampled transition reversal exists, while cancellation/completion and rapid-toggle behavior need coverage.
 - [ ] Add explicit perceptual color interpolation with OKLCH hue/alpha/gamut rules; OKLCH parsing already exists and does not imply perceptual interpolation or wide-gamut presentation.
 - [ ] Design scoped shared-element transitions with ready destinations, geometry/clip mapping, cancellation, focus and reduced motion; start within one surface before proving cross-surface support.
+- [ ] Finish layout animation for content-measured layer surfaces (stage 3: size the surface to the start/end envelope once, keep the exclusive zone final) and record node commands in local space so moving nodes are not re-recorded each frame (stage 4). In-surface boxes and promoted popups animate already; a layer surface still resizes in one step and clips content that shrinks with it. [Design](../.planning/todos/pending/2026-12-09-layout-animation.md).
+- [ ] Make every surface follow its theme: tooltips and key hints take `box-shadow`/`backdrop-filter` (tapedeck's square outlined chrome, liquid-glass's glass); tapedeck styles control parts; glass modules reused by tapedeck still hard-code rounded glass looks.
 
 ## Change-proportional frame pipeline — next implementation priority
 
@@ -115,6 +106,7 @@ October log.
 
 ## Glass shell follow-ups (found 2026-10-20)
 
+- [ ] Restyle the Glass profile's layout after the liquid-glass desktop reference: one frosted top bar with system readouts, tray and a quick-icons pill, a top-right control center of pill tiles, and a left column of media, clock, weather and calendar widgets. The frosted material and its tokens have landed; the bar, control center and widget layout have not. [Design](../.planning/todos/pending/2026-12-09-liquid-glass-desktop.md).
 - [ ] **Settings theme switch may not repaint:** reported 2026-10-21 as needing a tab change; not
       reproduced on `1d50170a` (layer and window roles, file and click paths). Capture a repro.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
@@ -123,9 +115,15 @@ October log.
 
 ## Glass shell core gaps (found 2026-10-17)
 
-- [ ] **Live refraction placement:** before restoring source-based refraction beyond the wallpaper,
-      use authoritative geometry and a source that accounts for foreign wallpaper layers and exclusive zones;
-      predicted origins cannot guarantee alignment. Multi-output source sampling remains untested.
+- [ ] **Parallel GPU tests deadlock in Mesa:** `mesh-core-render` GPU scene-worker tests intermittently hang in
+      `eglDestroyContext` on radeonsi. Serialize EGL context creation and teardown, or run those tests one at a time.
+- [ ] **Windows under reserved glass:** a bar or dock that samples the wallpaper does not see a floating window
+      or a workspace animation beneath it. The geometry provider would need window rectangles that follow drags.
+      Multi-output source sampling remains untested.
+- [ ] **Liquid merging:** neighbouring glass panes cannot flow into one shape. It needs a container whose
+      children share one smooth-union distance field for the lens, fill, border, hit testing and blur regions.
+- [ ] **Glass vibrancy:** wallpaper-sampling lenses use a fixed saturation lift and highlight compression.
+      Add `saturate()` and `brightness()` to `backdrop-filter`, covering the live-filter and raster lens paths too.
 
 ## Authoring model
 
@@ -138,6 +136,9 @@ tracking, validation and scheduling.
 - [ ] Optimistic pending values on proxy methods, reconciled with emitted state
       through contract coalescing keys, replacing the hand-written
       set-then-reconcile pattern in sliders.
+- [ ] Effect order changes outcomes: any `effect` that reads `props` (even `local w = props.card_width`) registered
+      before `media-card`'s media effect makes `desktop_seek_drag_keeps_preview_until_release_and_acknowledgement`
+      show 140 after the acknowledged 141 sample; every earlier step matches. Find why the media effect misses it.
 
 ## Runtime architecture direction
 
@@ -162,10 +163,9 @@ experiences, adds out-of-process native providers, and adds typed bulk channels.
 - [ ] Add a capability-gated host standard library for Luau (JSON, date/time,
       regex, fuzzy matching, HTTP) and `require` of vendored pure-Luau packages;
       Luau's library gap is the motivation for considering QuickJS + TypeScript.
-- [ ] Prototype QuickJS-ng + stripped TypeScript behind a language-neutral
-      script boundary only if the host library is not enough; needs benchmarks on existing gates.
 - [ ] Contract-declared sample streams bound directly to elements;
-      `cava-visualizer` republishes whole-array state through Luau every frame.
+      `cava-visualizer` republishes whole-array state through Luau every frame
+      (consumers now bind it straight to a `shape type="bars"`).
 - [ ] Windowed keyed collections for large lists, paired with the virtualized
       list under Performance; providers currently publish whole lists as state.
 - [ ] Out-of-process native provider protocol and `mesh-provider` Rust SDK,
@@ -238,8 +238,6 @@ evidence and test workloads are in the linked reports.
 
 ### Section 10 — Frontend compiler and host
 
-- [ ] Provide a real evaluator for production preview expressions; the current no-composition path returns null while unit tests use Luau. [Audit](../.planning/codebase/audits/2026-10-29-whole-codebase/sections/10-frontend-compiler-and-host.md).
-- [ ] Assess collision-safe equality for frontend memo fingerprints; the 64-bit hash alone decides reuse. [Audit](../.planning/codebase/audits/2026-10-29-whole-codebase/sections/10-frontend-compiler-and-host.md).
 - [ ] **S10-PERF-001 / S10-PERF-002 / S10-PERF-003:** Cache tree/style preparation and recursive imports by
       content revision, and narrow effect/state observation summaries after
       measuring rebuild and service-update workloads. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/10-frontend-compiler-and-host.md)
@@ -298,6 +296,21 @@ The items below are local fixes. The large wins are the
 [change-proportional frame pipeline](#change-proportional-frame-pipeline--next-implementation-priority)
 at the top of this file; prefer it over further single-pass scoping.
 
+- [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
+- [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
+- [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
+- [ ] A profile round trip still retains about 1 MiB of live allocations (`live_profile_switch_memory`, glibc `mallinfo2`); attribute it with a symbolized heap profile.
+- [ ] `live_glass_replay`'s dock visit envelope compares the live dock (187 nodes, launcher embedded) with a 64-node CPU fixture and fails; mount the fixture with the launcher, and scope hover-frame disclosure refresh and per-frame child-surface request visits, which still walk the whole dock.
+- [ ] A keyed `{#for}` whose items are added or removed rebuilds every item (`launcher_typing_profile` with `MESH_TYPING_QUERY=z`: 14 ms per 300 ↔ 0 toggle, row rebuild and restyle ~50% of samples); reuse the subtrees of keys that survive. Each expression in an iteration also converts the loop item to a fresh Lua table (~14%); convert an iteration's locals once.
+- [ ] The backdrop keeps one output-sized prepared wallpaper copy per small blur radius on the CPU (20.7 MiB each at 2880×1800; radii below 4 px round to half pixels). Derive blurred copies at reduced size and keep GPU-uploaded copies GPU-only.
+- [ ] The startup prewarm of hidden layer surfaces keeps ~22 MiB RSS that a profile switch does not re-create (`live_profile_switch_memory`, `live_idle_load` with prewarm toggled; 2026-12-10 performance log). Decide whether first-open latency is worth it per surface.
+- [ ] A launcher keystroke that narrows 300 results to 111 costs ~8 ms (`launcher_typing_profile`, `MESH_TYPING_QUERY="n 2"`, `MESH_TYPING_STAGES=1`): the 20 windowed cells take 2.3 ms to build (~110 µs each), and the narrow rebuild also rebuilds the rest of the dock (1.4 ms); find the per-cell build cost and keep unchanged siblings of a rebuilt child component (2026-12-11 performance log).
+- [ ] Decide whether `mesh-shell` should use mimalloc: glibc malloc/free is ~27% of a Settings page switch, and mimalloc cut `settings_page_switch_profile` from 214–226 to 172–196 ms over 17 pages in the runtime test binary (2026-12-11 performance log). Adopt only after `live_profile_switch_memory` and `live_idle_load` show no memory regression against the two-arena glibc setup.
+- [ ] A theme switch rebuilds every surface's tree: `theme_changed` drops all retained caches and invalidates script state, so `theme_switch_frame_cost_profile` spends 12.8 ms of a 25.9 ms first paint in `tree_build`. Restyling the retained tree instead was tried and paints stale colors: the flat restyle pass resolves `prop()` only from the surface root's props, so it first needs per-instance restyle of embedded components and their module theme layers (2026-12-11 performance log).
+- [ ] Reuse built rows of keyed `{#for}` lists across structural changes. Filtering rebuilds every surviving row (the launcher's 20 windowed cells cost 2.3 ms, ~110 µs each); a row memo keyed by list identity and item key, invalidated by the item's value and the members its expressions read, would build only new rows. Rows with handlers (the launcher's `onclick={onLaunch(app.id)}`) register them with the runtime through `bind_handler_expression` while building, so reuse must re-bind them first.
+- [ ] Demand-driven providers idle only when nothing reads them, but hidden Glass surfaces read `mesh.system` (glass-dashboard), `mesh.wallpapers` (glass-wallpapers) and `mesh.time` plus visited pages' services (Settings `prefs-page`) inside effects, which count as demand, and recorded reads never expire. Decide how display-only effects of hidden surfaces stop holding demand without breaking OSD-style surfaces, and let recorded reads expire. [Design](../.planning/todos/pending/2026-12-10-demand-driven-providers.md).
+- [ ] Opt the remaining polling providers into demand (wpctl-audio-devices, hyprland-display, hyprland-input, bluetoothctl-bluetooth, power-profiles-daemon, hyprland-keybinds, cava-visualizer); add demand holders to `DebugSnapshot` and `has_consumers`/`on_demand` to the LSP Luau API knowledge.
+- [ ] A wheel notch scrolls `dy * 28` px, and Wayland's continuous axis value for one notch is usually 15, so one notch may move ~420 px. Check against a real mouse and use `value120`/discrete steps if so.
 - [ ] Capture the reported shell memory peak in its original workload. The release Glass replay covers startup and short surface-visibility cycles.
 - [ ] Sibling `{#if}` branches that each produce a node sit at the same child position and so share node identity
       (id, key, transitions, hover, focus, caches). In Settings, swapping lazily built pages made the engine animate
@@ -306,9 +319,6 @@ at the top of this file; prefer it over further single-pass scoping.
       Settings is fixed by giving each page its own slot column. A minimal pair of swapped branches does not
       reproduce it, so find the smallest trigger (embedded components laid out a frame after mount) and decide
       whether `{#if}` branches should carry their own identity, as `{#for}` blocks do.
-- [ ] Decide whether `mesh-shell` should use mimalloc: glibc malloc/free is ~27% of a Settings page switch, and mimalloc cut `settings_page_switch_profile` from 214–226 to 172–196 ms over 17 pages in the runtime test binary (2026-12-11 performance log). Adopt only after `live_profile_switch_memory` and `live_idle_load` show no memory regression against the two-arena glibc setup.
-- [ ] A theme switch rebuilds every surface's tree: `theme_changed` drops all retained caches and invalidates script state, so `theme_switch_frame_cost_profile` spends 12.8 ms of a 25.9 ms first paint in `tree_build`. Restyling the retained tree instead was tried and paints stale colors: the flat restyle pass resolves `prop()` only from the surface root's props, so it first needs per-instance restyle of embedded components and their module theme layers (2026-12-11 performance log).
-- [ ] Reuse built rows of keyed `{#for}` lists across structural changes. Filtering rebuilds every surviving row (the launcher's 20 windowed cells cost 2.3 ms, ~110 µs each); a row memo keyed by list identity and item key, invalidated by the item's value and the members its expressions read, would build only new rows. Rows with handlers (the launcher's `onclick={onLaunch(app.id)}`) register them with the runtime through `bind_handler_expression` while building, so reuse must re-bind them first.
 - [ ] Measure the shipped lists under automatic windowing with real data sets. By reading the markup: the dock
       launcher's list mode (`app-list`, one `button` per app) and its wrapping grid window;
       the Settings font list is a paged `<scroll>` ("show more"), so it rarely reaches 100 rows; the inspector
@@ -320,25 +330,45 @@ at the top of this file; prefer it over further single-pass scoping.
       unsettled first frame. Check that a second scene submission in one `paint` is safe, then drop the raster
       restriction in `paint_settled`.
 
+- [ ] Hidden surfaces run their Luau effects on every service update: hidden `glass-dashboard` 1.5–2.2 ms per visualizer
+      frame, hidden `radial-launcher` 1.6–2.5 ms per apps update (`glass_service_delivery_profile`). Defer effects on hidden
+      surfaces that have no shell-side reaction, or narrow the effects themselves; this conflicts with "hidden surfaces still react".
+- [ ] The per-turn wallpaper eligibility check still costs about 3.3 µs per idle turn against 0.2 µs without it
+      (`backdrop_eligibility_turn_cost`): placement identity clones the output name and re-hashes geometry rows each call.
+      Key the whole `BackdropFrame` on geometry-snapshot, placement and visibility revisions.
+- [ ] Raster lens tiles skip grain, transformed panes and panes over about 390k px; measure large wallpaper-glass panels on CPU.
+
+- [ ] A `transition` declaration in the platform stylesheet (`platform-defaults.css`, spliced ahead of the theme's
+      `node` rule) changes 27 `mesh-core-frontend-runtime` results, e.g. `script_write_to_props_reprojects_into_css`
+      reads 20 px instead of 36 px; an `opacity`-only rule does not. Find why before giving the profile hand-off a
+      platform-wide fade; today only themes that declare it (`liquid-glass`, `glossy-glass`) fade the old shell.
+
+- [ ] A frontend component that recovers from quarantine through a later hot reload comes back without its
+      root surface styles until it is re-shown: `@mesh/glass-widgets` reserved its 320 px height at the top edge
+      (margin and `exclusive-zone: none` lost), pushing every window down. Re-apply the surface's resolved
+      placement when a quarantined component recompiles.
+
+- [ ] A node whose `transform` animates is repainted and culled by its own transformed box, not its painted
+      descendants: a zero-width container with absolutely positioned children drew none of them, and a stage-sized
+      one left stale pixels where its overflowing children had been (found in `@mesh/wallpaper-parallax`).
+- [ ] `opacity` on a node does not reach a transformed descendant's area outside that node's box: a slot faded to 0
+      still drew its skewed card's corners after the fade. Opacity layers should cover descendant paint extents.
+- [ ] A unitless duration token inside the `animation:` shorthand (`--animation-duration-extra-long: 500`) is read as the
+      iteration count, giving a zero-length animation; `@mesh/glass-notifications` uses a literal `560ms` meanwhile.
+- [ ] A node that declares `animation` no longer transitions `transform` or `opacity`; toasts split into a slot that
+      slides and a card that animates. Decide the CSS-compatible composition of the two and fix it.
+- [ ] A fading node's `backdrop-filter` glass does not follow its opacity: toasts entering or leaving show full-strength,
+      sometimes square-cornered glass for 2–3 frames.
+
 ### Scan findings
 
 From the 2026-11-11 code scan; none is measured. The fixed part of that scan is in the
 [performance log](../.planning/log/performance-log.md).
 
-- [ ] Input routed to a promoted popup deep-copies its subtree on every pointer event
-      (`handle_child_surface_input` offsets a clone of the retained node). Translate the pointer instead, or cache
-      the offset copy on a key that covers pre-paint binding patches.
-- [ ] `ServiceEvent::Updated` carries an owned payload, so each receiving component hashes and copies it, and each
-      runtime copies it again into `ScriptState`. Carry an `Arc` and fingerprint from the shell.
-- [ ] Every service event settles effects on all hidden components (`deliver_service_event` tail), whether or
-      not they received it. Settle only the components that did, once timer and IPC writes are shown to settle
-      elsewhere.
 - [ ] `synchronize_callback_references` re-evaluates every bound reference handler after each state sync, one per
       `{#for}` row. Needs a gate that still sees raw function globals reassigned in `_ENV`.
 - [ ] Measure the compositor-side cost saved by reusing `wl_buffer`s per GPU target; the client-paced
       `scene_pipelining_profile` cannot see dmabuf import time.
-- [ ] `mesh.exec` still starts three threads per call and `TaskIo::spawn` one per host operation; a small worker
-      pool would bound both.
 
 ### Render sweep findings
 

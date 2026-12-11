@@ -63,12 +63,12 @@ Display primitives:
 
 | Tag | Behavior |
 |-----|----------|
-| `text` | Text content. |
+| `text` | Text content. `font-features` takes OpenType feature tags separated by spaces or commas: `tag` enables one, `-tag` disables it and `tag=n` selects an alternate (for example `font-features="tnum"` for digits of equal width). |
 | `icon` | Icon theme or source-backed icon. |
 | `image` | Image source with accessible alternate text. `src` accepts a file path, a service `blob` handle, or a service `frame` handle. A live frame fits the image box while preserving its aspect ratio. See [blobs](../modules/backend-events.md#blobs) and [live frames](../modules/backend-events.md#live-frames). |
 | `badge` | Compact status text. |
 | `progress` | Progress bar with `value`, `min`, `max`, and `indeterminate`; styled through `::track` and `::fill` parts. |
-| `shape` | Vector geometry with fills, strokes, outlines, and shape-aware pointer targeting. Supports `sector`, `arc`, `polygon`, `polyline`, and SVG `path`. See [Vector paths](#vector-paths). |
+| `shape` | Vector geometry with fills, strokes, outlines, and shape-aware pointer targeting. Supports `sector`, `arc`, `polygon`, `polyline`, SVG `path`, and `bars`. See [Vector paths](#vector-paths). |
 | `tooltip` | Tooltip content or ownership metadata tied into the existing title/tooltip lookup path. |
 | `avatar` | Image/icon-backed avatar metadata. |
 | `shortcut` | Keyboard shortcut label metadata. |
@@ -104,6 +104,14 @@ Sectors and arcs are centered in the box with the shorter half-side as the
 outer radius. Their `start` and `end` angles run clockwise from the top.
 A sector's `inner` is a fraction between 0 and 1. Polygons and polylines take
 `points="x,y x,y"` as percentages of the box.
+
+`type="bars"` draws one filled bar per number in `values` (fractions of the
+box height, separated by spaces or commas, or a JSON array, so a service array
+binds directly: `values={visualizer.bars}`). Bars share the box width equally,
+rise from its bottom, sit `gap` apart, round their corners by the top-left
+`border-radius`, and never fall below the `min` fraction. A meter or spectrum
+drawn this way is one node: a new sample repaints it without restyling or
+patching a list of per-bar elements. At most 512 values are read.
 
 `type="path"` takes SVG path data in `d`, including relative commands,
 quadratic and cubic Béziers, and elliptical arcs. The four numbers in `view-box`
@@ -229,6 +237,8 @@ expire after 700 ms; repeating a character cycles matches. Nest a
 `<menu open={submenu_open}>` inside a menu item: Right (Left in RTL), Enter or
 Space opens and enters it; Left (Right in RTL) or Escape closes that level and
 returns to the parent item. The same `openchange` binding contract applies.
+A nested menu with `open-on="hover"` opens as the pointer enters its item. Moving diagonally toward the open submenu briefly delays switching to a sibling. This works for submenus placed on either side. Reversing direction selects the sibling immediately.
+
 Popovers retain the shell cross-surface focus system.
 
 Inline `<popover>` nodes, including roots of local `require("./panel.mesh")` components, are promoted to compositor popups when open, which lets a short parent surface such as a panel host content that paints outside its own buffer. Author placement with `anchor-ref`, `anchor`, `gravity`, `offset-x`, `offset-y`, and `constrain`; avoid manifest surface geometry for embeddable popovers.

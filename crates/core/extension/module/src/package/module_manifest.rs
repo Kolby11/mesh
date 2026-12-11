@@ -1364,6 +1364,8 @@ pub struct MeshProvidesDeclaration {
     /// Optional contract features this provider supplies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    #[serde(default, skip_serializing_if = "manifest::ProviderDemand::is_always")]
+    pub demand: manifest::ProviderDemand,
 }
 
 impl MeshProvidesDeclaration {
@@ -1649,6 +1651,7 @@ impl From<crate::manifest::ProvidedInterface> for MeshProvidesDeclaration {
                 .map(crate::manifest::LocalizedText::Literal),
             priority: provided.priority,
             features: Vec::new(),
+            demand: crate::manifest::ProviderDemand::Always,
         }
     }
 }

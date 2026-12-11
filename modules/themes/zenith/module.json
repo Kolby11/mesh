@@ -1,0 +1,47 @@
+{
+  "name": "@mesh/zenith",
+  "version": "0.1.0",
+  "description": "Zenith palette: Material 3 tonal surfaces seeded from a periwinkle accent with an orchid third hue, Rubik type and generous 12–25 px rounding; dark (default) and light modes. Inspired by the Caelestia Quickshell shell.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "zenith",
+          "label": "Zenith",
+          "modes": {
+            "light": "light.css",
+            "dark": "dark.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            },
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/zenith-desktop",
+            "fonts": [
+              "Rubik",
+              "Google Sans Flex",
+              "Inter",
+              "Noto Sans"
+            ],
+            "icons": [
+              "Papirus-Dark",
+              "Papirus"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

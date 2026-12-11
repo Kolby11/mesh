@@ -13,6 +13,9 @@ pub(super) struct LayoutProjection {
     children: ChildBoundsIndex,
     pub(super) hidden: bool,
     pub(super) hidden_ancestor: bool,
+    /// Hidden from paint by its own or an ancestor's `hidden` attribute,
+    /// though still laid out. Such a node has no on-screen rect to animate.
+    concealed: bool,
 }
 
 #[derive(Default)]
@@ -46,6 +49,7 @@ pub(super) fn write_full_layout(
         0.0,
         0.0,
         (0.0, 0.0),
+        false,
         false,
         width,
         height,
@@ -108,6 +112,7 @@ pub(super) fn write_sparse_layout(
         0.0,
         (0.0, 0.0),
         false,
+        false,
         width,
         height,
         &mut changed,
@@ -127,6 +132,7 @@ fn write(
     parent_y: f32,
     parent_cumulative: (f32, f32),
     hidden_ancestor: bool,
+    concealed_ancestor: bool,
     width: f32,
     height: f32,
     changed: &mut HashSet<NodeId>,
@@ -154,6 +160,12 @@ fn write(
             height,
         )
     };
+    // A promoted popup is hidden from its parent's paint but shown in its
+    // own surface.
+    let concealed = concealed_ancestor
+        || (node.attributes.flag(crate::Prop::Hidden)
+            && !node.is_promoted_popover()
+            && !node.is_promoted_window());
     let propagate = old.as_ref().is_none_or(|old| {
         old.raw.x != raw.x
             || old.raw.y != raw.y
@@ -161,6 +173,7 @@ fn write(
             || old.hidden != hidden
             || old.padding != node.computed_style.padding
             || old.hidden_ancestor != hidden_ancestor
+            || old.concealed != concealed
     });
     let mut recorded_path = old
         .as_mut()
@@ -169,6 +182,7 @@ fn write(
     recorded_path.clear();
     recorded_path.extend_from_slice(path);
     let previous = old.as_ref().map(|old| old.final_layout);
+    let was_hidden = old.as_ref().is_some_and(|old| old.hidden || old.concealed);
     if previous.is_none() {
         *complete = false;
     }
@@ -193,8 +207,8 @@ fn write(
         };
         path.push(index);
         let extents = write(
-            child, state, branch, padding, x, y, cumulative, hidden, width, height, changed,
-            complete, path,
+            child, state, branch, padding, x, y, cumulative, hidden, concealed, width, height,
+            changed, complete, path,
         );
         path.pop();
         (!child.is_promoted_popover() && !child.is_render_target() && !fixed)
@@ -238,8 +252,17 @@ fn write(
         }
     }
     let extents = super::lowering::clip_layout_extents(node, extents);
-    if previous.is_some_and(|previous| node.layout != previous) {
+    if let Some(previous) = previous
+        && node.layout != previous
+    {
         changed.insert(node.id);
+        if !hidden && !concealed && !was_hidden {
+            state.layout_changes.push(LayoutChange {
+                id: node.id,
+                before: previous,
+                after: node.layout,
+            });
+        }
     }
     if let Some(id) = state.node_map.get(&node.id) {
         state.reverse_nodes.insert(*id, node.id);
@@ -252,6 +275,7 @@ fn write(
             final_layout: node.layout,
             hidden,
             hidden_ancestor,
+            concealed,
             padding: node.computed_style.padding,
             path: recorded_path,
             children,

@@ -99,7 +99,7 @@ function onLeave() end
         align-items: center;
         gap: 7px;
         padding-inline: 13px;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
         background-image: var(--glass-surface-pill);
         box-shadow: var(--glass-shadow-pill);
@@ -112,7 +112,7 @@ function onLeave() end
         width: 13px;
         height: 13px;
         padding: 0;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         background: var(--glass-fill-subtle);
     }
 

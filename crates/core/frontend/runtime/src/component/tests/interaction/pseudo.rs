@@ -1382,12 +1382,14 @@ slider:active::thumb { width: 48px; height: 30px; }
     component.invalidate_interaction_restyle();
     paint(&mut component);
 
-    let width = thumb(&component).layout.width;
+    let thumb = thumb(&component);
+    assert_eq!(thumb.layout.width, 48.0, "layout lands on the pressed size");
+    let width = thumb.paint_layout().width;
     assert!(
         (36.0..48.0).contains(&width),
         "a ten-second transition has barely started, width {width}"
     );
-    assert!(component.transitions.contains_key(thumb_id));
+    assert!(component.layout_animator.contains(thumb_id));
     assert!(component.wants_render(), "the running transition keeps frames coming");
 }
 
@@ -1429,7 +1431,8 @@ slider::track { margin-left: 0px; margin-right: 0px; }
         let tree = component.last_tree.as_ref().unwrap();
         let slider = &tree.children[0].children[0];
         let anchor = find(tree).unwrap();
-        anchor.layout.x + anchor.layout.width / 2.0 - slider.layout.x
+        let anchor = anchor.paint_layout();
+        anchor.x + anchor.width / 2.0 - slider.layout.x
     };
     assert!((anchor_x(&component) - 80.0).abs() < 0.5, "{}", anchor_x(&component));
 
@@ -1448,7 +1451,7 @@ slider::track { margin-left: 0px; margin-right: 0px; }
     paint(&mut component);
     let initial = anchor_x(&component);
     assert!((80.0..100.0).contains(&initial), "glide starts from the old value: {initial}");
-    std::thread::sleep(Duration::from_millis(180));
+    std::thread::sleep(Duration::from_millis(400));
     paint(&mut component);
     assert!((anchor_x(&component) - 100.0).abs() < 0.5, "{}", anchor_x(&component));
 }
@@ -1511,11 +1514,11 @@ slider { width: 200px; height: 40px; }
     }
     let thumb = thumb(component.last_tree.as_ref().unwrap()).unwrap();
     assert!(
-        thumb.layout.width < 48.0,
+        thumb.paint_layout().width < 48.0,
         "the theme's transition animates the press, width {}",
-        thumb.layout.width
+        thumb.paint_layout().width
     );
-    assert!(component.transitions.contains_key(thumb.id));
+    assert!(component.layout_animator.contains(thumb.id));
 }
 
 #[test]
@@ -1716,7 +1719,7 @@ switch::thumb { transition: margin 1s linear; }
     paint(&mut component);
     let offset = part(component.last_tree.as_ref().unwrap(), SwitchThumb)
         .unwrap()
-        .layout
+        .paint_layout()
         .x
         - track_x;
     assert!(

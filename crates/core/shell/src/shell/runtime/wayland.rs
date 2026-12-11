@@ -311,6 +311,7 @@ impl Shell {
                     mods.ctrl,
                     mods.shift,
                     mods.alt,
+                    || self.next_profile_id(),
                 ) {
                     let help_surface_id = self.resolve_root_surface_id(KEYBIND_HELP_SURFACE.into());
                     if matches!(&request, CoreRequest::ToggleSurface { surface_id } if surface_id == KEYBIND_HELP_SURFACE || surface_id == &help_surface_id)
@@ -612,9 +613,14 @@ impl Shell {
                         )
                     }
                 };
-                let interactive = runtime.component.hovered_target_is_interactive();
-                self.presentation_engine
-                    .set_pointer_interactive(interactive);
+                let cursor = runtime.component.hovered_cursor().unwrap_or(
+                    if runtime.component.hovered_target_is_interactive() {
+                        "pointer"
+                    } else {
+                        "default"
+                    },
+                );
+                self.presentation_engine.set_pointer_cursor(cursor);
                 emitted
             };
             let emitted = match emitted {

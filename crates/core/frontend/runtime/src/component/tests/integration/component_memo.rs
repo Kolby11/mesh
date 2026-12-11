@@ -65,6 +65,7 @@ split = "50%"
             ),
         ],
     );
+    reduce_motion(&mut component);
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(48, 24);
     let mut pixels = PixelBuffer::new(48, 24);
@@ -1543,7 +1544,10 @@ function change() value += 1 end
     component
         .call_namespaced_handler(&format!("__mesh_embed__::{PARENT_ID}::change"), &[])
         .unwrap();
-    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "value:1").is_some());
+    // The child's bindings that read the changed props are patched at write
+    // time, as the parent's own bindings are; nothing is queued for paint.
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "value:3").is_some());
+    assert!(component.pending_component_prop_refreshes.is_empty());
     let mut buffer = PixelBuffer::new(160, 80);
     component
         .paint_raster(
@@ -1570,6 +1574,60 @@ function change() value += 1 end
     let patched = buffer.data().to_vec();
     let full = rebuild(&mut component, 160, 80);
     assert_eq!(patched, full.data());
+}
+
+#[test]
+fn child_effects_rerun_when_their_props_change() {
+    let mut component = memo_surface(
+        r#"<template><box><Child count={value} /></box></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+value = 1
+function change() value += 1 end
+</script>"#,
+        &[(
+            "Child",
+            r#"<props>{ count = { type = "number", default = 0 } }</props>
+<template><text>{doubled}</text></template>
+<script lang="luau">
+doubled = "unset"
+runs = 0
+effect(function() runs += 1; doubled = "doubled:" .. tostring(props.count * 2) end)
+</script>"#,
+        )],
+    );
+    rebuild(&mut component, 160, 80);
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "doubled:2").is_some());
+    let runs = || runtime_value(&component, &format!("{PARENT_ID}/local:Child"), "runs");
+    let settled_runs = runs();
+    let mut buffer = PixelBuffer::new(160, 80);
+    for (expected, full_rebuild) in [("doubled:4", false), ("doubled:6", true)] {
+        component
+            .call_namespaced_handler(&format!("__mesh_embed__::{PARENT_ID}::change"), &[])
+            .unwrap();
+        if full_rebuild {
+            rebuild(&mut component, 160, 80);
+        } else {
+            component
+                .paint_raster(
+                    &default_theme(),
+                    SurfaceExtent::unpadded(160, 80),
+                    &mut buffer,
+                    1.0,
+                )
+                .unwrap();
+        }
+        assert!(
+            node_with_content(component.last_tree.as_ref().unwrap(), expected).is_some(),
+            "{expected} must render in the frame that published the prop"
+        );
+    }
+    let runs = runtime_value(&component, &format!("{PARENT_ID}/local:Child"), "runs");
+    assert_eq!(
+        runs.and_then(|runs| runs.as_f64()),
+        settled_runs.and_then(|runs| runs.as_f64()).map(|runs| runs + 2.0),
+        "one rerun per prop change"
+    );
 }
 
 #[test]
@@ -1875,5 +1933,47 @@ function click() onbump() end
     assert!(
         buffer.data() == expected.data(),
         "callback patch must match full rebuild"
+    );
+}
+
+#[test]
+fn memo_reuse_confirms_equal_fingerprints_by_value() {
+    let mut component = memo_surface(
+        r#"<template><box><Child /></box></template>
+<script lang="luau">local Child = require("./components/child.mesh")</script>"#,
+        &[("Child", "<template><text>child</text></template>")],
+    );
+    rebuild(&mut component, 160, 60);
+    let instance = format!("{PARENT_ID}/local:Child");
+    let props = |label: &str| {
+        let mut props = mesh_core_elements::ComponentCompositionProps::default();
+        props.values.insert("label", label.to_string());
+        props
+    };
+    let (stored, colliding) = (props("first"), props("second"));
+    let calls = std::collections::BTreeMap::new();
+    let mut node = mesh_core_elements::WidgetNode::new("box");
+    component.store_component_memo(
+        &instance,
+        7,
+        crate::component::memo::MemoPropsRef::Component(&stored, &calls),
+        10.0,
+        10.0,
+        component.memo_effect_marks(),
+        &mut node,
+    );
+    let lookup = |props: &mesh_core_elements::ComponentCompositionProps| {
+        component.lookup_component_memo(
+            &instance,
+            7,
+            crate::component::memo::MemoPropsRef::Component(props, &calls),
+            10.0,
+            10.0,
+        )
+    };
+    assert!(lookup(&stored).is_some());
+    assert!(
+        lookup(&colliding).is_none(),
+        "an equal fingerprint over different props must not reuse the subtree"
     );
 }

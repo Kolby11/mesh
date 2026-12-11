@@ -1,0 +1,21 @@
+{
+  "open": "Launch",
+  "cycle": "Next application",
+  "empty": "No applications",
+  "tile": "Tile {n}",
+  "solved": "Solved · play again",
+  "restart": "Restart",
+  "minus": "Subtract one",
+  "plus": "Add one",
+  "newScore": "Candidate score",
+  "record": "Record",
+  "cartridge-slot": "Cartridge",
+  "life-cells": "Battery cells",
+  "lights-out": "Lights out",
+  "tally-wheel": "Tally",
+  "score-register": "Personal best",
+  "resetTally": "Reset",
+  "undoReset": "Undo reset",
+  "hint": "Hint",
+  "hintTile": "Press tile {n}"
+}

@@ -12,7 +12,9 @@ pub use errors::{
 };
 pub(crate) use errors::{ServiceCallCompletions, SharedServiceCallCompletions};
 pub(crate) use runtime::tasks;
-pub use runtime::{LuauLibraries, ScriptContext, SurfaceVm, observation_item_hash};
+pub use runtime::{
+    LuauLibraries, ScriptContext, SurfaceVm, observation_item_hash, task_schedule_revision,
+};
 pub use state::{LocaleBoundState, ScriptState};
 
 #[cfg(test)]

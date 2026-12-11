@@ -1,0 +1,39 @@
+{
+  "name": "@mesh/observatory",
+  "version": "0.1.0",
+  "description": "Midnight indigo, cold starlight and a coral horizon for a compact telemetry desktop.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "observatory",
+          "label": "Observatory",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/observatory-desktop",
+            "fonts": [
+              "Inter",
+              "Noto Sans"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

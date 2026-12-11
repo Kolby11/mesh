@@ -1,0 +1,37 @@
+<template>
+    <row class="playback-keys">
+        <button ref="previousTrack" disabled={not ready} onclick={previous}>{t("previous")}</button>
+        <button ref="togglePlayback" disabled={not ready} onclick={toggle}>{t(playing and "pause" or "play")}</button>
+        <button ref="nextTrack" disabled={not ready} onclick={nextTrack}>{t("next")}</button>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, media = pcall(require, "mesh.media")
+ready = false
+playing = false
+
+if ok then
+    effect(function()
+        ready = media.available == true
+        playing = ready and media.state.state == "playing"
+    end)
+end
+
+function previous()
+    if ready then media.previous() end
+end
+
+function toggle()
+    if ready then media.play_pause() end
+end
+
+function nextTrack()
+    if ready then media.next() end
+end
+</script>
+
+<style>
+.playback-keys { flex-wrap: wrap; gap: 4px; }
+</style>

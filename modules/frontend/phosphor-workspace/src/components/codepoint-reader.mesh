@@ -1,0 +1,58 @@
+<template>
+    <column class="instrument codepoint-reader">
+        <text class="name">{t("codepoint-reader")}</text>
+        <input value={model.input} oninput={dispatch} aria-label={t("glyphs")} />
+        {#if model.count > 0}
+            <text class="output" selectable="true">{model.code}</text>
+            <text selectable="true">UTF-8 · {model.bytes}</text>
+            {#if model.count > 1}
+                <row class="code-navigation">
+                    <button disabled={model.position == 1} aria-label={t("previousCodePoint")} onclick={dispatch(-1)}>‹</button>
+                    <text>{model.position} / {model.count}</text>
+                    <button disabled={model.position == model.count} aria-label={t("nextCodePoint")} onclick={dispatch(1)}>›</button>
+                </row>
+            {/if}
+        {/if}
+    </column>
+</template>
+
+<script lang="js">
+let characters = [];
+const model = {input: "", position: 0, count: 0, code: "", bytes: ""};
+
+function hex(value, digits) {
+    return value.toString(16).toUpperCase().padStart(digits, "0");
+}
+
+function utf8Bytes(character, point) {
+    if (point < 128) return hex(point, 2);
+    return encodeURIComponent(character).slice(1).split("%").join(" ");
+}
+
+function dispatch(action) {
+    if (typeof action === "number") {
+        if (!characters.length) return;
+        model.position = Math.max(1, Math.min(model.count, model.position + action));
+    } else {
+        model.input = String(action?.value ?? action ?? "");
+        characters = Array.from(model.input);
+        model.count = characters.length;
+        model.position = model.count ? 1 : 0;
+    }
+    const character = characters[model.position - 1];
+    if (character === undefined) {
+        model.code = "";
+        model.bytes = "";
+        return;
+    }
+    const point = character.codePointAt(0);
+    model.code = "U+" + hex(point, 4);
+    model.bytes = utf8Bytes(character, point);
+}
+
+dispatch("λ");
+</script>
+
+<style>
+.code-navigation { align-items: center; gap: 8px; }
+</style>

@@ -462,6 +462,10 @@ impl FrontendSurfaceComponent {
         self.animation_live_keyframe_keys_scratch = live_keyframe_keys;
 
         self.animation_hold = None;
+        self.style_animation_moves_layout = active_animation_bucket
+            == AnimationPropertyBucket::LayoutAffecting
+            || (has_active_keyframe_animation
+                && active_keyframe_bucket == AnimationPropertyBucket::LayoutAffecting);
         if has_active_animation || has_active_keyframe_animation {
             // Animations only mutate style/layout, never script state — keep
             // the cheap restyle-only path engaged so we don't drag the Luau

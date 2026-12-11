@@ -126,10 +126,10 @@ UIs are ordinary `.mesh` components using capability-gated core services.
   not in Rust shell code. Add generic host capabilities when necessary.
   Built-in settings/storage, inspection, and package/profile mechanisms are
   explicitly core-owned; their UIs remain modules.
-- Luau through `mlua` is the current runtime. Execute scripts with the real
+- Luau through `mlua` runs backend providers and frontend components. Frontend components may also use QuickJS for synchronous JavaScript or erasable TypeScript state and actions. Execute scripts with the real
   runtime, not handwritten string parsing/interpreting; custom execution
   substitutes are migration debt to remove, not a model to expand.
-  TypeScript/JavaScript is an undecided alternative, not an approved migration.
+  Replacing Luau or using JavaScript for backend providers remains undecided.
   WASM and native Rust module tiers are not committed targets.
 - Prefer normal Lua/Luau syntax and semantics. Add special parsing, DSL behavior,
   magic globals, or nonstandard syntax only for a clear product need that

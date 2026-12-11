@@ -4,6 +4,7 @@ mod effects;
 mod events;
 mod imports;
 mod interface_proxy;
+mod javascript;
 mod lifecycle;
 mod refs;
 mod shared_vm;

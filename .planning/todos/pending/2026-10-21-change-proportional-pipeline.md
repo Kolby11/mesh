@@ -25,7 +25,7 @@ event → effects → build (full / narrow component rebuild / retained reuse)
 Retained trees, scoped updates, memo entries and fingerprints exist to make
 that reconstruction cheaper, and each performance item scopes one pass. With
 about ten passes, scoping one buys 3–10% (2026-10-20/21 entries in the
-[performance log](../log/performance-log.md)).
+[performance log](../../log/performance-log.md)).
 
 Evidence from 2026-10-21 (release, perf with DWARF call graphs):
 
@@ -343,7 +343,7 @@ them:
   values remain).
 - Establish one canonical render-frame snapshot and transform/clip model;
   unify invalidation, display-list reuse, damage, blur regions and hit testing
-  ([section 12 audit](../log/sections/12-rendering-and-paint/improvements.md)).
+  ([section 12 audit](../../log/sections/12-rendering-and-paint/improvements.md)).
 - Pipeline GPU paint of frame N against script work of frame N+1, and narrow
   scene preparation by retained revision (moved to P4).
 

@@ -1,0 +1,28 @@
+<template>
+    <column class="instrument disk-reserve">
+        <text class="name">{t("disk-reserve")}</text>
+        <text class="value">{reserve}</text>
+        {#if has_sample}<text>{t(description)}</text>{/if}
+        <button disabled={not has_sample} onclick={toggle}>{ratio and t("units") or t("percent")}</button>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+ratio = false
+function toggle() ratio = not ratio end
+effect(function()
+    local total = system.disk_total or 0
+    local free = system.disk_available
+    description = "diskAvailable"
+    if free == nil and system.disk_used ~= nil then
+        free = total - system.disk_used
+        description = "diskUnallocated"
+    end
+    has_sample = total > 0 and free ~= nil and free >= 0 and free <= total
+    if not has_sample then reserve = "—"; return end
+    reserve = ratio and mesh.locale.format_percent(math.round(free * 100 / total))
+        or t("sizeGiB", {amount = mesh.locale.format_number(math.round(free / 1073741824 * 10) / 10)})
+end)
+</script>

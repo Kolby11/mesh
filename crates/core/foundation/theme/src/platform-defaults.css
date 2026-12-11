@@ -6,3 +6,12 @@
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
+
+
+
+/* A surface leaving because the shell switched profile disappears once the
+   new profile's surfaces have painted. Themes and modules may animate it with
+   their own `transition` on this class. */
+.mesh-profile-exiting {
+  opacity: 0;
+}

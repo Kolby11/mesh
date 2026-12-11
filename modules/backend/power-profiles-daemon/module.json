@@ -9,21 +9,7 @@
     "uses": {
       "capabilities": [
         "dbus.subscribe:system:net.hadess.PowerProfiles",
-        "exec.argv:powerprofilesctl:[\"get\"]",
-        "exec.argv:powerprofilesctl:[\"list\"]",
-        "exec.argv:powerprofilesctl:[\"set\",\"*\"]"
-      ],
-      "binaries": [
-        {
-          "name": "powerprofilesctl",
-          "reason": "Read and set the platform power profile.",
-          "packages": {
-            "arch": "power-profiles-daemon",
-            "debian": "power-profiles-daemon",
-            "fedora": "power-profiles-daemon",
-            "nixos": "power-profiles-daemon"
-          }
-        }
+        "dbus.call:system:net.hadess.PowerProfiles:org.freedesktop.DBus.Properties"
       ],
       "modules": {
         "@mesh/power-profile-interface": "^1.0.0"

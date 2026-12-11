@@ -1,0 +1,43 @@
+{
+  "name": "@mesh/switchyard-desktop",
+  "version": "0.1.0",
+  "description": "A network status board with a route inspector, channel occupancy, saved connections and an IPv4 subnet calculator.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "extends": "@mesh/prism-desktop",
+    "uses": {
+      "modules": {
+        "@mesh/switchyard-workspace": ">=0.1.0",
+        "@mesh/switchyard": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/switchyard-workspace#default": {
+          "module": "@mesh/switchyard-workspace",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "top",
+            "layer": "bottom",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        }
+      },
+      "providers": {
+        "mesh.network-details": "@mesh/nmcli-network-details"
+      },
+      "resources": {
+        "theme": "@mesh/switchyard"
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "Barlow"
+          }
+        }
+      }
+    }
+  }
+}

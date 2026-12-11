@@ -229,6 +229,16 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "pointer-events",
+        category: "interaction",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "cursor",
+        category: "interaction",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "overflow",
         category: "layout",
         status: StyleProfileStatus::Implemented,
@@ -937,6 +947,10 @@ pub struct ComputedStyle {
     pub text_direction: TextDirection,
     pub display: Display,
     pub visibility: Visibility,
+    /// `pointer-events`; `None` inherits the parent's value, as in CSS.
+    pub pointer_events: Option<PointerEvents>,
+    /// `cursor`; `None` inherits the parent's value, as in CSS.
+    pub cursor: Option<Cursor>,
     pub direction: FlexDirection,
     pub justify_content: JustifyContent,
     pub align_items: AlignItems,
@@ -1080,6 +1094,8 @@ impl Default for ComputedStyle {
             text_direction: TextDirection::Ltr,
             display: Display::Flex,
             visibility: Visibility::Visible,
+            pointer_events: None,
+            cursor: None,
             direction: FlexDirection::Row,
             justify_content: JustifyContent::Start,
             align_items: AlignItems::Stretch,
@@ -1447,6 +1463,28 @@ impl TransitionProperties {
             inset_right: true,
             inset_bottom: true,
             inset_left: true,
+        }
+    }
+
+    /// The box-geometry properties. A change to any of them moves layout,
+    /// which the layout animation interpolates instead of a style transition;
+    /// their `transition` entries supply its timing.
+    pub fn box_geometry() -> Self {
+        Self {
+            width: true,
+            height: true,
+            min_width: true,
+            max_width: true,
+            min_height: true,
+            max_height: true,
+            padding: true,
+            margin: true,
+            gap: true,
+            inset_top: true,
+            inset_right: true,
+            inset_bottom: true,
+            inset_left: true,
+            ..Self::none()
         }
     }
 
@@ -1933,11 +1971,19 @@ pub struct VisualFilter {
     /// rim, and the width of the rim band it fades over.
     pub refract_depth: f32,
     pub refract_edge: f32,
+    /// The exponent `k` of the bezel's height profile
+    /// `h(u) = (1 - (1 - u)^k)^(1/k)`: 4 for `squircle` (the default), whose
+    /// slope and bending gather at the outline, and 2 for `circle`, which
+    /// bends across the whole bezel.
+    pub refract_curve: f32,
     /// `dispersion(<px>)`: extra displacement of the red and blue channels at
     /// the rim, for chromatic fringing.
     pub dispersion: f32,
     /// `grain(<opacity>)`: strength of the procedural backdrop texture.
     pub grain: f32,
+    /// `reflection(<amount>)`, 0 to 1: how strongly the bezel mirrors what
+    /// lies just outside the pane and brightens its specular edge.
+    pub reflection: f32,
 }
 
 impl VisualFilter {
@@ -1946,9 +1992,16 @@ impl VisualFilter {
         refract: false,
         refract_depth: 0.0,
         refract_edge: 0.0,
+        refract_curve: Self::SQUIRCLE,
         dispersion: 0.0,
         grain: 0.0,
+        reflection: 0.0,
     };
+
+    /// `refract(... squircle)`: a flat top with a steep outer edge.
+    pub const SQUIRCLE: f32 = 4.0;
+    /// `refract(... circle)`: a quarter-circle bezel, like a liquid drop.
+    pub const CIRCLE: f32 = 2.0;
 
     pub const fn blur(blur_radius: f32) -> Self {
         Self {
@@ -1965,7 +2018,13 @@ impl VisualFilter {
     pub fn refraction_reach(self) -> f32 {
         if self.refract && self.refract_edge > 0.0 && self.refract_depth > 0.0 {
             // At the maximum slope (8), lateral travel is below 0.884 times the ray depth, which is at most 1.35 slab depths.
-            1.2 * self.refract_depth * (1.0 + 0.03 * self.dispersion)
+            let lens = 1.2 * self.refract_depth * (1.0 + 0.03 * self.dispersion);
+            // A reflection reads up to twice the bezel width past the outline.
+            if self.reflection > 0.0 {
+                lens.max(2.0 * self.refract_edge + 4.0)
+            } else {
+                lens
+            }
         } else {
             0.0
         }
@@ -2317,6 +2376,81 @@ pub enum Visibility {
     Visible,
     Hidden,
     Collapse,
+}
+
+/// Whether an element can be the target of pointer input. A `None` element is
+/// skipped by hit testing, so the pointer reaches what it covers; its
+/// descendants still receive input when they set `auto`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PointerEvents {
+    Auto,
+    None,
+}
+
+macro_rules! cursor_keywords {
+    ($($variant:ident => $css:literal),* $(,)?) => {
+        /// A CSS `cursor` keyword. `Auto` keeps the shell's choice: a pointer
+        /// over interactive targets, the default arrow elsewhere. The other
+        /// names are the CSS keywords, which the Wayland cursor-shape protocol
+        /// shares.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Cursor {
+            $($variant),*
+        }
+
+        impl Cursor {
+            pub fn from_css(value: &str) -> Option<Self> {
+                match value.trim() {
+                    $($css => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+
+            pub fn css_name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $css),*
+                }
+            }
+        }
+    };
+}
+
+cursor_keywords! {
+    Auto => "auto",
+    Default => "default",
+    ContextMenu => "context-menu",
+    Help => "help",
+    Pointer => "pointer",
+    Progress => "progress",
+    Wait => "wait",
+    Cell => "cell",
+    Crosshair => "crosshair",
+    Text => "text",
+    VerticalText => "vertical-text",
+    Alias => "alias",
+    Copy => "copy",
+    Move => "move",
+    NoDrop => "no-drop",
+    NotAllowed => "not-allowed",
+    Grab => "grab",
+    Grabbing => "grabbing",
+    EResize => "e-resize",
+    NResize => "n-resize",
+    NeResize => "ne-resize",
+    NwResize => "nw-resize",
+    SResize => "s-resize",
+    SeResize => "se-resize",
+    SwResize => "sw-resize",
+    WResize => "w-resize",
+    EwResize => "ew-resize",
+    NsResize => "ns-resize",
+    NeswResize => "nesw-resize",
+    NwseResize => "nwse-resize",
+    ColResize => "col-resize",
+    RowResize => "row-resize",
+    AllScroll => "all-scroll",
+    ZoomIn => "zoom-in",
+    ZoomOut => "zoom-out",
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

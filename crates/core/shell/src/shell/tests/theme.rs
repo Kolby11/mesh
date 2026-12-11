@@ -89,7 +89,7 @@ fn provider_theme_update_is_accepted_through_the_generic_state_path() {
     shell.replace_backend_runtime("mesh.theme".to_string(), slot);
 
     shell.sync_theme_service_state().unwrap();
-    let mut payload = shell.latest_service_state["mesh.theme"].state.clone();
+    let mut payload = shell.latest_service_state["mesh.theme"].state.as_ref().clone();
     payload["current"] = serde_json::json!("mesh-default-light");
     payload["theme_id"] = serde_json::json!("mesh-default-light");
     payload["is_dark"] = serde_json::json!(false);
@@ -221,6 +221,7 @@ fn theme_revision_skips_individual_token_events_without_a_subscriber() {
             service: "theme".to_string(),
             event: "ThemeChanged".to_string(),
         }],
+        ..Default::default()
     })));
     let state = Arc::new(Mutex::new(IndexedRecordingState::default()));
     let mut shell = Shell::new();
@@ -260,6 +261,7 @@ fn unsubscribed_theme_token_event_gate_beats_fanout() {
             service: "theme".to_string(),
             event: "ThemeChanged".to_string(),
         }],
+        ..Default::default()
     })));
     let mut shell = Shell::new();
     shell.register_component(Box::new(IndexedRecordingComponent::new(
@@ -531,6 +533,7 @@ fn shell_theme_backend_candidate_receives_resolved_active_theme_setting() {
         settings: serde_json::json!({}),
         command_registry: None,
         event_registry: None,
+        demand: Default::default(),
     };
 
     shell.apply_shell_runtime_settings(&mut candidate);
@@ -562,6 +565,7 @@ fn shell_theme_fallback_backend_restart_keeps_latest_state_on_resolved_theme() {
         settings: serde_json::json!({}),
         command_registry: None,
         event_registry: None,
+        demand: Default::default(),
     };
     shell.apply_shell_runtime_settings(&mut candidate);
     let current_theme = candidate
@@ -1991,6 +1995,7 @@ fn token_only_theme_observer_receives_revisioned_event() {
         interface_events: vec![ServiceInterfaceEventSubscription {
             service: "theme".into(), event: "TokenChanged".into(),
         }],
+        ..Default::default()
     })));
     let state = Arc::new(Mutex::new(IndexedRecordingState::default()));
     let mut shell = Shell::new();

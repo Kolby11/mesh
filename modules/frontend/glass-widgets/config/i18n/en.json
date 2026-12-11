@@ -4,7 +4,6 @@
   "resize.reset": "Reset size",
   "resize.media": "Resize media widget",
   "resize.weather": "Resize weather widget",
-  "resize.hint": "Drag the corner or use arrow keys. Shift: 1px. Enter/Esc: finish.",
   "weather.title": "Weather",
   "weather.loading": "Loading…",
   "weather.waiting": "Waiting for forecast",
@@ -24,5 +23,9 @@
   "media.previous": "Previous track",
   "media.next": "Next track",
   "media.pause": "Pause",
-  "media.play": "Play"
+  "media.play": "Play",
+  "resize.small": "Small",
+  "resize.medium": "Medium (default)",
+  "resize.large": "Large",
+  "resize.handle": "Drag to resize. Arrow keys: 10 px, Shift: 1 px. Enter or Esc: done."
 }

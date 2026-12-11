@@ -556,7 +556,7 @@ impl Shell {
             let mut payload = self
                 .latest_service_state
                 .get(interface)
-                .map(|latest| latest.state.clone())
+                .map(|latest| latest.state.as_ref().clone())
                 .unwrap_or_else(|| serde_json::json!({}));
             if !payload.is_object() {
                 payload = serde_json::json!({});
@@ -575,7 +575,7 @@ impl Shell {
             let state_changed = self
                 .latest_service_state
                 .get(interface)
-                .is_none_or(|latest| latest.provider_id != provider_id || latest.state != payload);
+                .is_none_or(|latest| latest.provider_id != provider_id || *latest.state != payload);
             let event = ServiceEvent::Updated {
                 service: interface.to_string(),
                 source_module: provider_id.to_string(),

@@ -8,31 +8,33 @@
 <template>
     <column class="toasts" class:toasts-right={props.right_aligned} aria-label={t("toasts.label")}>
         {#for toast in toasts key={toast.id}}
-            <column class="toast" class:toast-critical={toast.critical}>
-                <row class="toast-head">
-                    <box class="toast-art">
-                        <image class="toast-image" src={toast.picture} alt="" hidden={toast.picture == ""} />
-                        <icon class="toast-glyph" name="notifications" size="22" hidden={toast.picture ~= ""} />
-                    </box>
-                    <button class="toast-copy" onclick={onOpen(toast.id, toast.default_action)} aria-label={toast.summary}>
-                        <row class="toast-meta">
-                            <text class="toast-app">{toast.app}</text>
-                            <text class="toast-time">{toast.age}</text>
-                        </row>
-                        <text class="toast-summary">{toast.summary}</text>
-                        <text class="toast-body" hidden={toast.body == ""}>{toast.body}</text>
-                    </button>
-                    <button class="toast-close" onclick={onDismiss(toast.id)} aria-label={t("toasts.dismiss")} title={t("toasts.dismiss")}>
-                        <icon class="toast-close-glyph" name="window-close" size="16" />
-                    </button>
-                </row>
-                <row class="toast-actions" hidden={not toast.has_actions}>
-                    {#for action in toast.actions key={action.key}}
-                        <button class="toast-action" onclick={onAction(toast.id, action.key)}>
-                            <text>{action.label}</text>
+            <column class="toast-slot" class:toast-held={toast.offset ~= nil} style:transform={toast.offset}>
+                <column class="toast" class:toast-critical={toast.critical} class:toast-leaving={toast.leaving}>
+                    <row class="toast-head">
+                        <image class="toast-app-icon" src={toast.icon_path} alt="" hidden={toast.icon_path == ""} />
+                        <icon class="toast-app-icon" name={toast.icon_name} size="16" hidden={toast.icon_path ~= ""} />
+                        <text class="toast-app">{toast.app}</text>
+                        <text class="toast-time">{toast.age}</text>
+                        <box class="toast-head-fill" />
+                        <button class="toast-close" onclick={onDismiss(toast.id)} aria-label={t("toasts.dismiss")} title={t("toasts.dismiss")}>
+                            <icon class="toast-close-glyph" name="window-close" size="14" />
                         </button>
-                    {/for}
-                </row>
+                    </row>
+                    <row class="toast-content">
+                        <button class="toast-copy" onclick={onOpen(toast.id, toast.default_action)} aria-label={toast.summary}>
+                            <text class="toast-summary">{toast.summary}</text>
+                            <text class="toast-body" hidden={toast.body == ""}>{toast.body}</text>
+                        </button>
+                        <image class="toast-image" src={toast.picture} alt="" hidden={toast.picture == ""} />
+                    </row>
+                    <row class="toast-actions" hidden={not toast.has_actions}>
+                        {#for action in toast.actions key={action.key}}
+                            <button class="toast-action" onclick={onAction(toast.id, action.key)}>
+                                <text>{action.label}</text>
+                            </button>
+                        {/for}
+                    </row>
+                </column>
             </column>
         {/for}
     </column>
@@ -42,47 +44,153 @@
 local t = import("mesh.i18n", "t")
 local notifications = require("mesh.notifications")
 
+local has_sounds, sounds = pcall(require, "mesh.sounds")
+if has_sounds and notifications.PopupShown then
+    notifications.PopupShown:on(function(event)
+        if event.silent or not sounds.available then return end
+        local cues = sounds.cues
+        if type(cues) ~= "table" or table.find(cues, "notification") then sounds.play("notification") end
+    end)
+end
+
 local SURFACE = "@mesh/glass-notifications"
 local MAX_TOASTS = 4
+-- Longer than the toast-out animation, so a card has faded out before it
+-- leaves the layout.
+local LEAVE_MS = 300
+local AGE_REFRESH_MS = 30000
+
+-- Card heights mirror the fixed sizes in <style> (border, padding, head row,
+-- text rows, picture, actions and the stack gap). The script needs them to
+-- slide cards that a layout change moves, so keep both sides in step.
+local CARD_FRAME = 2 + 14 + 16 + 24 + 6
+local SUMMARY_HEIGHT = 20
+local BODY_HEIGHT = 2 + 20
+local PICTURE_HEIGHT = 44
+local ACTIONS_HEIGHT = 10 + 30
+local STACK_GAP = 10
 
 toasts = {}
+
+local live = {}
+local leaving = {}
+local displayed = {}
+local positions = {}
+local offsets = {}
 local shown = false
+local release = nil
+local refresh = nil
 
 local function age(time)
     local minutes = math.floor((os.time() - (time or os.time())) / 60)
-    return minutes < 1 and t("toasts.now") or t("toasts.minutes", { count = minutes })
+    if minutes < 1 then
+        return t("toasts.now")
+    elseif minutes < 60 then
+        return t("toasts.minutes", { count = minutes })
+    end
+    return t("toasts.hours", { count = math.floor(minutes / 60) })
 end
 
-effect(function()
-    local list = {}
-    for _, item in notifications.notifications or {} do
-        if item.popup and #list < MAX_TOASTS then
-            local actions, default_action = {}, nil
-            for _, action in item.actions or {} do
-                if action.key == "default" then
-                    default_action = "default"
-                elseif #actions < 3 then
-                    actions[#actions + 1] = { key = action.key, label = action.label }
-                end
-            end
-            -- Sender pixels (a blob) win over an image path, which wins over the app icon.
-            local path = item.image ~= "" and item.image or item.app_icon or ""
-            list[#list + 1] = {
-                id = item.id,
-                app = item.app_name ~= "" and item.app_name or t("toasts.label"),
-                age = age(item.time),
-                summary = item.summary,
-                body = item.body,
-                picture = item.image_data or (string.sub(path, 1, 1) == "/" and path or ""),
-                critical = item.urgency == 2,
-                actions = actions,
-                has_actions = #actions > 0,
-                default_action = default_action,
-            }
+local function card_height(toast)
+    local copy = SUMMARY_HEIGHT + (toast.body ~= "" and BODY_HEIGHT or 0)
+    local content = toast.picture ~= "" and math.max(copy, PICTURE_HEIGHT) or copy
+    return CARD_FRAME + content + (toast.has_actions and ACTIONS_HEIGHT or 0)
+end
+
+local function card(item)
+    local actions, default_action = {}, nil
+    for _, action in item.actions or {} do
+        if action.key == "default" then
+            default_action = "default"
+        elseif #actions < 3 then
+            actions[#actions + 1] = { key = action.key, label = action.label }
         end
     end
-    toasts = list
+    local icon = item.app_icon or ""
+    local is_path = string.sub(icon, 1, 1) == "/"
+    local image = item.image or ""
+    return {
+        id = item.id,
+        app = item.app_name ~= "" and item.app_name or t("toasts.label"),
+        time = item.time,
+        icon_path = is_path and icon or "",
+        icon_name = (icon ~= "" and not is_path) and icon or "notifications",
+        summary = item.summary,
+        body = item.body,
+        -- Sender pixels (a blob) win over an image path.
+        picture = item.image_data or (string.sub(image, 1, 1) == "/" and image or ""),
+        critical = item.urgency == 2,
+        actions = actions,
+        has_actions = #actions > 0,
+        default_action = default_action,
+        leaving = false,
+    }
+end
+
+-- Newest first, as the service lists them; a leaving card keeps its slot
+-- until it has faded out.
+local function compose()
+    local list = table.clone(live)
+    local pending = {}
+    for _, entry in leaving do
+        pending[#pending + 1] = entry
+    end
+    table.sort(pending, function(a, b) return a.index < b.index end)
+    for _, entry in pending do
+        table.insert(list, math.min(entry.index, #list + 1), entry.toast)
+    end
+    return list
+end
+
+local function publish(hold)
+    local list = compose()
+    local next_positions, next_offsets, top = {}, {}, 0
+    local rendered = {}
+    for index, toast in list do
+        local row = table.clone(toast)
+        row.age = age(toast.time)
+        -- A toast the layout moves is first drawn where it was, then released
+        -- to slide. A republish before the release keeps it there.
+        local previous = positions[toast.id]
+        local held = offsets[toast.id]
+        if previous and (hold or held) then
+            local offset = previous + (held or 0) - top
+            if offset ~= 0 then
+                row.offset = string.format("translateY(%dpx)", offset)
+                next_offsets[toast.id] = offset
+            end
+        end
+        next_positions[toast.id] = top
+        top += card_height(toast) + STACK_GAP
+        rendered[index] = row
+    end
+    positions = next_positions
+    offsets = next_offsets
+    displayed = list
+    toasts = rendered
+
+    if release then
+        release:cancel()
+        release = nil
+    end
+    if next(offsets) then
+        release = task.delay(16, function()
+            release = nil
+            offsets = {}
+            publish(false)
+        end)
+    end
+
     local visible = #list > 0
+    if visible and not refresh then
+        refresh = task.delay(AGE_REFRESH_MS, function()
+            refresh = nil
+            publish(false)
+        end)
+    elseif not visible and refresh then
+        refresh:cancel()
+        refresh = nil
+    end
     if visible ~= shown then
         shown = visible
         if visible then
@@ -91,9 +199,42 @@ effect(function()
             mesh.shell.hide_surface(SURFACE)
         end
     end
+end
+
+local function sync(items)
+    local list, present = {}, {}
+    for _, item in items do
+        if item.popup and #list < MAX_TOASTS then
+            local toast = card(item)
+            list[#list + 1] = toast
+            present[toast.id] = true
+            leaving[toast.id] = nil
+        end
+    end
+    for index, toast in displayed do
+        if not present[toast.id] and not leaving[toast.id] then
+            local gone = table.clone(toast)
+            gone.leaving = true
+            local entry = { toast = gone, index = index }
+            leaving[toast.id] = entry
+            task.delay(LEAVE_MS, function()
+                if leaving[toast.id] == entry then
+                    leaving[toast.id] = nil
+                    publish(true)
+                end
+            end)
+        end
+    end
+    live = list
+    publish(true)
+end
+
+effect(function()
+    sync(notifications.notifications or {})
 end)
 
 function onOpen(id, action)
+    if leaving[id] then return end
     if action then
         notifications.invoke(id, action)
     else
@@ -102,21 +243,25 @@ function onOpen(id, action)
 end
 
 function onAction(id, key)
+    if leaving[id] then return end
     notifications.invoke(id, key)
 end
 
 function onDismiss(id)
+    if leaving[id] then return end
     notifications.dismiss(id)
 end
 </script>
 
 <style>
-    /* Placed after the bars' exclusive zones, under the bar's start islands.
-    The stack is content-sized so pointer input stays on the toasts. */
+    /* Content-sized and anchored to the top edge after the bar's exclusive
+    zone, so the compositor centres the stack and pointer input stays on the
+    cards. Newest toasts sit on top and push older ones down; the top padding
+    is small so a dropping card emerges from under the bar. */
     .toasts {
         width: fit;
-        margin: 8px 0 0 12px;
-        padding: 6px 6px 24px;
+        margin-top: 6px;
+        padding: 4px 24px 28px;
         gap: 10px;
         exclusive-zone: none;
         background: transparent;
@@ -125,23 +270,19 @@ end
     .toasts-right { margin: 12px prop(right_inset) 0 0; }
 
     .toast {
-        width: 380px;
-        padding: 14px;
-        gap: 10px;
-        border-radius: var(--glass-radius-card);
-        border: var(--glass-border-width) solid var(--glass-rim);
-        background-image: var(--glass-surface-panel);
+        width: 440px;
+        padding: 14px 16px 16px;
+        gap: 6px;
+        border-radius: var(--toast-radius);
+        border: 1px solid var(--glass-rim-inset);
+        background-image: var(--glass-surface-pill);
         box-shadow: var(--glass-shadow-card);
         backdrop-filter: var(--glass-backdrop-card);
-        animation: toast-in 420ms var(--animation-curves-bezier-emphasized-decelerate) both;
-        transform: translateY(0px) scale(1);
-        transition-property: transform, border-color;
-        transition-duration: var(--animation-duration-medium);
-        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
+        animation: toast-in 560ms var(--animation-curves-bezier-emphasized-decelerate);
+        transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
     .toast:hover {
-        transform: translateY(var(--animation-lift-hover));
         border-color: var(--glass-rim-hover);
     }
 
@@ -149,34 +290,82 @@ end
         border-color: var(--color-error);
     }
 
-    .toast-head {
-        width: 100%;
-        gap: 12px;
-        align-items: flex-start;
+    /* Keyframes own a node's transform and opacity, so the card plays its
+    entrance and exit while this wrapper slides between stack slots. */
+    .toast-slot {
+        background: transparent;
+        transform: translateY(0px);
+        transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate);
     }
 
-    .toast-art {
-        width: 42px;
-        height: 42px;
+    /* Drawn at its previous slot for one frame, then released to slide. */
+    .toast-held {
+        transition: none;
+    }
+
+    .toast-leaving {
+        animation: toast-out 220ms cubic-bezier(0.3, 0, 1, 1) both;
+    }
+
+    .toast-head {
+        width: 100%;
+        height: 24px;
+        gap: 8px;
+        align-items: center;
+    }
+
+    .toast-app-icon {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        color: var(--glass-text-heading);
+    }
+
+    .toast-app {
+        height: 18px;
+        flex-shrink: 1;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--glass-text-heading);
+        text-overflow: ellipsis;
+    }
+
+    .toast-time {
+        height: 18px;
+        flex-shrink: 0;
+        font-size: 12px;
+        color: var(--glass-text-caption);
+    }
+
+    .toast-head-fill {
+        flex-grow: 1;
+        height: 1px;
+        background: transparent;
+    }
+
+    .toast-close {
+        width: 24px;
+        height: 24px;
+        padding: 0;
         flex-shrink: 0;
         justify-content: center;
         align-items: center;
-        border-radius: var(--glass-radius-control);
-        border: 1px solid var(--glass-rim-inset);
-        background: var(--glass-fill-artwork);
-        overflow: hidden;
+        border-radius: var(--glass-radius-round);
+        border: 1px solid var(--glass-rim-control);
+        background-image: var(--glass-surface-control);
     }
 
-    .toast-image {
-        width: 42px;
-        height: 42px;
-        border-radius: var(--glass-radius-control);
+    .toast-close-glyph {
+        width: 14px;
+        height: 14px;
+        color: var(--glass-text-muted);
     }
 
-    .toast-glyph {
-        width: 22px;
-        height: 22px;
-        color: var(--glass-text-heading);
+    .toast-content {
+        width: 100%;
+        gap: 12px;
+        align-items: flex-start;
     }
 
     .toast-copy {
@@ -186,76 +375,52 @@ end
         padding: 0;
         gap: 2px;
         align-items: flex-start;
+        border-radius: 0;
         background: transparent;
     }
 
-    .toast-meta {
-        width: 100%;
-        justify-content: space-between;
-        gap: 8px;
-    }
-
-    .toast-app {
-        height: 16px;
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--glass-text-muted);
-        text-overflow: ellipsis;
-    }
-
-    .toast-time {
-        height: 16px;
-        font-size: 11px;
-        color: var(--glass-text-muted);
-    }
-
     .toast-summary {
-        height: 21px;
-        font-size: 14px;
-        font-weight: 600;
+        width: 100%;
+        height: 20px;
+        font-size: 15px;
+        font-weight: 700;
         color: var(--glass-text-heading);
         text-overflow: ellipsis;
     }
 
     .toast-body {
         width: 100%;
-        height: 18px;
-        font-size: 12px;
-        color: var(--glass-text);
+        height: 20px;
+        font-size: 14px;
+        font-weight: 400;
+        color: var(--glass-text-muted);
         text-overflow: ellipsis;
     }
 
+    .toast-image {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+        border-radius: var(--glass-radius-control);
+    }
+
     .toast-actions {
-        padding-left: 54px;
-        gap: 6px;
+        width: 100%;
+        height: 30px;
+        margin-top: 4px;
+        gap: 8px;
     }
 
     .toast-action {
         height: 30px;
-        padding: 0 12px;
+        padding: 0 14px;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim-control);
         background-image: var(--glass-surface-control);
         color: var(--glass-text-strong);
-        font-size: 12px;
-    }
-
-    .toast-close {
-        width: 26px;
-        height: 26px;
-        padding: 0;
-        flex-shrink: 0;
-        justify-content: center;
-        align-items: center;
-        border-radius: 999px;
-        background: transparent;
-    }
-
-    .toast-close-glyph {
-        width: 16px;
-        height: 16px;
-        color: var(--glass-text-muted);
+        font-size: 13px;
+        font-weight: 600;
     }
 
     .toast-action:hover, .toast-close:hover {
@@ -266,8 +431,15 @@ end
         transform: scale(var(--animation-scale-press));
     }
 
+    /* Animation durations are literal: a unitless theme duration token in
+    the `animation` shorthand parses as an iteration count. */
     @keyframes toast-in {
-        from { opacity: 0; transform: translateY(-18px) scale(0.94); }
-        to { opacity: 1; transform: translateY(0px) scale(1); }
+        0% { opacity: 0; transform: translateY(-64px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+
+    @keyframes toast-out {
+        0% { opacity: 1; transform: translateY(0px) scale(1); }
+        100% { opacity: 0; transform: translateY(-28px) scale(0.96); }
     }
 </style>

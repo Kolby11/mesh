@@ -1,0 +1,25 @@
+<template>
+    <column class="card">
+        <row class="line"><text class="heading">{t("history")}</text><text>{usage}</text></row>
+        <row class="bars" aria-hidden="true">{#for bar in bars key={bar.id}}<box class="sample" style:height={bar.height} />{/for}</row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+effect(function()
+    usage = system.available and mesh.locale.format_percent(math.round(system.cpu or 0)) or "—"
+    local samples = system.cpu_history or {}
+    local points = {}
+    for i = math.max(1, #samples - 27), #samples do
+        table.insert(points, {id = #points + 1, height = tostring(math.max(2, math.clamp(samples[i], 0, 100) * 0.46)) .. "px"})
+    end
+    bars = points
+end)
+</script>
+
+<style>
+.bars { height: 48px; align-items: flex-end; gap: 2px; }
+.sample { width: 4px; background: var(--color-primary); border-radius: 2px; }
+</style>

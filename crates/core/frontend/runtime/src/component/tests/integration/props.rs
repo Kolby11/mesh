@@ -53,6 +53,29 @@ fn prop_default_projects_to_css_and_is_readable_in_script() {
 }
 
 #[test]
+fn root_effects_rerun_when_settings_change_their_props() {
+    let mut component = test_frontend_component(PROP_SOURCE);
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(200, 80);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(200, 80), &mut buffer, 1.0)
+        .unwrap();
+    let settings = test_settings_store_with(
+        "@test/reactive-surface",
+        serde_json::json!({ "props": { "global": { "track_width": "36px" } } }),
+    );
+    assert!(component.apply_settings(&settings).unwrap());
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(200, 80), &mut buffer, 1.0)
+        .unwrap();
+    let text = rendered_text(&component);
+    assert!(
+        text.iter().any(|line| line == "36px"),
+        "the effect must read the reloaded prop; rendered text was {text:?}"
+    );
+}
+
+#[test]
 fn component_runtime_does_not_inject_raw_settings_global() {
     let component = test_frontend_component(PROP_SOURCE);
     let has_raw_settings = component

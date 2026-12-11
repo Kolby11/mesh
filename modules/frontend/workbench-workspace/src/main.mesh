@@ -1,0 +1,57 @@
+<template>
+    <column class="surface-area">
+        <column class="cabinet">
+            <row class="title">
+                <MachinePlate />
+                <box class="fill" />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+            <ToolsDrawer />
+            <row class="drawer">
+                <column class="bank">
+                    <ProcessorBoard />
+                    <GraphicsAdapters />
+                    <SwapMeter />
+                </column>
+                <column class="bank">
+                    <MemoryBanks />
+                    <DiskReserve />
+                </column>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script>
+local Switcher = require("@mesh/profile-switcher")
+local ToolsDrawer = require("./components/tools-drawer.mesh")
+local MachinePlate = require("./components/machine-plate.mesh")
+local GraphicsAdapters = require("./components/graphics-adapters.mesh")
+local ProcessorBoard = require("./components/processor-board.mesh")
+local MemoryBanks = require("./components/memory-banks.mesh")
+local DiskReserve = require("./components/disk-reserve.mesh")
+local SwapMeter = require("./components/swap-meter.mesh")
+</script>
+
+<style>
+.cabinet { width: 94%; max-width: 510px; margin: 6px; background: var(--color-background); padding: 5px; border: 3px solid var(--color-outline); }
+.title { align-items: center; padding: 4px; background: var(--color-primary); color: var(--color-on-primary); }
+.drawer { padding: 6px; gap: 8px; }
+.bank, .fill { flex-grow: 1; min-width: 0; }
+@container (max-width: 545px) { .cabinet { margin: 2px; width: 98%; }
+.drawer { flex-direction: column; } }
+.profile { width: 36px; height: 36px; }
+.instrument { border: 2px solid var(--color-outline); padding: 7px; gap: 5px; }
+.name { font-weight: 700; font-size: 13px; min-height: 20px; }
+.value { font-size: 17px; min-height: 24px; }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.bank { width: 218px; flex-grow: 0; }
+.machine-plate { width: 320px; flex-grow: 0; }
+.instrument { width: 205px; }
+.machine-plate { width: 320px; color: var(--color-on-primary); }
+@container (max-width: 650px) { .bank, .instrument { width: 278px; } }
+button, input { background: var(--color-primary); color: var(--color-on-primary); }
+input { padding: 4px; }
+</style>

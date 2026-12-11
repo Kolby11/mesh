@@ -1,0 +1,66 @@
+<template>
+    <column class="instrument">
+        <text class="name">{t("columnCalculator")}</text>
+        <text>{t("canvasWidth")}</text>
+        <input value={widthText} oninput={changeWidth} aria-label={t("canvasWidth")} />
+        <row class="track-options">
+            <button onclick={nextCount}>{t("columns")} {count}</button>
+            <button onclick={nextGap}>{t("gutter")} {gap} px</button>
+        </row>
+        {#if widths ~= ""}
+            <text>{widths} px</text>
+        {:else}
+            <text>{t("widthHint")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local gaps = {0, 4, 8, 12, 16, 24}
+local gapIndex = 3
+widthText = "320"
+count = 3
+gap = gaps[gapIndex]
+widths = ""
+
+local function measure()
+    local width = tonumber(widthText)
+    local available = width and width - (count - 1) * gap
+    if not string.match(widthText, "^%d+$") or not available or available < count or width > 65535 then
+        widths = ""
+        return
+    end
+    local base = math.floor(available / count)
+    local extra = available % count
+    local tracks = {}
+    for i = 1, count do
+        tracks[i] = tostring(base + (i <= extra and 1 or 0))
+    end
+    widths = table.concat(tracks, " / ")
+end
+
+function init()
+    measure()
+end
+
+function changeWidth(event)
+    widthText = tostring(type(event) == "table" and event.value or event)
+    measure()
+end
+
+function nextCount()
+    count = count % 4 + 1
+    measure()
+end
+
+function nextGap()
+    gapIndex = gapIndex % #gaps + 1
+    gap = gaps[gapIndex]
+    measure()
+end
+</script>
+
+<style>
+.track-options { gap: 4px; flex-wrap: wrap; }
+</style>

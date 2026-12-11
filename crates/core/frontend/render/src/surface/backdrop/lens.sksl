@@ -4,37 +4,66 @@ uniform float edge;
 uniform float dispersion;
 uniform float rim;
 uniform float grain;
+uniform float curve;
+uniform float reflection;
+
+// Liquid panes compress what lies under the bezel, so a single sample there
+// aliases into streaks. Four rotated-grid taps spread over the source
+// footprint, which grows with the displacement, smooth it.
+half4 lens_sample(float2 q, float footprint) {
+    if (footprint <= 0.0) {
+        return backdrop.eval(q);
+    }
+    return 0.25 * (backdrop.eval(q + float2(0.125, 0.375) * footprint)
+        + backdrop.eval(q + float2(-0.375, 0.125) * footprint)
+        + backdrop.eval(q + float2(-0.125, -0.375) * footprint)
+        + backdrop.eval(q + float2(0.375, -0.125) * footprint));
+}
+
+// Liquid highlights carry the hue of what they light, scaled so the
+// brightest channel is full, rather than plain white.
+half3 highlight_tint(half4 color, float reflection) {
+    half peak = max(max(color.r, color.g), max(color.b, 0.001));
+    half3 hue = color.a > 0.0 ? color.rgb / peak : half3(1.0);
+    return mix(half3(1.0), hue, half(0.5 * reflection));
+}
 
 half4 main(float2 p) {
     float3 shape = glass_geometry(p, true);
     float2 n = shape.xy;
     float dist = shape.z;
-    float4 ray = glass_ray(shape, depth, edge);
+    float4 ray = glass_ray(shape, depth, edge, curve);
     float2 lateral = ray.xy;
     float m2 = ray.z;
-    float u = ray.w;
 
+    float footprint = reflection > 0.0 ? clamp(1.0 + 0.12 * length(lateral), 1.0, 4.0) : 0.0;
     half4 color;
     if (dispersion > 0.0) {
         float spread = 0.03 * dispersion;
-        half4 center_sample = backdrop.eval(p + lateral);
+        half4 center_sample = lens_sample(p + lateral, footprint);
         color = half4(
-            backdrop.eval(p + lateral * (1.0 + spread)).r,
+            lens_sample(p + lateral * (1.0 + spread), footprint).r,
             center_sample.g,
-            backdrop.eval(p + lateral * (1.0 - spread)).b,
+            lens_sample(p + lateral * (1.0 - spread), footprint).b,
             center_sample.a);
         color.rgb = min(color.rgb, half3(color.a));
     } else {
-        color = backdrop.eval(p + lateral);
+        color = lens_sample(p + lateral, footprint);
     }
 
+    if (reflection > 0.0 && m2 > 0.0) {
+        // The bezel mirrors what lies just outside the glass: the sample
+        // point reflected across the outline, lighter as reflections are,
+        // strongest at the outline and gone where the top is flat.
+        float fall = 1.0 - ray.w;
+        half4 outside = backdrop.eval(p + n * (4.0 - 2.0 * dist));
+        half mirrored = half(reflection * 0.9 * fall * fall);
+        color.rgb = mix(color.rgb, min(half3(color.a), outside.rgb * 1.15 + half3(0.06) * color.a), mirrored);
+    }
     if (rim > 0.0) {
-        float tilt2 = m2 / (1.0 + m2);
-        float key = clamp(dot(n, normalize(float2(-1.0, -1.4))), 0.0, 1.0);
-        float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
-        float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
-        float bevel = tilt2 * (0.10 + 0.70 * key + 0.30 * bounce) * (1.0 - u);
-        color.rgb = min(half3(color.a), color.rgb + half3(bevel * 0.5 + line * (0.14 + 0.28 * key)) * color.a);
+        float2 light = glass_light(n, m2, dist, curve, reflection);
+        half3 lit = half3(light.x) * highlight_tint(color, reflection);
+        color.rgb = min(half3(color.a), color.rgb * half(1.0 - light.y) + lit * color.a);
     }
     if (grain > 0.0) {
         color = apply_grain(p, color, grain);

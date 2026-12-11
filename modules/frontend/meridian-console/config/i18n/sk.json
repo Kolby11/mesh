@@ -1,0 +1,15 @@
+{
+  "decks": "Pracovné plochy",
+  "deck": "Plocha {n}, počet okien: {w}",
+  "quiet": "Tichý režim",
+  "alerts": "Upozornenia",
+  "player": "Prehrávanie",
+  "silent": "Žiadna skladba",
+  "toggle": "Prehrať alebo pozastaviť",
+  "next": "Ďalšia skladba",
+  "reserve": "Energia",
+  "health": "Kondícia batérie",
+  "charging": "Nabíjanie",
+  "onBattery": "Napájanie z batérie",
+  "noBattery": "Bez batérie"
+}

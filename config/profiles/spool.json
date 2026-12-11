@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 3,
+  "revision": 14,
+  "from": {
+    "module": "@mesh/spool-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "@mesh/settings": {
+      "props": {
+        "global": {
+          "high_contrast": false
+        }
+      }
+    },
+    "shell": {
+      "fonts": {
+        "ui_family": "Noto Sans"
+      },
+      "icons": {
+        "default_pack": "Papirus"
+      },
+      "theme": {
+        "active": "@mesh/tapedeck:tapedeck"
+      }
+    }
+  }
+}

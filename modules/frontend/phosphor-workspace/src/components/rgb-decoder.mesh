@@ -1,0 +1,68 @@
+<template>
+    <column class="instrument rgb-decoder">
+        <text class="name">{t("rgb-decoder")}</text>
+        <input value={model.input} oninput={dispatch} aria-label={t("hexColor")} />
+        {#if model.hex ~= ""}
+            <row class="swatches">
+                <box class="swatch-base swatch-surface"><box class="sample" style={model.paint} /></box>
+                <box class="swatch-base swatch-inverse"><box class="sample" style={model.paint} /></box>
+            </row>
+            <text class="output" selectable="true">{model.hex}</text>
+            <text selectable="true">RGB · {model.channels}</text>
+            {#if model.hasAlpha}<text selectable="true">{t("alphaByte")} · {model.alpha} / 255</text>{/if}
+            <text selectable="true">{t("onBlack")} · {model.onBlack}:1</text>
+            <text selectable="true">{t("onWhite")} · {model.onWhite}:1</text>
+        {:else}
+            <text>{t("hexHint")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="js">
+const model = {input: "", hex: "", channels: "", hasAlpha: false, alpha: 255, paint: "", onBlack: "", onWhite: ""};
+
+function contrastAgainst(bytes, background) {
+    const opacity = (bytes[3] ?? 255) / 255;
+    const linear = bytes.slice(0, 3).map(byte => {
+        const channel = (byte / 255) * opacity + background * (1 - opacity);
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+    const ratio = background === 0 ? (luminance + 0.05) / 0.05 : 1.05 / (luminance + 0.05);
+    return ratio.toFixed(2);
+}
+
+function dispatch(event) {
+    model.input = String(event?.value ?? event ?? "");
+    const digits = model.input.trim().replace(/^#/, "");
+    if (![3, 4, 6, 8].includes(digits.length) || !/^[0-9a-f]+$/i.test(digits)) {
+        model.hex = "";
+        model.channels = "";
+        model.hasAlpha = false;
+        model.alpha = 255;
+        model.paint = "";
+        model.onBlack = "";
+        model.onWhite = "";
+        return;
+    }
+    const expanded = digits.length < 5 ? Array.from(digits, digit => digit + digit).join("") : digits;
+    const bytes = expanded.match(/../g).map(pair => parseInt(pair, 16));
+    model.hex = "#" + expanded.toUpperCase();
+    model.channels = bytes.slice(0, 3).join(" / ");
+    model.hasAlpha = bytes.length === 4;
+    model.alpha = bytes[3] ?? 255;
+    model.onBlack = contrastAgainst(bytes, 0);
+    model.onWhite = contrastAgainst(bytes, 1);
+    model.paint = "background: " + model.hex + ";";
+}
+
+dispatch("#dfa9ff");
+</script>
+
+<style>
+.swatches { gap: 0; width: 96px; border: 1px solid var(--color-outline); }
+.swatch-base { width: 47px; height: 16px; }
+.swatch-surface { background: var(--color-surface); }
+.swatch-inverse { background: var(--color-inverse-surface); }
+.sample { width: 100%; height: 100%; }
+</style>

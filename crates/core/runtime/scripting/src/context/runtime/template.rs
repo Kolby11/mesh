@@ -21,8 +21,78 @@ impl ScriptContext {
         expression: &CompiledExpression,
         locals: &serde_json::Map<String, Value>,
     ) -> Result<(Value, Vec<(String, String)>), ScriptError> {
-        let expression_source = expression.source();
         let empty_locals = locals.is_empty();
+        let locals = if empty_locals {
+            LuaValue::Nil
+        } else {
+            self.lua().to_value(locals).map_err(lua_err)?
+        };
+        self.evaluate_compiled_template_expression_value(expression, locals, empty_locals)
+    }
+
+    /// Evaluate with the bindings of the enclosing `{#for}` iterations. Each
+    /// iteration's bindings convert to Lua once, however many expressions
+    /// read them.
+    pub fn evaluate_compiled_template_expression_in(
+        &self,
+        expression: &CompiledExpression,
+        locals: Option<&std::sync::Arc<mesh_core_elements::TemplateLocals>>,
+    ) -> Result<(Value, Vec<(String, String)>), ScriptError> {
+        // An expression that names no loop binding reads the same values in
+        // every iteration, so it keeps the per-source result cache.
+        let Some(locals) = locals.filter(|locals| {
+            expression
+                .referenced_identifiers()
+                .iter()
+                .any(|name| locals.contains_key(name))
+        }) else {
+            return self.evaluate_compiled_template_expression_value(expression, LuaValue::Nil, true);
+        };
+        let table = self.template_locals_table(locals)?;
+        self.evaluate_compiled_template_expression_value(expression, LuaValue::Table(table), false)
+    }
+
+    fn template_locals_table(
+        &self,
+        layer: &std::sync::Arc<mesh_core_elements::TemplateLocals>,
+    ) -> Result<Table, ScriptError> {
+        const MAX_TEMPLATE_LOCALS_TABLES: usize = 4096;
+        let key = std::sync::Arc::as_ptr(layer) as usize;
+        if let Some((_, registry)) = self.template_locals_tables.lock().unwrap().get(&key)
+            && let Ok(table) = self.lua().registry_value::<Table>(registry)
+        {
+            return Ok(table);
+        }
+        let lua = self.lua();
+        let table = lua.create_table().map_err(lua_err)?;
+        let (name, value) = layer.binding();
+        table
+            .raw_set(name, lua.to_value(value).map_err(lua_err)?)
+            .map_err(lua_err)?;
+        if let Some(outer) = layer.outer() {
+            let metatable = lua.create_table().map_err(lua_err)?;
+            metatable
+                .raw_set("__index", self.template_locals_table(outer)?)
+                .map_err(lua_err)?;
+            table.set_metatable(Some(metatable)).map_err(lua_err)?;
+        }
+        table.set_readonly(true);
+        let registry = lua.create_registry_value(table.clone()).map_err(lua_err)?;
+        let mut tables = self.template_locals_tables.lock().unwrap();
+        if tables.len() >= MAX_TEMPLATE_LOCALS_TABLES {
+            tables.clear();
+        }
+        tables.insert(key, (std::sync::Arc::clone(layer), registry));
+        Ok(table)
+    }
+
+    fn evaluate_compiled_template_expression_value(
+        &self,
+        expression: &CompiledExpression,
+        locals: LuaValue,
+        empty_locals: bool,
+    ) -> Result<(Value, Vec<(String, String)>), ScriptError> {
+        let expression_source = expression.source();
         if empty_locals && !self.changed_public_members.is_empty() {
             let mut cache = self.template_expression_cache.lock().unwrap();
             let cached = cache
@@ -43,21 +113,17 @@ impl ScriptContext {
             }
         }
         let handle = self.template_expression_handle(expression_source)?;
-        // The bound closure falls back to its shared empty table for `nil`.
-        let locals = if empty_locals {
-            LuaValue::Nil
-        } else {
-            self.lua().to_value(locals).map_err(lua_err)?
-        };
         let previous_reads = {
             let mut tracked = self.tracked_service_fields.lock().unwrap();
             std::mem::take(&mut *tracked)
         };
         let _budget = self.realm_policy.begin_callback();
+        self.service_context_state.lock().unwrap().enter_template();
         let evaluated = handle
             .closure
             .call::<LuaValue>(locals)
             .map_err(map_lua_error);
+        self.service_context_state.lock().unwrap().exit_template();
         let expression_reads = {
             let mut tracked = self.tracked_service_fields.lock().unwrap();
             let expression_reads = std::mem::take(&mut *tracked);
@@ -260,6 +326,49 @@ impl ScriptContext {
         )
     }
 
+    /// Services this context observes, split by where they were read:
+    /// `(foreground, background)`. Foreground services were read only while
+    /// evaluating template expressions; background services were read by
+    /// effects, tasks, handlers or top-level script. Both are limited to
+    /// services that still have tracked fields, so a cleared read set drops
+    /// them. Sorted.
+    pub fn service_read_origins(&self) -> (Vec<String>, Vec<String>) {
+        let tracked: std::collections::HashSet<String> = self
+            .tracked_service_fields
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, fields)| !fields.is_empty())
+            .map(|(service, _)| service.clone())
+            .collect();
+        let state = self.service_context_state.lock().unwrap();
+        let background = state.background_reads();
+        let mut foreground: Vec<String> = state
+            .foreground_reads()
+            .iter()
+            .filter(|service| tracked.contains(*service) && !background.contains(*service))
+            .cloned()
+            .collect();
+        let mut background: Vec<String> = background
+            .iter()
+            .filter(|service| tracked.contains(*service))
+            .cloned()
+            .collect();
+        foreground.sort();
+        background.sort();
+        (foreground, background)
+    }
+
+    /// Changes whenever [`Self::service_read_origins`] can change other than
+    /// through the tracked fields that
+    /// [`Self::service_observation_fingerprint`] already covers.
+    pub fn service_read_origin_fingerprint(&self) -> u64 {
+        self.service_context_state
+            .lock()
+            .unwrap()
+            .read_origin_fingerprint()
+    }
+
     /// Whether this runtime has completed a template evaluation, so its
     /// recorded read sets describe what the component actually consumes. Before
     /// that, an empty read set means "not yet known", not "reads nothing".
@@ -348,5 +457,119 @@ impl ScriptContext {
             .handles
             .insert(expression_source.to_owned(), handle.clone());
         Ok(handle)
+    }
+}
+
+#[cfg(test)]
+mod read_origin_tests {
+    use crate::ScriptContext;
+    use mesh_core_capability::CapabilitySet;
+    use mesh_core_service::{
+        ContractCapabilities, InterfaceCatalog, InterfaceContract, InterfaceProvider,
+        parse_contract_version,
+    };
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    fn catalog(interfaces: &[&str]) -> InterfaceCatalog {
+        let mut catalog = InterfaceCatalog::default();
+        for interface in interfaces {
+            catalog.register_contract(InterfaceContract {
+                interface: (*interface).into(),
+                version: parse_contract_version("1.0").unwrap(),
+                state_fields: Vec::new(),
+                methods: Vec::new(),
+                events: Vec::new(),
+                types: HashMap::new(),
+                capabilities: ContractCapabilities::default(),
+            });
+            catalog.register_provider(InterfaceProvider {
+                interface: (*interface).into(),
+                version: Some("1.0".into()),
+                base_module: None,
+                provider_module: format!("@test/{interface}"),
+                backend_name: (*interface).into(),
+                priority: 100,
+            });
+        }
+        catalog
+    }
+
+    fn context() -> ScriptContext {
+        let mut ctx = ScriptContext::new(
+            "@test/read-origins",
+            CapabilitySet::from_ids(["service.audio.read", "service.power.read"]),
+        )
+        .unwrap();
+        ctx.set_interface_catalog(catalog(&["mesh.audio", "mesh.power"]));
+        ctx.apply_service_payload("audio", &json!({ "percent": 10 }));
+        ctx.apply_service_payload("power", &json!({ "percent": 80 }));
+        ctx
+    }
+
+    #[test]
+    fn template_reads_are_foreground_and_effect_reads_are_background() {
+        let mut ctx = context();
+        ctx.compile_and_execute_component(
+            r#"
+audio = require("mesh.audio@>=1.0")
+local power = require("mesh.power@>=1.0")
+battery = 0
+effect(function() battery = power.percent end)
+"#,
+            &[],
+            &["audio.percent".to_string()],
+        )
+        .unwrap();
+
+        let before_template = ctx.service_read_origin_fingerprint();
+        ctx.evaluate_template_expression("audio.percent", &serde_json::Map::new())
+            .unwrap();
+        assert_eq!(ctx.service_read_origins().0, vec!["audio".to_string()]);
+        let after_template = ctx.service_read_origin_fingerprint();
+        assert_ne!(before_template, after_template);
+
+        assert!(ctx.run_reactive_effects().is_empty());
+        assert_eq!(
+            ctx.service_read_origins(),
+            (vec!["audio".to_string()], vec!["power".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_service_read_by_template_and_handler_is_background() {
+        let mut ctx = context();
+        ctx.compile_and_execute_component(
+            r#"
+audio = require("mesh.audio@>=1.0")
+level = 0
+function sample() level = audio.percent end
+"#,
+            &[],
+            &["audio.percent".to_string()],
+        )
+        .unwrap();
+        ctx.evaluate_template_expression("audio.percent", &serde_json::Map::new())
+            .unwrap();
+        ctx.call_handler("sample", &[]).unwrap();
+        assert_eq!(
+            ctx.service_read_origins(),
+            (Vec::new(), vec!["audio".to_string()])
+        );
+    }
+
+    #[test]
+    fn cleared_tracked_fields_drop_their_read_origins() {
+        let mut ctx = context();
+        ctx.compile_and_execute_component(
+            "audio = require(\"mesh.audio@>=1.0\")",
+            &[],
+            &["audio.percent".to_string()],
+        )
+        .unwrap();
+        ctx.evaluate_template_expression("audio.percent", &serde_json::Map::new())
+            .unwrap();
+        ctx.clear_tracked_service_fields();
+        assert_eq!(ctx.service_read_origins(), (Vec::new(), Vec::new()));
     }
 }

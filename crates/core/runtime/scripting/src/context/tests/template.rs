@@ -449,3 +449,211 @@ fn host_props_invalidate_cached_expressions_after_other_public_writes() {
         assert!(ctx.dirty_state_affects_template());
     }
 }
+
+#[test]
+fn javascript_components_dispatch_into_live_template_state() {
+    for (lang, annotation) in [("js", ""), ("typescript", ": number")] {
+        let source = format!(
+            r#"
+            <template><button on:click="dispatch">{{model.count}}</button></template>
+            <script lang="{lang}">
+                const model = {{ count: 2 }};
+                function dispatch(step{annotation}) {{ model.count += step }}
+            </script>"#,
+        );
+        let component = mesh_core_component::parser::parse_component(&source).unwrap();
+        let expression = compile_expression("model.count").unwrap();
+        let mut ctx = ScriptContext::new("@test/js-counter", CapabilitySet::default()).unwrap();
+        ctx.execute_javascript_component(component.script.as_ref().unwrap(), &[expression.clone()])
+            .unwrap();
+        assert_eq!(
+            ctx.evaluate_compiled_template_expression(&expression, &Default::default())
+                .unwrap()
+                .0,
+            2
+        );
+        ctx.call_handler("dispatch", &[Value::from(3)]).unwrap();
+        assert_eq!(
+            ctx.evaluate_compiled_template_expression(&expression, &Default::default())
+                .unwrap()
+                .0,
+            5
+        );
+    }
+}
+
+#[test]
+fn javascript_instances_have_private_globals() {
+    let source = r#"<template><text>{model}</text></template><script lang="js">
+        globalThis.count = 0;
+        let model = 0;
+        function dispatch() { model = ++globalThis.count; }
+    </script>"#;
+    let component = mesh_core_component::parser::parse_component(source).unwrap();
+    let mut contexts: Vec<_> = (0..2)
+        .map(|_| {
+            let mut ctx =
+                ScriptContext::new("@test/js-instance", CapabilitySet::default()).unwrap();
+            ctx.execute_javascript_component(component.script.as_ref().unwrap(), &[])
+                .unwrap();
+            ctx
+        })
+        .collect();
+    for index in [0, 0, 1] {
+        contexts[index].call_handler("dispatch", &[]).unwrap();
+    }
+    assert_eq!(contexts[0].state.get("model"), Some(Value::from(2)));
+    assert_eq!(contexts[1].state.get("model"), Some(Value::from(1)));
+}
+
+#[test]
+fn javascript_async_dispatch_reports_the_synchronous_contract() {
+    let source = r#"<template><text>{model}</text></template><script lang="js">
+        const model = 4;
+        async function dispatch() { return model; }
+    </script>"#;
+    let component = mesh_core_component::parser::parse_component(source).unwrap();
+    let mut ctx = ScriptContext::new("@test/js-async", CapabilitySet::default()).unwrap();
+    ctx.execute_javascript_component(component.script.as_ref().unwrap(), &[])
+        .unwrap();
+    let error = ctx.call_handler("dispatch", &[]).unwrap_err();
+    assert!(error.to_string().contains("synchronously"), "{error}");
+}
+
+#[test]
+fn javascript_runaway_action_is_interrupted() {
+    let source = r#"<template><text>{model}</text></template><script lang="js">
+        const model = 4;
+        function dispatch() { while (true) {} }
+    </script>"#;
+    let component = mesh_core_component::parser::parse_component(source).unwrap();
+    let mut ctx = ScriptContext::new("@test/js-spin", CapabilitySet::default()).unwrap();
+    ctx.execute_javascript_component(component.script.as_ref().unwrap(), &[])
+        .unwrap();
+    assert!(ctx.call_handler("dispatch", &[]).is_err());
+    assert_eq!(ctx.state.get("model"), Some(Value::from(4)));
+}
+
+#[test]
+fn javascript_failed_restore_preserves_previous_state() {
+    let root = super::common::temp_storage_root("javascript-restore");
+    let mount = |save: &str, restore: &str| {
+        let source = format!(
+            r#"<template><text>{{model}}</text></template>
+            <script lang="js">
+            let model = 0;
+            function saveState() {{ {save} }}
+            function restoreState(saved) {{ {restore} }}
+            </script>"#
+        );
+        let component = mesh_core_component::parser::parse_component(&source).unwrap();
+        let mut ctx = ScriptContext::new_with_storage_root(
+            "@test/js-history",
+            CapabilitySet::default(),
+            &root,
+        )
+        .unwrap();
+        ctx.execute_javascript_component(component.script.as_ref().unwrap(), &[])
+            .unwrap();
+        ctx
+    };
+    let mut first = mount("return [null, {}, 17]", "");
+    first.call_init().unwrap();
+    first.call_handler("unmount", &[]).unwrap();
+    let mut broken = mount("return []", "throw Error('migration failed')");
+    assert!(broken.call_init().is_err());
+    broken.call_handler("unmount", &[]).unwrap();
+    let mut next = mount("return Promise.resolve(0)", "model = JSON.stringify(saved)");
+    next.call_init().unwrap();
+    assert_eq!(next.state.get("model"), Some(Value::from("[null,{},17]")));
+    let error = next.call_handler("unmount", &[]).unwrap_err();
+    assert!(error.to_string().contains("synchronously"), "{error}");
+}
+
+#[test]
+fn style_directive_values_evaluate_once_without_opaque_reads() {
+    let mut ctx = ScriptContext::new("@test/style-directive", CapabilitySet::default()).unwrap();
+    let helper = mesh_core_expression::STYLE_DECLARATION_HELPER;
+    let style = format!(
+        r#""gap: 1px; " .. {helper}("color", (probe.tint)) .. {helper}("opacity", (hidden))"#
+    );
+    ctx.compile_and_execute_component(
+        r#"
+reads = 0
+hidden = false
+probe = setmetatable({}, { __index = function(_, key) reads += 1; return "red" end })
+unrelated = 0
+function reveal() hidden = 0.5 end
+function touch() unrelated = 1 end
+"#,
+        &[],
+        std::slice::from_ref(&style),
+    )
+    .unwrap();
+    let evaluate = |ctx: &ScriptContext| {
+        ctx.evaluate_template_expression(&style, &serde_json::Map::new())
+            .unwrap()
+            .0
+    };
+    assert_eq!(evaluate(&ctx), serde_json::json!("gap: 1px; color: red; "));
+    ctx.sync_state_from_lua();
+    assert_eq!(ctx.state.get("reads"), Some(serde_json::json!(1)));
+    ctx.mark_template_dependencies_ready();
+    ctx.call_handler("reveal", &[]).unwrap();
+    let (readers, _) = ctx.template_expressions_reading_changes().unwrap();
+    assert_eq!(readers, [style.clone()]);
+    assert_eq!(
+        evaluate(&ctx),
+        serde_json::json!("gap: 1px; color: red; opacity: 0.5; ")
+    );
+    assert!(!ctx.observes_state_member(helper));
+    ctx.consume_template_changes();
+    ctx.call_handler("touch", &[]).unwrap();
+    assert!(
+        !ctx.dirty_state_affects_template(),
+        "the helper call must not make the binding read every member"
+    );
+}
+
+/// A host integer and the same number computed by Luau (`64` and `64.0` in
+/// JSON) are one value. Storing either over the other, alone or inside a
+/// table member, is not a mutation.
+#[test]
+fn table_globals_sync_in_place_edits_and_skip_untouched_tables() {
+    let mut ctx = ScriptContext::new("@test/table-sync", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+rows = { { name = "a" }, { name = "b" } }
+other = 0
+local alias = rows
+function edit() alias[2].name = "c" end
+function touch_other() other = other + 1 end
+"#,
+    )
+    .unwrap();
+    ctx.call_handler("touch_other", &[]).unwrap();
+    assert_eq!(ctx.state.get("other"), Some(serde_json::json!(1)));
+    assert_eq!(
+        ctx.state.get("rows"),
+        Some(serde_json::json!([{ "name": "a" }, { "name": "b" }]))
+    );
+    ctx.call_handler("edit", &[]).unwrap();
+    assert_eq!(
+        ctx.state.get("rows"),
+        Some(serde_json::json!([{ "name": "a" }, { "name": "c" }])),
+        "an edit through a local alias still syncs"
+    );
+}
+
+#[test]
+fn integer_and_double_forms_of_a_number_are_not_a_mutation() {
+    let mut state = crate::ScriptState::new();
+    state.set("config", serde_json::json!({ "size": 64, "items": [1, 2.5], "name": "dock" }));
+    state.set("size", serde_json::json!(64));
+    let generation = state.mutation_generation();
+    state.set("config", serde_json::json!({ "size": 64.0, "items": [1.0, 2.5], "name": "dock" }));
+    state.set("size", serde_json::json!(64.0));
+    assert_eq!(state.mutation_generation(), generation);
+    state.set("config", serde_json::json!({ "size": 65.0, "items": [1.0, 2.5], "name": "dock" }));
+    assert_ne!(state.mutation_generation(), generation);
+}

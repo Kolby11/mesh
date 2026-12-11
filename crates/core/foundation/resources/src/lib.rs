@@ -647,10 +647,6 @@ impl ResourceExplanationSnapshot {
     pub fn icon_pack_ids(&self) -> &[String] {
         &self.icons.available
     }
-
-    pub fn font_pack_ids(&self) -> &[String] {
-        &self.fonts.available
-    }
 }
 
 pub fn discover_system_resources() -> SystemResourceCatalog {
@@ -797,12 +793,6 @@ fn catalog_fingerprints(
         .into_iter()
         .filter_map(|path| resource_fingerprint(&path).map(|fingerprint| (path, fingerprint)))
         .collect()
-}
-
-/// FreeDesktop icon base directories in the current host-catalog order.
-/// Both catalog discovery and icon resolution use this one authority.
-pub fn xdg_icon_base_dirs() -> Vec<PathBuf> {
-    host_resource_roots().icon_dirs
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

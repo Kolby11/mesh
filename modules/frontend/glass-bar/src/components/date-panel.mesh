@@ -1,0 +1,173 @@
+<props>
+{
+    rail = { type = "bool", default = false },
+    compact = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <popover class="date-shell" open={open} anchor-ref="glassCalendar"
+        anchor={props.rail and "right" or props.compact and "bottom" or "bottom-left"}
+        gravity={props.rail and "right" or props.compact and "bottom" or "bottom-right"}
+        offset-x={props.rail and 12 or 0} offset-y={props.rail and 0 or 12}
+        open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("calendar.panel")}>
+        <row class="date-panel">
+            <NotificationCenter />
+            <column class="date-side">
+                <button class="date-heading" onclick={onToday} aria-label={t("calendar.current")}>
+                    <text class="date-weekday">{weekday_label}</text>
+                    <text class="date-full">{date_label}</text>
+                </button>
+                <column class="cal-month">
+                    <row class="cal-month-heading">
+                        <button class="cal-month-nav" ref="calendarPrevious" onclick={onPrevious} aria-label={t("calendar.previous")}><text>‹</text></button>
+                        <text class="cal-month-label">{month_label}</text>
+                        <button class="cal-month-nav" ref="calendarNext" onclick={onNext} aria-label={t("calendar.next")}><text>›</text></button>
+                    </row>
+                    <row class="cal-week">{#for label in weekday_labels key={label.key}}<text class="cal-cell cal-weekday">{label.text}</text>{/for}</row>
+                    {#for week in weeks key={week.index}}
+                        <row class="cal-week">
+                            {#for day in week.days key={day.key}}
+                                <row class="cal-cell">
+                                    <row class="cal-day" class:cal-today={day.today}>
+                                        <text class="cal-day-label" class:cal-day-muted={not day.current} class:cal-today-label={day.today}>{day.label}</text>
+                                    </row>
+                                </row>
+                            {/for}
+                        </row>
+                    {/for}
+                </column>
+                <column class="date-card">
+                    <text class="date-card-title">{t("calendar.today")}</text>
+                    <text class="date-card-note">{t("calendar.no_events")}</text>
+                </column>
+                <column class="date-card">
+                    <text class="date-card-title">{t("calendar.world_clocks")}</text>
+                </column>
+            </column>
+        </row>
+    </popover>
+</template>
+
+<script lang="luau">
+local NotificationCenter = require("./notification-center.mesh")
+local t = import("mesh.i18n", "t")
+local settings_ok, settings_service = pcall(require, "mesh.settings")
+if not settings_ok then settings_service = nil end
+-- Preferences the Settings module stores under its own namespace.
+local function pref(name, fallback)
+    local ns = settings_service and settings_service.namespaces and settings_service.namespaces["@mesh/settings"]
+    local global = ns and ns.props and ns.props.global
+    if global and global[name] ~= nil then return global[name] end
+    return fallback
+end
+open = false
+month_offset = 0
+calendar_timestamp = os.time()
+weekday_label = ""
+date_label = ""
+month_label = ""
+weekday_labels = {}
+weeks = {}
+local function leap(year) return year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0) end
+local function days_in_month(year, month)
+    if month == 2 then return leap(year) and 29 or 28 end
+    return ({31,28,31,30,31,30,31,31,30,31,30,31})[month]
+end
+effect(function()
+    local now = calendar_timestamp
+    local year = tonumber(os.date("%Y", now)) or 2026
+    local month = tonumber(os.date("%m", now)) or 1
+    local today = tonumber(os.date("%d", now)) or 1
+    -- os.date's %w counts from Sunday = 0; the catalog counts from Monday = 1.
+    local weekday = ((tonumber(os.date("%w", now)) or 0) + 6) % 7 + 1
+    weekday_label = t("calendar.weekday_name." .. tostring(weekday))
+    date_label = mesh.locale.format_date(now, "long")
+    local total = year * 12 + month - 1 + month_offset
+    local shown_year, shown_month = math.floor(total / 12), total % 12 + 1
+    local month_name = t("calendar.month." .. tostring(shown_month))
+    month_label = shown_year == year and month_name or month_name .. " " .. tostring(shown_year)
+    local week_start = ({ monday = 1, sunday = 7, saturday = 6 })[pref("first_day", "monday")] or 1
+    local initials = {}
+    for index = 1, 7 do
+        initials[index] = { key = index, text = t("calendar.weekday_initial." .. tostring((week_start + index - 2) % 7 + 1)) }
+    end
+    weekday_labels = initials
+    -- Gregorian weekday of the first, Sunday = 0; no timezone/DST arithmetic.
+    local y = shown_year - (shown_month < 3 and 1 or 0)
+    local offsets = {0,3,2,5,0,3,5,1,4,6,2,4}
+    local sunday_first = (y + math.floor(y/4) - math.floor(y/100) + math.floor(y/400) + offsets[shown_month] + 1) % 7
+    local first = (sunday_first + 8 - week_start) % 7
+    local previous_month = shown_month == 1 and 12 or shown_month - 1
+    local previous_year = shown_month == 1 and shown_year - 1 or shown_year
+    local previous_days = days_in_month(previous_year, previous_month)
+    local count = days_in_month(shown_year, shown_month)
+    local rows = {}
+    for row = 0, 5 do
+        local cells = {}
+        for col = 0, 6 do
+            local value = row * 7 + col - first + 1
+            local current = value >= 1 and value <= count
+            local label = value < 1 and previous_days + value or value > count and value - count or value
+            cells[#cells + 1] = { key = col, label = tostring(label), current = current, today = current and month_offset == 0 and value == today }
+        end
+        rows[#rows + 1] = { index = row, days = cells }
+    end
+    weeks = rows
+end)
+function onOpenChange(event)
+    if event.open then
+        calendar_timestamp = os.time()
+        month_offset = 0
+    end
+end
+function onPrevious() month_offset -= 1 end
+function onNext() month_offset += 1 end
+function onToday() month_offset = 0 end
+</script>
+
+<style>
+    .date-shell { width: fit; height: fit; padding: 16px; background: transparent; opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .date-shell.mesh-surface-entering { opacity: 0; transform: translateY(-12px) scale(0.94); }
+    .date-shell.mesh-surface-exiting { opacity: 0; transform: translateY(-8px) scale(0.96); transition-duration: var(--animation-duration-fast); }
+    .date-panel {
+        width: 760px;
+        height: 560px;
+        padding: 30px 28px 24px;
+        gap: 28px;
+        border-radius: var(--date-panel-radius);
+        border: var(--glass-border-width) solid var(--glass-rim);
+        background-image: var(--glass-surface-panel);
+        box-shadow: var(--glass-shadow-card);
+        backdrop-filter: var(--glass-backdrop-panel);
+        color: var(--glass-text-strong);
+    }
+    .date-side { width: 308px; flex-shrink: 0; gap: 14px; }
+    .date-heading { width: 100%; padding: 0 4px; flex-direction: column; align-items: flex-start; gap: 2px; border-radius: var(--glass-radius-control); background: transparent; }
+    .date-heading:hover { background: var(--glass-hover); }
+    .date-weekday { font-size: 14px; font-weight: 500; color: var(--glass-text-strong); }
+    .date-full { font-size: 22px; font-weight: 700; color: var(--glass-text-heading); }
+    .cal-month { width: 100%; gap: 2px; }
+    .cal-month-heading { width: 100%; height: 32px; align-items: center; justify-content: space-between; }
+    .cal-month-label { flex-grow: 1; text-align: center; font-size: 15px; font-weight: 700; color: var(--glass-text-heading); }
+    .cal-month-nav { width: 28px; height: 28px; padding: 0; justify-content: center; align-items: center; border-radius: var(--glass-radius-round); background: transparent; color: var(--glass-text-strong); font-size: 18px; }
+    .cal-month-nav:hover { background: var(--glass-hover); }
+    .cal-month-nav:active { transform: scale(var(--animation-scale-press)); }
+    .cal-week { width: 100%; justify-content: space-between; }
+    .cal-cell { width: 44px; height: 33px; justify-content: center; align-items: center; }
+    .cal-weekday { text-align: center; font-size: 12px; font-weight: 600; color: var(--glass-text-muted); }
+    .cal-day { width: 30px; height: 30px; justify-content: center; align-items: center; border-radius: var(--glass-radius-round); }
+    .cal-today { background-color: var(--color-primary); }
+    .cal-day-label { font-size: 13px; font-weight: 400; color: var(--glass-text-strong); }
+    .cal-day-muted { color: var(--glass-text-caption); opacity: 0.5; }
+    .cal-today-label { font-weight: 700; color: var(--color-on-primary); }
+    .date-card {
+        width: 100%;
+        padding: 14px 18px;
+        gap: 3px;
+        border-radius: var(--glass-radius-card);
+        background: color-mix(in srgb, var(--color-surface-container-lowest) 72%, transparent);
+    }
+    .date-card-title { font-size: 14px; font-weight: 700; color: var(--glass-text-strong); }
+    .date-card-note { font-size: 13px; font-style: italic; color: var(--glass-text-muted); }
+</style>

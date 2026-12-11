@@ -186,7 +186,7 @@ impl WaylandSurfaceBackend {
         // Stage compositor state only after a reusable buffer has been
         // prepared. A buffer backpressure/allocation failure must not consume
         // a region update that still needs a successful wl_surface commit.
-        let prepared_state = self.prepare_surface_state(surface_id);
+        let prepared_state = self.prepare_surface_state(surface_id, Some((logical_w, logical_h)));
         // Window geometry rides the same commit as the buffer, so the
         // compositor never sees a frame whose declared window rect disagrees
         // with the pixels in it.
@@ -238,7 +238,7 @@ impl WaylandSurfaceBackend {
         if !entry.configured {
             return Ok(SurfaceStateStatus::NotReady);
         }
-        let prepared_state = self.prepare_surface_state(surface_id);
+        let prepared_state = self.prepare_surface_state(surface_id, None);
         if !prepared_state.has_commit_work() {
             return Ok(SurfaceStateStatus::Unchanged);
         }
@@ -251,14 +251,24 @@ impl WaylandSurfaceBackend {
         Ok(SurfaceStateStatus::Committed)
     }
 
-    fn prepare_surface_state(&mut self, surface_id: &str) -> PreparedSurfaceState {
+    /// `frame_extent` is the logical size of the buffer this commit attaches.
+    /// A toplevel committing a frame laid out before its latest configure
+    /// declares that frame's geometry, not the newer size.
+    fn prepare_surface_state(
+        &mut self,
+        surface_id: &str,
+        frame_extent: Option<(u32, u32)>,
+    ) -> PreparedSurfaceState {
         let qh = self.state.qh.clone();
         let output_size = self.output_logical_size_for_surface(surface_id);
         let state = &mut self.state;
         let Some(entry) = state.surfaces.get_mut(surface_id) else {
             return PreparedSurfaceState::default();
         };
-        let extent = entry.resolved_extent(output_size);
+        let extent = match frame_extent {
+            Some(frame) if matches!(entry.role, WaylandRole::Window(_)) => frame,
+            _ => entry.resolved_extent(output_size),
+        };
         let input_region = entry.content_input_region_for_extent(extent);
         let input_region_staged = entry.input_region_needs_commit(input_region)
             && entry.stage_input_region(input_region, &state.compositor_state);

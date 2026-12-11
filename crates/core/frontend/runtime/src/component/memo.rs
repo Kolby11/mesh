@@ -5,7 +5,8 @@
 //! This module caches each instance's built subtree and reuses it wholesale
 //! when the cached inputs still hold:
 //!
-//! - the resolved props (fingerprint over props + typed handler calls),
+//! - the resolved props and typed handler calls, compared by fingerprint
+//!   and then by value, so a hash collision cannot reuse another subtree,
 //! - the aggregate runtime-generation stamp for the instance and every
 //!   descendant (a nested child whose state changed bumps each enclosing
 //!   cached subtree),
@@ -46,6 +47,7 @@ use super::FrontendSurfaceComponent;
 
 pub(super) struct ComponentMemoEntry {
     props_fingerprint: u64,
+    props: MemoProps,
     container_bits: (u32, u32),
     theme_ptr: usize,
     locale: String,
@@ -63,6 +65,40 @@ pub(super) struct ComponentMemoEntry {
 }
 
 pub(super) use crate::RuntimeGenerationIndex;
+
+/// The authored inputs a memo lookup or store is keyed by.
+#[derive(Clone, Copy)]
+pub(super) enum MemoPropsRef<'a> {
+    Component(
+        &'a ComponentCompositionProps,
+        &'a BTreeMap<String, EventHandlerCall>,
+    ),
+    Slot(&'a serde_json::Map<String, serde_json::Value>),
+}
+
+enum MemoProps {
+    Component(ComponentCompositionProps, BTreeMap<String, EventHandlerCall>),
+    Slot(serde_json::Map<String, serde_json::Value>),
+}
+
+impl MemoProps {
+    fn new(props: MemoPropsRef<'_>) -> Self {
+        match props {
+            MemoPropsRef::Component(props, calls) => Self::Component(props.clone(), calls.clone()),
+            MemoPropsRef::Slot(props) => Self::Slot(props.clone()),
+        }
+    }
+
+    fn matches(&self, props: MemoPropsRef<'_>) -> bool {
+        match (self, props) {
+            (Self::Component(stored, stored_calls), MemoPropsRef::Component(props, calls)) => {
+                stored == props && stored_calls == calls
+            }
+            (Self::Slot(stored), MemoPropsRef::Slot(props)) => stored == props,
+            _ => false,
+        }
+    }
+}
 
 /// Snapshot of the side-effect mark counters taken before a child build.
 #[derive(Clone, Copy)]
@@ -163,12 +199,14 @@ impl FrontendSurfaceComponent {
         &self,
         instance_key: &str,
         props_fingerprint: u64,
+        props: MemoPropsRef<'_>,
         container_width: f32,
         container_height: f32,
     ) -> Option<WidgetNode> {
         let memo = self.component_memo.borrow();
         let entry = memo.get(instance_key)?;
         if entry.props_fingerprint != props_fingerprint
+            || !entry.props.matches(props)
             || entry.container_bits != (container_width.to_bits(), container_height.to_bits())
             || entry.theme_ptr != std::sync::Arc::as_ptr(&self.active_theme.borrow()) as usize
             || entry.locale != self.locale.current()
@@ -209,6 +247,7 @@ impl FrontendSurfaceComponent {
         &self,
         instance_key: &str,
         props_fingerprint: u64,
+        props: MemoPropsRef<'_>,
         container_width: f32,
         container_height: f32,
         marks_before: MemoEffectMarks,
@@ -230,6 +269,7 @@ impl FrontendSurfaceComponent {
             instance,
             ComponentMemoEntry {
                 props_fingerprint,
+                props: MemoProps::new(props),
                 container_bits: (container_width.to_bits(), container_height.to_bits()),
                 theme_ptr: std::sync::Arc::as_ptr(&self.active_theme.borrow()) as usize,
                 locale: self.locale.current().to_string(),

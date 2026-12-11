@@ -1,0 +1,23 @@
+<template>
+    <column class="instrument daylight-clock">
+        <text class="name">{t("daylight-clock")}</text>
+        <text class="reading">{span}</text>
+        <text>{weather.location}</text>
+        {#if rise ~= ""}<text>{t("sunrise", {time = rise})}</text>{/if}
+        {#if set_time ~= ""}<text>{t("sunset", {time = set_time})}</text>{/if}
+        {#if rise ~= "" or set_time ~= ""}<text>{t("your-time-zone")}</text>{/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+effect(function()
+    local sunrise = weather.available and weather.sunrise
+    local sunset = weather.available and weather.sunset
+    rise = sunrise and mesh.locale.format_time(sunrise, "short") or ""
+    set_time = sunset and mesh.locale.format_time(sunset, "short") or ""
+    local duration = sunrise and sunset and (sunset - sunrise) or 0
+    span = duration > 0 and t("daylight-duration", {hours = math.floor(duration / 3600), minutes = string.format("%02d", math.floor(duration / 60) % 60)}) or "—"
+end)
+</script>

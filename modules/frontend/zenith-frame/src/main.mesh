@@ -1,0 +1,79 @@
+<props>
+{
+    edge = { type = "enum", options = { "canvas", "top", "right", "bottom" }, default = "canvas", label = t("var.edge", "Frame part") },
+    rail = { type = "size", default = "52px", label = t("var.rail", "Left rail width") },
+    thickness = { type = "size", default = "10px", label = t("var.thickness", "Frame thickness") },
+    radius = { type = "size", default = "25px", label = t("var.radius", "Inner corner radius") },
+}
+</props>
+
+<template>
+    {#if props.edge == "canvas"}
+        <box class="canvas" aria-hidden="true">
+            <box class="opening" />
+        </box>
+    {:else}
+        <row class="strip" class:strip-top={props.edge == "top"} class:strip-right={props.edge == "right"} class:strip-bottom={props.edge == "bottom"} aria-hidden="true">
+            {#if props.edge == "top"}
+                <box class="peek" onpointerenter={onPeek} />
+            {/if}
+        </row>
+    {/if}
+</template>
+
+<script lang="luau">
+local DASHBOARD = "@mesh/zenith-dashboard"
+
+function onPeek()
+    pcall(mesh.shell.show_surface, DASHBOARD)
+end
+</script>
+
+<style>
+    /* The canvas spans the output beneath windows. The opening is the usable
+    desktop; its outline fills everything outside it, so the inner corners
+    take the opening's radius while the screen corners stay square. */
+    .canvas {
+        width: 100%;
+        height: 100%;
+        padding: prop(thickness) prop(thickness) prop(thickness) prop(rail);
+        overflow: hidden;
+        exclusive-zone: ignore;
+        background: transparent;
+    }
+
+    .opening {
+        flex-grow: 1;
+        border-radius: prop(radius);
+        outline: 4096px solid var(--color-surface);
+        outline-offset: 0px;
+        background: transparent;
+        transition: none;
+    }
+
+    /* Edge strips live on the top layer and reserve their thickness, which
+    keeps tiled windows inside the frame. They paint the same colour as the
+    canvas so the seam is invisible. */
+    .strip {
+        justify-content: center;
+        background: var(--color-surface);
+        transition: background-color var(--animation-duration-medium) var(--animation-curves-bezier-standard);
+    }
+
+    .strip-top,
+    .strip-bottom {
+        width: 100%;
+        height: prop(thickness);
+    }
+
+    .strip-right {
+        width: prop(thickness);
+        height: 100%;
+    }
+
+    .peek {
+        width: 34%;
+        height: 100%;
+        background: transparent;
+    }
+</style>

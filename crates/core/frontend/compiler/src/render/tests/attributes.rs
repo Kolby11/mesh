@@ -22,21 +22,30 @@ fn normalized_slider_numbers_do_not_patch_equivalent_text() {
             &mesh_core_theme::default_theme(),
             240.0,
             80.0,
-            None,
+            Some(&crate::test_support::LuauExpressions(&store)),
             "root",
             Some(&store),
             &[],
         );
         let node = &mut tree.children[0];
         node.attributes.insert(Prop::Value, "1.5000".into());
-        let patch = patch_template_bindings(node, &store, None);
+        let patch = patch_template_bindings(
+            node,
+            &store,
+            Some(&crate::test_support::LuauExpressions(&store)),
+        );
         assert_eq!(patch.changed(), tag != "slider");
         let changed = MapStore(
             [("amount".into(), serde_json::json!(0.25))]
                 .into_iter()
                 .collect(),
         );
-        assert!(patch_template_bindings(node, &changed, None).changed());
+        assert!(patch_template_bindings(
+            node,
+            &changed,
+            Some(&crate::test_support::LuauExpressions(&changed)),
+        )
+        .changed());
         assert_eq!(node.attributes.number(Prop::Value), Some(0.25));
     }
 }
@@ -553,7 +562,7 @@ fn class_and_style_directives_follow_script_state() {
             &theme,
             240.0,
             80.0,
-            None,
+            Some(&crate::test_support::LuauExpressions(&store)),
             "root",
             Some(&store),
             &[],

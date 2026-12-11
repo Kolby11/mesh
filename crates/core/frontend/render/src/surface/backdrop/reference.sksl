@@ -5,10 +5,33 @@ uniform float depth;
 uniform float edge;
 uniform float dispersion;
 uniform float rim;
+uniform float curve;
+uniform float reflection;
 
 float sd(float2 p, float2 center, float2 half_size, float r) {
     float2 q = abs(p - center) - half_size + r;
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+// Liquid panes compress what lies under the bezel, so a single sample there
+// aliases into streaks. Four rotated-grid taps spread over the source
+// footprint, which grows with the displacement, smooth it.
+half4 lens_sample(float2 q, float footprint) {
+    if (footprint <= 0.0) {
+        return backdrop.eval(q);
+    }
+    return 0.25 * (backdrop.eval(q + float2(0.125, 0.375) * footprint)
+        + backdrop.eval(q + float2(-0.375, 0.125) * footprint)
+        + backdrop.eval(q + float2(-0.125, -0.375) * footprint)
+        + backdrop.eval(q + float2(0.375, -0.125) * footprint));
+}
+
+// Liquid highlights carry the hue of what they light, scaled so the
+// brightest channel is full, rather than plain white.
+half3 highlight_tint(half4 color, float reflection) {
+    half peak = max(max(color.r, color.g), max(color.b, 0.001));
+    half3 hue = color.a > 0.0 ? color.rgb / peak : half3(1.0);
+    return mix(half3(1.0), hue, half(0.5 * reflection));
 }
 
 half4 main(float2 p) {
@@ -24,42 +47,64 @@ half4 main(float2 p) {
     float glen = length(grad);
     float2 n = glen > 0.0001 ? grad / glen : float2(0.0);
 
-    // Convex bezel: height h(u) = (1 - (1 - u)^4)^(1/4) rises from the rim to a
+    // Convex bezel: height h(u) = (1 - (1 - u)^k)^(1/k) rises from the rim to a
     // flat top over `edge` pixels. A vertical ray refracts (n = 1.5) through the
     // surface tilted by the slope of h and lands that far along the back face.
     float bezel = max(edge, 1.0);
     float u = clamp(-dist / bezel, 0.0, 1.0);
     float inv = 1.0 - u;
-    float inv4 = inv * inv * inv * inv;
-    float body = max(1.0 - inv4, 0.0001);
-    float h = pow(body, 0.25);
-    float slope = inv * inv * inv * pow(body, -0.75);
+    float body = max(1.0 - pow(inv, curve), 0.0001);
+    float h = pow(body, 1.0 / curve);
+    float slope = pow(inv, curve - 1.0) * pow(body, 1.0 / curve - 1.0);
     float m = min(slope * depth / bezel, 8.0);
     float3 normal = normalize(float3(n * m, 1.0));
     float3 bent = refract(float3(0.0, 0.0, -1.0), normal, 0.6666667);
     float2 lateral = edge > 0.0 && depth > 0.0 ? bent.xy / -bent.z * depth * (0.35 + h) : float2(0.0);
 
+    float footprint = reflection > 0.0 ? clamp(1.0 + 0.12 * length(lateral), 1.0, 4.0) : 0.0;
     half4 color;
     if (dispersion > 0.0) {
         float spread = 0.03 * dispersion;
-        half4 center_sample = backdrop.eval(p + lateral);
+        half4 center_sample = lens_sample(p + lateral, footprint);
         color = half4(
-            backdrop.eval(p + lateral * (1.0 + spread)).r,
+            lens_sample(p + lateral * (1.0 + spread), footprint).r,
             center_sample.g,
-            backdrop.eval(p + lateral * (1.0 - spread)).b,
+            lens_sample(p + lateral * (1.0 - spread), footprint).b,
             center_sample.a);
         color.rgb = min(color.rgb, half3(color.a));
     } else {
-        color = backdrop.eval(p + lateral);
+        color = lens_sample(p + lateral, footprint);
     }
 
-    if (rim > 0.0) {
-        float tilt = length(normal.xy);
-        float key = clamp(dot(n, normalize(float2(-1.0, -1.4))), 0.0, 1.0);
-        float bounce = clamp(dot(n, normalize(float2(1.0, 1.4))), 0.0, 1.0);
-        float line = clamp(1.0 - abs(dist + 0.75), 0.0, 1.0);
-        float bevel = tilt * tilt * (0.10 + 0.70 * key + 0.30 * bounce) * (1.0 - u);
-        color.rgb = min(half3(color.a), color.rgb + half3(bevel * 0.5 + line * (0.14 + 0.28 * key)) * color.a);
+    if (reflection > 0.0 && m > 0.0 && glen > 0.0001) {
+        float fall = 1.0 - u;
+        half4 outside = backdrop.eval(p + n * (4.0 - 2.0 * dist));
+        half mirrored = half(reflection * 0.9 * fall * fall);
+        color.rgb = mix(color.rgb, min(half3(color.a), outside.rgb * 1.15 + half3(0.06) * color.a), mirrored);
+    }
+    if (rim > 0.0 && m > 0.0 && glen > 0.0001) {
+        float3 view = float3(0.0, 0.0, 1.0);
+        float tilt = 1.0 - dot(normal, view);
+        float2 key_dir = normalize(float2(-0.45, -0.63));
+        float facing = dot(n, key_dir);
+        float front = max(facing, 0.0);
+        float back = max(-facing, 0.0);
+        float glint = pow(front, 4.0) + 0.6 * pow(back, 4.0);
+        float glow = front * front + 0.45 * back * back;
+        float line = pow(clamp(1.0 + dist / 1.5, 0.0, 1.0), 2.0);
+        float3 key_half = normalize(normalize(float3(-0.45, -0.63, 0.63)) + view);
+        float3 bounce_half = normalize(normalize(float3(0.45, 0.63, 0.63)) + view);
+        float flat_top = pow(key_half.z, 40.0);
+        float point = clamp(curve * 0.5 - 1.0, 0.0, 1.0);
+        float key = point * max(pow(max(dot(normal, key_half), 0.0), 40.0) - flat_top, 0.0);
+        float bounce = point * max(pow(max(dot(normal, bounce_half), 0.0), 40.0) - flat_top, 0.0);
+        float fresnel = 0.96 * pow(tilt, 5.0);
+        float light = line * (0.12 + 0.88 * glint) * (1.0 + 2.5 * reflection)
+            + 0.3 * key + 0.15 * bounce
+            + fresnel * (0.25 + 0.75 * glow) + (0.1 + 0.6 * reflection) * tilt * tilt * glow;
+        float shade = 0.12 * dot(normal.xy, normal.xy) * (0.5 - 0.5 * facing);
+        half3 lit = half3(light) * highlight_tint(color, reflection);
+        color.rgb = min(half3(color.a), color.rgb * half(1.0 - shade) + lit * color.a);
     }
     return color;
 }

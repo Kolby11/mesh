@@ -12,6 +12,44 @@ use std::collections::VecDeque;
 /// to perform these operations without shelling out to a privileged
 /// management process.
 impl Shell {
+    pub(in crate::shell) fn sync_packages_service_state(
+        &mut self,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let paths = mesh_core_module::package::ProfilePaths::from_root_graph(
+            &self.installed_module_graph_path(),
+        )?;
+        let profiles = paths.list().unwrap_or_else(|error| {
+            tracing::warn!("failed to list installed profiles: {error}");
+            Vec::new()
+        });
+        let modules = self
+            .installed_module_graph
+            .iter()
+            .flat_map(|graph| graph.modules())
+            .map(|module| serde_json::json!({
+                "id": module.id,
+                "kind": module.kind,
+                "enabled": module.enabled,
+            }))
+            .collect::<Vec<_>>();
+        let providers = self
+            .backend_runtimes
+            .iter()
+            .map(|(interface, slot)| (interface, &slot.provider_id))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let payload = serde_json::json!({
+            "profiles": profiles,
+            "active_profile": self.active_profile_id.as_deref().unwrap_or_default(),
+            "modules": modules,
+            "providers": providers,
+        });
+        self.broadcast_service_event(ServiceEvent::Updated {
+            service: "mesh.packages".into(),
+            source_module: "@mesh/shell".into(),
+            payload,
+        })
+    }
+
     pub(in crate::shell) fn apply_install_module(
         &mut self,
         source: &str,
@@ -216,6 +254,7 @@ impl Shell {
                     .commit()
                     .map_err(|error| package_error(error.to_string()))?;
             }
+            requests.extend(self.sync_packages_service_state()?);
         }
         Ok(requests)
     }
@@ -246,7 +285,7 @@ impl Shell {
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         if available_only {
             self.commit_package_transaction(transaction, package_rollback)?;
-            return Ok(VecDeque::new());
+            return self.sync_packages_service_state();
         }
         let generation = self.activation_generation;
         let requests = if let Some(id) = target_profile {
@@ -256,7 +295,7 @@ impl Shell {
                 .is_some_and(|active| active != id)
             {
                 self.commit_package_transaction(transaction, package_rollback)?;
-                return Ok(VecDeque::new());
+                return self.sync_packages_service_state();
             }
             self.begin_profile_activation_with_package_transaction(
                 id,
@@ -283,7 +322,7 @@ impl Shell {
             )
         } else {
             self.commit_package_transaction(transaction, package_rollback)?;
-            return Ok(VecDeque::new());
+            return self.sync_packages_service_state();
         };
         if !self.profile_transition_pending() && self.activation_generation == generation {
             return Err(package_error(

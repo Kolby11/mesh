@@ -7,6 +7,7 @@ mod performance_tests;
 #[cfg(test)]
 mod tests;
 
+pub(in crate::shell) use backdrop::BackdropScans;
 use popup::*;
 
 use super::super::*;
@@ -879,10 +880,12 @@ impl Shell {
                         .shared_reference_aliases_for_module(self.components[index].component.id()),
                 );
                 let backdrop = self.backdrop_frame(&surface_id);
+                // Every layer surface is tracked: one above the background
+                // starts or stops sampling the wallpaper as geometry changes.
                 let tracks_wallpaper = self
                     .surfaces
                     .get(&surface_id)
-                    .is_some_and(|s| s.layer == Some(Layer::Background));
+                    .is_some_and(|s| s.layer.is_some());
                 if self.components[index]
                     .parent
                     .last_wallpaper_frame
@@ -1390,11 +1393,20 @@ impl Shell {
             let generation = self.components[index].component.display_list_generation();
             let surface_size = self.components[index].target(target).known_surface_size;
             let content_size = self.components[index].component.content_input_size();
+            let tooltip_regions = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                for rect in self.components[index].component.tooltip_blur_regions() {
+                    (rect.x, rect.y, rect.width, rect.height).hash(&mut hasher);
+                }
+                hasher.finish()
+            };
             let region_state = (
                 generation,
                 mesh_core_resources::resource_revision(),
                 surface_size,
                 content_size,
+                tooltip_regions,
             );
             if self.components[index].target(target).last_region_state != Some(region_state) {
                 let commands = self.components[index]
@@ -1420,10 +1432,9 @@ impl Shell {
                 // the size that created it (`SurfacePadding` in the surface
                 // config) and the region is re-derived on every commit.
 
-                let blur_regions = self.components[index]
-                    .component
-                    .display_list_blur_regions()
-                    .to_vec();
+                let component = &self.components[index].component;
+                let mut blur_regions = component.display_list_blur_regions().to_vec();
+                blur_regions.extend_from_slice(component.tooltip_blur_regions());
                 self.presentation_engine
                     .update_blur_regions(&surface_id, blur_regions);
                 self.components[index].target_mut(target).last_region_state = Some(region_state);

@@ -16,6 +16,13 @@
         "service.wm-keybinds.read"
       ]
     },
+    "theme": {
+      "tokens": {
+        "cheatsheet.radius.sheet": "22px",
+        "cheatsheet.radius.tab": "12px",
+        "cheatsheet.radius.keycap": "6px"
+      }
+    },
     "entry": "src/main.mesh",
     "surface": {
       "anchor": "top",

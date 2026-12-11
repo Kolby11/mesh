@@ -137,7 +137,7 @@ end
         gap: 22px;
         border-radius: var(--glass-radius-window);
         border: var(--glass-border-width) solid var(--glass-rim);
-        background-image: var(--glass-surface-panel);
+        background-image: var(--dashboard-surface);
         box-shadow: var(--glass-shadow-card);
         backdrop-filter: var(--glass-backdrop-panel);
         opacity: 1;
@@ -187,7 +187,7 @@ end
         height: 30px;
         padding: 0 12px;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim-inset);
         background: var(--glass-fill-inset);
     }
@@ -204,7 +204,7 @@ end
         padding: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim-control);
         background-image: var(--glass-surface-control);
     }

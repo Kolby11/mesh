@@ -1,0 +1,44 @@
+{
+  "name": "@mesh/cyanotype",
+  "version": "0.1.0",
+  "description": "A cyanotype drafting desk with Prussian blue prints, pale proofs and fine ruled controls.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "cyanotype",
+          "label": "Cyanotype",
+          "modes": {
+            "dark": "dark.css",
+            "light": "light.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            },
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/draftboard-desktop",
+            "fonts": [
+              "DejaVu Sans Mono",
+              "monospace"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

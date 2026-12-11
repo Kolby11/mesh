@@ -123,6 +123,25 @@ pub enum PopoverGravity {
     BottomRight,
 }
 
+impl PopoverGravity {
+    /// The share of the popup's width and height placed before (left of and
+    /// above) the anchor point. A `Top` popup sits centered above its anchor:
+    /// `(0.5, 1.0)`. Resizing a popup moves its pinned edge by this share.
+    pub fn extent_before_anchor(self) -> (f32, f32) {
+        match self {
+            Self::Center => (0.5, 0.5),
+            Self::Top => (0.5, 1.0),
+            Self::Bottom => (0.5, 0.0),
+            Self::Left => (1.0, 0.5),
+            Self::Right => (0.0, 0.5),
+            Self::TopLeft => (1.0, 1.0),
+            Self::TopRight => (0.0, 1.0),
+            Self::BottomLeft => (1.0, 0.0),
+            Self::BottomRight => (0.0, 0.0),
+        }
+    }
+}
+
 /// Mirrors `xdg_positioner.constraint_adjustment`. Flip+slide is on by default
 /// on both axes so an edge-anchored menu re-anchors instead of clipping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

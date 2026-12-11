@@ -1,0 +1,101 @@
+{
+  "name": "@mesh/meridian-desktop",
+  "version": "0.1.0",
+  "description": "Touch-oriented task ribbon and command rail in amber and lilac.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/debug-inspector": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/meridian": ">=0.1.0",
+        "@mesh/meridian-ribbon": ">=0.1.0",
+        "@mesh/meridian-console": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/glass-wallpaper#default": {
+          "module": "@mesh/glass-wallpaper",
+          "entrypoint": "main"
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main"
+        },
+        "@mesh/debug-inspector#default": {
+          "module": "@mesh/debug-inspector",
+          "entrypoint": "main"
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main"
+        },
+        "@mesh/meridian-ribbon#default": {
+          "module": "@mesh/meridian-ribbon",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "top",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/meridian-console#default": {
+          "module": "@mesh/meridian-console",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "left",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        }
+      },
+      "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
+        "mesh.display": "@mesh/hyprland-display",
+        "mesh.session": "@mesh/systemd-session"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ],
+        "theme": "@mesh/meridian"
+      },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ],
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "Noto Sans"
+          }
+        }
+      }
+    }
+  }
+}

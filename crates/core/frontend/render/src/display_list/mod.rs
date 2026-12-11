@@ -26,7 +26,10 @@ pub use spans::PaintSpanSequence;
 mod subtree;
 mod types;
 
-pub use blur::{backdrop_blur_regions, backdrop_blur_regions_from_tree};
+pub use blur::{
+    backdrop_blur_regions, backdrop_blur_regions_from_tree, backdrop_read_extent,
+    backdrop_source_covers,
+};
 pub use scroll_shift::ScrollShift;
 pub use types::*;
 
@@ -61,7 +64,13 @@ impl RetainedDisplayList {
     /// blur follows the backdrop-blur policy and only its rim is painted.
     /// A change is a command-topology change, like a policy change.
     pub fn set_refraction_source(&mut self, source_beneath: bool) {
-        self.refraction_source = source_beneath;
+        self.refraction_source.source = source_beneath;
+    }
+
+    /// Select whether the compositor draws glass edges behind this surface,
+    /// which leaves MESH's rim unpainted. A change is a command-topology change.
+    pub fn set_compositor_glass(&mut self, compositor_glass: bool) {
+        self.refraction_source.compositor_glass = compositor_glass;
     }
 
     /// Stays stable when paint work elsewhere in the surface changes, so a
@@ -651,7 +660,7 @@ impl RetainedDisplayList {
                             offset_x,
                             offset_y,
                             surface,
-                            self.refraction_source,
+                            self.refraction_source.source,
                         )
                     })
                     .unwrap_or_default(),
@@ -1755,6 +1764,25 @@ pub fn widget_subtree_visual_bounds_with_visit(
             height: bounds.bottom - bounds.top,
         }
     })
+}
+
+/// [`widget_subtree_visual_bounds_with_visit`], skipping each child whose
+/// paint clip the bounds already contain. `may_contain_fixed` must return
+/// `true` for every node that is, or has a descendant that is,
+/// `position: fixed`; the result is then identical.
+pub fn widget_subtree_visual_bounds_skipping_covered_clips(
+    node: &WidgetNode,
+    mut visit: impl FnMut(),
+    may_contain_fixed: impl Fn(&WidgetNode) -> bool,
+) -> Option<mesh_core_elements::LayoutRect> {
+    build::subtree_bounds_skipping_covered_clips(node, &mut visit, &may_contain_fixed).map(
+        |bounds| mesh_core_elements::LayoutRect {
+            x: bounds.left,
+            y: bounds.top,
+            width: bounds.right - bounds.left,
+            height: bounds.bottom - bounds.top,
+        },
+    )
 }
 
 /// Painted bounds of the nodes `include` accepts, in surface coordinates,

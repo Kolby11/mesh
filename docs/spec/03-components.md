@@ -158,6 +158,42 @@ tree unmounts its runtime and its embedded descendants. Pending tasks and
 reactive effects are cleaned up. Rendering the key again mounts a new instance
 and reads any persisted settings or storage through the usual APIs.
 
+Adjacent inline expressions preserve a word separator when the author places whitespace between them. For example, `<text>{n} GiB</text>` renders the value and unit separated by a space.
+
+### JavaScript and TypeScript component scripts
+
+**Shipped:** Frontend scripts may select `js`, `javascript`, `ts` or
+`typescript` using the script block's language attribute. QuickJS executes
+each instance in process with its own globals, heap limit and callback budget.
+SWC strips erasable TypeScript syntax. A JSON-compatible `model` supplies
+template state. Calling `dispatch(...args)` from a template runs the component's
+synchronous handler and publishes its resulting model. Components can declare
+both `saveState()` and `restoreState(saved)` to persist a JSON value across
+clean unmounts. The shell scopes the value to the component instance and
+applies the usual callback and storage limits. See the
+[authoring example](../frontend/mesh-syntax.md#javascript-and-typescript).
+
+**Shipped:** a frozen `mesh` global reaches services and timers.
+`mesh.use(spec)` returns a live, read-only view of an interface: its state
+fields as properties, each contract method as a function, and
+`on(event, handler)`. Only string-literal specs are imported, like Luau's static
+`require`, and each goes through the same `require`, capability, version and
+feature checks; a non-literal or unimported spec throws. State fields are
+replaced in place when the service publishes, then an optional top-level
+`onUpdate()` runs; reading a view tracks every contract state field. A method
+call, `mesh.after(ms, fn)`, `mesh.every(ms, fn)` (at least 16 ms), `on` and
+`mesh.cancel(id)` only queue work and return an id. After each synchronous entry
+(initial evaluation, `dispatch`, `onUpdate`, a timer, an event handler,
+`onResult`, `restoreState`) the component publishes its model, then a Luau
+bridge performs the queued work through the ordinary proxy (typed arguments,
+`{ok = false}` on a denied method), `task.delay` and the event channel, within
+the instance's task and callback budgets. When the script declares
+`onResult(id, result)`, a queued call's completion snapshot, or its immediate
+refusal, is delivered to it. Any entry that returns a Promise fails.
+`mesh-shell types --target typescript` writes `mesh.d.ts` and one
+`<interface>.d.ts` per contract, so `mesh.use` returns a typed view. The
+`@mesh/media-pill` module is the reference component.
+
 ### 1.1 Popovers and escape-bounds UI
 
 **Status: shipped.** Surfaces are containers, not authoring units. An in-tree
@@ -169,7 +205,11 @@ and parent flex gaps cannot displace visible trigger content. Popup anchor,
 gravity, offsets and edge constraints apply to the laid-out content rectangle.
 Transparent shadow/filter buffer reserves remain outside its `xdg_surface`
 window geometry and do not push visible content away from screen edges;
-compositor size replies resize content while preserving those paint reserves. Small
+compositor size replies resize content while preserving those paint reserves.
+When the popup's content resizes, its layout animation
+([04 §10](04-styling.md)) starts where the old content was on screen; the
+popup keeps its final content size and anchoring, and the room the animated
+box needs joins those transparent reserves until it settles. Small
 menus are embeddable `ui` modules with no surface geometry; only
 true top-level surfaces own `mesh.surface` placement.
 

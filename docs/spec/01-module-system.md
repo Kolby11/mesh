@@ -589,7 +589,10 @@ contract-less binding.
   bytes never travel in state. A state snapshot pins the handles it references
   and is rejected if it references one its provider did not register;
   unreferenced blobs are released at the second publication after their
-  `put`, and all of a provider's blobs on stop or restart. `<image src>`
+  `put`, and all of a provider's blobs on stop or restart. The snapshot the
+  shell last accepted holds a lease on its blobs until a replacement is
+  accepted, so a rejected or abandoned snapshot, or a restart, cannot release
+  bytes consumers still show. `<image src>`
   accepts handles; decoding is asynchronous and repaints only consumers. Rust
   bindings type the field `BlobHandle`, Luau as `string`, and the descriptor
   as kind `blob`. See [backend host APIs](../modules/backend-events.md#blobs).
@@ -639,13 +642,16 @@ Hyprland's [workspace selectors](https://wiki.hypr.land/Configuring/Basics/Dispa
 require named workspaces to be addressed by name rather than their negative
 internal IDs.
 
-The optional `mesh.surface-geometry` 1.0 service reports layer rectangles in
+The optional `mesh.surface-geometry` 1.1 service reports layer rectangles in
 output-local logical pixels, with an output connector, layer namespace and
-client PID. Readers use `service.surface-geometry.read` to observe the latest
+client PID. Each rectangle may carry its layer-shell level (`background`,
+`bottom`, `top` or `overlay`) and stacking position within it, and `compositor_refraction` states whether the
+compositor refracts the desktop behind layer surfaces itself; the Hyprland
+provider sets it while the hyprglass plugin is loaded. Readers use `service.surface-geometry.read` to observe the latest
 snapshot or request a refresh. The glass composition selects the Hyprland
 provider. It listens for layer and monitor events and converts Hyprland global
-coordinates using each monitor’s logical origin. Wallpaper placement uses this
-service as described in [04 §11](04-styling.md#11-liquid-glass-backdrop-filter-refract).
+coordinates using each monitor’s logical origin. Wallpaper placement and
+refraction on reserved layers use this service as described in [04 §11](04-styling.md#11-liquid-glass-backdrop-filter-refract).
 
 ### 4.1 Versioning
 
@@ -777,6 +783,13 @@ named channel.** There is no second messaging mechanism.
   provider publishes; payloads validate against the contract. Frontends
   subscribe via direct named channels on the proxy
   (`audio.VolumeChanged:on(fn)`).
+  For example, `mesh.notifications` 1.2 publishes `PopupShown { id, silent }`
+  once for each new visible notification. Replacements and history snapshots
+  produce no arrival event. Sender silence, do-not-disturb and app muting
+  silence the cue, including for critical popups that stay visible.
+  Version 1.3 adds `snooze(minutes)` for 1–1440 whole minutes. The
+  `dnd_until` state field reports the expiration as Unix seconds or zero
+  when untimed. Calling `set_dnd` cancels any current deadline.
 - **Shell requests** are typed host calls, not channels. **Shipped:**
   `mesh.shell.show_surface`, `hide_surface`, `toggle_surface`, `hide_popover`,
   `activate_popover`, `set_surface_role`, `toggle_surface_role`,
@@ -841,6 +854,29 @@ and kind); the root file holds only what is genuinely the user's choice:
   Shipped UI modules, including the debug inspector, follow the same activation
   and capability rules: disabled modules are not compiled or mounted and receive
   no runtime capability grants.
+- **Shipped — demand-driven providers.** `implements[].demand` is `"always"`
+  (default) or `"consumers"`. A `"consumers"` provider is started as usual
+  but polls only while its interface has consumers: a visible surface whose
+  template reads it, any non-quarantined component that reads it outside
+  template evaluation (effects, tasks, handlers, top-level script) or
+  subscribes to one of its events, a component without an observation
+  summary, or a shell subsystem that uses it from Rust (layer geometry,
+  `mesh.audio` for shell sounds). Rising demand is delivered at once and
+  requests an immediate `on_poll`; falling demand waits a 10-second grace
+  period. Each change calls the optional `on_demand(self, active)` and is
+  readable as `mesh.service.has_consumers()`, which is the starting value
+  inside `start(self)`; before the first consumer report every interface
+  starts with demand. The provider closes its own streams and timers; core
+  only suspends the poll tick. Commands, optimistic `stateBinding` writes,
+  supervision, quarantine and capability checks are unchanged, and a
+  provider that did not opt in always reads `has_consumers()` as `true`.
+  State is the last snapshot until the first poll after demand returns. An
+  `on_demand` failure is reported as a callback failure and counts toward no
+  failure streak. The debug inspector's backend runtime message names the
+  current demand and its holders. Bundled opt-ins: `nmcli-network-details`,
+  `timedatectl-time`, `proc-system`, `sysfs-hardware`, `device-info` and
+  `wallpaper-directory`. **Target:** starting and stopping a provider's
+  runtime on demand.
 - When exactly one enabled backend implements an interface, it is
   **auto-selected**; `providers` entries are needed only where several
   implement one interface (a genuine user choice).
@@ -999,6 +1035,8 @@ profile add` writes) is the user's own addition, not an orphan.
 `mesh profile prune` clears them on request, including the `nodeSlots` maps
 keyed by a removed or orphaned root.
 
+Sparse composition and profile placement contributes only the fields the author sets. A window’s manifest `appId` projects to the effective instance setting `surface.app_id`.
+
 Profiles are stored as `profiles/<id>.json`; `active-profile` contains the
 selected id. Their positive root list is not an installed-module allow-list:
 only user-composed roots and explicit choices are stored, while declared module
@@ -1106,18 +1144,25 @@ the authoritative settings engine or transaction machinery. See
 
 | Interface | Methods | Capability |
 | --- | --- | --- |
-| mesh.composition | apply_node_slot, reset_node_slot | service.composition.control |
+| mesh.composition | apply_node_slot, apply_node_slots, reset_node_slot | service.composition.control |
 | `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile` | `service.packages.control` |
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
 
+At startup and after a profile switch commits, `mesh.packages.profiles` lists
+the installed profile IDs and `mesh.packages.active_profile` identifies the
+running profile. Shell pickers use these fields to display the available shells
+and mark the current selection.
+
 The fifth core interface, mesh.composition, publishes the active profile
 generation, roots, named slots, effective/default placements, and compatible
-contribution palette. Its apply_node_slot and reset_node_slot methods require
-service.composition.control. Writes replace or reset one complete ordered list
-and include the observed generation; stale writes fail with
-node_edit_generation_conflict. It exposes no profile paths or editor-specific
+contribution palette. Its apply_node_slot, apply_node_slots and reset_node_slot
+methods require service.composition.control. Writes replace or reset complete
+ordered lists and include the observed generation; stale writes fail with
+node_edit_generation_conflict. apply_node_slots replaces several
+`{root_instance, slot, nodes}` lists in one profile write, so moving a node
+between slots either commits both lists or neither. It exposes no profile paths or editor-specific
 canvas model, so a visual editor remains an ordinary `ui` module.
 
 The capability is the whole gate. **No module id is consulted**, so a
@@ -1162,8 +1207,10 @@ default for a malformed argument.
   `require`.
 - Backends expose `start(self)` (setup, poll registration), optional
   `on_poll(self)`, `on_command_<method>()` returning `{ ok = true }` /
-  `{ ok = false, error = "…" }`, and fire declared events via
-  `self.EventName:fire(payload)`.
+  `{ ok = false, error = "…" }`, optional `on_demand(self, active)` for a
+  `demand: "consumers"` provider (§5), and fire declared events via
+  `self.EventName:fire(payload)`. `mesh.service.has_consumers()` reports
+  whether the interface has consumers.
 - **Shipped — recursive contract types.** Named types may recurse through an
   optional field or an array, allowing finite trees and linked values. Required
   scalar cycles are rejected. Structural validation checks every member, with a
@@ -1171,7 +1218,7 @@ default for a malformed argument.
   runtime JSON boundaries may impose stricter limits.
 - **Shipped — backend tasks.** Backends have the frontend `task` library
   (`task.spawn`, `task.delay`, `task.sleep`, `task.cancel`) once `start(self)`
-  runs. `start`, `on_poll`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
+  runs. `start`, `on_poll`, `on_demand`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
   tasks: inside them `mesh.exec`, `mesh.socket_request` and `mesh.read_file`
   (`fs.read:<pattern>`, absolute regular files up to the output limit) suspend the
   callback while a host worker runs, and other callbacks keep running. The
@@ -1186,7 +1233,16 @@ default for a malformed argument.
   from (metamethods, `table.sort` comparators) still block their callback.
   Synchronous `mesh.exec` waits release a multithreaded Tokio runtime's worker
   so independent tasks can progress. Outside Tokio, or on a current-thread
-  runtime, they retain the ordinary blocking behavior.
+  runtime, they retain the ordinary blocking behavior. Suspended host
+  operations run on reused host I/O threads; at most 64 run at once across
+  backends, and a thread idle for 30 seconds exits.
+- **Shipped — bounded command capture.** `mesh.exec` runs its child on the
+  calling thread and reads stdout and stderr in one poll loop with the child's
+  exit. Once the direct child exits or is killed for its deadline, cancellation
+  or output limit, its pipes are drained for at most 100 ms; a descendant that
+  keeps them open loses the rest of its output and holds neither the caller,
+  the child budget nor shutdown. Backend shutdown cancels running commands and
+  waits at most two seconds for them.
 - **Shipped — backend task retirement.** Normal shell turns discard completed
   retired backend task records and restart timers. A retired backend remains
   owned until both service and event bridge finish; running tasks remain

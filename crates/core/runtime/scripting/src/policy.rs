@@ -211,7 +211,7 @@ impl ResourceBudget {
     /// loop back-edges and calls never exhaust the instruction budget can
     /// still hold the frame far longer than one frame's CPU time, since each
     /// checkpoint may do arbitrarily expensive work between interrupts.
-    fn checkpoint(&self) -> Result<(), ResourceLimit> {
+    pub(crate) fn checkpoint(&self) -> Result<(), ResourceLimit> {
         if self.counters.callback_depth.load(Ordering::Acquire) == 0 {
             return Ok(());
         }

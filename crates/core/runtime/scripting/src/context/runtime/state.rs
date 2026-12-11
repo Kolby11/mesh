@@ -226,7 +226,9 @@ impl ScriptContext {
                     || self
                         .state
                         .get_ref(name.as_str())
-                        .is_none_or(|current| current != *value)
+                        .is_none_or(|current| {
+                            !crate::context::state::reactive_values_equal(current, value)
+                        })
             })
             .map(|(name, value)| {
                 self.lua()

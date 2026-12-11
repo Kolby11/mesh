@@ -1,0 +1,33 @@
+<template>
+    <row class="station"><box class="space" /><column class="instruments">
+        <row class="pair"><LoadTrace /><ChargeRunway /></row>
+        <row class="pair"><CalendarProgress /><ForecastRange /></row>
+        <row class="pair"><TransferPair /><LunarAlmanac /></row>
+        <row class="profile-control"><ProfileSwitcher /></row>
+    </column></row>
+</template>
+
+<script lang="luau">
+local LunarAlmanac = require("./components/lunar-almanac.mesh")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local ChargeRunway = require("./components/charge-runway.mesh")
+local LoadTrace = require("./components/load-trace.mesh")
+local TransferPair = require("./components/transfer-pair.mesh")
+local ForecastRange = require("./components/forecast-range.mesh")
+local CalendarProgress = require("./components/calendar-progress.mesh")
+</script>
+
+<style>
+.station { width: 100%; padding: 36px 22px; align-items: flex-start; background: transparent; exclusive-zone: none; }
+.profile-control { width: 40px; height: 40px; }
+.space { flex-grow: 1; }
+.instruments, .pair { gap: 8px; }
+.pair { align-items: flex-start; }
+
+.card { width: 204px; min-height: 100px; padding: 14px; gap: 7px; background: var(--color-surface-container); border: 1px solid var(--color-outline-variant); border-radius: 15px; color: var(--color-on-surface); }
+.heading { font-size: 12px; font-weight: 650; color: var(--color-primary); }
+.line { justify-content: space-between; align-items: center; gap: 6px; }
+.figure { font-size: 22px; font-weight: 600; }
+.small { font-size: 11px; color: var(--color-on-surface-variant); }
+@container (max-width: 450px) { .station { padding: 8px; } .card { width: 150px; } }
+</style>

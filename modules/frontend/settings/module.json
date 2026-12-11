@@ -16,6 +16,7 @@
         "mesh.keybinds": ">=1.0"
       },
       "optionalInterfaces": {
+        "mesh.sounds": ">=1.0",
         "mesh.wallpapers": ">=1.0",
         "mesh.network": ">=1.0",
         "mesh.bluetooth": ">=1.0",
@@ -42,6 +43,8 @@
       "capabilities": [
         "shell.surface",
         "service.debug.read",
+        "service.sounds.read",
+        "service.sounds.play",
         "service.audio.read",
         "service.audio.control",
         "service.network.read",
@@ -87,6 +90,7 @@
         "service.audio-devices.control"
       ],
       "modules": {
+        "@mesh/sounds-interface": "^1.0.0",
         "@mesh/shell-ui-interface": ">=1.0.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-controls": ">=0.1.0",
@@ -109,6 +113,8 @@
         "audio-volume-low",
         "audio-volume-medium",
         "audio-volume-high",
+        "go-previous",
+        "go-next",
         "window-close",
         "window-new",
         "window-restore",

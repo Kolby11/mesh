@@ -1,0 +1,28 @@
+<template>
+    <column class="instrument channel-occupancy">
+        <text class="name">{t("channel-occupancy")}</text>
+        {#if empty}<text>{t("noScan")}</text>{/if}
+        {#for row in rows key={row.id}}<row><text>{row.id}</text><text class="value">{row.count} AP</text></row>{/for}
+        <button disabled={not details.available} onclick={rescan}>{t("refresh")}</button>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local details = require("mesh.network-details")
+effect(function()
+    local counts, result = {}, {}
+    for _, ap in details.networks or {} do
+        if (ap.channel or 0) > 0 then
+            local id = string.format("%s · %d", ap.band or "", ap.channel)
+            counts[id] = (counts[id] or 0) + 1
+        end
+    end
+    for id, count in counts do table.insert(result, {id=id, count=count}) end
+    table.sort(result, function(a,b) return a.count == b.count and a.id < b.id or a.count > b.count end)
+    while #result > 5 do table.remove(result) end
+    rows = result
+    empty = #rows == 0
+end)
+function rescan() details.refresh() end
+</script>

@@ -18,7 +18,10 @@ use std::sync::Arc;
 pub struct StyleRuleIndex {
     pub(super) revision: u64,
     class_to_rules: HashMap<String, Vec<usize>>,
-    rules_snapshot: Vec<StyleRule>,
+    /// A copy of the rules the index was built from, compared on every
+    /// lookup in case a different rule list now lives at the same address.
+    /// `None` for an index whose owner drops it together with its rules.
+    rules_snapshot: Option<Vec<StyleRule>>,
     pub(super) rules_ptr: usize,
     pub(super) rules_len: usize,
     pub(super) tag: HashMap<String, Vec<usize>>,
@@ -36,6 +39,18 @@ pub struct StyleRuleIndex {
     pub(super) pseudo_element: HashMap<String, Vec<usize>>,
     pub(super) no_diagnostics_declarations: Vec<Vec<IndexedDeclaration>>,
     pub(super) selector_diagnostics: Vec<String>,
+    /// Distinct container queries of the rule set, in first-use order.
+    container_queries: Vec<mesh_core_component::style::ContainerQuery>,
+}
+
+/// What a container size means to a rule set: which of its container queries
+/// match. Sizes with the same outcome resolve every node identically, so a
+/// resize that crosses no breakpoint keeps every cached style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainerKey {
+    Matches(u128),
+    /// More distinct queries than the mask holds; keyed on the exact size.
+    Size(u32, u32),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -80,13 +95,27 @@ impl StyleRuleAttribution {
 
 impl StyleRuleIndex {
     pub fn new(rules: &[StyleRule]) -> Self {
+        let mut index = Self::build(rules);
+        index.rules_snapshot = Some(rules.to_vec());
+        index
+    }
+
+    /// An index for rules that its owner keeps unchanged and drops together
+    /// with it. Lookups then identify the rules by address and length alone,
+    /// without comparing their content; the caller must discard the index
+    /// before it mutates, replaces or frees `rules`.
+    pub fn for_owned_rules(rules: &[StyleRule]) -> Self {
+        Self::build(rules)
+    }
+
+    fn build(rules: &[StyleRule]) -> Self {
         let mut index = Self {
             revision: {
                 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
                 NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             },
             class_to_rules: HashMap::new(),
-            rules_snapshot: rules.to_vec(),
+            rules_snapshot: None,
             rules_ptr: rules.as_ptr() as usize,
             rules_len: rules.len(),
             tag: HashMap::new(),
@@ -109,7 +138,13 @@ impl StyleRuleIndex {
                 .iter()
                 .map(|rule| selector_to_diagnostic_string(&rule.selector))
                 .collect(),
+            container_queries: Vec::new(),
         };
+        for query in rules.iter().filter_map(|rule| rule.container_query) {
+            if !index.container_queries.contains(&query) {
+                index.container_queries.push(query);
+            }
+        }
         for (idx, rule) in rules.iter().enumerate() {
             index.index_selector(idx, &rule.selector);
             index.index_class_dependencies(idx, &rule.selector);
@@ -181,11 +216,35 @@ impl StyleRuleIndex {
         true
     }
 
+    /// `width` and `height` are the container size in the units the rules'
+    /// queries are written in (after dividing out the theme's UI scale).
+    pub(super) fn container_key(&self, width: f32, height: f32) -> ContainerKey {
+        if self.container_queries.len() > 128 {
+            return ContainerKey::Size(width.to_bits(), height.to_bits());
+        }
+        ContainerKey::Matches(
+            self.container_queries
+                .iter()
+                .enumerate()
+                .filter(|(_, query)| query.matches(width, height))
+                .fold(0, |mask, (bit, _)| mask | 1u128 << bit),
+        )
+    }
+
+    /// Identifies this compiled rule set across clones. Rebuilding the index assigns a new revision.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Returns true when this index was built from the given rules slice
     /// with identical contents. In-place edits invalidate compiled declarations.
     pub fn is_for(&self, rules: &[StyleRule]) -> bool {
-        self.rules_ptr == rules.as_ptr() as usize && self.rules_len == rules.len()
-            && self.rules_snapshot == rules
+        self.rules_ptr == rules.as_ptr() as usize
+            && self.rules_len == rules.len()
+            && self
+                .rules_snapshot
+                .as_deref()
+                .is_none_or(|snapshot| snapshot == rules)
     }
 
     pub fn for_each_candidate_rule<'a>(
@@ -562,6 +621,26 @@ pub(super) enum SelectorIndexKey<'a> {
     Id(&'a str),
     State(&'a str),
     PseudoElement(&'a str),
+}
+
+/// The container-query outcome of `rules` for `context` (in device-independent
+/// container units before the theme's UI scale is divided out), with the
+/// revision of the rule index it was computed against. Two equal results
+/// resolve every node's style identically.
+pub fn container_query_key(
+    rules: &[StyleRule],
+    cache: &mut Option<StyleRuleIndex>,
+    context: StyleContext,
+    ui_scale: f32,
+) -> (u64, ContainerKey) {
+    let index = ensure_index(rules, cache);
+    (
+        index.revision,
+        index.container_key(
+            context.container_width / ui_scale,
+            context.container_height / ui_scale,
+        ),
+    )
 }
 
 pub(super) fn ensure_index<'cache>(

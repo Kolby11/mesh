@@ -18,6 +18,7 @@ mod service_state;
 mod surface_layout;
 mod theme;
 mod window_role;
+mod zenith;
 
 use super::types;
 use super::{
@@ -35,7 +36,7 @@ use super::{
         apply_service_update, script_events_to_requests, seed_service_state,
         service_name_from_interface,
     },
-    shell_global_shortcut_request,
+    shell_global_shortcut_request, shell_global_shortcut_request_with,
     surface_layout::resolve_frontend_module_settings,
 };
 use mesh_core_debug::{

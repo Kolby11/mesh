@@ -1,82 +1,41 @@
 <template>
     <row class="pill media" hidden={not has_track}>
-        <icon class="art" src={art} size="64" hidden={art == ""} />
-        <box class="art art-empty" hidden={art ~= ""}>
-            <icon class="art-glyph" name="audio-x-generic" size="12" />
-        </box>
-        <column class="meta">
+        <button class="island-trigger" ref="musicIsland" aria-haspopup="true" aria-label={t("music.open")}>
+            <icon class="art" src={art} size="28" hidden={art == ""} />
+            <icon class="art-glyph" name="audio-x-generic" size="16" hidden={art ~= ""} />
             <text class="title">{title}</text>
-            <text class="time">{progress}</text>
-        </column>
-        <button class="ctl" onclick={onPrevious} aria-label="Previous track">
-            <icon class="ctl-glyph" name="media-skip-backward" size="13" />
+            <MusicPanel />
         </button>
-        <button class="ctl" onclick={onToggle} aria-label={playing and "Pause" or "Play"}>
+        <button class="ctl" onclick={onToggle} aria-label={t(playing and "media.pause" or "media.play")}>
             <icon class="ctl-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="13" />
-        </button>
-        <button class="ctl" onclick={onNext} aria-label="Next track">
-            <icon class="ctl-glyph" name="media-skip-forward" size="13" />
         </button>
     </row>
 </template>
 
 <script lang="luau">
+local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
+
+local MusicPanel = require("./music-panel.mesh")
 
 has_track = false
 playing = false
 title = ""
 art = ""
-progress = ""
 
-local function clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%02d:%02d", seconds // 60, seconds % 60)
-end
-
-local function position_now()
-    local position = media.position or 0
-    local sampled_at = tonumber(media.updated_at) or 0
-    if media.state.state == "playing" and sampled_at > 0 then
-        position += math.max(0, os.time() - sampled_at)
-    end
-    local length = media.length or 0
-    return length > 0 and math.min(position, length) or position
-end
-
-local function render()
-    has_track = media.available == true and (media.title or "") ~= ""
-    playing = media.state.state == "playing"
+effect(function()
     local text = media.title or ""
+    has_track = media.available == true and text ~= ""
+    playing = has_track and media.state.state == "playing"
     title = text
     if (utf8.len(text) or #text) > 26 then
         title = string.sub(text, 1, (utf8.offset(text, 26) or 26) - 1) .. "…"
     end
     art = media.art_path or ""
-    progress = clock(position_now()) .. " / " .. clock(media.length)
-end
-
-effect(render)
-
-task.spawn(function()
-    while true do
-        task.sleep(1000)
-        if playing then
-            progress = clock(position_now()) .. " / " .. clock(media.length)
-        end
-    end
 end)
-
-function onPrevious()
-    media.previous()
-end
 
 function onToggle()
     media.play_pause()
-end
-
-function onNext()
-    media.next()
 end
 </script>
 
@@ -84,7 +43,7 @@ end
     .pill {
         height: 36px;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
         background-image: var(--glass-surface-pill);
         box-shadow: var(--glass-shadow-pill);
@@ -101,28 +60,21 @@ end
         width: 28px;
         height: 28px;
         flex-shrink: 0;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         justify-content: center;
         align-items: center;
     }
 
-    .art-empty {
-        background: var(--glass-fill-inset);
+    .art-glyph { color: var(--glass-text); }
+    .island-trigger {
+        flex-direction: row;
+        height: 32px;
+        padding: 0 4px;
+        gap: 8px;
+        align-items: center;
+        border-radius: var(--glass-radius-round);
+        background: transparent;
     }
-
-    .art-glyph {
-        width: 17px;
-        height: 17px;
-        color: var(--glass-text);
-    }
-
-    .meta {
-        gap: 0;
-        min-width: 0;
-        flex-shrink: 1;
-        justify-content: center;
-    }
-
     .title {
         height: 14px;
         font-size: 11px;
@@ -132,13 +84,6 @@ end
         text-overflow: ellipsis;
     }
 
-    .time {
-        height: 13px;
-        font-size: 10px;
-        line-height: 1.2;
-        color: var(--glass-text-muted);
-    }
-
     .ctl {
         width: 28px;
         height: 28px;
@@ -146,11 +91,9 @@ end
         flex-shrink: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         background: transparent;
     }
-
-
 
     .ctl-glyph {
         width: 18px;

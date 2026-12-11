@@ -1,0 +1,68 @@
+<template>
+    <column class="surface-area">
+        <column class="sheet">
+            <row class="top">
+                <ScaleRuler />
+                <box class="fill" />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+            <row class="tool-picker">
+                <button ref="toggleContrastProof" aria-pressed={tool == "proof"} onclick={chooseTool("proof")}>{t("contrastProof")}</button>
+                <button ref="toggleAssetSizing" aria-pressed={tool == "asset"} onclick={chooseTool("asset")}>{t("assetSizing")}</button>
+            </row>
+            <column hidden={tool ~= "proof"}><ContrastProof /></column>
+            <column hidden={tool ~= "asset"}><AssetSizing /></column>
+            <row class="desk" hidden={tool ~= "desk"}>
+                <column class="tools">
+                    <AspectFitter />
+                    <BaselineGrid />
+                    <ColumnCalculator />
+                </column>
+                <column class="tools">
+                    <PrintTrim />
+                    <PitchGauge />
+                </column>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script>
+local t = import("mesh.i18n", "t")
+local ContrastProof = require("./components/contrast-proof.mesh")
+local AssetSizing = require("./components/asset-sizing.mesh")
+tool = "desk"
+function chooseTool(name)
+    tool = tool == name and "desk" or name
+end
+
+local Switcher = require("@mesh/profile-switcher")
+local ScaleRuler = require("./components/scale-ruler.mesh")
+local AspectFitter = require("./components/aspect-fitter.mesh")
+local BaselineGrid = require("./components/baseline-grid.mesh")
+local PrintTrim = require("./components/print-trim.mesh")
+local ColumnCalculator = require("./components/column-calculator.mesh")
+local PitchGauge = require("./components/pitch-gauge.mesh")
+</script>
+
+<style>
+.sheet { margin: 6px; width: 94%; max-width: 580px; padding: 14px; background: var(--color-background); border: 2px solid var(--color-primary); }
+.tool-picker { flex-wrap: wrap; gap: 4px; }
+.top { align-items: center; border-bottom: 3px solid var(--color-primary); }
+.fill, .tools { min-width: 0; flex-grow: 1; }
+.desk { gap: 18px; }
+@container (max-width: 630px) { .sheet { margin: 3px; width: 97%; }
+.desk { flex-direction: column; } }
+.profile { width: 36px; height: 36px; }
+.instrument { padding: 8px; gap: 5px; border-bottom: 1px solid var(--color-outline); }
+.name { font-size: 13px; min-height: 20px; font-weight: 700; color: var(--color-primary); }
+.reading { font-size: 22px; min-height: 29px; color: var(--color-secondary); }
+button { padding: 4px 8px; }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.tools { width: 243px; flex-grow: 0; }
+.scale-ruler { width: 320px; flex-grow: 0; }
+.instrument { width: 234px; }
+@container (max-width: 650px) { .tools { width: 278px; } }
+</style>

@@ -1,0 +1,15 @@
+<template>
+    <column class="instrument humidity-dial">
+        <text class="name">{t("humidity-dial")}</text>
+        <text class="reading">{label}</text>{#if humidity ~= nil}<progress min="0" max="100" value={humidity} aria-label={t("humidity-dial")} />{/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+effect(function()
+    humidity = weather.available and weather.humidity or nil
+    label = humidity and mesh.locale.format_percent(math.round(humidity)) or "—"
+end)
+</script>

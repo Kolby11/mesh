@@ -5,13 +5,13 @@ use std::cell::RefCell;
 
 const MAX_BYTES: usize = 2 << 20;
 const MAX_TILE_SIDE: i32 = 144;
-type MaskKey = ([u32; 4], u32, i32, i32);
+type MaskKey = ([u32; 4], u32, [u32; 2], i32, i32);
 thread_local! {
     static MASKS: RefCell<ByteLruCache<MaskKey, Option<skia_safe::Image>>> =
         RefCell::new(ByteLruCache::new(64, MAX_BYTES));
 }
 
-pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32) -> bool {
+pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, light: RimLight) -> bool {
     let matrix = canvas.local_to_device_as_3x3();
     if !matrix.is_translate()
         || [
@@ -50,7 +50,13 @@ pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32) -> boo
     if width > MAX_TILE_SIDE || height > MAX_TILE_SIDE {
         return false;
     }
-    let key = (corners.map(f32::to_bits), rim.to_bits(), width, height);
+    let key = (
+        corners.map(f32::to_bits),
+        rim.to_bits(),
+        [light.curve.to_bits(), light.reflection.to_bits()],
+        width,
+        height,
+    );
     let Some(mask) = MASKS.with(|masks| {
         let mut masks = masks.borrow_mut();
         match masks.get(&key) {
@@ -74,7 +80,7 @@ pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32) -> boo
         let mut tile = surfaces::raster(&info, None, None)?;
         let bounds = Rect::from_xywh(1.0, 1.0, width as f32, height as f32);
         let canvas = tile.canvas();
-        canvas.draw_paint(&rim_paint(canvas, bounds, radii, rim, 0.0)?);
+        canvas.draw_paint(&rim_paint(canvas, bounds, radii, rim, 0.0, light)?);
         let mask = tile.image_snapshot();
         masks.insert(key, Some(mask.clone()), info.compute_min_byte_size());
         Some(mask)
@@ -100,13 +106,19 @@ pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32) -> boo
             canvas.clip_rect(interior, ClipOp::Difference, false);
         }
     }
-    canvas.draw_image_lattice(
-        &mask,
-        &lattice,
-        rect.with_outset((1.0, 1.0)),
-        FilterMode::Nearest,
-        None,
-    );
+    if (width as f32) < span && (height as f32) < span {
+        // The tile is the whole pane. A lattice would still draw its lit
+        // centre texel as a stretch cell, which rounds differently.
+        canvas.draw_image(&mask, (rect.left - 1.0, rect.top - 1.0), None);
+    } else {
+        canvas.draw_image_lattice(
+            &mask,
+            &lattice,
+            rect.with_outset((1.0, 1.0)),
+            FilterMode::Nearest,
+            None,
+        );
+    }
     canvas.restore_to_count(saved);
     true
 }

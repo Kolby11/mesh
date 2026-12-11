@@ -1897,6 +1897,7 @@ impl Shell {
             pending_backend_runtimes: HashMap::new(),
             pending_resource_preparation: None,
             pending_profile_switch: None,
+            profile_handoff: None,
             pending_graph_reconciliation: false,
             pending_profile_file_reconciliation: false,
             active_profile_authoring: load_configured_profile(&graph_path)
@@ -2049,21 +2050,7 @@ impl Shell {
             }
             return;
         }
-        self.modules.clear();
-        for node in graph.modules() {
-            let Some(module_dir) = node.manifest_path.parent() else {
-                tracing::error!(module_id = %node.id, "graph module manifest has no parent directory");
-                continue;
-            };
-            self.register_loaded_module(
-                module_dir,
-                mesh_core_module::LoadedManifest {
-                    manifest: node.manifest.clone().into_runtime_manifest(),
-                    path: node.manifest_path.clone(),
-                    source: mesh_core_module::manifest::ManifestSource::CanonicalModuleJson,
-                },
-            );
-        }
+        self.modules = graph_module_instances(&graph, &HashMap::new());
         self.register_interfaces_from_graph(&graph);
         tracing::info!("discovered {} graph-authorized modules", self.modules.len());
     }
@@ -2322,26 +2309,6 @@ impl Shell {
         }
     }
 
-    fn register_loaded_module(&mut self, dir: &Path, loaded: mesh_core_module::LoadedManifest) {
-        let id = loaded.manifest.package.id.clone();
-        tracing::debug!(
-            "discovered module: {} v{} ({}) from {}",
-            id,
-            loaded.manifest.package.version,
-            loaded.manifest.package.module_type,
-            loaded.source
-        );
-        self.modules.insert(
-            id,
-            ModuleInstance::new(
-                loaded.manifest,
-                dir.to_path_buf(),
-                loaded.path,
-                loaded.source,
-            ),
-        );
-    }
-
     /// Isolate modules whose capability declarations could not be resolved:
     /// each gets a lifecycle diagnostic and the `Errored` state, and nothing
     /// else is affected.
@@ -2548,7 +2515,7 @@ impl Shell {
                     let event = ServiceEvent::Updated {
                         service: state.interface.clone(),
                         source_module: state.provider_id.clone(),
-                        payload: state.state.clone(),
+                        payload: state.state.as_ref().clone(),
                     };
                     if component.observes_service_event(&event) {
                         requests.extend(
@@ -2876,7 +2843,49 @@ impl Shell {
         // then deliver the revisioned effective settings snapshot normally.
         requests.extend(self.sync_settings_service_state()?);
         requests.extend(self.sync_composition_service_state()?);
+        requests.extend(self.sync_packages_service_state()?);
         self.service_delivery_index.mark_dirty();
         Ok(requests)
     }
+}
+
+/// Module instances for every module of `graph`, carrying the graph's
+/// manifests. An instance already in `current` at the same path keeps its
+/// lifecycle and health state; graph changes replace only its manifest.
+pub(in crate::shell) fn graph_module_instances(
+    graph: &InstalledModuleGraph,
+    current: &HashMap<String, ModuleInstance>,
+) -> HashMap<String, ModuleInstance> {
+    let mut modules = HashMap::with_capacity(graph.modules().len());
+    for node in graph.modules() {
+        let Some(module_dir) = node.manifest_path.parent() else {
+            tracing::error!(module_id = %node.id, "graph module manifest has no parent directory");
+            continue;
+        };
+        let manifest = node.manifest.clone().into_runtime_manifest();
+        let instance = match current.get(&node.id) {
+            Some(existing) if existing.path == module_dir => {
+                let mut instance = existing.clone();
+                instance.manifest = manifest;
+                instance.manifest_path = node.manifest_path.clone();
+                instance
+            }
+            _ => {
+                tracing::debug!(
+                    "discovered module: {} v{} ({})",
+                    node.id,
+                    manifest.package.version,
+                    manifest.package.module_type,
+                );
+                ModuleInstance::new(
+                    manifest,
+                    module_dir.to_path_buf(),
+                    node.manifest_path.clone(),
+                    mesh_core_module::manifest::ManifestSource::CanonicalModuleJson,
+                )
+            }
+        };
+        modules.insert(node.id.clone(), instance);
+    }
+    modules
 }

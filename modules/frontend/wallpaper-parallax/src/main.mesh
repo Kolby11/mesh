@@ -15,22 +15,25 @@
             <box class="track" keybind="page_previous" onkeybind={onPagePrevious}>
                 <box class="track" keybind="page_next" onkeybind={onPageNext}>
                     <box class="track" keybind="previous" onkeybind={onPrevious}>
-                        <box class="stage" style:width={stage_width} keybind="next" onkeybind={onNext}>
-                            {#for card in cards key={card.key}}
-                                <box class="slot" class:slot-buffer={card.buffer} style:transform={card.position}>
-                                    <button
-                                        class="card"
-                                        class:card-selected={card.selected}
-                                        style:transform={card.transform}
-                                        onclick={onCard(card.rank)}
-                                        aria-label={card.label}
-                                        aria-pressed={card.current}
-                                        tabindex="-1"
-                                    >
-                                        <image class="panorama" src={card.panorama} alt="" style:transform={card.pan} />
-                                    </button>
-                                </box>
-                            {/for}
+                        <box class="stage" style:width={stage_width} style:margin={stage_margin} style:transform={stage_slant} keybind="next" onkeybind={onNext}>
+                            <row class="strip" class:strip-relaid={relaid} style:transform={strip_offset}>
+                                <box class="lead" style:width={lead_width} />
+                                {#for card in cards key={card.key}}
+                                    <box class="slot" style:transform={card.shift}>
+                                        <button
+                                            class="card"
+                                            class:card-selected={card.selected}
+                                            style:transform={card.transform}
+                                            onclick={onCard(card.rank)}
+                                            aria-label={card.label}
+                                            aria-pressed={card.current}
+                                            tabindex="-1"
+                                        >
+                                            <image class="panorama" src={card.panorama} alt="" style:transform={card.pan} />
+                                        </button>
+                                    </box>
+                                {/for}
+                            </row>
                         </box>
                     </box>
                 </box>
@@ -60,16 +63,38 @@ local GAP = 8
 -- The centred card grows about its centre; the stage is tall enough to hold
 -- it, so `.stage` height and `.slot` top must match SELECTED_SCALE too.
 local SELECTED_SCALE = 1.15
--- Cards past the visible ones on each side, transparent and outside the
--- stage, so a card entering the strip slides and fades in instead of appearing.
+-- Cards laid out past the visible ones on each side, outside the stage's
+-- clip, so a card entering the strip slides in from behind its edge.
 local BUFFER = 1
+-- Space between the outer visible cards and the stage's clipping edge.
+local EDGE = GAP / 2
 local TWO_FINGER_NOTCH = 40
+-- The cards ride one strip whose offset alone animates, so a burst of steps
+-- moves them together instead of restarting a slide per card. While it
+-- moves, every card between the furthest steps reached stays laid out; once
+-- it rests (after `--animation-duration-long`), the strip is laid out again
+-- around the new step without moving on screen.
+local SETTLE_MS = 520
+-- How many steps from where it last rested the strip can lay cards out; a
+-- longer burst lays it out again at once.
+local REACH = 48
 
 -- The centred card's position in an endless strip; it wraps onto the list.
 step = 1
+-- The step the strip was laid out around, and the furthest steps reached
+-- on either side since.
+base = 1
+low = 1
+high = 1
+-- The strip was just laid out again, so its offset jumps instead of sliding.
+relaid = true
 cards = {}
 has_wallpapers = false
 stage_width = "0px"
+stage_margin = "0px"
+stage_slant = "none"
+strip_offset = "none"
+lead_width = "0px"
 focused_name = ""
 empty_label = ""
 
@@ -95,14 +120,19 @@ local function side_count(count)
     return math.clamp(math.floor((count - 1) / 2), 1, props.side_cards)
 end
 
--- How far each neighbour moves outward to clear the grown centre card,
--- including the extra reach of its taller slant.
+-- The stage, not each card, carries the slant, so its clip runs parallel to
+-- the cards' edges: the visible cards stay whole and the ones beyond it hide
+-- entirely, wherever their slides have reached. In the stage's frame the
+-- cards are upright, so a neighbour clears the grown centre card by the
+-- growth of its unslanted box.
 local function selected_growth()
-    return (SELECTED_SCALE - 1) * (CARD_WIDTH / 2 + overhang())
+    return (SELECTED_SCALE - 1) * CARD_WIDTH / 2
 end
 
-local function stage_centre()
-    return math.ceil(overhang() + (props.side_cards + BUFFER) * (CARD_WIDTH + GAP) + selected_growth())
+-- The selected card's left edge in the stage's frame. The stage holds only
+-- the visible cards, so a short list, wrapping round, shows no repeats.
+local function stage_centre(side)
+    return math.ceil(EDGE + side * (CARD_WIDTH + GAP) + selected_growth())
 end
 
 -- The panorama is counter-slanted so it stays upright inside the card; what
@@ -112,7 +142,11 @@ local function pan_limit()
 end
 
 effect(function()
-    stage_width = (2 * stage_centre() + CARD_WIDTH) .. "px"
+    stage_width = (2 * stage_centre(side_count(#list())) + CARD_WIDTH) .. "px"
+    -- The slanted stage's corners reach past its box; the margin keeps them
+    -- on the surface.
+    stage_margin = string.format("0px %dpx", math.ceil(overhang() * SELECTED_SCALE))
+    stage_slant = string.format("skewX(%ddeg)", -props.skew)
 end)
 
 -- Follow the wallpaper in use when it changes, by the shortest way round, so
@@ -133,6 +167,7 @@ effect(function()
                 delta -= count
             end
             step += delta
+            base, low, high, relaid = step, step, step, true
             return
         end
     end
@@ -156,23 +191,30 @@ effect(function()
 
     local side = side_count(count)
     local span = side + BUFFER
-    local centre = stage_centre()
+    local centre = stage_centre(side)
     local limit = pan_limit()
     local growth = selected_growth()
+    local pitch = CARD_WIDTH + GAP
+    local first = math.max(low - span, base - REACH)
+    local last = math.min(high + span, base + REACH)
+    -- The base card's place on the strip, past room for REACH cards before
+    -- it; the lead fills the strip up to the first card laid out.
+    local origin = (REACH + 1) * pitch
+    lead_width = string.format("%dpx", origin + (first - base) * pitch - GAP)
+    strip_offset = string.format("translateX(%dpx)", centre - origin - (step - base) * pitch)
     local visible = {}
-    for rank = -span, span do
-        local wallpaper = items[wrap(step + rank, count)]
-        local x = centre + rank * (CARD_WIDTH + GAP) + math.sign(rank) * growth
+    for key = first, last do
+        local rank = key - step
+        local wallpaper = items[wrap(key, count)]
         local is_current = wallpaper.path == current
         visible[#visible + 1] = {
-            key = step + rank,
+            key = key,
             rank = rank,
             panorama = wallpaper.panorama ~= nil and wallpaper.panorama ~= "" and wallpaper.panorama or wallpaper.path,
-            position = string.format("translateX(%.1fpx)", x),
-            transform = string.format("skewX(%ddeg) scale(%.2f)", -skew, rank == 0 and SELECTED_SCALE or 1),
+            shift = string.format("translateX(%.1fpx)", math.sign(rank) * growth),
+            transform = string.format("scale(%.2f)", rank == 0 and SELECTED_SCALE or 1),
             pan = string.format("translateX(%.1fpx) skewX(%ddeg)", math.clamp(-rank * parallax, -limit, limit), skew),
             selected = rank == 0,
-            buffer = math.abs(rank) > side,
             current = is_current,
             label = is_current and t("picker.current", { name = wallpaper.name })
                 or t("picker.use", { name = wallpaper.name }),
@@ -182,10 +224,30 @@ effect(function()
     focused_name = items[wrap(step, count)].name
 end)
 
+local settle_task = nil
+
+local function relay()
+    base, low, high, relaid = step, step, step, true
+end
+
 local function move(delta)
-    if #list() > 0 and delta ~= 0 then
-        step += delta
+    if #list() == 0 or delta == 0 then
+        return
     end
+    step += delta
+    low = math.min(low, step)
+    high = math.max(high, step)
+    relaid = false
+    if math.abs(step - base) > REACH - side_count(#list()) - BUFFER then
+        relay()
+    end
+    if settle_task then
+        task.cancel(settle_task)
+    end
+    settle_task = task.delay(SETTLE_MS, function()
+        settle_task = nil
+        relay()
+    end)
 end
 
 local function apply()
@@ -278,37 +340,50 @@ end
         justify-content: center;
     }
 
-    /* Every slot starts at the stage's left edge; its transform places it.
-    Clipping keeps the transparent buffer cards on this surface instead of
-    promoting each one to an overflow popup. */
+    /* Slanted by its transform. Clipping hides the cards beyond the visible
+    ones and keeps them on this surface instead of promoting each one to an
+    overflow popup. */
     .stage {
-        position: relative;
         height: 506px;
         flex-shrink: 0;
+        align-items: flex-start;
         overflow: hidden;
     }
 
-    /* The slot slides on a curve that covers most of the move at once, so the
-    strip keeps up with fast scrolling instead of bunching up on one side. That
-    curve makes a small scale change look like a jump, so the card inside
-    grows on a gentler one. */
-    .slot {
-        position: absolute;
-        top: 33px;
-        left: 0;
-        width: 220px;
-        height: 440px;
-        opacity: 1;
-        transition-property: transform, opacity;
+    /* Its box holds every card laid out, so repainting it by its own moving
+    box covers them all. It slides on a curve that covers most of the move at
+    once, so it keeps up with fast scrolling. */
+    .strip {
+        height: 506px;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 8px;
+        transition-property: transform;
         transition-duration: var(--animation-duration-long);
         transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
 
-    .slot-buffer {
-        opacity: 0;
+    .strip-relaid {
+        transition-property: none;
     }
 
-    /* Slanted by its transform; overflow clips the picture to the slant. */
+    .lead {
+        height: 1px;
+        flex-shrink: 0;
+    }
+
+    /* Steps aside for the grown centre card. That curve makes a small change
+    look like a jump, so the card inside grows on a gentler one. */
+    .slot {
+        width: 220px;
+        height: 440px;
+        flex-shrink: 0;
+        transition-property: transform;
+        transition-duration: var(--animation-duration-long);
+        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    /* Slanted with the stage; overflow clips the picture to the slant. */
     .card {
         width: 220px;
         height: 440px;

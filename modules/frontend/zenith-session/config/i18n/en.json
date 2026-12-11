@@ -1,0 +1,10 @@
+{
+  "session.title": "Session",
+  "session.suspend": "Suspend",
+  "session.reboot": "Restart",
+  "session.poweroff": "Power off",
+  "session.close": "Close",
+  "keybind.close.label": "Close session menu",
+  "keybind.close.description": "Hide the session menu",
+  "keybind.category": "Session"
+}

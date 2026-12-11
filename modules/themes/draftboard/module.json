@@ -1,0 +1,44 @@
+{
+  "name": "@mesh/draftboard",
+  "version": "0.1.0",
+  "description": "A drafting sheet with a scale ruler, aspect fitter, baseline grid, print trim, pitch gauge and a whole-pixel column calculator.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "draftboard",
+          "label": "Draftboard",
+          "modes": {
+            "dark": "theme.css",
+            "high-contrast": "high-contrast.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            },
+            "high-contrast": {
+              "color_scheme": "dark",
+              "contrast": "high"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/draftboard-desktop",
+            "fonts": [
+              "IBM Plex Mono",
+              "monospace"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

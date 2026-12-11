@@ -1,0 +1,43 @@
+{
+  "name": "@mesh/kiln-desktop",
+  "version": "0.1.0",
+  "description": "An ochre weather station with a daylight clock, wind scale, heat reading, humidity dial and sun-exposure index.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "extends": "@mesh/prism-desktop",
+    "uses": {
+      "modules": {
+        "@mesh/kiln-workspace": ">=0.1.0",
+        "@mesh/kiln": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/kiln-workspace#default": {
+          "module": "@mesh/kiln-workspace",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "top",
+            "layer": "bottom",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        }
+      },
+      "providers": {
+        "mesh.weather": "@mesh/open-meteo-weather"
+      },
+      "resources": {
+        "theme": "@mesh/kiln"
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "Baskervville"
+          }
+        }
+      }
+    }
+  }
+}

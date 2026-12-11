@@ -3,7 +3,7 @@
   --icon-size-md: 20px;
   --icon-size-lg: 24px;
   --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0, 0, 1);
-  --animation-curves-bezier-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --animation-curves-bezier-emphasized-decelerate: spring(170, 20);
   --animation-curves-bezier-standard: cubic-bezier(0.2, 0, 0, 1);
   --animation-curves-bezier-standard-accelerate: cubic-bezier(0.3, 0, 1, 1);
   --animation-curves-bezier-standard-decelerate: cubic-bezier(0, 0, 0, 1);
@@ -261,7 +261,7 @@ input {
   padding: 10;
   gap: 8;
   border-width: 1;
-  border-color: #37425a;
+  border-color: var(--color-outline);
   border-radius: 10;
   background: #0b0f1a;
 }
@@ -296,6 +296,15 @@ slider::thumb {
   background-image: linear-gradient(to bottom, #ffffff, #edf4fc);
   box-shadow: 0 2px 5px #00000030;
   transition: none;
+}
+
+slider:focus-visible {
+  outline: none;
+}
+
+slider:focus-visible::thumb {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 slider:active::thumb {
@@ -383,13 +392,17 @@ node {
     transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
 }
 
-/* Glass chrome: translucent enough for the compositor glass to show through
-   (in place, or as a blurred popup) and above the 0.04 contour threshold. */
+/* Glass chrome, the panel tint over the pill material: the backdrop is
+   blurred (by MESH over its own content and by the compositor over the
+   desktop), the bezel lights a rim, and the tint keeps white text legible
+   above the 0.04 contour threshold. Key hints reuse it as key caps. */
 tooltip {
-  background: rgba(16, 20, 30, 0.42);
+  background: linear-gradient(to bottom, #2a2e37a6, #15181eb8);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid #ffffff2e;
   border-radius: 10px;
+  box-shadow: 0 4px 14px #00081f40;
+  backdrop-filter: blur(0.8px) refract(8px 8px circle) dispersion(2px) reflection(0.7);
   padding: 6px 10px;
   font-size: 12px;
   font-weight: 500;
@@ -399,6 +412,13 @@ tooltip {
   delay: 300;
   gap: 6;
   position: bottom;
+}
+
+/* Switching shell profile: the previous shell's surfaces fade out over the
+   new one's first frames. */
+.mesh-profile-exiting {
+  opacity: 0;
+  transition: opacity 240ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* Tooltip enter animation: expands outward from the box center while fading
@@ -414,31 +434,32 @@ tooltip {
   }
 }
 
-/* Glass material: neutral white glass tinting the shared @mesh/glass-material
-   token family. The glass itself is the compositor's: MESH exports each
-   element's blur region and draws no rim, grain or refraction of its own, so
-   a compositor glass effect (hyprglass) bends what is really behind the
-   surface. Fills keep an even alpha above a contour mask threshold of 0.04 and
-   shadows stay below it, so each shape gets its own glass edge. */
+/* Glass material: quiet frosted glass tinted by the wallpaper beneath, a
+   fine light rim and a shallow bezel, so the blur carries the material.
+   Where MESH cannot see beneath a surface, a compositor glass effect
+   (hyprglass) draws it instead; fills keep an even alpha above its contour
+   mask threshold of 0.04 and shadows stay below it, so each shape gets its
+   own glass edge. */
 @module "@mesh/glass-material" {
   :root {
     --glass-shadow-group: 0 4px 14px #00041073;
     --glass-control-shadow: none;
     --glass-control-rim: #ffffff2e;
     --glass-settings-selected-text: #ffffff;
-    --glass-settings-toolbar: #ffffff0d;
+    --glass-settings-toolbar: #ffffff08;
     --glass-settings-row-padding: 13px;
     --glass-settings-heading-weight: 650;
     --glass-settings-heading-size: 26px;
     --glass-border-width: 1px;
     --glass-radius-bar: 16px;
+    --glass-radius-strip: 12px;
     --glass-radius-switch: 99px;
     --glass-radius-control: 12px;
-    --glass-radius-card: 18px;
+    --glass-radius-card: 16px;
     --glass-radius-window: 24px;
     --glass-hover: #ffffff2e;
-    --glass-rim: #ffffff2e;
-    --glass-rim-hover: #ffffff99;
+    --glass-rim: #ffffff38;
+    --glass-rim-hover: #ffffff47;
     --glass-text: #ffffff;
     --glass-text-muted: #ffffffcc;
     --glass-text-heading: #ffffff;
@@ -460,44 +481,70 @@ tooltip {
     --glass-fill-artwork: #ffffff1f;
     --glass-fill-lens: #ffffff03;
     --glass-rim-focused: #ffffff73;
-    --glass-surface-pill: linear-gradient(to bottom, #b8c5df30, #09122240);
+    --glass-surface-pill: linear-gradient(to bottom, #ffffff24, #ffffff12);
     --glass-surface-recording: linear-gradient(to bottom, #ff6b6180, #d6352c52);
-    --glass-surface-weather: linear-gradient(to bottom, #b8c5df30, #09122240);
-    --glass-surface-media: linear-gradient(to bottom, #b8c5df30, #09122240);
+    --glass-surface-weather: linear-gradient(to bottom, #ffffff1f, #ffffff0f);
+    --glass-surface-media: linear-gradient(to bottom, #ffffff26, #ffffff12);
     --glass-surface-active: linear-gradient(to bottom, #ffffffee, #ffffffcc);
-    --glass-surface-dock: linear-gradient(to bottom, #b8c5df30, #09122240);
-    --glass-surface-flare: linear-gradient(to bottom, #ffffff30, #ffffff10);
-    --glass-surface-lens: linear-gradient(to bottom, #ffffff22, #0000000f);
+    --glass-surface-dock: linear-gradient(to bottom, #ffffff14, #00000012);
+    --glass-surface-flare: linear-gradient(to bottom, #00000009, #0000001a);
+    --glass-surface-lens: linear-gradient(to bottom, #ffffff1a, #ffffff05);
     --glass-surface-focused: linear-gradient(to bottom, #ffffff3d, #ffffff1a);
     --glass-surface-battery: linear-gradient(to bottom, #ffffffe6, #e6eefcb3);
     --glass-surface-battery-low: linear-gradient(to bottom, #ff8f86e6, #e2463ccc);
     --glass-surface-control: linear-gradient(to bottom, #ffffff28, #ffffff17);
     --glass-shadow-pill: 0 4px 14px #00081f08;
-    --glass-shadow-card: 0 30px 80px #000000aa;
+    --glass-shadow-card: 0 8px 24px #00081f09, inset 0 1px 0 #ffffff24;
     --glass-shadow-dock: 0 -6px 24px #00081f08;
     --glass-shadow-lens: 0 4px 12px #00081f08;
     --glass-shadow-artwork: 0 8px 22px #00081f66;
     --glass-text-on-error: #ffffff;
-    --glass-surface-panel: linear-gradient(to bottom, #1a2234cc, #101623b8);
-    --glass-settings-surface: linear-gradient(to bottom, #1a2234cc, #101623b8);
+    --glass-surface-panel: linear-gradient(to bottom, #2a2e37a6, #15181eb8);
+    --glass-settings-surface: linear-gradient(to bottom, #2a2e37c2, #15181ed1);
+    --glass-settings-backdrop: var(--glass-backdrop-panel);
     --glass-settings-solid: #141a28;
-    --glass-settings-sidebar: #ffffff0d;
+    --glass-settings-sidebar: #ffffff08;
     --glass-settings-text: #f4f7fc;
     --glass-settings-text-muted: #cdd5e8;
-    --glass-settings-inset: #ffffff17;
-    --glass-settings-rim: #ffffff2e;
-    --glass-settings-divider: #ffffff2e;
-    --glass-settings-selected: linear-gradient(#0a84ff59, #0a84ff59);
+    --glass-settings-inset: #ffffff12;
+    --glass-settings-rim: #ffffff1f;
+    --glass-settings-divider: #ffffff1a;
+    --glass-settings-selected: linear-gradient(to bottom, #2f8cffd9, #0a6fe0c7);
     --glass-settings-switch-track: #ffffff33;
     --glass-settings-switch-thumb: #f4f7fc;
     --glass-settings-step-fill: #ffffff22;
     --glass-settings-step-hover: #ffffff33;
-    --glass-backdrop-pill: blur(2px) refract(0px 0px);
-    --glass-backdrop-card: blur(2px) refract(0px 0px);
-    --glass-backdrop-dock: blur(2px) refract(0px 0px);
-    --glass-backdrop-panel: blur(4px) refract(0px 0px);
-    --glass-backdrop-flare: blur(2px) refract(0px 0px);
-    --glass-backdrop-lens: refract(0px 0px);
+    --glass-backdrop-pill: blur(14px) refract(3px 6px circle) reflection(0.3);
+    --glass-backdrop-card: blur(22px) refract(4px 10px circle) dispersion(0.8px) reflection(0.35);
+    --glass-backdrop-dock: blur(1px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7);
+    --glass-backdrop-panel: blur(26px) refract(4px 12px circle) dispersion(0.8px) reflection(0.35);
+    --glass-backdrop-flare: blur(1px) refract(0px 1px circle);
+    --glass-backdrop-lens: refract(14px 12px circle) dispersion(2px) reflection(0.7);
+    --glass-surface-tile: linear-gradient(to bottom, #ffffff26, #ffffff14);
+    --glass-surface-tile-active: linear-gradient(to bottom, #ffffffeb, #f2f4f8d9);
+    --glass-text-tile-active: #0a6fe0;
+    --glass-fill-tile-icon: #ffffff1f;
+    --glass-fill-tile-icon-active: #ffffffeb;
+    --glass-text-tile-icon-active: #0a6fe0;
+    --glass-range-fill: linear-gradient(to right, #64d2ff, #ffd60a);
+    --glass-clock-tick: #ffffffb3;
+    --glass-clock-hand: #ffffff;
+    --glass-clock-second: #ff9f0a;
+    --glass-accent-today: #ff453a;
+    --glass-text-on-today: #ffffff;
+  }
+}
+
+@module "@mesh/glass-bar" {
+  :root {
+    --island-surface: linear-gradient(to bottom, #2a2e37a6, #15181eb8);
+  }
+}
+
+@module "@mesh/glass-dashboard" {
+  :root {
+    --dashboard-surface: linear-gradient(to bottom, #2a2e37a6, #15181eb8);
+    --dashboard-tile: #ffffff12;
   }
 }
 

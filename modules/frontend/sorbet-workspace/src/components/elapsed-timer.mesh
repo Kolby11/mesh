@@ -1,0 +1,128 @@
+<template>
+    <column class="instrument elapsed-timer">
+        <text class="name">{t("elapsed-timer")}</text>
+        <text class="value">{display}</text>
+        <row>
+            <button ref="stopwatchToggle" onclick={toggle}>{running and t("stop") or t("start")}</button>
+            {#if running}
+                <button ref="stopwatchLap" onclick={lap}>{t("lap")}</button>
+            {:else}
+                <button onclick={reset}>{t("reset")}</button>
+            {/if}
+        </row>
+        {#if lapNumber > 0}
+            <text>{t("lastLap", {n = tostring(lapNumber), time = lapDisplay})}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local store
+local ticker
+local accumulated = 0
+local started
+local lastSplit, lapInterval = 0, 0
+lapNumber = 0
+lapDisplay = ""
+running = false
+display = "0:00"
+
+local function elapsed()
+    return accumulated + (started and math.max(0, os.clock() - started) or 0)
+end
+
+local function formatDuration(value)
+    local seconds = math.floor(value)
+    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+local function show()
+    display = formatDuration(elapsed())
+end
+
+local function start()
+    started = os.clock()
+    running = true
+    show()
+    ticker = task.spawn(function()
+        while running do
+            task.sleep(1000)
+            show()
+        end
+    end)
+end
+
+local function stopTicker()
+    if ticker then
+        task.cancel(ticker)
+        ticker = nil
+    end
+end
+
+local function save()
+    store.stopwatch = {
+        seconds = elapsed(), wall = running and os.time() or nil,
+        laps = lapNumber, split = lastSplit, interval = lapInterval,
+    }
+end
+
+function init(self)
+    store = self.storage
+    local saved = store.stopwatch
+    if type(saved) ~= "table" or type(saved.seconds) ~= "number"
+        or not (saved.seconds >= 0 and saved.seconds < 2 ^ 53) then return end
+    accumulated = saved.seconds
+    if type(saved.laps) == "number" and saved.laps > 0 and saved.laps == math.floor(saved.laps)
+        and saved.laps < 2 ^ 53 and type(saved.split) == "number" and saved.split <= accumulated
+        and type(saved.interval) == "number" and saved.interval >= 0 and saved.interval <= saved.split then
+        lapNumber, lastSplit, lapInterval = saved.laps, saved.split, saved.interval
+        lapDisplay = formatDuration(lapInterval)
+    end
+    if type(saved.wall) == "number" and saved.wall > 0 and saved.wall == math.floor(saved.wall)
+        and saved.wall < 2 ^ 53 then
+        -- Wall time accounts for the gap between mounts. The live stopwatch
+        -- uses the monotonic clock so adjusting the system clock cannot move it.
+        accumulated += math.max(0, os.time() - saved.wall)
+        start()
+    else
+        show()
+    end
+end
+
+function toggle()
+    if running then
+        accumulated = elapsed()
+        started = nil
+        running = false
+        stopTicker()
+        show()
+    else
+        start()
+    end
+    save()
+end
+
+function lap()
+    if not running then return end
+    local now = elapsed()
+    lapNumber += 1
+    lapInterval = now - lastSplit
+    lastSplit = now
+    lapDisplay = formatDuration(lapInterval)
+    save()
+end
+
+function reset()
+    if running then return end
+    accumulated, lastSplit, lapNumber, lapInterval = 0, 0, 0, 0
+    lapDisplay = ""
+    store.stopwatch = nil
+    show()
+end
+
+function unmount()
+    if running then save() end
+    stopTicker()
+end
+</script>

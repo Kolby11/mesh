@@ -1,5 +1,111 @@
 use super::*;
+use mesh_core_render::DisplayPaintCommand;
 use mesh_core_wayland::Edge;
+use std::cell::RefCell;
+
+/// Which display list a memoized scan read. Within one retained list the
+/// generation changes whenever its commands do. A rebuilt list restarts its
+/// generations, but it paints freshly allocated nodes, and holding the first
+/// one here keeps its address from being reused.
+struct ScannedList {
+    generation: u64,
+    first: Option<DisplayPaintCommand>,
+}
+
+impl ScannedList {
+    fn of(component: &dyn ShellComponent) -> Self {
+        Self {
+            generation: component.display_list_generation(),
+            first: component.display_list_first_paint_command().cloned(),
+        }
+    }
+
+    fn is(&self, component: &dyn ShellComponent) -> bool {
+        self.generation == component.display_list_generation()
+            && match (&self.first, component.display_list_first_paint_command()) {
+                (Some(held), Some(current)) => Arc::ptr_eq(&held.node, &current.node),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+/// A surface's last backdrop display-list scans, so the per-turn wallpaper
+/// eligibility check reads commands only after a list or its geometry
+/// changes (spec 04 §11).
+#[derive(Default)]
+pub(in crate::shell) struct BackdropScans {
+    read_extent: RefCell<Option<ExtentScan>>,
+    source_covers: RefCell<Option<CoverScan>>,
+}
+
+struct ExtentScan {
+    list: ScannedList,
+    size: (u32, u32),
+    extent: Option<mesh_core_render::DamageRect>,
+}
+
+struct CoverScan {
+    list: ScannedList,
+    rect: [u32; 4],
+    covers: bool,
+}
+
+impl BackdropScans {
+    fn read_extent(
+        &self,
+        component: &dyn ShellComponent,
+        size: (u32, u32),
+    ) -> Option<mesh_core_render::DamageRect> {
+        let mut memo = self.read_extent.borrow_mut();
+        if let Some(scan) = memo.as_ref()
+            && scan.size == size
+            && scan.list.is(component)
+        {
+            return scan.extent;
+        }
+        let extent = mesh_core_render::backdrop_read_extent(
+            component.display_list_paint_commands(),
+            mesh_core_render::DamageRect {
+                x: 0,
+                y: 0,
+                width: size.0,
+                height: size.1,
+            },
+        );
+        *memo = Some(ExtentScan {
+            list: ScannedList::of(component),
+            size,
+            extent,
+        });
+        extent
+    }
+
+    /// Whether `wallpaper` shows the backdrop source across `rect`; the memo
+    /// belongs to the reading surface, whose rect it remembers.
+    fn source_covers(
+        &self,
+        wallpaper: &dyn ShellComponent,
+        rect: mesh_core_elements::LayoutRect,
+    ) -> bool {
+        let key = [rect.x, rect.y, rect.width, rect.height].map(f32::to_bits);
+        let mut memo = self.source_covers.borrow_mut();
+        if let Some(scan) = memo.as_ref()
+            && scan.rect == key
+            && scan.list.is(wallpaper)
+        {
+            return scan.covers;
+        }
+        let covers =
+            mesh_core_render::backdrop_source_covers(wallpaper.display_list_paint_commands(), rect);
+        *memo = Some(CoverScan {
+            list: ScannedList::of(wallpaper),
+            rect: key,
+            covers,
+        });
+        covers
+    }
+}
 
 /// Layer-shell arranges higher layers first, so their exclusive zones push the
 /// surfaces of lower layers inward.
@@ -113,20 +219,115 @@ impl Shell {
         })
     }
 
+    /// Where a surface above the background layer sits when the MESH
+    /// wallpaper is provably what shows behind everything its glass reads
+    /// (spec 04 §11): the compositor reports its rectangle, no tiled window
+    /// can be under it, the frontmost layer behind that extent is a MESH
+    /// surface painting the backdrop source there, and the compositor does
+    /// not refract by itself.
+    pub(in crate::shell) fn wallpaper_beneath_origin(&self, surface_id: &str) -> Option<(f32, f32)> {
+        let surface = self.surfaces.get(surface_id)?;
+        let (layers, pane) = self.reported_layer_bounds(surface_id)?;
+        if layers.compositor_refraction {
+            return None;
+        }
+        // Windows never go under a bottom-layer surface. Above them, only an
+        // extent the surface reserves is known to be free of tiled windows.
+        if surface.layer != Some(Layer::Bottom) {
+            let reserved = match surface.edge? {
+                Edge::Top => surface.margin_top + pane.height,
+                Edge::Bottom => surface.margin_bottom + pane.height,
+                Edge::Left => surface.margin_left + pane.width,
+                Edge::Right => surface.margin_right + pane.width,
+            };
+            if surface.exclusive_zone <= 0 || reserved > surface.exclusive_zone {
+                return None;
+            }
+        }
+        // Only what the glass reads must be wallpaper: a spanning surface's
+        // transparent ends may overlap foreign layers, such as a 1x1 idle
+        // inhibitor in a screen corner.
+        let reader = self
+            .components
+            .iter()
+            .find(|runtime| runtime.surface_id == surface_id)?;
+        let scans = &reader.parent.backdrop_scans;
+        let glass = scans.read_extent(
+            reader.component.as_ref(),
+            (
+                u32::try_from(pane.width).ok()?,
+                u32::try_from(pane.height).ok()?,
+            ),
+        )?;
+        let glass = crate::shell::surface_geometry::LayerBox {
+            x: pane.x.checked_add(i32::try_from(glass.x).ok()?)?,
+            y: pane.y.checked_add(i32::try_from(glass.y).ok()?)?,
+            width: i32::try_from(glass.width).ok()?,
+            height: i32::try_from(glass.height).ok()?,
+            depth: pane.depth,
+        };
+        let wallpaper = self.components.iter().find(|runtime| {
+            let id = runtime.surface_id.as_str();
+            id != surface_id
+                && self
+                    .surfaces
+                    .get(id)
+                    .is_some_and(|s| s.layer == Some(Layer::Background))
+                && self.surface_is_effectively_visible(id)
+                && self
+                    .presentation_engine
+                    .with_layer_placement_identity(surface_id, |output, _| {
+                        let beneath = layers.visible_layer_beneath(output, glass)?;
+                        self.presentation_engine.with_layer_placement_identity(
+                            id,
+                            |wallpaper_output, namespace| {
+                                (wallpaper_output == output && namespace == beneath).then_some(())
+                            },
+                        )
+                    })
+                    .is_some()
+        })?;
+        let (_, sheet) = self.reported_layer_bounds(&wallpaper.surface_id)?;
+        scans
+            .source_covers(
+                wallpaper.component.as_ref(),
+                mesh_core_elements::LayoutRect {
+                    x: (glass.x - sheet.x) as f32,
+                    y: (glass.y - sheet.y) as f32,
+                    width: glass.width as f32,
+                    height: glass.height as f32,
+                },
+            )
+            .then_some((pane.x as f32, pane.y as f32))
+    }
+
     pub(in crate::shell) fn backdrop_frame(
         &self,
         surface_id: &str,
     ) -> mesh_core_render::BackdropFrame {
-        let Some(surface) = self.surfaces.get(surface_id) else {
-            return mesh_core_render::BackdropFrame::default();
+        let unsampled = mesh_core_render::BackdropFrame {
+            compositor_glass: self.compositor_draws_glass(),
+            ..Default::default()
         };
-        if surface.layer != Some(Layer::Background) {
-            return mesh_core_render::BackdropFrame::default();
-        }
+        let Some(surface) = self.surfaces.get(surface_id) else {
+            return unsampled;
+        };
         let Some((out_w, out_h)) = self.presentation_engine.output_logical_size(surface_id) else {
-            return mesh_core_render::BackdropFrame::default();
+            return unsampled;
         };
         let output = (out_w as f32, out_h as f32);
+        if surface.layer != Some(Layer::Background) {
+            // Prediction cannot prove what lies beneath a higher layer.
+            let origin = mesh_core_render::has_backdrop_image()
+                .then(|| self.wallpaper_beneath_origin(surface_id))
+                .flatten();
+            return origin.map_or(unsampled, |origin| mesh_core_render::BackdropFrame {
+                origin,
+                output,
+                source_beneath: true,
+                compositor_glass: false,
+            });
+        }
         let placement = |id: &str, surface: &StubSurface| {
             Placement::on_output(surface, self.presentation_engine.active_output_id(id))
         };
@@ -142,9 +343,13 @@ impl Shell {
             origin,
             output,
             source_beneath: true,
+            compositor_glass: unsampled.compositor_glass,
         }
     }
 }
+
+#[cfg(test)]
+mod scan_tests;
 
 #[cfg(test)]
 mod tests {

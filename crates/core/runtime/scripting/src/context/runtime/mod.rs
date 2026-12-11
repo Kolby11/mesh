@@ -5,6 +5,7 @@ mod context;
 mod effects;
 mod helpers;
 mod host_api;
+mod javascript;
 mod libraries;
 mod lifecycle;
 mod prop_layers;
@@ -12,6 +13,7 @@ mod shell_api;
 mod state;
 mod sync;
 pub(crate) mod tasks;
+pub use tasks::task_schedule_revision;
 mod template;
 mod vm;
 

@@ -25,6 +25,7 @@ shell, and switching profiles replaces the whole shell live.
 | `08-material-desktop` | Material | — | desktop edit mode with widget picker, configurable widget grid, top editing toolbar, side rail and bottom dock |
 | `2001-desktop` | Dockyard | — | right-edge tile dock, workspace clip, root menu, minimized-window tiles |
 | `liquid-glass-settings` | Glass | Shipped (`@mesh/glass`) | — |
+| `liquid-glass-desktop-*` | Glass | Restyle planned ([design](2026-12-09-liquid-glass-desktop.md)) | system menu; daily forecast in `mesh.weather` |
 
 Each new shell ships a composition module, a profile in `config/profiles/`,
 and a default theme pack when no existing one fits (Bubblegum, Hyper Aero,

@@ -1,0 +1,39 @@
+{
+  "name": "@mesh/amber-crt",
+  "version": "0.1.0",
+  "description": "A monochrome amber terminal palette for the Phosphor desktop tools.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "amber-crt",
+          "label": "Amber CRT",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/phosphor-desktop",
+            "fonts": [
+              "IBM Plex Mono",
+              "monospace"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

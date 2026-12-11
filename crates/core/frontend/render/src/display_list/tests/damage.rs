@@ -4,7 +4,7 @@ use crate::RenderObjectDirtySummary;
 use crate::{DeviceRect, FractionalScale};
 use mesh_core_elements::Prop;
 use mesh_core_elements::style::{Color, Overflow, Visibility};
-use mesh_core_elements::{NodeId, VisualFilter, WidgetNode};
+use mesh_core_elements::{LayoutRect, NodeId, VisualFilter, WidgetNode};
 use std::sync::Arc;
 
 #[test]
@@ -832,6 +832,17 @@ fn refraction_without_source_routes_blur_to_compositor_and_paints_rim() {
             height: 40,
         }]
     );
+
+    // A compositor that draws its own glass edges leaves MESH's rim out.
+    list.set_compositor_glass(true);
+    let metrics = list.update(&root, 100, 100, false, true);
+    assert!(metrics.full_surface_damage);
+    assert_eq!(
+        kinds(&list),
+        [DisplayPaintCommandKind::ApplyBackdropFilterCompositor]
+    );
+    list.set_compositor_glass(false);
+    list.update(&root, 100, 100, false, true);
 
     // Below every window the source stands for the backdrop and is refracted
     // client-side, with no compositor region.
@@ -1662,4 +1673,35 @@ fn compositor_blur_obeys_rounded_ancestors_and_transformed_glass() {
             }
         }
     }
+}
+
+#[test]
+fn source_cover_needs_an_unmodified_pane_with_nothing_painted_over_it() {
+    let pane = LayoutRect {
+        x: 10.0,
+        y: 0.0,
+        width: 60.0,
+        height: 20.0,
+    };
+    let covers = |edit: &dyn Fn(&mut WidgetNode)| {
+        let mut root = node(1, "box", 0.0, 0.0, 100.0, 100.0);
+        root.computed_style.background_color = Color::TRANSPARENT;
+        root.computed_style.backdrop_filter.refract = true;
+        edit(&mut root);
+        let mut list = RetainedDisplayList::default();
+        list.set_refraction_source(true);
+        list.update(&root, 100, 100, false, true);
+        backdrop_source_covers(list.paint_commands(), pane)
+    };
+    assert!(covers(&|_| {}));
+    assert!(
+        covers(&|root| root.children.push(node(2, "box", 0.0, 40.0, 100.0, 20.0))),
+        "content clear of the pane leaves the source visible there"
+    );
+    assert!(!covers(&|root| root.computed_style.backdrop_filter.refract = false));
+    assert!(!covers(&|root| root.computed_style.backdrop_filter.blur_radius = 4.0));
+    assert!(!covers(&|root| root.computed_style.opacity = 0.5));
+    assert!(!covers(&|root| root.computed_style.background_color.a = 40));
+    assert!(!covers(&|root| root.layout.width = 60.0));
+    assert!(!covers(&|root| root.children.push(node(2, "box", 60.0, 10.0, 30.0, 30.0))));
 }

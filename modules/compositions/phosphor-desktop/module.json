@@ -1,0 +1,41 @@
+{
+  "name": "@mesh/phosphor-desktop",
+  "version": "0.1.0",
+  "description": "A violet terminal console for number bases, Unix timestamps, Unicode code points, RGB decoding and permission bits.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "extends": "@mesh/prism-desktop",
+    "uses": {
+      "modules": {
+        "@mesh/phosphor-workspace": ">=0.1.0",
+        "@mesh/phosphor": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/phosphor-workspace#default": {
+          "module": "@mesh/phosphor-workspace",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "top",
+            "layer": "bottom",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        }
+      },
+      "providers": {},
+      "resources": {
+        "theme": "@mesh/phosphor"
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "IBM Plex Mono"
+          }
+        }
+      }
+    }
+  }
+}

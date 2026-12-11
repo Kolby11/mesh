@@ -1,0 +1,23 @@
+<template>
+    <column class="instrument track-credit">
+        <row class="credit-heading">
+            {#if media.available and (media.art_path or "") ~= ""}
+                <image class="album-cover" src={media.art_path} alt="" />
+            {/if}
+            <text class="name">{t("track-credit")}</text>
+        </row>
+        <text class="display" selectable="true">{media.title ~= "" and media.title or "—"}</text>
+        {#if (media.artist or "") ~= ""}<text selectable="true">{media.artist}</text>{/if}
+        {#if (media.album or "") ~= ""}<text selectable="true">{media.album}</text>{/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+</script>
+
+<style>
+.credit-heading { align-items: center; gap: 5px; }
+.album-cover { width: 40px; height: 40px; flex-shrink: 0; object-fit: cover; }
+</style>

@@ -376,6 +376,24 @@ fn backdrop_filter_parses_blur_refraction_and_dispersion() {
         (filter.refract_depth, filter.refract_edge, filter.dispersion),
         (24.0, 18.0, 2.0)
     );
+    assert_eq!(filter.refract_curve, VisualFilter::SQUIRCLE);
+    let round = parse::parse_backdrop_filter("refract(24px 18px circle)");
+    assert_eq!(
+        (round.refract_depth, round.refract_edge, round.refract_curve),
+        (24.0, 18.0, VisualFilter::CIRCLE)
+    );
+    let single = parse::parse_backdrop_filter("refract(12px squircle)");
+    assert_eq!(
+        (single.refract_depth, single.refract_edge, single.refract_curve),
+        (12.0, 12.0, VisualFilter::SQUIRCLE)
+    );
+
+    assert_eq!(
+        parse::parse_backdrop_filter("refract(10px circle) reflection(0.7)").reflection,
+        0.7
+    );
+    assert_eq!(parse::parse_backdrop_filter("reflection(3)").reflection, 1.0);
+    assert!(parse::parse_backdrop_filter("reflection(2px)").is_none());
 
     let plain = parse::parse_backdrop_filter("refract(0px 0px)");
     assert!(
@@ -553,4 +571,30 @@ fn text_and_shell_scales_are_independent_and_compose() {
     assert_eq!(root.computed_style.width, crate::Dimension::Px(200.0));
     assert_eq!(root.computed_style.font_size, 60.0);
     assert_eq!(root.children[0].computed_style.font_size, 60.0);
+}
+
+#[test]
+fn pointer_events_and_cursor_resolve_and_leave_unset_values_inherited() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        r#"
+<style>
+.overlay { pointer-events: none; cursor: move; }
+.grip { pointer-events: auto; cursor: nwse-resize; }
+.typo { pointer-events: maybe; cursor: hand; }
+</style>
+"#,
+    );
+    let (overlay, diagnostics) = resolve_class(&resolver, &rules, "overlay");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(overlay.pointer_events, Some(PointerEvents::None));
+    assert_eq!(overlay.cursor, Some(Cursor::Move));
+    let (grip, _) = resolve_class(&resolver, &rules, "grip");
+    assert_eq!(grip.pointer_events, Some(PointerEvents::Auto));
+    assert_eq!(grip.cursor.map(Cursor::css_name), Some("nwse-resize"));
+    let (typo, _) = resolve_class(&resolver, &rules, "typo");
+    assert_eq!((typo.pointer_events, typo.cursor), (None, None));
+    assert!(supported_css_properties().contains(&"pointer-events"));
+    assert!(supported_css_properties().contains(&"cursor"));
 }

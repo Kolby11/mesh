@@ -22,6 +22,7 @@ pub(in crate::component) fn collect_element_metrics(
     elements: &mut serde_json::Map<String, serde_json::Value>,
     refs: &mut serde_json::Map<String, serde_json::Value>,
     ref_keys: &mut HashMap<String, String>,
+    published: &mut HashMap<NodeId, u64>,
 ) {
     let node_key = node.mesh_key();
     let id = collect_refs
@@ -34,6 +35,9 @@ pub(in crate::component) fn collect_element_metrics(
     let publishes_element = collect_elements && node_key.is_some();
     let publishes_ref = id.is_some() || reference.is_some() || binding.is_some();
 
+    if publishes_element || publishes_ref {
+        published.insert(node.id, element_metric_attributes_hash(node));
+    }
     let mut metrics = (publishes_element || publishes_ref)
         .then(|| element_snapshot_json(node, offset_x, offset_y));
     let mut remaining_publications = usize::from(publishes_element)
@@ -94,8 +98,24 @@ pub(in crate::component) fn collect_element_metrics(
             elements,
             refs,
             ref_keys,
+            published,
         );
     }
+}
+
+/// Hash of the inputs an element snapshot takes from the node besides its
+/// geometry, scroll metrics and interaction state: its attributes and
+/// `bind:this` name. A node's accessibility projection is not among them, so
+/// an ancestor whose accessible name follows a descendant's text keeps its
+/// snapshot.
+pub(in crate::component) fn element_metric_attributes_hash(node: &WidgetNode) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (key, value) in &node.attributes {
+        key.hash(&mut hasher);
+        value.hash(&mut hasher);
+    }
+    node.bind_this().hash(&mut hasher);
+    hasher.finish()
 }
 
 pub(super) fn clone_or_take_last_metric(

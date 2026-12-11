@@ -119,8 +119,9 @@ pub(super) fn retained_snapshot_with_render(
     }
 }
 
+/// The painted box, scroll state, and the final size content lays out at.
 pub(super) fn layout_fingerprint(node: &WidgetNode) -> LayoutFingerprint {
-    let layout = node.layout;
+    let layout = node.paint_layout();
     let scroll = node.resolved_scroll_metrics();
     (
         layout.x.to_bits(),
@@ -133,6 +134,8 @@ pub(super) fn layout_fingerprint(node: &WidgetNode) -> LayoutFingerprint {
         scroll.max_y.to_bits(),
         scroll.content_width.to_bits(),
         scroll.content_height.to_bits(),
+        node.layout.width.to_bits(),
+        node.layout.height.to_bits(),
     )
 }
 
@@ -280,8 +283,10 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.backdrop_filter.refract.hash(hasher);
     style.backdrop_filter.refract_depth.to_bits().hash(hasher);
     style.backdrop_filter.refract_edge.to_bits().hash(hasher);
+    style.backdrop_filter.refract_curve.to_bits().hash(hasher);
     style.backdrop_filter.dispersion.to_bits().hash(hasher);
     style.backdrop_filter.grain.to_bits().hash(hasher);
+    style.backdrop_filter.reflection.to_bits().hash(hasher);
     hash_option_f32(style.inset_top, hasher);
     hash_option_f32(style.inset_right, hasher);
     hash_option_f32(style.inset_bottom, hasher);

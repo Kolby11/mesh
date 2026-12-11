@@ -1,0 +1,794 @@
+<template>
+    <row class="drawer" onpointerenter={onEnter} onpointerleave={onLeave}>
+        <box class="fillet">
+            <box class="fillet-cut fillet-cut-left" />
+        </box>
+        <column class="panel" aria-label={t("dashboard.title")}>
+            <row class="tabs" role="tablist">
+                <button class="tab" ref="tabHome" class:tab-active={page == "home"} role="tab" aria-selected={page == "home"} onclick={onTab("home")}>
+                    <icon class="tab-glyph" name="view-dashboard" size="18" />
+                    <text class="tab-label">{t("tab.dashboard")}</text>
+                </button>
+                <button class="tab" ref="tabMedia" class:tab-active={page == "media"} role="tab" aria-selected={page == "media"} onclick={onTab("media")}>
+                    <icon class="tab-glyph" name="audio-x-generic" size="18" />
+                    <text class="tab-label">{t("tab.media")}</text>
+                </button>
+                <button class="tab" ref="tabPerformance" class:tab-active={page == "performance"} role="tab" aria-selected={page == "performance"} onclick={onTab("performance")}>
+                    <icon class="tab-glyph" name="utilities-system-monitor" size="18" />
+                    <text class="tab-label">{t("tab.performance")}</text>
+                </button>
+                <box class="tabs-spacer" />
+                <button class="close" onclick={onClose} keybind="close" onkeybind={onClose} title={t("dashboard.close")} aria-label={t("dashboard.close")}>
+                    <icon class="close-glyph" name="go-up" size="18" />
+                </button>
+            </row>
+
+            {#if page == "home"}
+            <row class="grid">
+                <column class="stack">
+                    <row class="card user">
+                        <box class="avatar">
+                            <icon class="avatar-glyph" name="avatar-default" size="30" />
+                        </box>
+                        <column class="user-copy">
+                            <text class="greeting">{greeting}</text>
+                            <text class="muted">{host_label}</text>
+                            <text class="muted" hidden={uptime_label == ""}>{uptime_label}</text>
+                        </column>
+                    </row>
+                    <row class="card weather">
+                        <icon class="weather-glyph" name={weather_glyph} size="38" />
+                        <column class="weather-copy">
+                            <text class="weather-temp">{weather_temp}</text>
+                            <text class="muted">{weather_label}</text>
+                        </column>
+                    </row>
+                </column>
+
+                <column class="card clock">
+                    <text class="clock-digits">{hour}</text>
+                    <box class="clock-dot" />
+                    <text class="clock-digits clock-minutes">{minute}</text>
+                    <text class="clock-date">{short_date}</text>
+                </column>
+
+                <column class="card calendar" aria-label={month_label}>
+                    <text class="calendar-month">{month_label}</text>
+                    <row class="calendar-row">
+                        {#for name in weekdays key={name.key}}
+                            <text class="calendar-cell calendar-head">{name.label}</text>
+                        {/for}
+                    </row>
+                    {#for week in weeks key={week.key}}
+                        <row class="calendar-row">
+                            {#for day in week.days key={day.key}}
+                                <text class="calendar-cell" class:calendar-outside={day.outside} class:calendar-today={day.today}>{day.label}</text>
+                            {/for}
+                        </row>
+                    {/for}
+                </column>
+
+                <row class="card meters" aria-label={t("performance.title")}>
+                    {#for gauge in gauges key={gauge.id}}
+                        <column class="meter" title={gauge.label .. " " .. gauge.value} aria-label={gauge.label .. " " .. gauge.value}>
+                            <column class="meter-track">
+                                <box class={"meter-fill meter-" .. gauge.id} style:transform={gauge.transform} />
+                            </column>
+                            <icon class="meter-glyph" name={gauge.glyph} size="18" />
+                        </column>
+                    {/for}
+                </row>
+
+                <column class="card media" aria-label={t("media.title")}>
+                    <box class="art">
+                        <image class="art-image" src={art} alt="" hidden={art == ""} />
+                        <icon class="art-glyph" name="audio-x-generic" size="30" hidden={art ~= ""} />
+                    </box>
+                    <text class="media-title">{track_title}</text>
+                    <text class="muted media-artist">{track_artist}</text>
+                    <row class="controls">
+                        <button class="control" onclick={onPrevious} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}>
+                            <icon class="control-glyph" name="media-skip-backward" size="20" />
+                        </button>
+                        <button class="control control-main" onclick={onPlayPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}>
+                            <icon class="control-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
+                        </button>
+                        <button class="control" onclick={onNext} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}>
+                            <icon class="control-glyph" name="media-skip-forward" size="20" />
+                        </button>
+                    </row>
+                </column>
+            </row>
+            {:else if page == "media"}
+            <row class="grid">
+                <box class="art art-large">
+                    <image class="art-image" src={art} alt="" hidden={art == ""} />
+                    <icon class="art-glyph" name="audio-x-generic" size="56" hidden={art ~= ""} />
+                </box>
+                <column class="card now-playing">
+                    <text class="muted">{player_label}</text>
+                    <text class="now-title">{track_title}</text>
+                    <text class="now-artist">{track_artist}</text>
+                    <text class="muted" hidden={track_album == ""}>{track_album}</text>
+                    <progress class="progress" value={progress} max="1000" aria-label={t("media.progress")} />
+                    <row class="times">
+                        <text class="muted">{elapsed_label}</text>
+                        <box class="tabs-spacer" />
+                        <text class="muted">{length_label}</text>
+                    </row>
+                    <row class="controls controls-large">
+                        <button class="control" onclick={onPrevious} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}>
+                            <icon class="control-glyph" name="media-skip-backward" size="24" />
+                        </button>
+                        <button class="control control-main" onclick={onPlayPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}>
+                            <icon class="control-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="26" />
+                        </button>
+                        <button class="control" onclick={onNext} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}>
+                            <icon class="control-glyph" name="media-skip-forward" size="24" />
+                        </button>
+                    </row>
+                </column>
+            </row>
+            {:else}
+            <row class="grid">
+                {#for gauge in gauges key={gauge.id}}
+                    <column class="card gauge" aria-label={gauge.label .. " " .. gauge.value}>
+                        <icon class="gauge-glyph" name={gauge.glyph} size="26" />
+                        <text class="gauge-value">{gauge.value}</text>
+                        <text class="muted">{gauge.label}</text>
+                        <column class="bar-track">
+                            <box class={"bar-fill meter-" .. gauge.id} style:transform={gauge.horizontal} />
+                        </column>
+                        <text class="muted gauge-detail">{gauge.detail}</text>
+                    </column>
+                {/for}
+            </row>
+            {/if}
+        </column>
+        <box class="fillet">
+            <box class="fillet-cut fillet-cut-right" />
+        </box>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+local media = require("mesh.media")
+local weather = require("mesh.weather")
+local device_ok, device = pcall(require, "mesh.device")
+if not device_ok then device = nil end
+
+local SURFACE = "@mesh/zenith-dashboard"
+local METER = 96
+local BAR = 160
+
+page = "home"
+greeting = ""
+host_label = ""
+uptime_label = ""
+hour = "00"
+minute = "00"
+short_date = ""
+month_label = ""
+weekdays = {}
+weeks = {}
+gauges = {}
+weather_glyph = "weather-few-clouds"
+weather_temp = "--"
+weather_label = ""
+art = ""
+track_title = ""
+track_artist = ""
+track_album = ""
+player_label = ""
+playing = false
+media_ready = false
+progress = 0
+elapsed_label = "0:00"
+length_label = "0:00"
+
+local hovered = false
+
+function onTab(id)
+    page = id
+end
+
+local function clock_text(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local function duration(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    local days, hours, minutes = seconds // 86400, (seconds % 86400) // 3600, (seconds % 3600) // 60
+    if days > 0 then
+        return t("dashboard.uptime_days", { days = tostring(days), hours = tostring(hours) })
+    end
+    return t("dashboard.uptime", { hours = tostring(hours), minutes = string.format("%02d", minutes) })
+end
+
+local function noon(year, month, day)
+    return os.time({ year = year, month = month, day = day, hour = 12 })
+end
+
+local function build_calendar(now)
+    local today = os.date("*t", now)
+    local first = os.date("*t", noon(today.year, today.month, 1))
+    local offset = (first.wday + 5) % 7
+    local start = noon(today.year, today.month, 1) - offset * 86400
+    local list = {}
+    for week = 1, 6 do
+        local days = {}
+        for column = 1, 7 do
+            local stamp = start + ((week - 1) * 7 + column - 1) * 86400
+            local day = os.date("*t", stamp)
+            days[column] = {
+                key = column,
+                label = tostring(day.day),
+                outside = day.month ~= today.month,
+                today = day.month == today.month and day.day == today.day,
+            }
+        end
+        if week < 6 or not days[1].outside then
+            list[#list + 1] = { key = week, days = days }
+        end
+    end
+    weeks = list
+    month_label = t("calendar.month", { month = t("month." .. tostring(today.month)), year = tostring(today.year) })
+end
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    local h = ok and parts.hour or 12
+    hour = string.format("%02d", h)
+    minute = string.format("%02d", ok and parts.min or 0)
+    greeting = h < 5 and t("dashboard.night")
+        or h < 12 and t("dashboard.morning")
+        or h < 18 and t("dashboard.afternoon")
+        or t("dashboard.evening")
+    short_date = mesh.locale.format_date(now, "medium")
+    if ok then build_calendar(now) end
+    return ok and parts.sec or 0
+end
+
+local names = {}
+for index, key in { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", "day.su" } do
+    names[index] = { key = index, label = t(key) }
+end
+weekdays = names
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+effect(function()
+    local name = device and device.available and (device.hostname or "") or ""
+    host_label = name ~= "" and name or t("dashboard.host")
+    uptime_label = system.available and duration(system.uptime) or ""
+end)
+
+local function percent(used, total)
+    if not total or total <= 0 then return 0 end
+    return math.clamp((used or 0) / total * 100, 0, 100)
+end
+
+local function gib(bytes)
+    return string.format("%.1f", (bytes or 0) / 1073741824)
+end
+
+local function make_gauge(id, glyph, label, fraction, detail)
+    fraction = math.clamp(fraction, 0, 1)
+    return {
+        id = id,
+        glyph = glyph,
+        label = label,
+        value = string.format("%d%%", math.floor(fraction * 100 + 0.5)),
+        detail = detail,
+        transform = string.format("scaleY(%.6f)", math.floor(METER * fraction + 0.5) / METER),
+        horizontal = string.format("scaleX(%.6f)", math.floor(BAR * fraction + 0.5) / BAR),
+    }
+end
+
+effect(function()
+    local ready = system.available == true
+    local cpu = ready and (system.cpu or 0) or 0
+    local memory = ready and percent(system.memory_used, system.memory_total) or 0
+    local disk = ready and percent(system.disk_used, system.disk_total) or 0
+    gauges = {
+        make_gauge("cpu", "utilities-system-monitor", t("performance.cpu"), cpu / 100,
+            ready and system.temperature and t("performance.temperature", { value = string.format("%d", math.floor(system.temperature + 0.5)) }) or ""),
+        make_gauge("memory", "memory", t("performance.memory"), memory / 100,
+            ready and t("performance.of", { used = gib(system.memory_used), total = gib(system.memory_total) }) or ""),
+        make_gauge("disk", "drive-harddisk", t("performance.disk"), disk / 100,
+            ready and t("performance.of", { used = gib(system.disk_used), total = gib(system.disk_total) }) or ""),
+    }
+end)
+
+local CONDITIONS = {
+    ["clear"] = "weather-clear",
+    ["partly-cloudy"] = "weather-few-clouds",
+    ["cloudy"] = "weather-overcast",
+    ["fog"] = "weather-fog",
+    ["drizzle"] = "weather-showers-scattered",
+    ["rain"] = "weather-showers",
+    ["snow"] = "weather-snow",
+    ["storm"] = "weather-storm",
+}
+
+effect(function()
+    if weather.available ~= true then
+        weather_glyph = "weather-few-clouds"
+        weather_temp = "--"
+        weather_label = t("weather.unavailable")
+        return
+    end
+    local condition = weather.condition or "clear"
+    weather_glyph = condition == "clear" and weather.is_day == false and "weather-clear-night"
+        or CONDITIONS[condition] or "weather-few-clouds"
+    weather_temp = string.format("%d°%s", math.floor((weather.temperature or 0) + 0.5), weather.unit or "C")
+    weather_label = weather.location or ""
+end)
+
+effect(function()
+    media_ready = media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media.state == "playing"
+    art = media_ready and (media.art_path or "") or ""
+    track_title = media_ready and media.title or t("media.idle")
+    track_artist = media_ready and (media.artist or "") or ""
+    track_album = media_ready and (media.album or "") or ""
+    player_label = media_ready and (media.player or "") or t("media.title")
+    local length = media_ready and (media.length or 0) or 0
+    local position = media_ready and (media.position or 0) or 0
+    progress = length > 0 and math.floor(math.clamp(position / length, 0, 1) * 1000) or 0
+    elapsed_label = clock_text(position)
+    length_label = clock_text(length)
+end)
+
+function onPrevious() media.previous() end
+function onPlayPause() media.play_pause() end
+function onNext() media.next() end
+
+function onClose()
+    hovered = false
+    mesh.shell.hide_surface(SURFACE)
+end
+
+function onEnter()
+    hovered = true
+end
+
+-- The drawer closes when the pointer leaves it, as long as the pointer has
+-- been inside since it opened; opening from the bar clock leaves it up until
+-- the pointer passes through it or the user closes it.
+function onLeave()
+    if not hovered then return end
+    hovered = false
+    mesh.shell.hide_surface(SURFACE)
+end
+</script>
+
+<style>
+    .drawer {
+        width: fit;
+        gap: 0;
+        align-items: flex-start;
+        overflow: hidden;
+        exclusive-zone: none;
+        background: transparent;
+    }
+
+    .panel {
+        padding: 10px 20px 20px;
+        gap: 14px;
+        border-radius: 0 0 25px 25px;
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+        transform: translateY(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .fillet {
+        position: relative;
+        width: 25px;
+        height: 25px;
+        overflow: hidden;
+        background: transparent;
+        transform: translateY(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .fillet-cut {
+        position: absolute;
+        top: 0px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        outline: 30px solid var(--color-surface);
+        outline-offset: 0px;
+        background: transparent;
+    }
+
+    .fillet-cut-left { left: -25px; }
+    .fillet-cut-right { left: 0px; }
+
+    .panel.mesh-surface-entering,
+    .fillet.mesh-surface-entering {
+        transform: translateY(-420px);
+    }
+
+    .panel.mesh-surface-exiting,
+    .fillet.mesh-surface-exiting {
+        transform: translateY(-420px);
+        transition-duration: var(--animation-duration-medium);
+    }
+
+    .tabs {
+        width: 100%;
+        gap: 6px;
+        align-items: center;
+    }
+
+    .tab {
+        height: 36px;
+        padding: 0 16px;
+        gap: 8px;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .tab:hover { background: var(--color-surface-container-high); }
+
+    .tab-active,
+    .tab-active:hover {
+        background: var(--color-secondary-container);
+        color: var(--color-on-secondary-container);
+    }
+
+    .tab-glyph { width: 18px; height: 18px; color: inherit; }
+    .tab-label { height: 20px; font-size: 14px; font-weight: 500; color: inherit; }
+    .tabs-spacer { flex-grow: 1; }
+
+    .close {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .close:hover { background: var(--color-surface-container-high); }
+    .close-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .grid {
+        height: 250px;
+        gap: 12px;
+        align-items: stretch;
+    }
+
+    .card {
+        padding: 16px;
+        gap: 6px;
+        border-radius: 17px;
+        background: var(--color-surface-container);
+    }
+
+    .stack {
+        width: 224px;
+        gap: 12px;
+    }
+
+    .user,
+    .weather {
+        flex-grow: 1;
+        flex-basis: 0;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .avatar {
+        width: 46px;
+        height: 46px;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--color-primary-container);
+        color: var(--color-on-primary-container);
+    }
+
+    .avatar-glyph { width: 30px; height: 30px; color: inherit; }
+
+    .user-copy,
+    .weather-copy {
+        min-width: 0;
+        gap: 0;
+    }
+
+    .greeting {
+        height: 24px;
+        font-size: 16px;
+        font-weight: 500;
+        text-overflow: ellipsis;
+    }
+
+    .muted {
+        height: 18px;
+        font-size: 12px;
+        color: var(--color-on-surface-variant);
+        text-overflow: ellipsis;
+    }
+
+    .weather-glyph { width: 40px; height: 40px; color: var(--color-tertiary); }
+
+    .weather-temp {
+        height: 32px;
+        font-size: 26px;
+        font-weight: 500;
+    }
+
+    .clock {
+        width: 118px;
+        justify-content: center;
+        align-items: center;
+        gap: 2px;
+        background: var(--color-primary-container);
+        color: var(--color-on-primary-container);
+    }
+
+    .clock-digits {
+        height: 54px;
+        font-size: 48px;
+        font-weight: 600;
+        line-height: 1.1;
+        color: var(--color-on-primary-container);
+    }
+
+    .clock-minutes { color: var(--color-primary); }
+
+    .clock-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        background: var(--color-primary);
+    }
+
+    .clock-date {
+        height: 20px;
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--color-on-primary-container);
+    }
+
+    .calendar {
+        gap: 2px;
+        align-items: center;
+    }
+
+    .calendar-month {
+        height: 24px;
+        margin-bottom: 4px;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--color-primary);
+    }
+
+    .calendar-row { gap: 2px; }
+
+    .calendar-cell {
+        width: 30px;
+        height: 26px;
+        font-size: 12px;
+        line-height: 2.1;
+        text-align: center;
+        border-radius: 9999px;
+        color: var(--color-on-surface);
+    }
+
+    .calendar-head {
+        font-weight: 600;
+        color: var(--color-on-surface-variant);
+    }
+
+    .calendar-outside { color: var(--color-outline); }
+
+    .calendar-today {
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+        font-weight: 600;
+    }
+
+    .meters {
+        gap: 14px;
+        align-items: flex-end;
+        padding: 18px 18px 14px;
+    }
+
+    .meter {
+        gap: 10px;
+        align-items: center;
+    }
+
+    .meter-track {
+        width: 16px;
+        height: 96px;
+        flex-grow: 1;
+        justify-content: flex-end;
+        border-radius: 9999px;
+        background: var(--color-surface-container-highest);
+        overflow: hidden;
+    }
+
+    .meter-fill {
+        width: 16px;
+        height: 100%;
+        flex-shrink: 0;
+        transform-origin: 50% 100%;
+        border-radius: 9999px;
+        transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    .meter-cpu { background: var(--color-primary); }
+    .meter-memory { background: var(--color-secondary); }
+    .meter-disk { background: var(--color-tertiary); }
+
+    .meter-glyph { width: 18px; height: 18px; color: var(--color-on-surface-variant); }
+
+    .media {
+        width: 190px;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .art {
+        width: 92px;
+        height: 92px;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        overflow: hidden;
+        border-radius: 9999px;
+        background: var(--color-surface-container-highest);
+        color: var(--color-on-surface-variant);
+    }
+
+    .art-large {
+        width: 250px;
+        height: 250px;
+        border-radius: 25px;
+    }
+
+    .art-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .art-glyph { color: inherit; }
+
+    .media-title {
+        width: 100%;
+        height: 22px;
+        margin-top: 6px;
+        font-size: 14px;
+        font-weight: 500;
+        text-align: center;
+        text-overflow: ellipsis;
+    }
+
+    .media-artist {
+        width: 100%;
+        text-align: center;
+    }
+
+    .controls {
+        gap: 6px;
+        align-items: center;
+    }
+
+    .control {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-on-surface);
+        transform: scale(1);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            border-radius var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
+            transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .control:hover { background: var(--color-surface-container-highest); }
+    .control:active { transform: scale(var(--animation-scale-press)); }
+
+    .control-main {
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+    }
+
+    .control-main:hover {
+        border-radius: 21px;
+        background: var(--color-primary);
+    }
+
+    .control:disabled { color: var(--color-on-disabled); }
+    .control-main:disabled { background: var(--color-surface-container-highest); }
+    .control-glyph { color: inherit; }
+
+    .now-playing {
+        width: 420px;
+        justify-content: center;
+        gap: 6px;
+    }
+
+    .now-title {
+        height: 34px;
+        font-size: 26px;
+        font-weight: 500;
+        text-overflow: ellipsis;
+    }
+
+    .now-artist {
+        height: 22px;
+        font-size: 16px;
+        color: var(--color-primary);
+        text-overflow: ellipsis;
+    }
+
+    .progress { width: 100%; height: 6px; margin-top: 12px; }
+    .progress::track { background: var(--color-surface-container-highest); border-radius: 9999px; }
+    .progress::fill { background: var(--color-primary); border-radius: 9999px; }
+
+    .times { width: 100%; }
+    .controls-large { gap: 12px; margin-top: 4px; }
+
+    .gauge {
+        width: 200px;
+        justify-content: center;
+        gap: 6px;
+    }
+
+    .gauge-glyph { width: 26px; height: 26px; color: var(--color-primary); }
+
+    .gauge-value {
+        height: 46px;
+        font-size: 40px;
+        font-weight: 500;
+    }
+
+    .bar-track {
+        width: 160px;
+        height: 10px;
+        margin-top: 10px;
+        border-radius: 9999px;
+        background: var(--color-surface-container-highest);
+        overflow: hidden;
+    }
+
+    .bar-fill {
+        width: 160px;
+        height: 10px;
+        flex-shrink: 0;
+        transform-origin: 0% 50%;
+        border-radius: 9999px;
+        transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    .gauge-detail { margin-top: 4px; }
+</style>

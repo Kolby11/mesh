@@ -66,6 +66,7 @@ fn inline_backend_interface_declaration_registers_contract() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -140,6 +141,7 @@ fn duplicate_interface_declaration_rejects_inline_copy() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -175,6 +177,7 @@ fn inline_example_backend(module_id: &str, priority: u32, method: &str) -> Loade
             label: None,
             priority,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -430,6 +433,7 @@ end
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -537,6 +541,7 @@ fn graph_health_marks_active_provider_unavailable_when_required_binary_is_missin
             label: Some(crate::manifest::LocalizedText::Literal("Test".to_string())),
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -600,6 +605,7 @@ fn graph_health_marks_frontend_required_interface_unavailable_when_active_provid
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -659,6 +665,7 @@ fn graph_diagnostics_flag_backend_provider_restating_consumer_capability() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -742,6 +749,7 @@ fn graph_diagnostics_report_frontend_missing_interface_required_capability() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -785,6 +793,7 @@ fn graph_diagnostics_report_backend_provider_missing_base_module_dependency() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -824,6 +833,7 @@ fn graph_diagnostics_accept_backend_provider_declared_base_module_dependency() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -855,6 +865,7 @@ fn interface_contracts_declare_owned_service_permissions() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     ));
@@ -971,6 +982,7 @@ fn a_missing_required_provider_degrades_while_an_unusable_one_blocks() {
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     ));
@@ -1170,6 +1182,7 @@ fn providers_advertising_undeclared_features_get_a_diagnostic() {
             label: None,
             priority: 100,
             features: vec!["fan-control".into(), "turbo".into()],
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );

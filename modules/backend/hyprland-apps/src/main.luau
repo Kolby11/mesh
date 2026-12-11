@@ -9,6 +9,12 @@
 local DEFAULT_PINNED = { "kitty", "firefox", "zen", "vesktop", "spotify", "code", "steam", "blender" }
 local FALLBACK_POLL_MS = 2000
 local SAFETY_POLL_MS = 30000
+-- A failed window query (Hyprland busy, a timeout under load) is retried
+-- soon; until then the dock keeps its last list instead of emptying. Only
+-- repeated failures report Hyprland unavailable.
+local RETRY_MS = 1000
+local FAILURES_BEFORE_UNAVAILABLE = 3
+local query_failures = 0
 
 state = { available = false, apps = {}, installed = {} }
 
@@ -191,14 +197,25 @@ local function installed_with(running, pins)
     return list
 end
 
+local function steady_interval()
+    return socket_dir and SAFETY_POLL_MS or FALLBACK_POLL_MS
+end
+
 local function refresh()
     local pins = pinned_ids()
     local clients = decode(query("clients"))
     if clients == nil then
+        query_failures += 1
+        mesh.service.set_poll_interval(RETRY_MS)
+        if state.available and query_failures < FAILURES_BEFORE_UNAVAILABLE then
+            return
+        end
         windows_by_app = {}
         state = { available = false, apps = {}, installed = installed_with({}, pins) }
         return
     end
+    query_failures = 0
+    mesh.service.set_poll_interval(steady_interval())
     local active = decode(query("activewindow")) or {}
 
     local running = {}
@@ -271,7 +288,8 @@ local function try_stream()
 end
 
 function start(self)
-    mesh.service.set_poll_interval(try_stream() and SAFETY_POLL_MS or FALLBACK_POLL_MS)
+    try_stream()
+    mesh.service.set_poll_interval(steady_interval())
     refresh()
     task.spawn(function()
         index_installed()

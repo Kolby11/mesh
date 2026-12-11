@@ -8,23 +8,23 @@
 <template>
     <column style:width={props.card_width ~= "auto" and props.card_width or nil} style:height={props.card_height ~= "auto" and props.card_height or nil} class="weather-card" class:weather-card-idle={not available}>
         <row class="weather-top">
-            <icon class="weather-hero" name={glyph} size="72" />
+            <icon class="weather-hero" class:weather-hero-large={fit(props.card_width, props.card_height).large} name={glyph} size="96" />
             <column class="weather-place">
                 <text class="weather-location">{location}</text>
                 <text class="weather-condition">{condition}</text>
             </column>
         </row>
-        <row class="weather-bottom">
+        <row class="weather-bottom" class:weather-bottom-tall={fit(props.card_width, props.card_height).tall}>
             <column class="weather-now">
                 <row class="weather-temp-row">
-                    <text class="weather-temp">{temperature}</text>
+                    <text class="weather-temp" class:weather-temp-large={fit(props.card_width, props.card_height).large}>{temperature}</text>
                     <text class="weather-degree">°</text>
                 </row>
                 <text class="weather-feels">{feels}</text>
             </column>
-            <row class="weather-forecast">
+            <row class="weather-forecast" class:weather-forecast-tall={fit(props.card_width, props.card_height).tall}>
                 {#for point in forecast key={point.key}}
-                    <column class="weather-point">
+                    <column class="weather-point" hidden={point.key > fit(props.card_width, props.card_height).slots}>
                         <text class="weather-point-temp">{point.temperature}</text>
                         <icon class="weather-point-glyph" name={point.glyph} size="26" />
                         <text class="weather-point-time">{point.time}</text>
@@ -51,6 +51,29 @@ local GLYPHS = {
     storm = "weather-storm",
 }
 
+
+-- The forecast shows as many hours as fit beside the reading; a tall card
+-- moves them onto their own row across its width, and a large one enlarges
+-- the reading.
+local POINT_WIDTH = 52
+local fits = {}
+local function pixels(value)
+    return type(value) == "string" and tonumber(string.match(value, "^(%d+%.?%d*)px$")) or nil
+end
+function fit(card_width, card_height)
+    local width = pixels(card_width) or 384
+    local height = pixels(card_height) or 268
+    local key = width * 10000 + height
+    if fits[key] then return fits[key] end
+    local tall = height >= 340
+    local room = tall and width - 48 or width - 48 - 150
+    fits[key] = {
+        tall = tall,
+        large = tall and width >= 440,
+        slots = math.clamp(math.floor((room + 12) / POINT_WIDTH), 1, tall and 8 or 6),
+    }
+    return fits[key]
+end
 
 available = false
 glyph = GLYPHS.cloudy
@@ -83,7 +106,7 @@ effect(function()
     feels = t("weather.feels", { temperature = tostring(math.floor((weather.feels_like or 0) + 0.5)) })
     local points = {}
     for index, point in weather.hourly or {} do
-        if index > 3 then break end
+        if index > 8 then break end
         points[#points + 1] = {
             key = index,
             temperature = tostring(math.floor((point.temperature or 0) + 0.5)) .. "°",
@@ -103,7 +126,7 @@ end)
         padding: 22px 24px;
         justify-content: space-between;
         overflow: hidden;
-        border-radius: 25px;
+        border-radius: var(--glass-radius-card);
         border: 1px solid var(--glass-rim);
         background-image: var(--glass-surface-weather);
         box-shadow: var(--glass-shadow-card);
@@ -258,4 +281,16 @@ end)
     @container (max-width: 800px) {
         .weather-card { width: 360px; height: 248px; }
     }
+    /* Resizing never animates the card's size. */
+    .weather-card {
+        transition-property: transform, border-color, opacity;
+        transition-duration: var(--animation-duration-medium);
+        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
+    }
+    .weather-top, .weather-bottom, .weather-forecast, .weather-hero, .weather-temp { transition: none; }
+    .weather-bottom-tall { flex-direction: column; align-items: stretch; gap: 14px; }
+    .weather-forecast-tall { width: 100%; justify-content: space-between; }
+    .weather-hero-large { width: 92px; height: 92px; }
+    .weather-temp-large { height: 104px; font-size: 84px; }
+
 </style>

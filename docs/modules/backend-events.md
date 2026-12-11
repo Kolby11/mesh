@@ -74,6 +74,15 @@ retain the 50 ms minimum. A provider may retain a slow safety poll while using
 native events for prompt changes. `stop(self)` can also yield; teardown cancels
 previous tasks and gives the stop hook a two-second deadline before cleanup.
 
+A provider that declares `demand: "consumers"` on its `implements` entry
+polls only while its interface has consumers
+([01 §5](../spec/01-module-system.md#5-providers-and-the-root-graph)). Its
+sources keep delivering while it is idle, so `on_demand(self, false)` should
+close them with `mesh.close_stream(handle)` and `on_demand(self, true)` should
+reopen them; core requests a poll right after the hook. A stream closed this
+way still reports its exit, so a provider that restarts monitors on exit
+should ignore the close it requested.
+
 A committed change to the provider’s settings namespace updates `mesh.config()`
 in the running generation. An `on_poll(self)` handler runs once with the latest
 settings, including when periodic polling is off. If a poll is suspended, it
@@ -307,6 +316,9 @@ register is rejected, so state never points at bytes that have not arrived. A
 blob no snapshot references is released by the second publication after its
 `put`, which leaves a callback time to register bytes before the state that
 uses them. Stopping or restarting the provider releases all of its blobs.
+The state the shell last accepted keeps its own blobs until the shell accepts a
+replacement, so a snapshot the shell rejects, one the provider abandons, or a
+restart cannot release bytes that consumers are still showing.
 Rendered images stay in the raster cache after release, so a surface keeps
 showing pixels it already painted until its state changes. Event payloads and
 command results do not pin blobs.

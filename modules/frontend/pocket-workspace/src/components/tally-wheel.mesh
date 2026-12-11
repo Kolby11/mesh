@@ -1,0 +1,53 @@
+<template>
+    <column class="instrument tally-wheel">
+        <text class="name">{t("tally-wheel")}</text>
+        <text class="digits">{value}</text>
+        <row class="controls">
+            <button class="key" disabled={value == 0} onclick={step(-1)} aria-label={t("minus")}>−</button>
+            <button class="key" disabled={value == 9999} ref="tallyPlus" onclick={step(1)} aria-label={t("plus")}>+</button>
+        </row>
+        {#if previous}
+            <button class="key" ref="tallyUndo" onclick={undo}>{t("undoReset")}</button>
+        {:else}
+            <button class="key" disabled={value == 0} ref="tallyReset" onclick={reset}>{t("resetTally")}</button>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local store
+value = 0
+previous = nil
+
+local function valid(count)
+    return type(count) == "number" and count >= 0 and count <= 9999 and count == math.floor(count)
+end
+
+function init(self)
+    store = self.storage
+    local saved = store.tally
+    if type(saved) ~= "table" or not valid(saved.value) then return end
+    value = saved.value
+    if value == 0 and valid(saved.previous) and saved.previous > 0 then previous = saved.previous end
+end
+
+local function record(count, beforeReset)
+    value = count
+    previous = beforeReset
+    store.tally = {value = count, previous = beforeReset}
+end
+
+function step(delta)
+    local count = math.clamp(value + delta, 0, 9999)
+    if count ~= value then record(count, nil) end
+end
+
+function reset()
+    if value > 0 then record(0, value) end
+end
+
+function undo()
+    if previous then record(previous, nil) end
+end
+</script>

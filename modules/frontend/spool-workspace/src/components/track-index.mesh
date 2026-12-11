@@ -1,0 +1,34 @@
+<template>
+    <column class="instrument track-index">
+        <text class="name">{t("trackIndex")}</text>
+        <row class="index-pads">
+            {#for pad in pads key={pad.percent}}
+                <button class="index-pad" disabled={not seekable} aria-label={t("jumpTo", {percent = pad.percent})} onclick={jump(pad.percent)}>{pad.percent}%</button>
+            {/for}
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, media = pcall(require, "mesh.media")
+pads = {{percent = 0}, {percent = 25}, {percent = 50}, {percent = 75}}
+seekable = false
+
+if ok then
+    effect(function()
+        seekable = media.available == true and (media.length or 0) > 0
+    end)
+end
+
+function jump(percent)
+    if ok and media.available and (media.length or 0) > 0 then
+        media.seek(media.length * percent / 100)
+    end
+end
+</script>
+
+<style>
+.index-pads { flex-wrap: wrap; gap: 2px; }
+.index-pad { padding: 4px; }
+</style>

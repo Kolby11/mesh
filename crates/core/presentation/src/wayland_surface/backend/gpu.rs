@@ -563,11 +563,18 @@ impl WaylandSurfaceBackend {
         let mut waiting: Vec<PendingScene> = Vec::new();
         for mut pending in pending {
             let Some(entry) = self.state.surfaces.get(&pending.surface_id).filter(|entry| {
+                // A toplevel may commit a frame laid out for the size it had
+                // when the frame began: during a drag resize every frame would
+                // otherwise be superseded before it reached the screen. Layer
+                // surfaces and popups present only at their current extent.
+                let extent_current = matches!(entry.role, WaylandRole::Window(_))
+                    || entry.resolved_extent(
+                        self.output_logical_size_for_surface(&pending.surface_id),
+                    ) == pending.logical_size;
                 entry.configured
                     && entry.surface_generation().object == pending.object
                     && mesh_core_render::FractionalScale::new(entry.scale) == pending.scale
-                    && entry.resolved_extent(self.output_logical_size_for_surface(&pending.surface_id))
-                        == pending.logical_size
+                    && extent_current
                     && worker.is_current(pending.scene, pending.commit)
             }) else {
                 self.scene_results.push(crate::SceneCompletion {

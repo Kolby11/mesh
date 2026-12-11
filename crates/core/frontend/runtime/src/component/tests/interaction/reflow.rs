@@ -1575,6 +1575,63 @@ button { width: 100px; height: 30px; }
     }
 }
 
+/// A resize restyles only when it changes which container queries match;
+/// otherwise the frame keeps every computed style and only lays out again.
+#[test]
+fn resize_restyles_only_when_a_container_query_flips() {
+    let mut component = test_frontend_component(
+        r#"
+<template><column><box class="responsive" /></column></template>
+<style>
+column { width: 100%; height: 100%; }
+.responsive { width: 120px; height: 30px; }
+@container (max-width: 300px) { .responsive { width: 60px; } }
+</style>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(400, 160);
+    let steps = [
+        (400, 120.0, None),
+        (380, 120.0, Some(false)),
+        (350, 120.0, Some(false)),
+        (260, 60.0, Some(true)),
+        (240, 60.0, Some(false)),
+        (400, 120.0, Some(true)),
+    ];
+    for (width, expected, restyled) in steps {
+        component.surface_size_changed(width, 160);
+        component
+            .paint_raster(
+                &theme,
+                SurfaceExtent::unpadded(width, 160).bound_by_compositor(true),
+                &mut buffer,
+                1.0,
+            )
+            .unwrap();
+        if let Some(restyled) = restyled {
+            assert_eq!(
+                component
+                    .last_dirty_types
+                    .contains(ComponentDirtyFlags::STYLE),
+                restyled,
+                "width {width}: {:?}",
+                component.last_dirty_types
+            );
+        }
+        let tree = component.last_tree.as_ref().unwrap();
+        // A layout-only frame refreshes retained geometry alone; it must
+        // still leave every retained record current.
+        component.retained_tree.assert_complete(tree);
+        assert_eq!(first_node_by_tag(tree, "column").unwrap().layout.width, width as f32);
+        assert_eq!(
+            first_node_by_class(tree, "responsive").unwrap().layout.width,
+            expected,
+            "width {width}"
+        );
+    }
+}
+
 #[test]
 fn theme_switch_retains_source_rules_and_refreshes_theme_dependencies() {
     let mut component = test_frontend_component(

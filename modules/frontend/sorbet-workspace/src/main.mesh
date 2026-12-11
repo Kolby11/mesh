@@ -1,0 +1,52 @@
+<template>
+    <column class="surface-area">
+        <column class="garden">
+            <row class="lead">
+                <BreathPacer />
+                <box class="fill" />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+            <row class="pair">
+                <StretchCard />
+                <WaterLog />
+            </row>
+            <row class="pair">
+                <ElapsedTimer />
+                <ResetList />
+            </row>
+        </column>
+    </column>
+</template>
+
+<script>
+local Switcher = require("@mesh/profile-switcher")
+local BreathPacer = require("./components/breath-pacer.mesh")
+local StretchCard = require("./components/stretch-card.mesh")
+local WaterLog = require("./components/water-log.mesh")
+local ElapsedTimer = require("./components/elapsed-timer.mesh")
+local ResetList = require("./components/reset-list.mesh")
+</script>
+
+<style>
+.garden { width: 94%; max-width: 490px; margin: 6px; padding: 14px; gap: 10px; background: var(--color-background); border-radius: 34px; }
+.lead, .pair { align-items: center; gap: 12px; }
+.fill { flex-grow: 1; }
+@container (max-width: 530px) { .garden { margin: 2px; width: 98%; } }
+.profile { width: 36px; height: 36px; }
+.instrument { min-width: 0; flex-grow: 1; padding: 10px; gap: 4px; background: var(--color-surface); border: 1px solid var(--color-outline); border-radius: 18px; }
+.name { font-size: 13px; min-height: 20px; font-weight: 700; color: var(--color-primary); }
+.value { font-size: 18px; min-height: 25px; }
+button { padding: 4px 8px; border-radius: 14px; }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.instrument { width: 196px; flex-grow: 0; }
+.breath-pacer { width: 250px; flex-grow: 0; }
+
+@container (max-width: 650px) { .instrument { width: 150px; }
+.breath-pacer { width: 220px; } }
+button, input { background: var(--color-primary); color: var(--color-on-primary); }
+input { padding: 4px; }
+@container (max-width: 460px) { .pair { flex-direction: column; align-items: flex-start; }
+.instrument { width: 265px; } }
+</style>

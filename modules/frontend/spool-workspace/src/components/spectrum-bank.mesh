@@ -1,0 +1,25 @@
+<template>
+    <column class="instrument spectrum-bank">
+        <text class="name">{t("spectrum-bank")}</text>
+        <row class="bands">{#for band in bands key={band.id}}<box class="band" style={band.style} />{/for}</row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local visualizer = require("mesh.visualizer")
+effect(function()
+    local levels = {}
+    local bars = visualizer.bars or {}
+    for i = 1, 16 do
+        local height = math.clamp(tonumber(bars[i]) or 0, 0, 1)
+        levels[i] = {id = i, style = string.format("height: %dpx;", 2 + math.round(34 * height))}
+    end
+    bands = levels
+end)
+</script>
+
+<style>
+.bands { height: 38px; gap: 2px; align-items: flex-end; }
+.band { width: 5px; background: var(--color-primary); }
+</style>

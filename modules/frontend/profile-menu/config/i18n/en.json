@@ -1,0 +1,8 @@
+{
+  "switch": "Switch shell",
+  "title": "Shell",
+  "filter": "Filter profiles",
+  "empty": "No matching profiles",
+  "profiles": "Profiles",
+  "clear-filter": "Clear search"
+}

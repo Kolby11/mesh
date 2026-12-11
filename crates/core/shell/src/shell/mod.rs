@@ -585,13 +585,14 @@ const KEYBIND_HELP_SURFACE: &str = "@mesh/keybind-help";
 
 /// The request a shell-owned key event maps to. `hints` is absent on purpose:
 /// the focused component owns the hold/toggle state, so that key event
-/// continues to it.
+/// continues to it. `next_profile` is asked only for `switch_profile`.
 fn shell_global_shortcut_request_with(
     keyboard: &mesh_core_config::KeyboardSettings,
     key: &str,
     ctrl: bool,
     shift: bool,
     alt: bool,
+    next_profile: impl FnOnce() -> Option<String>,
 ) -> Option<CoreRequest> {
     let action = mesh_core_config::keybinds::shell_action_for_key(
         &keyboard.shell_shortcuts,
@@ -604,6 +605,9 @@ fn shell_global_shortcut_request_with(
         "help" => Some(CoreRequest::ToggleSurface {
             surface_id: KEYBIND_HELP_SURFACE.into(),
         }),
+        "switch_profile" => {
+            next_profile().map(|profile_id| CoreRequest::SwitchProfile { profile_id })
+        }
         "debug_overlay" => Some(CoreRequest::ToggleDebugOverlay),
         "debug_picker" => Some(CoreRequest::ToggleDebugElementPicker),
         _ => None,
@@ -618,6 +622,7 @@ fn shell_global_shortcut_request(key: &str, ctrl: bool, shift: bool) -> Option<C
         ctrl,
         shift,
         false,
+        || Some("next".into()),
     )
 }
 
@@ -760,6 +765,7 @@ pub struct Shell {
     pending_backend_runtimes: HashMap<String, PendingBackendRuntime>,
     pending_resource_preparation: Option<profile::PendingResourcePreparation>,
     pending_profile_switch: Option<profile::PendingProfileSwitch>,
+    profile_handoff: Option<profile::ProfileHandoff>,
     pending_graph_reconciliation: bool,
     /// The off-thread read of the on-disk graph a reconcile is waiting for.
     pending_graph_load: Option<profile::PendingGraphLoad>,
@@ -1026,6 +1032,21 @@ struct PendingBackendRuntime {
     purpose: PendingBackendPurpose,
     started: bool,
     initial_state: Option<serde_json::Value>,
+}
+
+/// Cap glibc at two malloc arenas. Work handed between the shell thread and
+/// worker threads (graph reads, candidate profiles, rasterization) is freed
+/// into whichever arena allocated it, and with one arena per thread that free
+/// memory cannot serve the next allocation elsewhere: each profile round trip
+/// kept about 15 MiB more resident while live allocations grew by about 1 MiB.
+/// Call before the process starts threads; later threads share the capped
+/// arenas.
+pub fn limit_allocator_arenas() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only adjusts allocator tunables.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
 }
 
 pub fn default_ipc_socket_path() -> PathBuf {

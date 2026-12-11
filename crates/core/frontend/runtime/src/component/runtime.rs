@@ -277,6 +277,7 @@ impl FrontendSurfaceComponent {
         runtimes: HashMap<Arc<str>, EmbeddedFrontendRuntime>,
     ) {
         *self.runtimes.lock().unwrap() = runtimes;
+        self.script_task_deadline.set(None);
         self.rebuild_runtime_generation_index();
 
         // The rollback candidates were cleanly detached before the
@@ -808,6 +809,9 @@ impl FrontendSurfaceComponent {
         runtime.script_ctx.set_prop_layers(layers)?;
         runtime.host_props = next_host_props;
         Self::normalize_script_props(diagnostics, runtime);
+        // The caller renders this instance from its state next, so effects
+        // that read the new props settle into the same build.
+        Self::flush_runtime_effects(diagnostics, runtime);
         Ok(())
     }
 
@@ -968,15 +972,16 @@ impl FrontendSurfaceComponent {
                     _ => None,
                 })
                 .collect::<Vec<_>>();
-            script_ctx
-                .compile_and_execute_component_with_compiled(
-                    component
-                        .script
-                        .as_ref()
-                        .map_or("", |script| script.source.as_str()),
+            match &component.script {
+                Some(script) if script.lang != mesh_core_component::ScriptLang::Luau => {
+                    script_ctx.execute_javascript_component(script, &template_expressions)
+                }
+                script => script_ctx.compile_and_execute_component_with_compiled(
+                    script.as_ref().map_or("", |script| script.source.as_str()),
                     &interface_imports,
                     &template_expressions,
-                )
+                ),
+            }
                 .map_err(|source| ComponentError::Script {
                     component_id: component_id.clone(),
                     source,
@@ -1447,13 +1452,24 @@ impl FrontendSurfaceComponent {
     }
 
     /// The earliest pending `task` deadline across this surface's runtimes.
+    /// Asked on every event-loop turn, so the scan over every runtime is
+    /// repeated only after some task queue changed.
     pub(super) fn next_script_task_deadline(&self) -> Option<Instant> {
-        self.runtimes
+        let revision = mesh_core_scripting::task_schedule_revision();
+        if let Some((cached, deadline)) = self.script_task_deadline.get()
+            && cached == revision
+        {
+            return deadline;
+        }
+        let deadline = self
+            .runtimes
             .lock()
             .unwrap()
             .values()
             .filter_map(|runtime| runtime.script_ctx.next_task_deadline())
-            .min()
+            .min();
+        self.script_task_deadline.set(Some((revision, deadline)));
+        deadline
     }
 
     /// Run every runtime's due `task.delay` / `task.spawn` work and process it
@@ -1463,6 +1479,9 @@ impl FrontendSurfaceComponent {
         &mut self,
         now: Instant,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        // A deadline kept for runtimes that have since left the map would
+        // otherwise stay due without any queue changing.
+        self.script_task_deadline.set(None);
         let due: Vec<Arc<str>> = self
             .runtimes
             .lock()

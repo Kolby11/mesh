@@ -153,6 +153,7 @@ impl FrontendSurfaceComponent {
             && current_contribution_count != self.cached_restyle_rules_contribution_count
         {
             self.cached_restyle_rules = None;
+            self.cached_style_rule_index = None;
         }
         if self.cached_restyle_rules.is_none() {
             self.cached_restyle_rules_contribution_count = current_contribution_count;
@@ -244,6 +245,10 @@ impl FrontendSurfaceComponent {
             }
             rules.sort_by_key(|rule| selector_contains_state(&rule.selector));
 
+            // The index is dropped wherever these rules are, so it can trust
+            // their address instead of comparing them on every lookup.
+            self.cached_style_rule_index =
+                Some(mesh_core_elements::style::StyleRuleIndex::for_owned_rules(&rules));
             self.cached_restyle_rules = Some(rules);
             self.style_rules_generation = self.style_rules_generation.saturating_add(1);
         }
@@ -766,6 +771,18 @@ impl FrontendSurfaceComponent {
         self.retained_update_dirty_roots = None;
         self.retained_update_dirty_nodes.clear();
         self.frame_restyled_nodes = None;
+        self.relaid_changed_nodes = None;
+        // Only geometry and runtime annotations can change: no script, state,
+        // style or text input, and no child lifecycle rewriting classes.
+        let relaid_frame = trigger_kind == "restyle"
+            && dirty_types.contains(ComponentDirtyFlags::LAYOUT)
+            && dirty_types
+                .difference(ComponentDirtyFlags::LAYOUT | ComponentDirtyFlags::STYLES_KEPT)
+                .is_empty()
+            && !animation_only_frame
+            && self.patched_binding_nodes.is_empty()
+            && self.entering_child_keys.is_empty()
+            && self.closing_child_keys.is_empty();
         if trigger_kind == "restyle" {
             restore_lifecycle_classes(
                 tree,
@@ -789,7 +806,7 @@ impl FrontendSurfaceComponent {
                 || animation_only_frame
                 || !self.patched_binding_nodes.is_empty()
                 || dirty_types
-                    .difference(ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS)
+                    .difference(ComponentDirtyFlags::STYLES_KEPT)
                     .is_empty())
             && !dirty_types.intersects(ComponentDirtyFlags::SCRIPT | ComponentDirtyFlags::TEXT)
             && self.interaction_snapshot_valid;
@@ -799,11 +816,16 @@ impl FrontendSurfaceComponent {
             scoped_interaction_frame && !self.force_full_interaction_frames;
         // Inputs stored by the previous annotation describe a projection whose
         // overflow extents are still current; only the nodes whose inputs
-        // changed, and scroll containers, need projecting again.
+        // changed, and scroll containers, need projecting again. A relaid
+        // frame changes no annotation input; overflow follows its layout.
+        let scoped_annotation_frame = scoped_interaction_frame || relaid_frame;
+        #[cfg(test)]
+        let scoped_annotation_frame =
+            scoped_annotation_frame && !self.force_full_interaction_frames;
         let scoped_annotation_ids = self
             .scoped_annotation_inputs
             .take()
-            .filter(|_| scoped_interaction_frame && self.last_frame_snapshot.is_some())
+            .filter(|_| scoped_annotation_frame && self.last_frame_snapshot.is_some())
             .and_then(|inputs| self.annotation_input_changes(&inputs));
         let overflow_was_scoped;
         let mut annotation_dirty = {
@@ -867,6 +889,9 @@ impl FrontendSurfaceComponent {
             drop(shortcut_cache);
             changed
         };
+        if relaid_frame {
+            self.relaid_changed_nodes = Some(annotation_dirty.clone());
+        }
         let annotation_inputs = (!self.surface_exiting
             && !self.surface_entering
             && self.closing_child_keys.is_empty()
@@ -878,6 +903,13 @@ impl FrontendSurfaceComponent {
                 "mesh-surface-exiting",
                 &mut self.lifecycle_base_classes,
             );
+            if self.profile_exiting {
+                append_lifecycle_class(
+                    tree,
+                    "mesh-profile-exiting",
+                    &mut self.lifecycle_base_classes,
+                );
+            }
             tree.state.insert(NodeState::SURFACE_EXITING);
         }
         if self.surface_entering {
@@ -966,7 +998,15 @@ impl FrontendSurfaceComponent {
         let paint_only_restyle = trigger_kind == "restyle"
             && !dirty_types.is_empty()
             && dirty_types
-                .difference(ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS)
+                .difference(ComponentDirtyFlags::STYLES_KEPT)
+                .is_empty();
+        // A resize that flips no container query: styles stand, geometry
+        // moves. Patched bindings and lifecycle classes still need restyling.
+        let layout_only_restyle = trigger_kind == "restyle"
+            && !targeted_interaction_restyle
+            && dirty_types.contains(ComponentDirtyFlags::LAYOUT)
+            && dirty_types
+                .difference(ComponentDirtyFlags::LAYOUT | ComponentDirtyFlags::STYLES_KEPT)
                 .is_empty();
         // Collect affected ids before borrowing index_cache, to satisfy the
         // borrow checker.
@@ -995,6 +1035,8 @@ impl FrontendSurfaceComponent {
             // page's full style walk before the retained painter could move
             // its already-laid-out content.
             reused_retained_layout = true;
+        } else if layout_only_restyle {
+            reused_retained_layout = false;
         } else if targeted_interaction_restyle {
             if affected_keys.affected.is_empty() || !interaction_snapshot_valid {
                 if !interaction_snapshot_valid {
@@ -1200,8 +1242,9 @@ impl FrontendSurfaceComponent {
         // Sample animations before layout: laying out first shows every
         // layout-affecting sample one frame late, and a transition that
         // starts this frame would flash its end state.
+        let mut style_geometry_sampled = false;
         if let Some(pass) = self.pending_animation_pass.take() {
-            let restyled = if paint_only_restyle || empty_restyle_avoided {
+            let restyled = if paint_only_restyle || layout_only_restyle || empty_restyle_avoided {
                 Some(HashSet::new())
             } else {
                 scoped_restyled.clone()
@@ -1220,6 +1263,7 @@ impl FrontendSurfaceComponent {
                 reused_retained_layout = false;
                 dirty_types |= ComponentDirtyFlags::LAYOUT;
             }
+            style_geometry_sampled = geometry_sampled && self.style_animation_moves_layout;
             self.animation_pass_dirty_roots = Some(sampled);
         }
         let layout_work_required = !reused_retained_layout || !self.layout_state.valid;
@@ -1292,6 +1336,14 @@ impl FrontendSurfaceComponent {
         if let Some(changed) = &self.layout_state.changed_nodes {
             annotation_dirty.extend(changed.iter().copied());
         }
+        let painted_geometry =
+            self.advance_layout_animation(tree, theme, style_geometry_sampled, now);
+        if !painted_geometry.is_empty() {
+            // Retained damage for boxes moving under clips and layers is not
+            // yet exact; repaint the surface while painted boxes move.
+            self.surface_pixels_invalid = true;
+        }
+        annotation_dirty.extend(painted_geometry);
         let mut overflow_current = self.overflow_bounds.is_current(tree.id);
         if overflow_current && layout_work_required {
             overflow_current = false;
@@ -1443,8 +1495,12 @@ impl FrontendSurfaceComponent {
                 || (layout_work_required && self.layout_state.changed_nodes.is_none()))
         {
             // A broad restyle owns the whole subtree; there is no need to
-            // discover which descendants changed before synchronizing it.
-            self.retained_update_dirty_roots = Some(HashSet::from([tree.id]));
+            // discover which descendants changed before synchronizing it. A
+            // frame that only relaid the tree refreshes geometry instead.
+            self.retained_update_dirty_roots = self
+                .relaid_changed_nodes
+                .is_none()
+                .then(|| HashSet::from([tree.id]));
         }
     }
 
@@ -1455,12 +1511,22 @@ impl FrontendSurfaceComponent {
         let phases = FramePhaseStamps::complete(self.frame_revision);
         let frame = match self.last_frame_snapshot.as_ref() {
             Some(previous) if dirty.inserted == 0 && dirty.removed == 0 && dirty.children == 0 => {
-                FrameSnapshot::capture_dirty(
+                let dirty_ids = self.retained_tree.dirty_node_ids();
+                let moved: HashSet<NodeId> = dirty_ids
+                    .iter()
+                    .copied()
+                    .filter(|&id| {
+                        self.retained_tree.dirty_flags_for(id)
+                            == super::runtime_tree::RetainedNodeDirtyFlags::LAYOUT
+                    })
+                    .collect();
+                FrameSnapshot::capture_dirty_split(
                     tree,
                     self.frame_revision,
                     phases,
                     previous,
-                    self.retained_tree.dirty_node_ids(),
+                    dirty_ids,
+                    &moved,
                 )
             }
             previous => FrameSnapshot::capture(tree, self.frame_revision, phases, previous),
@@ -1697,10 +1763,10 @@ impl FrontendSurfaceComponent {
             return false;
         }
         self.last_surface_size = Some(size);
-        // Container queries can change outside the current hover/focus targets.
-        self.interaction_snapshot_valid = false;
-        // The retained tree is deliberately kept: the STYLE|LAYOUT flags below
-        // already force a full rebuild at the new size, and the stale tree is
+        self.surface_resized = true;
+        // The retained tree is deliberately kept: the flags below relayout it
+        // at the new size (and restyle it when a container query flips; see
+        // `resolve_container_dirty`), and the stale tree is
         // the diff source for `previous_visual_styles` — dropping it here
         // would cancel in-flight/starting transitions on every resize
         // (including the self-inflicted one-frame settle when a
@@ -1713,12 +1779,47 @@ impl FrontendSurfaceComponent {
         self.measured_size = None;
         self.surface_pixels_invalid = true;
         self.invalidate(
-            ComponentDirtyFlags::STYLE
+            ComponentDirtyFlags::CONTAINER
                 | ComponentDirtyFlags::LAYOUT
                 | ComponentDirtyFlags::PAINT
                 | ComponentDirtyFlags::METRICS,
         );
         true
+    }
+
+    /// Turn a container-size change into a restyle only when it changes
+    /// which container queries match. Call after `observe_surface_size` and
+    /// before the frame's dirty flags are taken.
+    pub(super) fn resolve_container_dirty(&mut self, theme: &Theme, width: u32, height: u32) {
+        let scale = theme.ui_scale().to_bits();
+        if !self.dirty_types.contains(ComponentDirtyFlags::CONTAINER)
+            && self.style_container_key.is_some_and(|(_, measured)| measured == scale)
+        {
+            return;
+        }
+        let context = self.root_style_container(width, height);
+        self.module_restyle_rules();
+        let rules = self
+            .cached_restyle_rules
+            .as_deref()
+            .expect("cache populated above");
+        let key = mesh_core_elements::style::container_query_key(
+            rules,
+            &mut self.cached_style_rule_index,
+            context,
+            theme.ui_scale(),
+        );
+        let changed = self
+            .style_container_key
+            .replace((key, scale))
+            .is_none_or(|(previous, _)| previous != key);
+        self.dirty_types.remove(ComponentDirtyFlags::CONTAINER);
+        if changed && self.last_tree.is_some() {
+            // A flipped query can restyle nodes outside the current
+            // hover/focus targets.
+            self.interaction_snapshot_valid = false;
+            self.invalidate(ComponentDirtyFlags::STYLE);
+        }
     }
 
     /// Adopt the compositor's toplevel states for this surface.
@@ -1770,16 +1871,17 @@ impl FrontendSurfaceComponent {
             self.selection_annotation = None;
             return dirty;
         };
-        let selection_background = theme
-            .token("color.selection-background")
-            .or_else(|| theme.token("color.primary"))
-            .map(ToString::to_string)
-            .unwrap_or_else(|| "#6750A4".to_string());
-        let selection_foreground = theme
-            .token("color.selection-foreground")
-            .or_else(|| theme.token("color.on-primary"))
-            .map(ToString::to_string)
-            .unwrap_or_else(|| "#FFFFFF".to_string());
+        let selection_color = |name: &str, fallback: &str, default: &str| {
+            [name, fallback]
+                .into_iter()
+                .find_map(|name| theme.resolve_token_value(name).ok().flatten())
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| default.to_owned())
+        };
+        let selection_background =
+            selection_color("color.selection-background", "color.primary", "#6750A4");
+        let selection_foreground =
+            selection_color("color.selection-foreground", "color.on-primary", "#FFFFFF");
         if let Some(node) = find_node_by_key_mut(tree, &selection.anchor.node_key) {
             let projection = (
                 selection.clone(),
@@ -1852,6 +1954,15 @@ impl FrontendSurfaceComponent {
             fingerprint,
         ) {
             return;
+        }
+        if previous.is_none_or(|previous| {
+            RuntimeStyleDiagnosticFingerprint {
+                retained_tree_generation: fingerprint.retained_tree_generation,
+                ..previous
+            } != fingerprint
+        }) || self.runtime_style_diagnostic_inputs.get_mut().len() > RUNTIME_DIAGNOSTIC_INPUTS_LIMIT
+        {
+            self.runtime_style_diagnostic_inputs.get_mut().clear();
         }
         // Diagnostics are a per-node function of the node's own style inputs
         // under fixed rules, props, and container size. When this retained
@@ -1961,6 +2072,15 @@ impl FrontendSurfaceComponent {
         resolver: &StyleResolver,
         context: StyleContext,
     ) {
+        let inputs = animation_diagnostic_inputs(node);
+        if self
+            .runtime_style_diagnostic_inputs
+            .borrow_mut()
+            .insert(node.id, inputs)
+            == Some(inputs)
+        {
+            return;
+        }
         let (_style, diagnostics) = resolver
             .resolve_node_style_with_diagnostics_for_node_indexed(rules, index, node, context);
 
@@ -1972,6 +2092,43 @@ impl FrontendSurfaceComponent {
             }
         }
     }
+}
+
+/// Remembered diagnostic inputs before the memo is dropped; removed nodes
+/// leave entries behind until then.
+const RUNTIME_DIAGNOSTIC_INPUTS_LIMIT: usize = 8192;
+
+/// What a node's animation diagnostics depend on, under fixed rules, props
+/// and container size: the attributes that select its rules, and the inline
+/// declarations that can produce one. A literal inline value that changes
+/// every frame (a spectrum bar's height) cannot.
+fn animation_diagnostic_inputs(node: &WidgetNode) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    node.tag.hash(&mut hasher);
+    node.module_id().hash(&mut hasher);
+    node.state.hash(&mut hasher);
+    (node.is_promoted_popover(), node.is_promoted_window()).hash(&mut hasher);
+    use mesh_core_elements::Prop;
+    for prop in [Prop::Class, Prop::Id, Prop::Part, Prop::Hidden] {
+        node.attributes.get(prop).hash(&mut hasher);
+    }
+    if let Some(style) = node.attributes.get(Prop::Style) {
+        for declaration in style.split(';') {
+            let (property, value) = declaration.split_once(':').unwrap_or((declaration, ""));
+            let property = property.trim();
+            let relevant = property.starts_with("animation")
+                || property.starts_with("transition")
+                || property.starts_with("--")
+                || value.contains("var(")
+                || value.contains("prop(")
+                || value.contains("animation");
+            if relevant {
+                declaration.trim().hash(&mut hasher);
+            }
+        }
+    }
+    hasher.finish()
 }
 
 fn layer_surface_request_size(

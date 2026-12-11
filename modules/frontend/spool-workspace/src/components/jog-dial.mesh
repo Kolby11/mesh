@@ -1,0 +1,78 @@
+<template>
+    <column class="instrument jog-dial">
+        <text class="name">{t("jog-dial")}</text>
+        {#if seekable}
+            <button ref="toggleTrackTime" onclick={toggleTime}
+                aria-label={t(show_remaining and "remainingTime" or "elapsedTime", {time = position})}
+                title={t(show_remaining and "showElapsed" or "showRemaining")}>
+                <text class="display">{position}</text>
+            </button>
+        {:else}
+            <text class="display">{position}</text>
+        {/if}
+        <row><button disabled={not seekable} onclick={jog(-10)}>−10 s</button><button disabled={not seekable} onclick={jog(10)}>+10 s</button></row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+local ticker
+local prefer_remaining = false
+show_remaining = false
+
+local function position_now()
+    local seconds = media.position or 0
+    local stamp = media.updated_at or 0
+    if media.state.state == "playing" and stamp > 0 then
+        seconds += math.max(0, os.time() - stamp)
+    end
+    local length = media.length or 0
+    return math.max(0, length > 0 and math.min(seconds, length) or seconds)
+end
+
+local function display()
+    show_remaining = prefer_remaining and seekable or false
+    if not media.available then
+        position = "—"
+        return
+    end
+    local current = position_now()
+    local seconds = show_remaining and math.ceil(media.length - current) or math.floor(current)
+    local prefix = show_remaining and "−" or ""
+    local minutes = math.floor(seconds / 60)
+    if minutes >= 60 then
+        position = string.format("%s%d:%02d:%02d", prefix, math.floor(minutes / 60), minutes % 60, seconds % 60)
+    else
+        position = string.format("%s%d:%02d", prefix, minutes, seconds % 60)
+    end
+end
+
+effect(function()
+    seekable = media.available and (media.length or 0) > 0
+    display()
+    local advancing = media.available and media.state.state == "playing" and (media.updated_at or 0) > 0
+    if advancing and not ticker then
+        ticker = task.spawn(function()
+            while true do
+                task.sleep(1000)
+                display()
+            end
+        end)
+    elseif not advancing and ticker then
+        task.cancel(ticker)
+        ticker = nil
+    end
+end)
+
+function toggleTime()
+    if seekable then
+        prefer_remaining = not prefer_remaining
+        display()
+    end
+end
+
+function jog(seconds)
+    if seekable then media.seek(math.clamp(position_now() + seconds, 0, media.length)) end
+end
+</script>

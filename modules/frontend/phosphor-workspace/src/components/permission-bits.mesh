@@ -1,0 +1,97 @@
+<template>
+    <column class="instrument permission-bits">
+        <text class="name">{t("permission-bits")}</text>
+        <input value={model.input} oninput={dispatch} aria-label={t("fileMode")} />
+        {#if model.valid}
+            <text class="output" selectable="true">{model.output}</text>
+            <row class="mode-groups">
+                {#for group in model.groups key={group.id}}
+                    <button class="mode-key" class:mode-selected={group.selected} aria-pressed={group.selected} onclick={dispatch("group", group.id)}>{t(group.label)}</button>
+                {/for}
+            </row>
+            <text>{t(model.heading)}</text>
+            <row class="mode-bits">
+                {#for bit in model.bits key={bit.mask}}
+                    <button class="mode-key" class:mode-selected={bit.on} aria-pressed={bit.on} aria-label={t(bit.label)} onclick={dispatch("toggle", bit.mask)}>{bit.glyph}</button>
+                {/for}
+            </row>
+        {:else}
+            <text>{t("modeHint")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="ts">
+const groups = ["owner", "group", "others", "special"];
+const headings = ["ownerPermissions", "groupPermissions", "otherPermissions", "specialPermissions"];
+const ordinary = ["read", "write", "execute"];
+const special = ["setuid", "setgid", "sticky"];
+let selected = 0;
+let input = "644";
+
+function parseMode(text: string) {
+    if (/^[0-7]{3,4}$/.test(text)) return parseInt(text, 8);
+    if (!/^[bcdlps-]?[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]$/.test(text)) return -1;
+    const permissions = text.slice(-9);
+    let mode = 0;
+    for (let group = 0; group < 3; group++) {
+        const offset = group * 3;
+        const x = permissions[offset + 2];
+        const digit = (permissions[offset] === "r" ? 4 : 0) |
+            (permissions[offset + 1] === "w" ? 2 : 0) | (/[xst]/.test(x) ? 1 : 0);
+        mode |= digit << (6 - offset);
+        if (/[sStT]/.test(x)) mode |= 0o4000 >> group;
+    }
+    return mode;
+}
+
+function formatSymbols(mode: number) {
+    let symbols = "";
+    for (let group = 0; group < 3; group++) {
+        const shift = (2 - group) * 3;
+        const digit = (mode >> shift) & 7;
+        symbols += (digit & 4 ? "r" : "-") + (digit & 2 ? "w" : "-");
+        const flag = mode & (0o4000 >> group);
+        const execute = digit & 1;
+        if (flag) symbols += group === 2 ? (execute ? "t" : "T") : (execute ? "s" : "S");
+        else symbols += execute ? "x" : "-";
+    }
+    return symbols;
+}
+
+function snapshot() {
+    const mode = parseMode(input);
+    const valid = mode >= 0;
+    const symbolic = input.length >= 9;
+    const output = symbolic ? mode.toString(8).padStart(3, "0") : formatSymbols(mode);
+    const bits = [];
+    const isSpecial = selected === 3;
+    const shift = isSpecial ? 9 : (2 - selected) * 3;
+    for (let index = 0; index < 3; index++) {
+        const mask = (4 >> index) << shift;
+        bits.push({mask, on: Boolean(mode & mask), label: (isSpecial ? special : ordinary)[index],
+            glyph: isSpecial ? ["u+s", "g+s", "+t"][index] : "rwx"[index]});
+    }
+    return {input, valid, output, bits, heading: headings[selected],
+        groups: groups.map((label, id) => ({label, id, selected: id === selected}))};
+}
+
+let model = snapshot();
+function dispatch(action: string | {value: string}, value?: number) {
+    if (action === "group" && value !== undefined) selected = value;
+    else if (action === "toggle" && value !== undefined) {
+        const mode = parseMode(input) ^ value;
+        input = input.length >= 9 ? input.slice(0, -9) + formatSymbols(mode) :
+            mode.toString(8).padStart(input.length, "0");
+    } else {
+        input = typeof action === "string" ? action : action.value;
+    }
+    model = snapshot();
+}
+</script>
+
+<style>
+.mode-groups, .mode-bits { flex-wrap: wrap; gap: 4px; }
+.mode-key { padding: 3px 6px; }
+.mode-selected { border: 1px solid var(--color-primary); }
+</style>

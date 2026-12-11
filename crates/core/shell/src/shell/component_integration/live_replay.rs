@@ -613,11 +613,9 @@ impl Replay {
                 // The default page is too short to scroll; Appearance is the
                 // long page the D9 scroll gate measures.
                 if self.stage == 0 {
-                    let center = self.tree(shell, "settings").and_then(|tree| {
-                        let key = nth_with_class(tree, "settings-nav-item", 3)?.mesh_key()?;
-                        let (l, t, r, b) = find_node_bounds_by_key(tree, key, 0.0, 0.0)?;
-                        Some(((l + r) / 2.0, (t + b) / 2.0))
-                    });
+                    let center = self
+                        .tree(shell, "settings")
+                        .and_then(load::appearance_nav_center);
                     let Some((x, y)) = center else {
                         return self.fail(shell, "Settings has no Appearance nav item".into());
                     };
@@ -757,6 +755,9 @@ fn mean_visits(frames: &[BTreeMap<String, u64>]) -> BTreeMap<String, f64> {
 }
 
 fn report_window(records: &[CapturedRecord], workload: &str, from: Instant, to: Instant) {
+    if std::env::var_os("MESH_REPLAY_FRAMES").is_some() {
+        eprintln!("window {workload}: {from:?} .. {to:?}");
+    }
     let mut surfaces: Vec<&str> = records
         .iter()
         .filter_map(|record| match record {
@@ -773,6 +774,34 @@ fn report_window(records: &[CapturedRecord], workload: &str, from: Instant, to: 
     surfaces.dedup();
     for surface in surfaces {
         let frames = frames_in(records, surface, from, to);
+        if std::env::var_os("MESH_REPLAY_FRAMES").is_some() {
+            let times: Vec<String> = frames.render_ms.iter().map(|ms| format!("{ms:.1}")).collect();
+            eprintln!("frames {workload} {surface}: {}", times.join(" "));
+            // The stages of the window's first frame for this surface.
+            let first_end = records.iter().find_map(|record| match record {
+                CapturedRecord::Stage {
+                    at,
+                    surface_id,
+                    stage: ProfilingStage::TotalSurfaceRender,
+                    ..
+                } if surface_id == surface && (from..to).contains(at) => Some(*at),
+                _ => None,
+            });
+            if let Some(first_end) = first_end {
+                let stages: Vec<String> = records
+                    .iter()
+                    .filter_map(|record| match record {
+                        CapturedRecord::Stage { at, surface_id, stage, micros, .. }
+                            if surface_id == surface && (from..=first_end).contains(at) && *micros >= 200 =>
+                        {
+                            Some(format!("{}={:.1}", stage.label(), *micros as f64 / 1000.0))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                eprintln!("first-frame {workload} {surface}: {}", stages.join(" "));
+            }
+        }
         let mut sorted = frames.render_ms.clone();
         sorted.sort_by(f64::total_cmp);
         let name = format!("live_{workload}_{}", slug(surface));
@@ -1228,6 +1257,7 @@ fn live_glass_replay() {
     );
 }
 
+mod load;
 mod popup_validation;
 
 #[test]
@@ -1351,7 +1381,7 @@ fn live_desktop_widget_resize() {
                                 });
                             shell.profiling.capture = Some(Vec::new());
                             captured.borrow_mut().0 = Some(now);
-                            eprintln!("resize drag window: begin");
+                            eprintln!("resize drag window: begin {now:?}");
                             stage = 3;
                         }
                     }
@@ -1395,7 +1425,7 @@ fn live_desktop_widget_resize() {
                     );
                     assert!(card.layout.width > initial_size.0, "live card must widen");
                     captured.borrow_mut().1 = Some(now);
-                    eprintln!("resize drag window: end");
+                    eprintln!("resize drag window: end {now:?}");
                     shell.enqueue_effects([CoreRequest::Shutdown]);
                     return ReplayStep { wake_at: None };
                 }

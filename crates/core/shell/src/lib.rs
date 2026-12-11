@@ -14,5 +14,5 @@ pub use shell::{
     CoreEvent, CoreRequest, FrontendEffectRevision, FrontendFrame, FrontendFrameEffects,
     FrontendFrameError, FrontendFrameRevision, FrontendFrameRevisions, FrontendInvalidation,
     FrontendPaintMetadata, FrontendServiceSnapshot, ServiceEvent, Shell, ShellComponent,
-    ShellRunError, ShellShutdownPhase, SurfaceId, default_ipc_socket_path,
+    ShellRunError, ShellShutdownPhase, SurfaceId, default_ipc_socket_path, limit_allocator_arenas,
 };

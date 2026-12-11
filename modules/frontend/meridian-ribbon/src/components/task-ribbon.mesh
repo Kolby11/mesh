@@ -1,0 +1,16 @@
+<template><scroll-area class="task-scroll" orientation="horizontal" aria-label={t("tasks")}><row class="keys">
+    {#for app in tasks key={app.id}}<button class="key" class:current={app.focused} onclick={activate(app.id)} aria-pressed={app.focused}><text>{app.name}</text></button>{/for}
+</row></scroll-area></template>
+<script>
+local apps = require("mesh.apps")
+local t = import("mesh.i18n", "t")
+tasks = {}
+effect(function() tasks = apps.apps or {} end)
+function activate(id) if apps.available then apps.activate(id) end end
+</script>
+<style>
+.task-scroll { flex-shrink: 1; min-width: 0; height: 44px; overflow-x: auto; }
+.keys { gap: 3px; align-items: center; height: 44px; }
+.key { min-width: 60px; max-width: 160px; height: 40px; padding: 0 10px; border-radius: 0; background: var(--color-tertiary); color: var(--color-on-tertiary); }
+.current { background: var(--color-primary); color: var(--color-on-primary); border-bottom: 4px solid var(--color-on-primary); }
+</style>

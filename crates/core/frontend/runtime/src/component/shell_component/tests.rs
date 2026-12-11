@@ -824,7 +824,7 @@ fn child_surface_requests_visit_only_dirty_dependencies() {
         root.children.push(overlay);
         let mut cache = ChildSurfaceCache::default();
         let mut snapshot = mesh_core_elements::FrameSnapshot::complete(&root, 1, None).unwrap();
-        cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1);
+        cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1, &|_| None);
         let mut counts = Vec::new();
         for stage in 0..7 {
             let changed = match stage {
@@ -873,6 +873,7 @@ fn child_surface_requests_visit_only_dirty_dependencies() {
                 &HashSet::from([changed]),
                 false,
                 stage + 2,
+                &|_| None,
             );
             counts.push(scope.snapshot()["child_surface_requests"]);
             drop(scope);
@@ -911,12 +912,12 @@ fn closed_child_surface_requests_skip_clean_descendants() {
         root.children.push(popup);
         let mut cache = ChildSurfaceCache::default();
         let previous = mesh_core_elements::FrameSnapshot::complete(&root, 1, None).unwrap();
-        cache.update(&root, Some(&previous), &HashSet::new(), true, 1);
+        cache.update(&root, Some(&previous), &HashSet::new(), true, 1, &|_| None);
         root.layout.width += 10.0;
         let snapshot =
             mesh_core_elements::FrameSnapshot::complete(&root, 2, Some(&previous)).unwrap();
         let scope = mesh_core_elements::frame_work::Scope::new(true);
-        cache.update(&root, Some(&snapshot), &HashSet::from([root.id]), false, 2);
+        cache.update(&root, Some(&snapshot), &HashSet::from([root.id]), false, 2, &|_| None);
         visits.push(scope.snapshot()["child_surface_requests"]);
         assert!(cache.requests().is_empty());
     }

@@ -74,7 +74,15 @@ pub fn effective_profile_settings(
         let target = root
             .entry(instance_id.clone())
             .or_insert_with(|| serde_json::json!({}));
-        mesh_core_config::merge_json(target, &serde_json::json!({ "surface": surface }));
+        let mut placement = serde_json::json!(surface);
+        if let Some(fields) = placement.as_object_mut() {
+            if let Some(app_id) = fields.remove("appId") {
+                fields.insert("app_id".into(), app_id);
+            }
+            // Promotion eligibility belongs to the manifest, outside user settings.
+            fields.remove("promotable");
+        }
+        mesh_core_config::merge_json(target, &serde_json::json!({ "surface": placement }));
     }
     SettingsStore::from_value(path, document)
 }
@@ -317,6 +325,20 @@ mod tests {
                 .contains_key("@me/widget")
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn profile_placement_preserves_absent_fields_and_maps_the_window_app_id() {
+        let id = "@me/window#main";
+        let shared = SettingsStore::from_value(
+            PathBuf::from("/settings.json"),
+            serde_json::json!({id: {"surface": {"resizable": false}}}),
+        ).unwrap();
+        let profile = ShellProfile::from_json_str(r#"{"schemaVersion":3,"roots":{"@me/window#main":{"module":"@me/window","surface":{"role":"window","appId":"org.example.App"}}}}"#).unwrap();
+        let effective = effective_profile_settings(shared, Some(&profile)).unwrap();
+        assert_eq!(effective.namespace(id), serde_json::json!({
+            "surface": {"role":"window", "app_id":"org.example.App", "resizable":false}
+        }));
     }
 
     #[test]

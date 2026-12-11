@@ -144,6 +144,10 @@ pub enum TransitionEasing {
     EaseInOut,
     CubicBezier(f32, f32, f32, f32),
     Steps(u32, StepPosition),
+    /// `spring(<stiffness>, <damping> [, <mass>])`: a damped spring released
+    /// from 0 toward 1 at rest, its motion until it settles stretched over the
+    /// transition's duration. An underdamped spring overshoots.
+    Spring(f32, f32, f32),
 }
 
 impl std::hash::Hash for TransitionEasing {
@@ -159,6 +163,11 @@ impl std::hash::Hash for TransitionEasing {
             Self::Steps(count, position) => {
                 count.hash(state);
                 position.hash(state);
+            }
+            Self::Spring(stiffness, damping, mass) => {
+                stiffness.to_bits().hash(state);
+                damping.to_bits().hash(state);
+                mass.to_bits().hash(state);
             }
             _ => {}
         }
@@ -182,6 +191,7 @@ pub fn parse_easing(value: &str) -> Option<TransitionEasing> {
         "step-start" => Some(TransitionEasing::Steps(1, StepPosition::JumpStart)),
         "step-end" => Some(TransitionEasing::Steps(1, StepPosition::JumpEnd)),
         _ if trimmed.starts_with("steps(") => parse_steps(trimmed),
+        _ if trimmed.starts_with("spring(") => parse_spring(trimmed),
         _ => parse_cubic_bezier(trimmed),
     }
 }
@@ -207,6 +217,29 @@ fn parse_steps(value: &str) -> Option<TransitionEasing> {
         return None;
     }
     Some(TransitionEasing::Steps(count, position))
+}
+
+fn parse_spring(value: &str) -> Option<TransitionEasing> {
+    let inner = value
+        .strip_prefix("spring(")
+        .and_then(|rest| rest.strip_suffix(')'))?;
+    let parts: Vec<f32> = inner
+        .split(',')
+        .map(|part| part.trim().parse::<f32>())
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let (stiffness, damping, mass) = match parts.as_slice() {
+        [stiffness, damping] => (*stiffness, *damping, 1.0),
+        [stiffness, damping, mass] => (*stiffness, *damping, *mass),
+        _ => return None,
+    };
+    (stiffness.is_finite()
+        && damping.is_finite()
+        && mass.is_finite()
+        && stiffness > 0.0
+        && damping > 0.0
+        && mass > 0.0)
+        .then_some(TransitionEasing::Spring(stiffness, damping, mass))
 }
 
 fn parse_cubic_bezier(value: &str) -> Option<TransitionEasing> {
@@ -311,4 +344,24 @@ fn absolutize_declaration_urls(value: &str, asset_base: &std::path::Path) -> Str
 
 pub fn is_transition_safe_keyframe_property(property: &str) -> bool {
     mesh_core_theme::css::is_transition_safe_keyframe_property(property)
+}
+
+#[cfg(test)]
+mod spring_easing_tests {
+    use super::*;
+
+    #[test]
+    fn spring_parses_with_an_optional_mass_and_rejects_non_positive_terms() {
+        assert_eq!(
+            parse_easing("spring(120, 22)"),
+            Some(TransitionEasing::Spring(120.0, 22.0, 1.0))
+        );
+        assert_eq!(
+            parse_easing("spring(300, 18, 2)"),
+            Some(TransitionEasing::Spring(300.0, 18.0, 2.0))
+        );
+        for invalid in ["spring(0, 10)", "spring(100, -1)", "spring(100)", "spring(1, 2, 3, 4)"] {
+            assert_eq!(parse_easing(invalid), None, "{invalid}");
+        }
+    }
 }

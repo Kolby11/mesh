@@ -1,5 +1,9 @@
 use super::*;
-use mesh_core_elements::{FrameSnapshot, NodeId};
+use mesh_core_elements::{FrameSnapshot, LayoutRect, NodeId};
+
+/// The rect a promoted popup's painted geometry stays within while a layout
+/// animation resizes it, in the parent tree's layout coordinates.
+pub(in crate::component) type PopupEnvelope<'a> = &'a dyn Fn(NodeId) -> Option<LayoutRect>;
 
 fn visit() {
     mesh_core_elements::frame_work::visit(
@@ -7,23 +11,39 @@ fn visit() {
     );
 }
 
-fn reference_names(node: &WidgetNode) -> Vec<String> {
-    node.mesh_key()
-        .into_iter()
-        .chain(node.bind_this())
-        .chain(
-            [Prop::Ref, Prop::Id]
-                .into_iter()
-                .filter_map(|prop| node.attributes.text(prop)),
-        )
-        .map(str::to_owned)
-        .collect()
+fn reference_names(node: &WidgetNode) -> impl Iterator<Item = &str> {
+    node.mesh_key().into_iter().chain(node.bind_this()).chain(
+        [Prop::Ref, Prop::Id]
+            .into_iter()
+            .filter_map(|prop| node.attributes.text(prop)),
+    )
 }
 
 fn is_candidate(node: &WidgetNode) -> bool {
     node.is_promoted_window()
         || source_element_tag(node) == "popover"
         || node.computed_style.position == mesh_core_elements::style::Position::Absolute
+}
+
+fn is_fixed(node: &WidgetNode) -> bool {
+    node.computed_style.position == mesh_core_elements::style::Position::Fixed
+}
+
+/// The node at `path`, calling `each` on it and every ancestor.
+fn descend<'a>(
+    root: &'a WidgetNode,
+    path: &[usize],
+    mut each: impl FnMut(&WidgetNode),
+) -> Option<&'a WidgetNode> {
+    let mut node = root;
+    visit();
+    each(node);
+    for &index in path {
+        visit();
+        node = node.children.get(index)?;
+        each(node);
+    }
+    Some(node)
 }
 
 fn nodes_at_path<'a>(root: &'a WidgetNode, path: &[usize]) -> Option<Vec<&'a WidgetNode>> {
@@ -40,6 +60,9 @@ fn nodes_at_path<'a>(root: &'a WidgetNode, path: &[usize]) -> Option<Vec<&'a Wid
 struct Candidate {
     path: Vec<usize>,
     dependencies: HashSet<NodeId>,
+    /// Every node beneath the candidate is a dependency. Kept as a flag so a
+    /// large popover does not index each descendant.
+    subtree: bool,
     explicit: Vec<ChildSurfaceRequest>,
     overflow: Vec<ChildSurfaceRequest>,
     diagnostics: Vec<ChildSurfaceDiagnostic>,
@@ -53,10 +76,25 @@ pub(in crate::component) struct ChildSurfaceCache {
     revision: Option<u64>,
     candidates: HashMap<NodeId, Candidate>,
     dependents: HashMap<NodeId, HashSet<NodeId>>,
+    subtree_candidates: HashSet<NodeId>,
+    fixed: HashSet<NodeId>,
+    /// `fixed` nodes and their ancestors; padding walks skip covered clips
+    /// everywhere else.
+    may_contain_fixed: HashSet<NodeId>,
+    /// Every popover anchor reference in the tree. Only these names are
+    /// resolved, so other nodes' names are neither stored nor compared.
+    wanted: HashSet<String>,
+    /// The first node in tree order holding each wanted reference.
     references: HashMap<String, (NodeId, Vec<usize>)>,
-    names: HashMap<NodeId, Vec<String>>,
+    /// The wanted references each node in `references` resolves.
+    held: HashMap<NodeId, Vec<String>>,
+    known: HashSet<NodeId>,
     requests: Vec<ChildSurfaceRequest>,
     diagnostics: Vec<ChildSurfaceDiagnostic>,
+    /// The shadow reserve measured when each popup's current envelope began.
+    /// Painted descendants move every frame; re-measuring would reconfigure
+    /// the popup each frame instead of once per envelope.
+    envelope_reserves: HashMap<NodeId, (LayoutRect, (u32, u32, u32, u32))>,
 }
 
 impl ChildSurfaceCache {
@@ -78,40 +116,88 @@ impl ChildSurfaceCache {
         dirty: &HashSet<NodeId>,
         structural: bool,
         revision: u64,
+        envelope: PopupEnvelope<'_>,
     ) {
         let mut rebuild = structural || self.root != Some(tree.id) || self.revision.is_none();
-        let mut paths = HashMap::new();
+        let mut affected = HashSet::new();
+        let mut inserted = Vec::new();
         if !rebuild {
             for &id in dirty {
                 let Some(path) = snapshot.and_then(|snapshot| snapshot.node_path(id)) else {
                     rebuild = true;
                     break;
                 };
-                let Some(nodes) = nodes_at_path(tree, path) else {
+                let node = descend(tree, path, |node| {
+                    if self.subtree_candidates.contains(&node.id) {
+                        affected.insert(node.id);
+                    }
+                });
+                let Some(node) = node.filter(|node| node.id == id) else {
                     rebuild = true;
                     break;
                 };
-                let node = *nodes.last().unwrap();
-                if node.id != id || self.names.get(&id) != Some(&reference_names(node)) {
+                if !self.known.contains(&id)
+                    || !self.references_unchanged(node, path)
+                    || is_fixed(node) != self.fixed.contains(&id)
+                {
                     rebuild = true;
                     break;
                 }
-                paths.insert(id, path.to_vec());
+                if let Some(candidates) = self.dependents.get(&id) {
+                    affected.extend(candidates);
+                }
+                if is_candidate(node) && !self.candidates.contains_key(&id) {
+                    inserted.push((id, path.to_vec()));
+                }
             }
         }
-        let mut affected = HashSet::new();
         if rebuild {
-            *self = Self::default();
-            fn record(cache: &mut ChildSurfaceCache, node: &WidgetNode, path: &mut Vec<usize>) {
+            affected.clear();
+            self.candidates.clear();
+            self.dependents.clear();
+            self.subtree_candidates.clear();
+            self.fixed.clear();
+            self.may_contain_fixed.clear();
+            self.wanted.clear();
+            self.references.clear();
+            self.held.clear();
+            self.known.clear();
+            self.requests.clear();
+            self.diagnostics.clear();
+            /// First holder of each name in tree order, with its path's
+            /// range in a shared buffer.
+            type Seen<'t> = HashMap<&'t str, (NodeId, std::ops::Range<usize>)>;
+            fn record<'t>(
+                cache: &mut ChildSurfaceCache,
+                node: &'t WidgetNode,
+                path: &mut Vec<usize>,
+                ancestors: &mut Vec<NodeId>,
+                seen: &mut Seen<'t>,
+                paths: &mut Vec<usize>,
+            ) {
                 visit();
-                let names = reference_names(node);
-                for name in &names {
-                    cache
-                        .references
-                        .entry(name.clone())
-                        .or_insert((node.id, path.clone()));
+                cache.known.insert(node.id);
+                if is_fixed(node) {
+                    cache.fixed.insert(node.id);
+                    cache.may_contain_fixed.insert(node.id);
+                    for ancestor in ancestors.iter().rev() {
+                        if !cache.may_contain_fixed.insert(*ancestor) {
+                            break;
+                        }
+                    }
                 }
-                cache.names.insert(node.id, names);
+                if let Some(reference) = node.popover_anchor_reference()
+                    && !cache.wanted.contains(reference)
+                {
+                    cache.wanted.insert(reference.to_owned());
+                }
+                for name in reference_names(node) {
+                    seen.entry(name).or_insert_with(|| {
+                        let start = paths.len();
+                        paths.extend_from_slice(path);
+                        (node.id, start..paths.len())
+                    });
+                }
                 if is_candidate(node) {
                     cache.candidates.insert(
                         node.id,
@@ -121,31 +207,34 @@ impl ChildSurfaceCache {
                         },
                     );
                 }
+                ancestors.push(node.id);
                 for (index, child) in node.children.iter().enumerate() {
                     path.push(index);
-                    record(cache, child, path);
+                    record(cache, child, path, ancestors, seen, paths);
                     path.pop();
                 }
+                ancestors.pop();
             }
-            record(self, tree, &mut Vec::new());
+            let (mut seen, mut paths) = (HashMap::new(), Vec::new());
+            record(self, tree, &mut Vec::new(), &mut Vec::new(), &mut seen, &mut paths);
+            for reference in &self.wanted {
+                if let Some((id, range)) = seen.get(reference.as_str()) {
+                    self.references
+                        .insert(reference.clone(), (*id, paths[range.clone()].to_vec()));
+                    self.held.entry(*id).or_default().push(reference.clone());
+                }
+            }
             affected.extend(self.candidates.keys().copied());
         } else {
-            for &id in dirty {
-                if let Some(candidates) = self.dependents.get(&id) {
-                    affected.extend(candidates);
-                }
-                let path = &paths[&id];
-                let node = *nodes_at_path(tree, path).unwrap().last().unwrap();
-                if is_candidate(node) && !self.candidates.contains_key(&id) {
-                    self.candidates.insert(
-                        id,
-                        Candidate {
-                            path: path.clone(),
-                            ..Default::default()
-                        },
-                    );
-                    affected.insert(id);
-                }
+            for (id, path) in inserted {
+                self.candidates.insert(
+                    id,
+                    Candidate {
+                        path,
+                        ..Default::default()
+                    },
+                );
+                affected.insert(id);
             }
         }
         for id in affected.iter().copied() {
@@ -158,15 +247,20 @@ impl ChildSurfaceCache {
                 }
             }
             candidate.dependencies.clear();
+            candidate.subtree = false;
+            self.subtree_candidates.remove(&id);
             candidate.explicit.clear();
             candidate.overflow.clear();
             candidate.diagnostics.clear();
             if let Some(nodes) = nodes_at_path(tree, &candidate.path) {
                 let node = *nodes.last().unwrap();
                 if node.id == id && is_candidate(node) {
-                    self.evaluate(tree, &nodes, &mut candidate);
+                    self.evaluate(tree, &nodes, &mut candidate, envelope);
                     for dependency in &candidate.dependencies {
                         self.dependents.entry(*dependency).or_default().insert(id);
+                    }
+                    if candidate.subtree {
+                        self.subtree_candidates.insert(id);
                     }
                     self.candidates.insert(id, candidate);
                 }
@@ -198,7 +292,13 @@ impl ChildSurfaceCache {
         self.revision = Some(revision);
     }
 
-    fn evaluate(&self, tree: &WidgetNode, nodes: &[&WidgetNode], candidate: &mut Candidate) {
+    fn evaluate(
+        &mut self,
+        tree: &WidgetNode,
+        nodes: &[&WidgetNode],
+        candidate: &mut Candidate,
+        envelope: PopupEnvelope<'_>,
+    ) {
         let node = *nodes.last().unwrap();
         let ancestors = &nodes[..nodes.len() - 1];
         candidate
@@ -206,13 +306,6 @@ impl ChildSurfaceCache {
             .extend(nodes.iter().map(|node| node.id));
         if nodes.iter().any(|node| node.is_render_target()) {
             return;
-        }
-        fn descendants(node: &WidgetNode, ids: &mut HashSet<NodeId>) {
-            visit();
-            ids.insert(node.id);
-            for child in &node.children {
-                descendants(child, ids);
-            }
         }
         let Some(key) = node.mesh_key() else {
             return;
@@ -240,9 +333,7 @@ impl ChildSurfaceCache {
             && !overflow_blocked
             && source_element_tag(node) != "popover"
             && node.computed_style.position == mesh_core_elements::style::Position::Absolute;
-        if popup_extents || overflow_extents {
-            descendants(node, &mut candidate.dependencies);
-        }
+        candidate.subtree = popup_extents || overflow_extents;
         if !explicit_blocked {
             if node.is_promoted_window() {
                 candidate.explicit.push(ChildSurfaceRequest {
@@ -262,7 +353,7 @@ impl ChildSurfaceCache {
             } else if source_element_tag(node) == "popover"
                 && (node.is_popover_open() || node.id == tree.id)
             {
-                self.popover_request(tree, node, candidate, bounds);
+                self.popover_request(tree, node, candidate, bounds, envelope);
             }
         }
         if !candidate.path.is_empty()
@@ -289,7 +380,7 @@ impl ChildSurfaceCache {
                 kind: ChildSurfaceKind::Overflow,
                 anchor_rect,
                 content_size: (anchor_rect.2 as u32, anchor_rect.3 as u32),
-                content_padding: popover_content_padding(node),
+                content_padding: self.padding(node),
                 placement,
                 popover_trigger: None,
             });
@@ -297,11 +388,12 @@ impl ChildSurfaceCache {
     }
 
     fn popover_request(
-        &self,
+        &mut self,
         tree: &WidgetNode,
         node: &WidgetNode,
         candidate: &mut Candidate,
         own_bounds: impl FnOnce() -> Option<(f32, f32, f32, f32)>,
+        envelope: PopupEnvelope<'_>,
     ) {
         let key = node.mesh_key().unwrap();
         let placement = match PopoverPlacement::from_node(node) {
@@ -362,12 +454,13 @@ impl ChildSurfaceCache {
             own_bounds()
         };
         if let Some(bounds) = bounds {
+            let content_padding = self.enveloped_padding(node, envelope(node.id));
             candidate.explicit.push(ChildSurfaceRequest {
                 node_key: key.to_owned(),
                 kind: ChildSurfaceKind::Popover,
                 anchor_rect: bounds_to_i32_rect(bounds),
                 content_size: content_size(node),
-                content_padding: popover_content_padding(node),
+                content_padding,
                 placement,
                 popover_trigger: trigger,
             });
@@ -382,6 +475,61 @@ impl ChildSurfaceCache {
     }
 }
 
+impl ChildSurfaceCache {
+    /// Whether a dirty node's names leave every wanted reference resolving
+    /// to the same node. Tree order is fixed between rebuilds, so a holder
+    /// later than the resolved one cannot displace it.
+    fn references_unchanged(&self, node: &WidgetNode, path: &[usize]) -> bool {
+        node.popover_anchor_reference()
+            .is_none_or(|reference| self.wanted.contains(reference))
+            && reference_names(node).all(|name| {
+                !self.wanted.contains(name)
+                    || self.references.get(name).is_some_and(|(holder, holder_path)| {
+                        *holder == node.id || holder_path.as_slice() < path
+                    })
+            })
+            && self.held.get(&node.id).is_none_or(|held| {
+                held.iter()
+                    .all(|reference| reference_names(node).any(|name| name == reference))
+            })
+    }
+
+    fn padding(&self, node: &WidgetNode) -> (u32, u32, u32, u32) {
+        popover_content_padding_with(node, |node| self.may_contain_fixed.contains(&node.id))
+    }
+
+    /// The popup keeps its final content size, so the compositor places,
+    /// constrains and accepts input over the final box; the room an animated
+    /// box needs around it joins the transparent padding. The popup is
+    /// configured once when an envelope begins and once when it ends.
+    fn enveloped_padding(
+        &mut self,
+        node: &WidgetNode,
+        envelope: Option<LayoutRect>,
+    ) -> (u32, u32, u32, u32) {
+        let Some(envelope) = envelope else {
+            self.envelope_reserves.remove(&node.id);
+            return self.padding(node);
+        };
+        let reserve = match self.envelope_reserves.get(&node.id) {
+            Some((recorded, reserve)) if *recorded == envelope => *reserve,
+            _ => {
+                let reserve = self.padding(node);
+                self.envelope_reserves.insert(node.id, (envelope, reserve));
+                reserve
+            }
+        };
+        let layout = node.layout;
+        let slack = |extent: f32| extent.max(0.0).ceil() as u32;
+        (
+            reserve.0 + slack(layout.x - envelope.x),
+            reserve.1 + slack(layout.y - envelope.y),
+            reserve.2 + slack(envelope.x + envelope.width - layout.x - layout.width),
+            reserve.3 + slack(envelope.y + envelope.height - layout.y - layout.height),
+        )
+    }
+}
+
 fn content_size(node: &WidgetNode) -> (u32, u32) {
     let scale = mesh_core_render::FractionalScale::identity();
     (
@@ -389,3 +537,6 @@ fn content_size(node: &WidgetNode) -> (u32, u32) {
         scale.physical_extent_f32(node.layout.height),
     )
 }
+
+#[cfg(test)]
+mod tests;

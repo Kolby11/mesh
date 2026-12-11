@@ -149,9 +149,9 @@ pub(super) fn tooltip_damage_rect(
     surface_height: u32,
 ) -> Option<DamageRect> {
     // `paint_x` is the box's left edge for side placements but its center for
-    // top/bottom ones, and the themed border is drawn outside the box; cover
-    // every box the painter could produce from this anchor.
-    const BORDER: f32 = 4.0;
+    // top/bottom ones, and the themed border and shadows are drawn outside the
+    // box; cover every box the painter could produce from this anchor.
+    const BORDER: f32 = crate::component::tooltip::TOOLTIP_MAX_CHROME_REACH;
     let (_, paint_x, paint_y) = tooltip?;
     let left = (paint_x - TOOLTIP_OVERLAY_WIDTH as f32 / 2.0 - BORDER).max(0.0);
     let top = (paint_y - BORDER).max(0.0);
@@ -268,16 +268,30 @@ pub(super) fn subtree_visual_bounds(node: &WidgetNode) -> (f32, f32, f32, f32) {
         .unwrap_or((f32::MAX, f32::MAX, f32::MIN, f32::MIN))
 }
 
+#[cfg(test)]
+pub(super) fn popover_content_padding(node: &WidgetNode) -> (u32, u32, u32, u32) {
+    popover_content_padding_with(node, |_| true)
+}
+
 /// Extra buffer padding (left, top, right, bottom) a popover subtree needs
 /// beyond its own laid-out box so descendant shadow/filter overshoot paints
-/// instead of clipping at the popup buffer edge.
-pub(super) fn popover_content_padding(node: &WidgetNode) -> (u32, u32, u32, u32) {
+/// instead of clipping at the popup buffer edge. `may_contain_fixed` must
+/// return `true` for every node that is or contains a `position: fixed` node;
+/// subtrees under a clip the bounds already cover are then skipped.
+pub(super) fn popover_content_padding_with(
+    node: &WidgetNode,
+    may_contain_fixed: impl Fn(&WidgetNode) -> bool,
+) -> (u32, u32, u32, u32) {
     let (left, top, right, bottom) =
-        mesh_core_render::display_list::widget_subtree_visual_bounds_with_visit(node, || {
-            mesh_core_elements::frame_work::visit(
-                mesh_core_elements::frame_work::Pass::ChildSurfaceRequests,
-            );
-        })
+        mesh_core_render::display_list::widget_subtree_visual_bounds_skipping_covered_clips(
+            node,
+            || {
+                mesh_core_elements::frame_work::visit(
+                    mesh_core_elements::frame_work::Pass::ChildSurfaceRequests,
+                );
+            },
+            may_contain_fixed,
+        )
         .map(layout_bounds_tuple)
         .unwrap_or((f32::MAX, f32::MAX, f32::MIN, f32::MIN));
     if left > right || top > bottom {

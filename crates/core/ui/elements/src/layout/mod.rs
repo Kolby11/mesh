@@ -105,6 +105,14 @@ pub trait TextMeasurer {
     }
 }
 
+/// A visible node whose final layout rect changed in one layout pass.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayoutChange {
+    pub id: NodeId,
+    pub before: LayoutRect,
+    pub after: LayoutRect,
+}
+
 /// Computed layout rectangle for a node.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct LayoutRect {
@@ -260,6 +268,11 @@ pub struct PerSurfaceLayoutState {
     /// Exact geometry changes since the previous successful layout, or `None`
     /// when no complete projection exists (for example after a topology change).
     pub changed_nodes: Option<HashSet<NodeId>>,
+    /// Rects of visible nodes that moved or resized in the last pass, in
+    /// write order (parents before children). Empty after a pass that
+    /// rebuilt the retained layout, changed the available size, or changed
+    /// text measurement, since those changes are not animated.
+    pub layout_changes: Vec<LayoutChange>,
     #[cfg(test)]
     fail_next_layout: bool,
 }
@@ -284,6 +297,7 @@ impl PerSurfaceLayoutState {
             projection: HashMap::new(),
             reverse_nodes: HashMap::new(),
             changed_nodes: None,
+            layout_changes: Vec::new(),
             #[cfg(test)]
             fail_next_layout: false,
         }
@@ -580,6 +594,7 @@ impl LayoutEngine {
         stable_tree: bool,
     ) {
         state.changed_nodes = None;
+        state.layout_changes.clear();
         let text_measure_revisions = measurer
             .map(|measurer| measurer.revisions())
             .unwrap_or_default();
@@ -620,6 +635,7 @@ impl LayoutEngine {
                 intrinsic_cache,
                 measurer,
             );
+            state.layout_changes.clear();
             return;
         }
 
@@ -645,6 +661,7 @@ impl LayoutEngine {
                 intrinsic_cache,
                 measurer,
             );
+            state.layout_changes.clear();
             return;
         };
 
@@ -756,6 +773,9 @@ impl LayoutEngine {
                     );
                 } else {
                     sparse::write_full_layout(root, state, available_width, available_height);
+                }
+                if available_changed || measurement_changed {
+                    state.layout_changes.clear();
                 }
                 state.last_available = (available_width, available_height);
                 state.text_measure_revisions = text_measure_revisions;

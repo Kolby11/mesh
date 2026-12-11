@@ -10,6 +10,9 @@ local POLL_MS = 10000
 -- poll only keeps the synchronization flag current.
 local IDLE_POLL_MS = 60000
 local monitor = nil
+local subscription = nil
+-- Subscriptions closed for lack of consumers whose close is still to come.
+local closing = 0
 local zones = {}
 
 local function log_warn(message)
@@ -33,18 +36,42 @@ local function refresh()
     }
 end
 
-function start(self)
+local function list_zones()
     local listed = mesh.exec("timedatectl", { "list-timezones" })
     if listed.success then
         for line in (listed.stdout or ""):gmatch("[^\n]+") do zones[#zones + 1] = line end
     end
-    local started = mesh.dbus_subscribe("system", {
+end
+
+local function subscribe()
+    subscription = mesh.dbus_subscribe("system", {
         sender = "org.freedesktop.timedate1",
         path_namespace = "/org/freedesktop/timedate1",
-    })
-    monitor = started and started.program or nil
+    }) or nil
+    monitor = subscription and subscription.program or nil
     mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or POLL_MS)
+end
+
+function start(self)
+    if not mesh.service.has_consumers() then return end
+    list_zones()
+    subscribe()
     refresh()
+end
+
+-- Without consumers a signal would still run timedatectl, so the
+-- subscription closes; core polls right after a consumer arrives.
+function on_demand(self, active)
+    if not active then
+        if subscription and mesh.close_stream(subscription) then
+            closing += 1
+        end
+        subscription = nil
+        monitor = nil
+        return
+    end
+    if #zones == 0 then list_zones() end
+    if subscription == nil then subscribe() end
 end
 
 function on_poll(self)
@@ -56,8 +83,13 @@ function on_stream_batch(self, program, _lines)
 end
 
 function on_stream_closed(self, program, _success)
+    if closing > 0 then
+        closing -= 1
+        return
+    end
     if monitor ~= nil and program == monitor then
         monitor = nil
+        subscription = nil
         mesh.service.set_poll_interval(POLL_MS)
     end
 end

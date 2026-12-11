@@ -21,7 +21,7 @@
 use std::collections::{HashMap, HashSet};
 
 use mesh_core_elements::{
-    AffineTransform, NodeId, WidgetNode, child_transform, node_transform, root_transform,
+    AffineTransform, NodeId, WidgetNode, paint_child_transform, paint_node_transform, root_transform,
 };
 
 use super::{build::*, types::*};
@@ -211,7 +211,7 @@ impl BatchIndex {
         viewport: Option<DamageRect>,
     ) {
         let visible = visible && !node_is_explicitly_hidden(node);
-        let world = node_transform(parent_transform, node);
+        let world = paint_node_transform(parent_transform, node);
         let retained = viewport.is_none() && super::scroll::can_retain_scroll_content(node, world);
         let start = self.nodes.len() * SLOTS.len();
         self.nodes.insert(
@@ -223,11 +223,11 @@ impl BatchIndex {
                 visible,
                 viewport,
                 retains_content: retained,
-                border_bounds: mesh_core_elements::node_layout_bounds(node, world),
+                border_bounds: mesh_core_elements::paint_node_layout_bounds(node, world),
             },
         );
         let scroll = node.resolved_scroll_metrics();
-        let child_transform = child_transform(
+        let child_transform = paint_child_transform(
             world,
             node,
             if retained { 0.0 } else { scroll.x },
@@ -236,7 +236,7 @@ impl BatchIndex {
         let viewport = viewport.or_else(|| {
             retained.then(|| {
                 crate::FractionalScale::identity()
-                    .device_layout_rect(mesh_core_elements::node_layout_bounds(node, world))
+                    .device_layout_rect(mesh_core_elements::paint_node_layout_bounds(node, world))
                     .to_nonnegative_damage_rect()
                     .unwrap_or_default()
             })
@@ -284,8 +284,8 @@ impl BatchIndex {
                 let child = parent.children.get(index)?;
                 let scroll = parent.resolved_scroll_metrics();
                 let retained = self.nodes.get(&parent.id)?.retains_content;
-                let content_transform = child_transform(
-                    node_transform(parent_space, parent),
+                let content_transform = paint_child_transform(
+                    paint_node_transform(parent_space, parent),
                     parent,
                     if retained { 0.0 } else { scroll.x },
                     if retained { 0.0 } else { scroll.y },
@@ -347,9 +347,9 @@ impl BatchIndex {
                     located.iter().all(|(location, node, parent)| {
                         (!location.retains_content
                             || location.border_bounds
-                                == mesh_core_elements::node_layout_bounds(
+                                == mesh_core_elements::paint_node_layout_bounds(
                                     node,
-                                    node_transform(*parent, node),
+                                    paint_node_transform(*parent, node),
                                 ))
                             && (node.children.is_empty()
                                 || size_independent_transform(node.computed_style.transform))
@@ -391,7 +391,7 @@ impl BatchIndex {
             if location.visible {
                 collect_node_entries(
                     node,
-                    node_transform(parent_space, node),
+                    paint_node_transform(parent_space, node),
                     None,
                     true,
                     next,

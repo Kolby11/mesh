@@ -1,0 +1,44 @@
+{
+  "name": "@mesh/spool-desktop",
+  "version": "0.1.0",
+  "description": "A rack player with a spectrum display, cue points, jog controls, a tap-tempo pad and a track credit display.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "extends": "@mesh/prism-desktop",
+    "uses": {
+      "modules": {
+        "@mesh/spool-workspace": ">=0.1.0",
+        "@mesh/spool": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/spool-workspace#default": {
+          "module": "@mesh/spool-workspace",
+          "entrypoint": "main",
+          "surface": {
+            "anchor": "top",
+            "layer": "bottom",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        }
+      },
+      "providers": {
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.visualizer": "@mesh/cava-visualizer"
+      },
+      "resources": {
+        "theme": "@mesh/spool"
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "Barlow Condensed"
+          }
+        }
+      }
+    }
+  }
+}

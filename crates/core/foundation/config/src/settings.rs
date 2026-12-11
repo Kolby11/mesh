@@ -760,11 +760,6 @@ pub fn default_settings_path() -> PathBuf {
         .join("settings.json")
 }
 
-/// Load just the core shell preferences.
-pub fn load_shell_settings() -> Result<ShellSettings, ConfigError> {
-    Ok(SettingsStore::load()?.shell)
-}
-
 /// Objects merge key by key so setting one field does not erase its siblings.
 /// Every other kind replaces wholesale: a stored array (a pack chain, a key
 /// list) is a complete replacement by intent.

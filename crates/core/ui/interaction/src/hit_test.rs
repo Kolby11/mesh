@@ -1,6 +1,6 @@
 use super::*;
 use mesh_core_elements::Prop;
-use mesh_core_elements::style::TooltipAnchor;
+use mesh_core_elements::style::{Cursor, PointerEvents, TooltipAnchor};
 use mesh_core_elements::{HandlerTarget, NodeState};
 use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq)]
@@ -272,6 +272,7 @@ pub fn pointer_hit_test_pruned(
         &AffineClipStack::default(),
         None,
         extents.map(Prune::new),
+        true,
     )?;
     hit.path.reverse();
     Some(hit)
@@ -297,6 +298,7 @@ pub fn pointer_press_hit_pruned<'a>(
         root_transform(0.0, 0.0),
         &AffineClipStack::default(),
         extents.map(Prune::new),
+        true,
     )
     .unwrap_or_default();
     hit.target = hit.focusable.or(hit.target);
@@ -331,6 +333,7 @@ pub fn pointer_event_handler_hit_pruned<'a>(
         root_transform(0.0, 0.0),
         &AffineClipStack::default(),
         extents.map(Prune::new),
+        true,
     )
 }
 
@@ -487,9 +490,67 @@ pub fn find_node_path_at(node: &WidgetNode, x: f32, y: f32) -> Option<Vec<String
         y,
         root_transform(0.0, 0.0),
         &AffineClipStack::default(),
+        true,
     )?;
     path.reverse();
     Some(path)
+}
+
+/// The `cursor` in effect at a point: the one the pointer target declares, or
+/// failing that its nearest ancestor's. `None` when nothing on that path
+/// declares one, or the nearest declaration is `auto`, so the shell chooses.
+pub fn pointer_cursor_at(node: &WidgetNode, x: f32, y: f32) -> Option<Cursor> {
+    pointer_cursor_affine(
+        node,
+        x,
+        y,
+        root_transform(0.0, 0.0),
+        &AffineClipStack::default(),
+        true,
+        None,
+    )?
+    .filter(|cursor| *cursor != Cursor::Auto)
+}
+
+/// Whether `node` can be a pointer target, given whether its parent could:
+/// `pointer-events` is inherited, and `auto` re-enables a `none` subtree.
+pub(crate) fn receives_pointer(node: &WidgetNode, inherited: bool) -> bool {
+    match node.computed_style.pointer_events {
+        Some(PointerEvents::Auto) => true,
+        Some(PointerEvents::None) => false,
+        None => inherited,
+    }
+}
+
+fn pointer_cursor_affine(
+    node: &WidgetNode,
+    x: f32,
+    y: f32,
+    parent_transform: AffineTransform,
+    clips: &AffineClipStack,
+    inherited_pointer: bool,
+    inherited_cursor: Option<Cursor>,
+) -> Option<Option<Cursor>> {
+    if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
+        return None;
+    }
+    let world = node_world_transform(parent_transform, node);
+    let contains = node_contains_with_transform(node, world, x, y);
+    if !contains && node_clips_children(node) {
+        return None;
+    }
+    let pointer = receives_pointer(node, inherited_pointer);
+    let cursor = node.computed_style.cursor.or(inherited_cursor);
+    let child_world = child_world_transform(world, node);
+    let child_clips = push_node_clip(clips, node, world);
+    for child in mesh_core_elements::children_in_paint_order(node).rev() {
+        if let Some(hit) =
+            pointer_cursor_affine(child, x, y, child_world, &child_clips, pointer, cursor)
+        {
+            return Some(hit);
+        }
+    }
+    (contains && pointer && node.mesh_key().is_some()).then_some(cursor)
 }
 
 /// Extract tooltip text from a node's attributes and accessibility metadata.
@@ -722,6 +783,7 @@ fn content_bounds(bounds: ContentBounds) -> ContentBounds {
     bounds
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pointer_event_handler_hit_affine<'a>(
     node: &'a WidgetNode,
     x: f32,
@@ -730,15 +792,18 @@ fn pointer_event_handler_hit_affine<'a>(
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
     prune: Option<Prune<'_>>,
+    inherited_pointer: bool,
 ) -> Option<PointerEventHandlerHit<'a>> {
     if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
-    let inside = node_contains_with_transform(node, world, x, y);
-    if !inside && node_clips_children(node) {
+    let contains = node_contains_with_transform(node, world, x, y);
+    if !contains && node_clips_children(node) {
         return None;
     }
+    let pointer = receives_pointer(node, inherited_pointer);
+    let inside = contains && pointer;
     let child_world = child_world_transform(world, node);
     let child_clips = push_node_clip(clips, node, world);
     let prune = prune.and_then(|prune| prune.below(node));
@@ -754,6 +819,7 @@ fn pointer_event_handler_hit_affine<'a>(
             child_world,
             &child_clips,
             prune,
+            pointer,
         ) {
             return Some(hit);
         }
@@ -774,15 +840,18 @@ fn pointer_press_hit_affine<'a>(
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
     prune: Option<Prune<'_>>,
+    inherited_pointer: bool,
 ) -> Option<PointerPressHit<'a>> {
     if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
-    let inside = node_contains_with_transform(node, world, x, y);
-    if !inside && node_clips_children(node) {
+    let contains = node_contains_with_transform(node, world, x, y);
+    if !contains && node_clips_children(node) {
         return None;
     }
+    let pointer = receives_pointer(node, inherited_pointer);
+    let inside = contains && pointer;
     let child_world = child_world_transform(world, node);
     let child_clips = push_node_clip(clips, node, world);
     let mut hit = PointerPressHit::default();
@@ -792,7 +861,7 @@ fn pointer_press_hit_affine<'a>(
             continue;
         }
         if let Some(child_hit) =
-            pointer_press_hit_affine(child, x, y, child_world, &child_clips, prune)
+            pointer_press_hit_affine(child, x, y, child_world, &child_clips, prune, pointer)
         {
             hit = child_hit;
             break;
@@ -815,6 +884,7 @@ fn pointer_press_hit_affine<'a>(
     (hit.focusable.is_some() || hit.target.is_some()).then_some(hit)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pointer_hit_test_reversed_affine<'a>(
     node: &'a WidgetNode,
     x: f32,
@@ -823,15 +893,18 @@ fn pointer_hit_test_reversed_affine<'a>(
     clips: &AffineClipStack,
     inherited_tooltip: Option<TooltipTarget<'a>>,
     prune: Option<Prune<'_>>,
+    inherited_pointer: bool,
 ) -> Option<PointerHit> {
     if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
-    let inside = node_contains_with_transform(node, world, x, y);
-    if !inside && node_clips_children(node) {
+    let contains = node_contains_with_transform(node, world, x, y);
+    if !contains && node_clips_children(node) {
         return None;
     }
+    let pointer = receives_pointer(node, inherited_pointer);
+    let inside = contains && pointer;
     let owner_tooltip = node_allows(node, InteractionTarget::Tooltip)
         .then(|| node_tooltip_text_ref(node))
         .flatten()
@@ -851,7 +924,16 @@ fn pointer_hit_test_reversed_affine<'a>(
             continue;
         }
         if let Some(mut hit) =
-            pointer_hit_test_reversed_affine(child, x, y, child_world, &child_clips, tooltip, prune)
+            pointer_hit_test_reversed_affine(
+                child,
+                x,
+                y,
+                child_world,
+                &child_clips,
+                tooltip,
+                prune,
+                pointer,
+            )
         {
             if let Some(key) = node.mesh_key() {
                 hit.path.push(key.to_owned());
@@ -943,20 +1025,23 @@ fn find_node_path_reversed_affine(
     y: f32,
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
+    inherited_pointer: bool,
 ) -> Option<Vec<String>> {
     if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
-    let inside = node_contains_with_transform(node, world, x, y);
-    if !inside && node_clips_children(node) {
+    let contains = node_contains_with_transform(node, world, x, y);
+    if !contains && node_clips_children(node) {
         return None;
     }
+    let pointer = receives_pointer(node, inherited_pointer);
+    let inside = contains && pointer;
     let child_world = child_world_transform(world, node);
     let child_clips = push_node_clip(clips, node, world);
     for child in mesh_core_elements::children_in_paint_order(node).rev() {
         if let Some(mut path) =
-            find_node_path_reversed_affine(child, x, y, child_world, &child_clips)
+            find_node_path_reversed_affine(child, x, y, child_world, &child_clips, pointer)
         {
             if let Some(key) = node.mesh_key() {
                 path.push(key.to_owned());
@@ -1449,6 +1534,70 @@ mod tests {
             crate::focus::find_focusable_at(&root, 30.0, 20.0).as_deref(),
             Some("raised")
         );
+    }
+
+    #[test]
+    fn pointer_events_none_passes_input_through_and_auto_reenables_descendants() {
+        fn node(tag: &str, key: &str, x: f32, width: f32) -> WidgetNode {
+            let mut node = WidgetNode::new(tag);
+            node.set_mesh_key(key);
+            node.layout = LayoutRect {
+                x,
+                y: 0.0,
+                width,
+                height: 40.0,
+            };
+            node
+        }
+        let mut root = node("surface", "root", 0.0, 120.0);
+        let mut target = node("button", "covered", 0.0, 120.0);
+        target
+            .event_handlers
+            .insert("click".into(), HandlerTarget::from("onCovered"));
+        let mut overlay = node("box", "overlay", 0.0, 120.0);
+        overlay.computed_style.pointer_events = Some(PointerEvents::None);
+        overlay.computed_style.cursor = Some(Cursor::Move);
+        overlay.children.push(node("box", "overlay-child", 0.0, 50.0));
+        let mut grip = node("button", "grip", 60.0, 20.0);
+        grip.computed_style.pointer_events = Some(PointerEvents::Auto);
+        grip.computed_style.cursor = Some(Cursor::NwseResize);
+        grip.event_handlers
+            .insert("click".into(), HandlerTarget::from("onGrip"));
+        overlay.children.push(grip);
+        root.children.push(target);
+        root.children.push(overlay);
+
+        for x in [10.0, 100.0] {
+            assert_eq!(pointer_press_hit(&root, x, 20.0).target.unwrap().key, "covered");
+            assert_eq!(
+                pointer_hit_test(&root, x, 20.0).unwrap().path,
+                ["root", "covered"]
+            );
+            assert_eq!(
+                find_node_path_at(&root, x, 20.0).unwrap(),
+                ["root", "covered"]
+            );
+            assert_eq!(
+                pointer_event_handler_hit(&root, x, 20.0, "click").unwrap().key,
+                "covered"
+            );
+            assert_eq!(
+                crate::focus::find_focusable_at(&root, x, 20.0).as_deref(),
+                Some("covered")
+            );
+            assert_eq!(pointer_cursor_at(&root, x, 20.0), None);
+        }
+        assert_eq!(pointer_press_hit(&root, 70.0, 20.0).target.unwrap().key, "grip");
+        assert_eq!(
+            pointer_hit_test(&root, 70.0, 20.0).unwrap().path,
+            ["root", "overlay", "grip"]
+        );
+        assert_eq!(pointer_cursor_at(&root, 70.0, 20.0), Some(Cursor::NwseResize));
+
+        root.children[1].children[1].computed_style.cursor = None;
+        assert_eq!(pointer_cursor_at(&root, 70.0, 20.0), Some(Cursor::Move));
+        root.children[1].computed_style.cursor = Some(Cursor::Auto);
+        assert_eq!(pointer_cursor_at(&root, 70.0, 20.0), None);
     }
 
     #[test]

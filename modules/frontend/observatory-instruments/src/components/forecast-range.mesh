@@ -1,0 +1,30 @@
+<template>
+    <column class="card">
+        <text class="heading">{t("solar")}</text>
+        {#if available}
+            {#if location ~= ""}<text>{location}</text>{/if}
+            <row class="line"><column><text class="small">{t("low")}</text><text class="figure">{low}</text></column><column><text class="small">{t("high")}</text><text class="figure">{high}</text></column></row>
+            <row class="line"><text class="small">{t("humidity")}</text><text>{humidity}</text></row>
+            <row class="line"><text class="small">{t("uv")}</text><text>{uv}</text></row>
+        {:else}
+            <text>{t("offline")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+local function temp(value)
+    return type(value) == "number" and tostring(math.round(value)) .. "°" .. (weather.unit or "") or "—"
+end
+effect(function()
+    available = weather.available == true
+    if not available then return end
+    location = weather.location or ""
+    low = temp(weather.low)
+    high = temp(weather.high)
+    humidity = type(weather.humidity) == "number" and mesh.locale.format_percent(weather.humidity) or "—"
+    uv = type(weather.uv_max) == "number" and string.format("%.1f", weather.uv_max) or "—"
+end)
+</script>

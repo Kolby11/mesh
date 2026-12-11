@@ -1,0 +1,48 @@
+<template>
+    <column class="surface-area">
+        <column class="board">
+            <row class="head">
+                <RouteInspector />
+                <box class="fill" />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+            <row class="body">
+                <column class="band">
+                    <ChannelOccupancy />
+                </column>
+                <column class="directory">
+                    <ConnectionDirectory />
+                    <SubnetCalculator />
+                </column>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script>
+local Switcher = require("@mesh/profile-switcher")
+local RouteInspector = require("./components/route-inspector.mesh")
+local ChannelOccupancy = require("./components/channel-occupancy.mesh")
+local SubnetCalculator = require("./components/subnet-calculator.mesh")
+local ConnectionDirectory = require("./components/connection-directory.mesh")
+</script>
+
+<style>
+.board { width: 94%; max-width: 610px; margin: 6px; padding: 12px; background: var(--color-background); border-left: 5px solid var(--color-primary); }
+.head { align-items: center; border-bottom: 2px solid var(--color-outline); }
+.fill, .directory, .band { flex-grow: 1; min-width: 0; }
+.body { gap: 16px; }
+@container (max-width: 650px) { .board { margin: 2px; width: 98%; }
+.body { flex-direction: column; } }
+.profile { width: 36px; height: 36px; }
+.instrument { padding: 6px; gap: 6px; }
+.name { font-weight: 700; color: var(--color-primary); }
+.value { color: var(--color-secondary); }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.directory, .band { width: 256px; flex-grow: 0; }
+.route-inspector { width: 380px; flex-grow: 0; }
+.instrument { width: 248px; }
+@container (max-width: 650px) { .directory, .band { width: 278px; } }
+</style>

@@ -29,6 +29,11 @@ and Wayland surface commits remain outside the painter.
 Shell visual damage comes from the retained display list's world bounds,
 including ancestor transforms, scrolling and clips. Changed nodes contribute
 both previous and current bounds so moved pixels are repainted.
+The display list, render objects and retained fingerprints read each node's
+painted box (`WidgetNode::paint_layout`), which a layout animation moves away
+from its final layout; content keeps the final size, and the extent it covers
+is part of the node's damage. Interaction, focus and semantics read the final
+layout.
 Rounded clipping coverage and complete gradient/shadow rasters are prepared
 independently of destination damage. The painter retains their bounded geometry caches;
 scroll and partial-repaint paths use the same coverage as a full paint.

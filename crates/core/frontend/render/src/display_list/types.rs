@@ -455,6 +455,15 @@ impl DisplayBatchBarrier {
     }
 }
 
+/// What a surface's `refract()` panes can count on behind them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct RefractionBackdrop {
+    /// Panes sample the shell backdrop source.
+    pub(super) source: bool,
+    /// The compositor draws its own lens edges, so MESH paints no rim.
+    pub(super) compositor_glass: bool,
+}
+
 #[derive(Debug)]
 pub struct RetainedDisplayList {
     pub(super) generation: u64,
@@ -467,9 +476,9 @@ pub struct RetainedDisplayList {
     pub(super) built_backdrop_blur_policy: BackdropBlurPolicy,
     /// Whether `refract()` may sample the shell backdrop source on the next
     /// build; see [`BackdropFrame::source_beneath`](crate::BackdropFrame).
-    pub(super) refraction_source: bool,
+    pub(super) refraction_source: RefractionBackdrop,
     /// Source access used by the currently retained command stream.
-    pub(super) built_refraction_source: bool,
+    pub(super) built_refraction_source: RefractionBackdrop,
     pub(super) retained_tree_generation: Option<u64>,
     #[cfg(debug_assertions)]
     pub(super) retained_caller_lineage: Option<u64>,
@@ -526,8 +535,8 @@ impl Default for RetainedDisplayList {
             resource_revision: mesh_core_resources::resource_revision(),
             backdrop_blur_policy: BackdropBlurPolicy::CompositorRegion,
             built_backdrop_blur_policy: BackdropBlurPolicy::CompositorRegion,
-            refraction_source: false,
-            built_refraction_source: false,
+            refraction_source: RefractionBackdrop::default(),
+            built_refraction_source: RefractionBackdrop::default(),
             retained_tree_generation: None,
             #[cfg(debug_assertions)]
             retained_caller_lineage: None,
@@ -587,6 +596,10 @@ pub struct DisplayPaintNode {
     /// while the backend applies `transform` to the whole node.
     pub local_layout: LayoutRect,
     pub layout: LayoutRect,
+    /// The node's final layout size while a layout animation paints its box
+    /// at a different size. Text, inputs, icons and images lay out at this
+    /// size, anchored at the painted origin, so they never re-wrap mid-flight.
+    pub content_size: Option<(f32, f32)>,
     /// Ancestor overflow clips in the same surface coordinate system as
     /// `transform`. Their exact affine shapes are retained alongside the
     /// conservative AABB clip used for command selection.
@@ -673,11 +686,15 @@ impl DisplayPaintNode {
         })
     }
 
-    /// Dimensions used by content layout. Translated nodes already have their
+    /// Dimensions used by content layout: the final layout size while a
+    /// layout animation resizes the box. Translated nodes already have their
     /// dimensions in `layout`; affine-painted nodes must measure text and
     /// controls in their untransformed local box before the backend applies
     /// the matrix.
     pub fn paint_width(&self) -> f32 {
+        if let Some((width, _)) = self.content_size {
+            return width;
+        }
         if self.requires_affine_paint() {
             self.local_layout.width
         } else {
@@ -686,6 +703,9 @@ impl DisplayPaintNode {
     }
 
     pub fn paint_height(&self) -> f32 {
+        if let Some((_, height)) = self.content_size {
+            return height;
+        }
         if self.requires_affine_paint() {
             self.local_layout.height
         } else {

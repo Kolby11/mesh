@@ -104,7 +104,8 @@ spacing, shape/radius, borders, elevation/shadows, motion/state opacity, backdro
 effects, icon sizes/axes and font roles. Theme modes provide every entry marked
 `theme`; font roles and gated variable-font axes are resource-backed entries.
 Base16 palette variables and retired shell recipes are outside the public
-vocabulary. A theme may declare local palette variables and use them internally.
+vocabulary. A theme may declare local palette variables and use them internally. Selectable
+text resolves both selection color roles, including aliases, before painting.
 
 Each theme contribution declares the contract version it was written
 against, e.g. `tokenContract: "1.1"`. Removing or changing a role's meaning
@@ -265,7 +266,27 @@ outlines and offset shadows. Settings requests the design’s 1280 × 880
 window size and wraps paired cards into one column at narrow sizes. Tapedeck
 uses a compact title bar.
 
-Liquid Glass uses a dark translucent panel with a lighter card tint. Reduce
+The family's `--glass-radius-round` (999px) rounds circles and pills, and
+`--glass-control-text-selected` colours text on `--glass-control-fill-selected`.
+Larger fixed radii are module tokens with the Liquid Glass value as their
+default: `--date-panel-radius` and `--controls-link-radius` (Glass bar), the
+`--dashboard-radius-*` family, `--toast-radius`, and the `--keybind-radius-*`
+and `--cheatsheet-radius-*` families of the two shortcut windows. Tapedeck sets
+all of them to 0, along with `--radius-full` and `--radius-2xl`, and gives the
+dashboard meters solid navy fills.
+
+The islands layout of the Glass bar keeps a compact now-playing control.
+Activating its artwork or title expands a music panel with track metadata,
+a seek control for known durations and playback controls. The bar exposes
+`--island-surface` for the expanded panel.
+
+In Liquid Glass the dashboard uses a translucent outer pane and darker reading
+surfaces for its meters and inbox. Hyprglass applies extra frost to this pane
+when blur is enabled. Its contour threshold on the dashboard and wallpaper
+picker excludes the full-screen dimmer. Settings and the inspector use an
+opaque gradient and disable their window backdrop through
+`--glass-settings-backdrop`. Other themes inherit the panel backdrop tier
+for these windows unless they override that token. Reduce
 transparency replaces the Settings panel gradient with the opaque color
 supplied by `--glass-settings-solid` and masks the glass tier backdrop
 filters. Turning it off restores the current glass strength.
@@ -487,10 +508,13 @@ Component `<style>` blocks support a deliberate selector subset: tag, `.class`,
 `:disabled`, `:checked`, the window states below, …), and compounds of those
 (`button.primary:hover`).
 A native control's parts are addressed as `host::part` (§6.2).
-Descendant/child combinators (`.parent .child`, `a > b`) and relational
-pseudo-classes (`:has()`) are **not** supported and are rejected at compile
-time with a diagnostic — scope styles with classes on the target elements
-instead.
+Descendant/child/sibling combinators (`.parent .child`, `a > b`, `a + b`,
+`a ~ b`) and relational pseudo-classes (`:has()`) are **not** supported in
+component `<style>` blocks, theme stylesheets or `@module` blocks. They are
+rejected at compile time with a diagnostic that names the selector — scope
+styles with classes on the target elements instead. Retained restyling relies
+on this: a state change restyles only the nodes whose own state changed, plus
+inherited values.
 
 ### Window-state pseudo-classes
 
@@ -567,7 +591,29 @@ shell seeds queries from the surface's logical output size, or the common
 logical size of all advertised outputs when placement is still unknown.
 Unavailable or differing output geometries provide no initial hint. The hint
 does not size content or constrain the compositor's buffers; a configured or
-measured content axis takes precedence.
+measured content axis takes precedence. A resize that changes which of the
+surface's container queries match restyles the tree; any other resize only
+lays it out again.
+
+### Pointer targets (`pointer-events`, `cursor`)
+
+**Status: shipped.** `pointer-events: none` removes an element from pointer
+hit testing — hover, press, focus-on-press, tooltips and event handlers — so
+input reaches whatever it covers. The property is inherited, and a descendant
+that sets `pointer-events: auto` is a target again: an overlay can let clicks
+through while its edit handles stay interactive. Clipping still applies to the
+element's descendants; keyboard focus and semantics are unaffected.
+
+`cursor` takes the CSS keywords (`default`, `pointer`, `text`, `move`, `grab`,
+`grabbing`, `not-allowed`, the `*-resize` family, `zoom-in`, …) and is
+inherited. Over a pointer target, the shell shows the cursor the target or its
+nearest ancestor declares; with none, or `auto`, it shows `pointer` over an
+element with an activation handler and `default` elsewhere. The shape is sent
+with `wp_cursor_shape_v1` when the compositor offers it and drawn from the
+cursor theme otherwise. Unknown values are ignored, as in CSS. Hit-tested
+popups use their own subtree, so they do not inherit these values from
+ancestors outside the popup; the cursor over a promoted popup keeps the
+interactive/default choice.
 
 ## 6.2 Control parts (`host::part`)
 
@@ -823,9 +869,12 @@ compositors that blur layer popups.
 with column layout, `overflow-x: hidden` and `overflow-y: auto` in core before
 theme and authored declarations apply. A bounded viewport with overflowing
 content needs no script or event handler. Core owns wheel and touchpad input,
-momentum (whose offsets land on device pixels), offset clamping, scrollbar interaction, clipping, and promoted-surface
+momentum, offset clamping, scrollbar interaction, clipping, and promoted-surface
 coordinate mapping. Authors choose geometry and can explicitly override axes
-and layout through the normal style cascade.
+and layout through the normal style cascade. Touchpad, momentum and smooth
+wheel offsets land on device pixels; the unrounded position carries between
+events, and a scroll that ends at an edge or a wheel target keeps its exact
+offset.
 
 Rounded overflow clips constrain descendant painting and point hit testing,
 including retained scrolling content. Promoted popup buffer bounds apply these
@@ -842,10 +891,30 @@ measurements of their source and target styles; between two percentages they
 interpolate the percentage, which layout resolves on every frame. Reversing an interrupted
 transition shortens its duration by its eased progress, including repeated
 reversals; the authored target is restored when the transition completes.
-Animations are sampled before layout, so a layout-affecting value (width,
-padding, border width, …) is laid out in the frame that samples it, and a transition that
+Animations are sampled before layout, so a layout-affecting value (font size,
+border width, keyframes, …) is laid out in the frame that samples it, and a transition that
 starts in a frame shows its start value in that frame. Layout positions remain
 rounded to whole logical pixels.
+
+**Layout animation — shipped for in-surface boxes and promoted popups; target
+for content-measured layer surfaces.** Box geometry (`width`, `height`,
+`min-*`, `max-*`, `padding`, `margin`, `gap`, `inset`) does not interpolate
+as style. Layout runs once at the final state, and every visible node whose
+laid-out rect changed paints a rect that moves from its previous on-screen
+rect to the new one; a retarget starts from the rect painted at that moment.
+Boxes paint their background, border, shadow, backdrop and clip at the
+interpolated size; text, inputs, icons and images keep their final size at the
+painted origin, so nothing re-wraps mid-flight. Hit testing, focus, semantics
+and input regions use the final layout. One timing covers each change: the
+box-geometry `transition` entry of the topmost changed node, otherwise
+`--animation-duration-medium` with `--animation-curves-bezier-standard`.
+Nodes that first appear or become shown, frames whose style animation already
+moves layout, resets, surface entering and exiting, surface resizes, reduced
+motion, windowed list range changes, and geometry a drag moves land at once; a dragged control
+part that resizes for its pressed state resizes about its final centre.
+A promoted popup keeps its final content size; while it animates, the room the
+painted box needs joins its transparent padding, so it is reconfigured once
+when the animation starts and once when it ends.
 
 A hovered element stays `:hover` while the pointer is inside its untransformed
 layout box and no other element is hit there, so a hover transform that moves
@@ -857,13 +926,45 @@ such rule; MESH has no descendant combinators for the usual wrapper workaround.
 
 **Shipped.** A refracting pane can sample pixels MESH painted earlier in
 the same surface. Background-layer wallpaper surfaces can sample the
-configured wallpaper image. Refraction across independent surfaces still
-requires a trusted source or a compositor effect.
+configured wallpaper image, and so can a higher layer surface that reserves
+its own extent while the compositor reports the MESH wallpaper as the only
+thing beneath it. Refraction of other clients' content still requires a
+compositor effect.
 
 | Surface layer | Source for a refracting element |
 | --- | --- |
 | `background` (wallpaper) | The configured `shell.render.backdrop.image`, cover-fit to the output and sampled at the surface origin. |
-| `bottom`, `top`, `overlay` and promoted popups | Earlier MESH content inside the current backdrop root. The compositor supplies supported blur of the desktop beneath the surface. |
+| `bottom`, or `top`/`overlay` reserving its extent, over the MESH wallpaper | The same image at the surface's compositor-reported origin, plus earlier MESH content. See *Reserved layers*. |
+| Other `bottom`, `top`, `overlay` surfaces and promoted popups | Earlier MESH content inside the current backdrop root. The compositor supplies supported blur of the desktop beneath the surface. |
+
+**Reserved layers.** A higher-layer surface samples the wallpaper only while
+every condition holds; otherwise it keeps compositor blur and the lit rim, and
+switching repaints the surface once.
+
+- The active `mesh.surface-geometry` provider reports the surface's rectangle,
+  and each layer's level and stacking position on the output. Predicted
+  placement never qualifies.
+- A `top` or `overlay` surface is anchored to an edge and its exclusive zone
+  covers its margin plus its extent there, so no tiled window enters the
+  rectangle. Windows never go under a `bottom` surface, which needs no zone.
+- The frontmost layer behind the surface's glass extent, below the windows,
+  is a visible MESH background surface that covers it, whose own paint there
+  is an opaque, unclipped `refract(0px 0px)` pane with nothing painted over
+  it. The glass extent is the union of the surface's `backdrop-filter` panes,
+  each grown by its blur and refraction reach; the surface's transparent rest
+  may overlap other layers, such as a one-pixel idle inhibitor in a screen
+  corner. Layers that surface hides, such as another shell's wallpaper, do not
+  matter.
+- The provider does not report `compositor_refraction`. A compositor that
+  refracts the real desktop, windows included, is preferred.
+
+Wallpaper-sampling panes with a bezel also raise the sample's saturation
+(×1.5) and brightness (×1.08), then compress its highlights: luminance above
+0.42 rises at 35% of its source rate, so glass over a light sky reads as tinted
+glass and keeps light text legible, while dark content is unchanged.
+
+A floating window moved under such a surface, or one sliding beneath it during
+a workspace animation, is not seen: the pane shows the wallpaper there.
 
 The local lens blurs its input before displacing it. Dispersion samples red
 and blue at their own offsets and preserves alpha from the central sample.
@@ -875,7 +976,11 @@ within an opacity group follows the backdrop isolation rules in §10.
 Plain wallpaper draws can sample the decoded image directly when the source
 fits the output's pixel budget and the draw aligns with the output pixel grid.
 The output still uses the same centered cover fit. A wallpaper-backed lens
-reads its prepared image, so ordinary repaint damage stays local. A repaint
+reads its prepared image, so ordinary repaint damage stays local. Prepared
+images are cached per output size and blur radius; radii below 4 device pixels
+round to half pixels. Once the shell is idle it releases the decoded source
+unless a draw samples it directly, and decodes the file again for a prepared
+image it has not cached. A repaint
 that touches a rounded lens corner covers the visible lens box to preserve its
 edge pixels.
 
@@ -889,10 +994,13 @@ surface can only be drawn by the compositor. On Hyprland the third-party
 [hyprglass](https://github.com/hyprnux/hyprglass) plugin does this for layer
 surfaces whitelisted by namespace; with `mask_mode = contour` every shape MESH
 draws gets its own lens edge. The shipped `liquid-glass` theme is written for
-it: its materials are `blur() refract(0px 0px)`, so MESH exports blur regions
-and paints no rim, grain or refraction of its own, fills keep an even alpha
-above the contour threshold and shadows stay below it. Without the plugin the
-same theme falls back to compositor blur.
+it: its materials export blur regions, fills keep an even alpha above the
+contour threshold and shadows stay below it. While the geometry provider
+reports `compositor_refraction`, MESH paints no rim or wallpaper refraction on
+higher layers, so the plugin's edge is the only one. Without the plugin the
+same theme falls back to compositor blur, and its reserved layers sample the
+wallpaper. While the plugin is loaded the Hyprland geometry provider reports
+`compositor_refraction` and MESH leaves those layers to it.
 
 **Shipped:** a theme states whether the plugin should draw behind MESH
 surfaces with `recommends.compositor_glass` (`true` for `liquid-glass`, `false`
@@ -915,22 +1023,36 @@ same path refreshes the wallpaper and its prepared lens images. The
 | Function | Meaning |
 | --- | --- |
 | `blur(<px>)` | Blur of the sampled source. |
-| `refract(<depth> [<edge>])` | A convex glass slab `depth` pixels thick with an `edge`-wide bezel (default `depth`). Inside the bezel the sample point is where a vertical ray, refracted at index 1.5 by the bezel's squircle slope, reaches the back face, so content bends strongly at the rim and the centre stays undistorted. `refract(0px 0px)` paints the source unrefracted. |
+| `refract(<depth> [<edge>] [squircle \| circle])` | A convex glass slab `depth` pixels thick with an `edge`-wide bezel (default `depth`). Inside the bezel the sample point is where a vertical ray, refracted at index 1.5 by the bezel's slope, reaches the back face; the centre stays undistorted. The bezel's height is `h(u) = (1 − (1 − u)^k)^(1/k)` across its width `u`: `squircle` (the default, k = 4) is flat almost to the outline, so content bends in a narrow band at the rim; `circle` (k = 2) is a quarter circle, like the edge of a liquid drop, so content bends and magnifies across the whole bezel, and its lighting keeps the specular line and sheen without the point glints. `refract(0px 0px)` paints the source unrefracted. |
 | `dispersion(<px>)` | Red/blue channel separation proportional to the refraction displacement (about 3% per pixel), so fringing is strongest at the bezel and absent in the centre. The fraction is per authored pixel of dispersion and stays constant across output scales. |
+| `reflection(<amount>)` | 0 to 1. Over a sampled backdrop, the bezel mirrors what lies just outside the pane: each bezel pixel blends in, lightened, the point reflected across the outline, up to 90% of `amount` at the outline, fading to nothing where the top is flat. It also multiplies the specular line by `1 + 2.5 × amount` and adds a broad reflected highlight over the steep bezel, the only part applied over compositor blur. Over a sampled backdrop, a reflecting pane's highlights also take the hue of what they light (normalised to a full brightest channel, blended halfway at `amount` 1), and its bezel samples average four rotated-grid taps spread over a footprint of 1 to 4 px that grows with the displacement, so compressed content does not alias into streaks. Reading past the outline extends the pane's reach to twice the bezel width plus 4 px. |
 | `grain(<opacity>)` | Stable device-pixel noise over the backdrop. The repeating 256×256 pattern stays aligned to the surface pixel grid when the element moves, scales or rotates on CPU and GPU. Opacity is clamped to 0–1. Zero disables it. Grain without a bezel adds no edge highlight. |
 
 On a source-sampling surface, an element with `refract()` is painted
 client-side under its own background and border (`ApplyBackdropRefraction`)
 and is never exported as a compositor blur region. Elsewhere the rim highlight and grain (`ApplyBackdropRim`) paint over
-the locally filtered pixels, under the element's own background. Either way the rim gets a soft top-left highlight
-when `edge` is non-zero. Without a backdrop source, a source-sampling element
+the locally filtered pixels, under the element's own background. Without a backdrop source, a source-sampling element
 paints only its own background.
+
+**Lighting.** A non-zero `edge` lights the bezel as glass seen from straight
+above, from the same surface slope that bends the sample. A key light comes
+from the upper left. A specular line about 1.5 device pixels wide runs along
+the outline: at 12% where the rim is side-on to the light, rising with the
+fourth power of how directly the rim faces the key light, and to 60% of that on
+the side facing away, where the light reflects through the slab. The two
+corners on the light's axis therefore glint, joined by dimmer sides. On a
+`squircle` bezel, Blinn-Phong glints from the key and its reflection sit a few
+pixels inside the edges facing them; a `circle` bezel has none. Schlick reflectance (F0 = 0.04) adds an inner sheen over the steep part
+of the bezel, strongest on the same two sides. The edge facing away is shaded
+by up to 12%. The flat interior is unlit. `ApplyBackdropRim` applies the same
+model over compositor-blurred pixels, treating a band as wide as `edge` (1.5
+to 16 device pixels) with the pane's profile as the bezel.
 
 **Placement.** When an active `mesh.surface-geometry` provider identifies a
 background surface by its output connector, layer namespace and client PID, the
 shell samples at its reported output-local origin. This includes space reserved
 by other clients. If the record is missing or ambiguous, the shell predicts the
-origin from the surface anchor, margins and exclusive zones of higher MESH
+origin of a background surface from the surface anchor, margins and exclusive zones of higher MESH
 layers on the same edge and active output. Surfaces awaiting output placement
 contribute no zone. A change to the sampling origin or output dimensions
 repaints an idle wallpaper surface.
@@ -1162,7 +1284,10 @@ tooltip {
   color: var(--color-on-surface);
   border: 1px solid var(--color-outline-variant);
   border-radius: var(--radius-sm);
+  box-shadow: 2px 2px 0 var(--color-shadow);
+  backdrop-filter: blur(1px) refract(8px 8px circle);
   padding: 5px 8px;            /* one value, or vertical horizontal */
+  font-family: var(--typography-family);
   font-size: 12px;
   font-weight: 500;
   max-width: 320px;            /* text wrap width */
@@ -1176,14 +1301,30 @@ tooltip {
 }
 ```
 
-`background-color`, `border-color` and `border-width` are accepted as
-longhands. Colours the rule omits follow `--color-surface-container`
+`background-color`, `background-image`, `border-color` and `border-width` are
+accepted as longhands. `background` and `background-image` also take a
+two-stop top-to-bottom `linear-gradient()`, painted over the background
+colour. Colours the rule omits follow `--color-surface-container`
 (background), `--color-surface-container-high` (border) and
-`--color-on-surface` (text). The text uses the active UI font family at line
-height 1.3; the border is drawn outside the box. Metrics are clamped to the
-surface's tooltip overlay reserve: `max-width` to 320px, `padding` to 12px and
-`border-width` to 4px. The `animation` names a theme `@keyframes` rule whose
-stops may declare `opacity` and `transform` (`scale()`, `translate*()`).
+`--color-on-surface` (text). The text uses the first `font-family`, else the
+active UI font family, at line height 1.3. The border is drawn outside the
+box, and `border-radius` rounds its outer edge, so a square tooltip keeps
+square corners at any border width.
+
+`box-shadow` takes up to four outer shadows around the bordered box (`inset`
+shadows are ignored). `backdrop-filter` takes the element syntax (§11): blur
+and grain apply to MESH content already painted beneath the tooltip, and a
+`refract()` bezel paints the glass rim over it, except under compositor glass.
+When the filter blurs, the settled tooltip also exports a compositor blur
+region, in place or as a promoted popup, so the desktop beneath is frosted;
+the region is withheld while the enter animation runs, because it cannot grow
+or fade with the box. Key hints use the same chrome as small key caps.
+
+Metrics are clamped to the surface's tooltip overlay reserve: `max-width` to
+320px, `padding` to 12px, `border-width` to 4px, and each shadow's offsets to
+8px, blur to 8px and spread to 4px. The `animation` names a theme `@keyframes`
+rule whose stops may declare `opacity` and `transform` (`scale()`,
+`translate*()`).
 
 Placement resolves in three steps: the theme's `position` (the
 `shell.tooltip.position` setting when the theme sets none), then the hovered

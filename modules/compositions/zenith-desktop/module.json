@@ -1,0 +1,158 @@
+{
+  "name": "@mesh/zenith-desktop",
+  "version": "0.1.0",
+  "description": "Zenith desktop: a thin frame around the screen with rounded inner corners, a vertical bar forming its left edge, and drawers that slide out of it — a dashboard from the top edge, a session menu from the right edge, volume and brightness levels from the right edge, plus notifications against it. Inspired by the Caelestia Quickshell shell.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/zenith": ">=0.1.0",
+        "@mesh/zenith-frame": ">=0.1.0",
+        "@mesh/zenith-bar": ">=0.1.0",
+        "@mesh/zenith-dashboard": ">=0.1.0",
+        "@mesh/zenith-session": ">=0.1.0",
+        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@mesh/glass-material": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/zenith-osd": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/glass-wallpaper#default": {
+          "module": "@mesh/glass-wallpaper",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/zenith-frame#default": {
+          "module": "@mesh/zenith-frame",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/zenith-bar#default": {
+          "module": "@mesh/zenith-bar",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/zenith-frame#top": {
+          "module": "@mesh/zenith-frame",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "top"
+          }
+        },
+        "@mesh/zenith-frame#right": {
+          "module": "@mesh/zenith-frame",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right",
+            "layer": "top"
+          }
+        },
+        "@mesh/zenith-frame#bottom": {
+          "module": "@mesh/zenith-frame",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "bottom",
+            "layer": "top"
+          }
+        },
+        "@mesh/zenith-dashboard#default": {
+          "module": "@mesh/zenith-dashboard",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/zenith-session#default": {
+          "module": "@mesh/zenith-session",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right"
+          }
+        },
+        "@mesh/zenith-osd#default": {
+          "module": "@mesh/zenith-osd",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/zenith-frame#top": {
+          "props": {
+            "global": {
+              "edge": "top"
+            }
+          }
+        },
+        "@mesh/zenith-frame#right": {
+          "props": {
+            "global": {
+              "edge": "right"
+            }
+          }
+        },
+        "@mesh/zenith-frame#bottom": {
+          "props": {
+            "global": {
+              "edge": "bottom"
+            }
+          }
+        },
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "right_aligned": true,
+              "right_inset": "12px"
+            }
+          }
+        }
+      },
+      "providers": {
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
+        "mesh.session": "@mesh/systemd-session"
+      },
+      "resources": {
+        "theme": "@mesh/zenith",
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ]
+    }
+  }
+}

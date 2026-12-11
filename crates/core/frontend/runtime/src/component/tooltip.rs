@@ -1,7 +1,10 @@
 use mesh_core_animation::{Easing, apply_easing};
 use mesh_core_config::TooltipSettings;
-use mesh_core_elements::style::{Color, TooltipAnchor, parse_animation_shorthand, parse_transform};
-use mesh_core_render::TooltipPaintStyle;
+use mesh_core_elements::style::{
+    BackgroundPaint, BoxShadow, Color, GradientGeometry, TooltipAnchor, parse_animation_shorthand,
+    parse_backdrop_filter, parse_background_image, parse_box_shadows, parse_transform,
+};
+use mesh_core_render::{DamageRect, TooltipPaintStyle};
 use mesh_core_theme::Theme;
 use std::sync::Arc;
 use std::time::Duration;
@@ -109,6 +112,17 @@ pub(super) fn tooltip_animation_from_theme(theme: &Theme) -> Option<TooltipAnima
 const TOOLTIP_MAX_WRAP_WIDTH: f32 = 320.0;
 const TOOLTIP_MAX_PADDING: f32 = 12.0;
 const TOOLTIP_MAX_BORDER_WIDTH: f32 = 4.0;
+/// Bounds for each `box-shadow` layer, so a shadow stays inside the tooltip's
+/// damage margin and its popup padding.
+const TOOLTIP_MAX_SHADOW_OFFSET: f32 = 8.0;
+const TOOLTIP_MAX_SHADOW_BLUR: f32 = 8.0;
+const TOOLTIP_MAX_SHADOW_SPREAD: f32 = 4.0;
+/// How far a themed tooltip's paint can reach past its box: the outside
+/// border plus the largest shadow.
+pub(super) const TOOLTIP_MAX_CHROME_REACH: f32 = TOOLTIP_MAX_BORDER_WIDTH
+    + TOOLTIP_MAX_SHADOW_OFFSET
+    + TOOLTIP_MAX_SHADOW_BLUR
+    + TOOLTIP_MAX_SHADOW_SPREAD;
 
 /// Lower the theme's `tooltip {}` rule into tooltip chrome. Colours missing
 /// from the rule follow the surface-container roles, so themes that only set
@@ -153,6 +167,33 @@ pub(super) fn tooltip_paint_style_from_theme(theme: &Theme) -> TooltipPaintStyle
     }
     if let Some(background) = color("background").or_else(|| color("background-color")) {
         style.background = background;
+    } else if let Some(gradient) = value("background").and_then(|value| vertical_gradient(&value)) {
+        style.background = Color::TRANSPARENT;
+        style.background_gradient = Some(gradient);
+    }
+    if let Some(image) = value("background-image") {
+        style.background_gradient = vertical_gradient(&image);
+    }
+    if let Some(shadows) = value("box-shadow") {
+        style.shadows = [BoxShadow::NONE; TooltipPaintStyle::MAX_SHADOWS];
+        for (slot, shadow) in style.shadows.iter_mut().zip(parse_box_shadows(&shadows)) {
+            *slot = BoxShadow {
+                offset_x: shadow
+                    .offset_x
+                    .clamp(-TOOLTIP_MAX_SHADOW_OFFSET, TOOLTIP_MAX_SHADOW_OFFSET),
+                offset_y: shadow
+                    .offset_y
+                    .clamp(-TOOLTIP_MAX_SHADOW_OFFSET, TOOLTIP_MAX_SHADOW_OFFSET),
+                blur_radius: shadow.blur_radius.clamp(0.0, TOOLTIP_MAX_SHADOW_BLUR),
+                spread_radius: shadow
+                    .spread_radius
+                    .clamp(-TOOLTIP_MAX_SHADOW_SPREAD, TOOLTIP_MAX_SHADOW_SPREAD),
+                ..shadow
+            };
+        }
+    }
+    if let Some(filter) = value("backdrop-filter") {
+        style.backdrop = parse_backdrop_filter(&filter);
     }
     if let Some(border) = color("border-color") {
         style.border = border;
@@ -204,6 +245,15 @@ pub(super) fn tooltip_paint_style_from_theme(theme: &Theme) -> TooltipPaintStyle
 }
 
 fn scale_tooltip_style(mut style: TooltipPaintStyle, scale: f32) -> TooltipPaintStyle {
+    for shadow in &mut style.shadows {
+        shadow.offset_x *= scale;
+        shadow.offset_y *= scale;
+        shadow.blur_radius *= scale;
+        shadow.spread_radius *= scale;
+    }
+    style.backdrop.blur_radius *= scale;
+    style.backdrop.refract_depth *= scale;
+    style.backdrop.refract_edge *= scale;
     style.border_width *= scale;
     style.radius *= scale;
     style.padding_x *= scale;
@@ -211,6 +261,83 @@ fn scale_tooltip_style(mut style: TooltipPaintStyle, scale: f32) -> TooltipPaint
     style.font_size *= scale;
     style.max_width *= scale;
     style
+}
+
+/// The first family of the rule's `font-family`, else the theme's
+/// `--typography-family`, else Inter.
+pub(super) fn tooltip_font_family_from_theme(theme: &Theme) -> String {
+    let authored = theme
+        .component_defaults("tooltip")
+        .and_then(|rule| rule.get("font-family"))
+        .map(|raw| resolve_theme_value_tokens(theme, raw));
+    let token = || {
+        theme
+            .resolve_token_value("typography.family")
+            .ok()
+            .flatten()
+            .and_then(|value| match value {
+                mesh_core_theme::TokenValue::String(value) => Some(value),
+                _ => None,
+            })
+    };
+    authored
+        .and_then(|families| {
+            families
+                .split(',')
+                .next()
+                .map(|family| family.trim().trim_matches(['"', '\'']).to_string())
+        })
+        .filter(|family| !family.is_empty())
+        .or_else(token)
+        .filter(|family| !family.trim().is_empty())
+        .unwrap_or_else(|| "Inter".into())
+}
+
+/// A two-stop, top-to-bottom `linear-gradient()`; the only gradient the
+/// tooltip painter draws.
+fn vertical_gradient(value: &str) -> Option<(Color, Color)> {
+    match parse_background_image(value) {
+        BackgroundPaint::LinearGradient(gradient) => Some((gradient.from, gradient.to)),
+        BackgroundPaint::MultiStopLinearGradient(colors) if colors.len() == 2 => {
+            Some((colors[0], colors[1]))
+        }
+        BackgroundPaint::Gradient(gradient)
+            if gradient.stops.len() == 2
+                && gradient.geometry
+                    == (GradientGeometry::Linear {
+                        angle_degrees: 180.0,
+                    }) =>
+        {
+            Some((gradient.stops[0].color, gradient.stops[1].color))
+        }
+        _ => None,
+    }
+}
+
+/// Compositor blur regions for a tooltip box with its outside border, in the
+/// same logical space as `rect`; empty unless the style blurs its backdrop.
+pub(super) fn tooltip_blur_regions(
+    style: &TooltipPaintStyle,
+    rect: (f32, f32, f32, f32),
+) -> Vec<DamageRect> {
+    if style.backdrop.blur_radius <= 0.0 {
+        return Vec::new();
+    }
+    let border = style.border_width.max(0.0);
+    let radius = if style.radius > 0.0 {
+        style.radius + border
+    } else {
+        0.0
+    };
+    mesh_core_render::rounded_rect_region_bands(
+        mesh_core_elements::LayoutRect {
+            x: rect.0 - border,
+            y: rect.1 - border,
+            width: rect.2 + border * 2.0,
+            height: rect.3 + border * 2.0,
+        },
+        radius,
+    )
 }
 
 /// A bare number or a `px` length; theme size tokens are unitless pixels.
@@ -353,8 +480,9 @@ pub(super) const TOOLTIP_CHILD_KEY: &str = "::mesh-tooltip";
 
 /// Transparent ring around a promoted tooltip box: the painter keeps the box
 /// 4px from the buffer's leading edges and 6px from its trailing ones, and
-/// draws the themed border (at most `TOOLTIP_MAX_BORDER_WIDTH`) outside it.
-const TOOLTIP_POPUP_PADDING: u32 = 8;
+/// draws the themed border and shadows (at most `TOOLTIP_MAX_CHROME_REACH`)
+/// outside it.
+const TOOLTIP_POPUP_PADDING: u32 = 2 + TOOLTIP_MAX_CHROME_REACH as u32;
 
 /// A tooltip that does not fit inside its surface, presented as an
 /// `xdg_popup` anchored to the element instead of painted in place. Bottom-
@@ -449,6 +577,17 @@ impl TooltipPopup {
             },
             popover_trigger: None,
         }
+    }
+
+    /// Compositor blur regions in popup-local coordinates, once the enter
+    /// animation has settled: a region cannot follow the box as it grows or
+    /// fades.
+    pub fn blur_regions(&self) -> Vec<DamageRect> {
+        if self.opacity < 1.0 || (self.scale - 1.0).abs() > f32::EPSILON {
+            return Vec::new();
+        }
+        let padding = TOOLTIP_POPUP_PADDING as f32;
+        tooltip_blur_regions(&self.style, (padding, padding, self.size.0, self.size.1))
     }
 
     /// A value that changes whenever the popup's pixels would.

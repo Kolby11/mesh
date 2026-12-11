@@ -504,6 +504,10 @@ pub struct WidgetNode {
     pub id: NodeId,
     pub computed_style: ComputedStyle,
     pub layout: LayoutRect,
+    /// The box paint uses while a layout animation moves this node, in the
+    /// same coordinates as `layout`. `None` paints `layout`. Hit testing,
+    /// focus and semantics always use `layout`.
+    pub paint_geometry: Option<LayoutRect>,
     pub children: SharedWidgetChildren,
     pub accessibility: AccessibilityInfo,
     pub state: NodeState,
@@ -632,6 +636,12 @@ pub(crate) fn popover_open(attributes: &AttributeMap) -> bool {
 }
 
 impl WidgetNode {
+    /// The box this node paints: its animated rect while a layout animation
+    /// moves it, otherwise its final layout.
+    pub fn paint_layout(&self) -> LayoutRect {
+        self.paint_geometry.unwrap_or(self.layout)
+    }
+
     /// Resolve the authored trigger reference of an inline or lowered popover.
     pub fn popover_anchor_reference(&self) -> Option<&str> {
         let source = self
@@ -685,6 +695,7 @@ impl WidgetNode {
             id: next_node_id(),
             computed_style: ComputedStyle::default(),
             layout: LayoutRect::default(),
+            paint_geometry: None,
             children: SharedWidgetChildren::new(),
             accessibility: AccessibilityInfo::default(),
             state: NodeState::default(),
@@ -1090,6 +1101,7 @@ mod tests {
             id: node.id,
             computed_style: node.computed_style.clone(),
             layout: node.layout,
+            paint_geometry: node.paint_geometry,
             children: node.children.iter().map(legacy_deep_clone).collect(),
             accessibility: node.accessibility.clone(),
             state: node.state,

@@ -98,26 +98,47 @@ impl Shell {
         &self,
         candidate: &mut BackendLaunchCandidate,
     ) {
-        Self::apply_runtime_settings(candidate, &self.theme.active().id, self.locale.current());
+        let ambient = self.ambient_shell_context();
+        if let Some(settings) = candidate.settings.as_object_mut() {
+            settings.insert("__shell".to_string(), ambient);
+        } else {
+            candidate.settings = serde_json::json!({ "__shell": ambient });
+        }
+    }
+
+    /// The committed theme and locale every backend sees as `__shell`.
+    fn ambient_shell_context(&self) -> serde_json::Value {
         let snapshot = self.theme.active_snapshot();
-        if let Some(settings) = candidate.settings.as_object_mut()
-            && let Some(shell) = settings
-                .get_mut("__shell")
-                .and_then(serde_json::Value::as_object_mut)
-        {
-            // Keep the ambient context generic and scalar. Providers receive
-            // the same explicit render metadata as the renderer, without
-            // being allowed to author the committed theme snapshot.
-            shell.insert("theme_mode".into(), snapshot.mode.clone().into());
-            shell.insert(
-                "theme_color_scheme".into(),
-                snapshot.color_scheme.clone().into(),
-            );
-            shell.insert("theme_contrast".into(), snapshot.contrast.clone().into());
-            shell.insert(
-                "theme_is_dark".into(),
-                snapshot.color_scheme.eq_ignore_ascii_case("dark").into(),
-            );
+        // Keep the ambient context generic and scalar. Providers receive
+        // the same explicit render metadata as the renderer, without
+        // being allowed to author the committed theme snapshot.
+        serde_json::json!({
+            "theme": self.theme.active().id,
+            "locale": self.locale.current(),
+            "theme_mode": snapshot.mode,
+            "theme_color_scheme": snapshot.color_scheme,
+            "theme_contrast": snapshot.contrast,
+            "theme_is_dark": snapshot.color_scheme.eq_ignore_ascii_case("dark"),
+        })
+    }
+
+    /// Hands running backends the committed ambient context after a profile
+    /// switch kept them, replacing the one they started with.
+    pub(in crate::shell) fn refresh_backend_ambient_context(&self) {
+        let ambient = self.ambient_shell_context();
+        for slot in self.backend_runtimes.values() {
+            slot.settings_tx.send_if_modified(|current| {
+                if current.get("__shell") == Some(&ambient) {
+                    return false;
+                }
+                match current.as_object_mut() {
+                    Some(fields) => {
+                        fields.insert("__shell".into(), ambient.clone());
+                    }
+                    None => *current = serde_json::json!({ "__shell": ambient.clone() }),
+                }
+                true
+            });
         }
     }
 
@@ -379,8 +400,10 @@ impl Shell {
             }
         });
         let (settings_tx, settings_rx) = tokio::sync::watch::channel(candidate.settings);
+        let demand = (candidate.demand == mesh_core_module::manifest::ProviderDemand::Consumers)
+            .then(|| self.service_demand_receiver(&interface));
         let task = runtime.spawn(
-            mesh_core_backend::spawn_backend_service_bounded_with_events_and_queue_with_identity(
+            mesh_core_backend::spawn_backend_service_with_demand(
                 candidate.module_id,
                 candidate.service_name,
                 candidate.capabilities,
@@ -393,6 +416,7 @@ impl Shell {
                 generation,
                 identity,
                 identity_handle,
+                demand,
             ),
         );
         BackendRuntimeSlot {

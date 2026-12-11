@@ -30,6 +30,14 @@ pub struct ServiceObservationSummary {
     /// runtimes start from real state.
     pub cached_update_services: Vec<String>,
     pub interface_events: Vec<ServiceInterfaceEventSubscription>,
+    /// Services read only while evaluating the template. They hold provider
+    /// demand only while the component's surface is visible.
+    pub foreground_services: Vec<String>,
+    /// Services read outside template evaluation (effects, tasks, handlers,
+    /// top-level script). They hold provider demand while hidden too, since
+    /// such code can show the surface. An `update_services` entry in neither
+    /// list counts as a background read.
+    pub background_services: Vec<String>,
 }
 
 /// The revisions that must agree for one frontend frame to be consumed as a
@@ -679,6 +687,14 @@ pub enum CoreRequest {
         root_instance: String,
         slot: String,
         nodes: serde_json::Value,
+        expected_generation: String,
+    },
+    /// Replace several slot lists in one revision-checked profile write, so a
+    /// node moved between slots is never removed without being inserted.
+    /// `slots` holds `{root_instance, slot, nodes}` records.
+    ApplyNodeSlots {
+        profile_id: String,
+        slots: serde_json::Value,
         expected_generation: String,
     },
     /// Remove the sparse override so composition/author defaults apply.
@@ -1333,6 +1349,8 @@ mod frontend_frame_tests {
                 service: "audio".into(),
                 event: "changed".into(),
             }],
+            foreground_services: vec!["audio".into()],
+            background_services: Vec::new(),
         };
         let frame = FrontendFrame::try_new(
             EffectSource::new("@mesh/test", Some("surface".into())),
@@ -1606,10 +1624,13 @@ pub struct SharedServicePayload {
 
 impl SharedServicePayload {
     pub fn new(payload: &serde_json::Value) -> Self {
-        Self {
-            value: Arc::new(payload.clone()),
-            fingerprint: mesh_core_scripting::ScriptContext::service_payload_fingerprint(payload),
-        }
+        Self::from_shared(Arc::new(payload.clone()))
+    }
+
+    /// Share a snapshot the caller already holds, without copying it.
+    pub fn from_shared(value: Arc<serde_json::Value>) -> Self {
+        let fingerprint = mesh_core_scripting::ScriptContext::service_payload_fingerprint(&value);
+        Self { value, fingerprint }
     }
 }
 
@@ -1837,6 +1858,11 @@ pub trait ShellComponent: Send {
     fn hovered_target_is_interactive(&self) -> bool {
         false
     }
+    /// The CSS `cursor` the hover target or its nearest ancestor declares;
+    /// `None` leaves the choice to [`Self::hovered_target_is_interactive`].
+    fn hovered_cursor(&self) -> Option<&'static str> {
+        None
+    }
     /// Cross-surface Tab transfer; a no-op for non-frontend components.
     fn receive_focus_transfer(
         &mut self,
@@ -1928,6 +1954,11 @@ pub trait ShellComponent: Send {
     /// full widget tree (not the scoped paint-command selection) so partial
     /// retained repaints never collapse them to a whole-surface blur.
     fn display_list_blur_regions(&self) -> &[DamageRect] {
+        &[]
+    }
+    /// Compositor blur regions of overlay chrome painted outside the display
+    /// list, such as a tooltip with `backdrop-filter`, in surface coordinates.
+    fn tooltip_blur_regions(&self) -> &[DamageRect] {
         &[]
     }
     fn display_list_generation(&self) -> u64 {
@@ -2089,6 +2120,9 @@ pub trait ShellComponent: Send {
     }
     /// Mark whether the surface is currently playing its hide transition.
     fn set_surface_exiting(&mut self, _exiting: bool) {}
+    /// Marks the surface as leaving because the shell switched profile; its
+    /// exit styles also match `.mesh-profile-exiting`.
+    fn set_profile_exiting(&mut self) {}
     /// Whether an exiting surface has painted its exit styles and has no
     /// transition or keyframe animation left to run. The shell may unmap it
     /// before [`hide_transition_ms`](Self::hide_transition_ms) elapses.

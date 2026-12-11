@@ -8,7 +8,7 @@
                 </row>
                 <box class="inbox-spacer" />
                 <button class="chip" class:chip-on={dnd} onclick={onDnd} disabled={not available} aria-pressed={dnd} aria-label={t("inbox.dnd")} title={t("inbox.dnd")}>
-                    <icon class="chip-glyph" name={dnd and "notifications-disabled" or "notifications"} size="16" />
+                    <icon class="chip-glyph" class:chip-glyph-on={dnd} name={dnd and "notifications-disabled" or "notifications"} size="16" />
                 </button>
                 <button class="chip" onclick={onClear} disabled={not available or count == 0} aria-label={t("inbox.clear")} title={t("inbox.clear")}>
                     <icon class="chip-glyph" name="edit-clear-all" size="16" />
@@ -155,9 +155,9 @@ end
         flex-grow: 1;
         padding: 14px;
         gap: 10px;
-        border-radius: 22px;
+        border-radius: var(--dashboard-radius-card);
         border: 1px solid var(--glass-rim-inset);
-        background: var(--glass-fill-inset);
+        background: var(--dashboard-tile);
     }
 
     .inbox-head {
@@ -177,7 +177,7 @@ end
         height: 20px;
         padding: 0 7px;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         background-image: var(--glass-surface-active);
     }
 
@@ -198,7 +198,7 @@ end
         padding: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim-control);
         background-image: var(--glass-surface-control);
     }
@@ -219,6 +219,10 @@ end
         color: var(--glass-text-strong);
     }
 
+    .chip-glyph-on {
+        color: var(--glass-text-on-accent);
+    }
+
     .list {
         width: 100%;
         height: 212px;
@@ -235,7 +239,7 @@ end
         padding: 10px;
         gap: 10px;
         align-items: flex-start;
-        border-radius: 16px;
+        border-radius: var(--dashboard-radius-item);
         border: 1px solid var(--glass-rim-inset);
         background: var(--glass-fill-subtle);
     }
@@ -246,7 +250,7 @@ end
         flex-shrink: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 10px;
+        border-radius: var(--dashboard-radius-art);
         background: var(--glass-fill-artwork);
         overflow: hidden;
     }
@@ -254,7 +258,7 @@ end
     .item-image {
         width: 30px;
         height: 30px;
-        border-radius: 10px;
+        border-radius: var(--dashboard-radius-art);
     }
 
     .item-glyph {
@@ -302,7 +306,7 @@ end
         flex-shrink: 0;
         justify-content: center;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         background: transparent;
     }
 
@@ -342,7 +346,7 @@ end
         padding: 14px 16px;
         gap: 12px;
         align-items: center;
-        border-radius: 22px;
+        border-radius: var(--dashboard-radius-card);
         border: 1px solid var(--glass-rim-inset);
         background-image: var(--glass-surface-weather);
     }

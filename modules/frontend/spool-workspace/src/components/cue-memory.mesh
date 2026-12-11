@@ -1,0 +1,67 @@
+<template>
+    <column class="instrument cue-memory">
+        <text class="name">{t("cue-memory")}</text>
+        {#if armed}
+            <row class="saved-cue">
+                <text class="display">{cue_time}</text>
+                <button ref="clearCue" aria-label={t("clearCue")} title={t("clearCue")} onclick={clearCue}>×</button>
+            </row>
+        {/if}
+        <row><button ref="markCue" disabled={not can_mark} onclick={mark}>{t("mark")}</button><button disabled={not armed} onclick={recall}>{t("recall")}</button></row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+local marker, song
+local function identity()
+    return {player = media.player, artist = media.artist, title = media.title, album = media.album}
+end
+
+local function same_track(track)
+    return song and song.player == track.player and song.artist == track.artist
+        and song.title == track.title and song.album == track.album
+end
+
+function clearCue()
+    marker, song = nil, nil
+    armed = false
+    cue_time = ""
+end
+
+effect(function()
+    local track = identity()
+    can_mark = media.available and (media.length or 0) > 0 and (media.title or "") ~= ""
+    if not can_mark or not same_track(track) then
+        clearCue()
+    end
+end)
+
+function mark()
+    if not can_mark then return end
+    local seconds = media.position or 0
+    local stamp = media.updated_at or 0
+    if media.state.state == "playing" and stamp > 0 then
+        seconds += math.max(0, os.time() - stamp)
+    end
+    marker = math.clamp(seconds, 0, media.length)
+    song = identity()
+    armed = true
+    local whole = math.floor(marker)
+    local minutes = math.floor(whole / 60)
+    if minutes >= 60 then
+        cue_time = string.format("%d:%02d:%02d", math.floor(minutes / 60), minutes % 60, whole % 60)
+    else
+        cue_time = string.format("%d:%02d", minutes, whole % 60)
+    end
+end
+
+function recall()
+    if armed and media.available and same_track(identity()) then media.seek(math.min(marker, media.length)) end
+end
+</script>
+
+<style>
+.saved-cue { align-items: center; flex-wrap: wrap; gap: 4px; }
+</style>

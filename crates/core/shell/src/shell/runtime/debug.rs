@@ -16,6 +16,7 @@ struct DebugSnapshotCacheKey {
     theme_revision: u64,
     locale_revision: u64,
     diagnostics_generation: u64,
+    service_demand_revision: u64,
 }
 
 #[derive(Debug)]
@@ -204,6 +205,7 @@ impl Shell {
             theme_revision: self.theme.active_snapshot().revision,
             locale_revision: self.locale.revision(),
             diagnostics_generation: self.diagnostics.generation(),
+            service_demand_revision: self.service_delivery_index.demand.revision,
         }
     }
 
@@ -338,7 +340,7 @@ impl Shell {
                 interface: entry.interface.clone(),
                 provider_id: entry.provider_id.clone(),
                 status: entry.status.as_str().to_string(),
-                message: entry.message.clone(),
+                message: self.backend_runtime_message_with_demand(entry),
                 failure_count: entry.failure_count,
             })
             .collect();
@@ -390,6 +392,55 @@ impl Shell {
             active_surfaces,
             benchmarks,
             profiling,
+        }
+    }
+
+    /// Each demand-gated service: the demand last delivered to its provider
+    /// and who holds demand now.
+    #[cfg(test)]
+    pub(in crate::shell) fn service_demand_report(
+        &self,
+    ) -> Vec<(String, bool, Vec<crate::shell::types::ServiceDemandHolder>)> {
+        let demand = &self.service_delivery_index.demand;
+        let mut report = demand
+            .services()
+            .map(|service| {
+                (
+                    service.to_string(),
+                    demand.delivered(service).unwrap_or(true),
+                    demand.holders(service),
+                )
+            })
+            .collect::<Vec<_>>();
+        report.sort_by(|a, b| a.0.cmp(&b.0));
+        report
+    }
+
+    /// A running demand-gated provider's status message names its demand and
+    /// who holds it, so an author can find the hidden effect or subscription
+    /// that keeps a provider working.
+    fn backend_runtime_message_with_demand(
+        &self,
+        entry: &crate::shell::backend::BackendRuntimeStatusEntry,
+    ) -> String {
+        let demand = &self.service_delivery_index.demand;
+        let service = crate::shell::service::service_name_from_interface_cow(&entry.interface);
+        let Some(active) = demand.delivered(service.as_ref()) else {
+            return entry.message.clone();
+        };
+        if entry.status != crate::shell::backend::BackendRuntimeStatus::Running {
+            return entry.message.clone();
+        }
+        let holders = demand
+            .holders(service.as_ref())
+            .into_iter()
+            .map(|holder| format!("{} ({})", holder.holder, holder.reason.as_str()))
+            .collect::<Vec<_>>();
+        let state = if active { "consumers" } else { "idle" };
+        if holders.is_empty() {
+            format!("{}; demand: {state}", entry.message)
+        } else {
+            format!("{}; demand: {state}; held by {}", entry.message, holders.join(", "))
         }
     }
 

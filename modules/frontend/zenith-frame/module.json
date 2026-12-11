@@ -1,0 +1,44 @@
+{
+  "name": "@mesh/zenith-frame",
+  "version": "0.1.0",
+  "description": "Screen-edge frame with rounded inner corners. The default instance paints the frame on the bottom layer; edge instances reserve the top, right and bottom strips so windows sit inside it. Hovering the middle of the top strip opens the Zenith dashboard.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read"
+      ]
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "bottom",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Zenith frame"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "presentation"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

@@ -1,8 +1,8 @@
 <template>
     <column class="settings-card audio-output" hidden={hidden}>
-        <text class="settings-section-title">{t('pref.section.output_devices')}</text>
+        <text class="settings-section-title">{t('pref.section.output')}</text>
         <row class="settings-section-head">
-            <column class="settings-card-copy">
+            <column class="settings-card-copy audio-volume-copy">
                 <text class="settings-control-title">{t('audio.volume')}</text>
                 <text class="settings-section-copy">{t('audio.volume.copy')}</text>
                 <text class="settings-card-meta">{t(audio_status)}</text>
@@ -16,6 +16,29 @@
                 onrelease={onVolumeCommit} disabled={controls_disabled} aria-label={t('audio.volume')} />
             <text class="settings-value">{volume_label}</text>
         </row>
+        <column class="settings-card-copy" hidden={not sound_available}>
+            <row class="settings-section-head">
+                <text class="settings-control-title">{t("audio.effects")}</text>
+                <switch checked={effects_enabled} onchange={onEffectsToggle} aria-label={t("audio.effects")} />
+            </row>
+            <row class="settings-control-row audio-meter">
+                <slider class="settings-slider" min="0" max="100" value={effects_volume} onrelease={onEffectsVolume}
+                    disabled={not effects_enabled} aria-label={t("audio.effects_volume")} />
+                <text class="settings-value">{effects_volume_label}</text>
+            </row>
+            {#if has_notification_cue}
+                <row class="settings-section-head">
+                    <text class="settings-control-title">{t("audio.notification_sounds")}</text>
+                    <switch ref="notificationSound" checked={notification_enabled} disabled={not effects_enabled}
+                        onchange={onNotificationSound} aria-label={t("audio.notification_sounds")} />
+                </row>
+            {/if}
+            <row class="sound-previews">
+                {#for preview in previews key={preview.cue}}
+                    <button disabled={not effects_enabled or effects_volume == 0 or (preview.cue == "notification" and not notification_enabled)} onclick={onPreview(preview.cue)}>{t(preview.label)}</button>
+                {/for}
+            </row>
+        </column>
         <row class="settings-info-row">
             <column class="settings-card-copy">
                 <text class="settings-card-title">{output_name}</text>
@@ -29,6 +52,63 @@
 <script lang="luau">
 local GlassButton = require("@mesh/glass-controls")
 hidden = false
+
+local has_settings, settings = pcall(require, "mesh.settings")
+local has_sounds, sounds = pcall(require, "mesh.sounds")
+local provider = "@mesh/pipewire-sounds"
+sound_available = false
+effects_enabled = false
+notification_enabled = true
+has_notification_cue = false
+effects_volume = 35
+previews = {}
+local cue_labels = { confirm = "audio.preview_confirm", volume = "audio.preview_volume", notification = "audio.preview_notification" }
+local function supportsCue(cue)
+    if not sound_available then return false end
+    local cues = sounds.cues
+    return type(cues) ~= "table" or table.find(cues, cue) ~= nil
+end
+
+effect(function()
+    local config = has_settings and settings.namespaces and settings.namespaces[provider] or {}
+    effects_enabled = config.enabled == true
+    notification_enabled = config.notification_enabled ~= false
+    effects_volume = tonumber(config.volume) or 35
+    effects_volume_label = mesh.locale.format_percent(effects_volume)
+    sound_available = has_settings and has_sounds and sounds.available == true
+    local rows = {}
+    if sound_available then
+        local cues = sounds.cues
+        if type(cues) == "table" then
+            for _, cue in cues do
+                if cue_labels[cue] then table.insert(rows, {cue = cue, label = cue_labels[cue]}) end
+            end
+        else
+            table.insert(rows, {cue = "confirm", label = "audio.preview"})
+        end
+    end
+    has_notification_cue = sound_available and type(sounds.cues) == "table" and supportsCue("notification")
+    previews = rows
+end)
+
+function onEffectsToggle()
+    settings.set_provider_setting(provider, "enabled", not effects_enabled)
+end
+
+function onNotificationSound(value)
+    if effects_enabled and has_notification_cue then
+        settings.set_provider_setting(provider, "notification_enabled", value)
+    end
+end
+
+function onEffectsVolume(event)
+    settings.set_provider_setting(provider, "volume", tonumber(type(event) == "table" and event.value or event) or 35)
+end
+
+function onPreview(cue)
+    if cue == "notification" and not notification_enabled then return end
+    if effects_enabled and effects_volume > 0 and cue_labels[cue] and supportsCue(cue) then sounds.play(cue) end
+end
 
 local audio_ok, audio = pcall(require, "mesh.audio@>=1.0")
 if not audio_ok then audio = nil end
@@ -71,9 +151,6 @@ local function sync_volume(percent, muted)
 end
 
 effect(function()
-    local mute, unmute = t("audio.mute"), t("audio.unmute")
-    if mute_label ~= mute then mute_label = mute end
-    if unmute_label ~= unmute then unmute_label = unmute end
     if not audio or audio.available == false then
         audio_status = "audio.install_backend"
         service_pill = "common.unavailable"
@@ -106,6 +183,7 @@ function onVolumeCommit(value)
     local percent = clamp_percent(event_value(value))
     sync_volume(percent, false)
     audio.set_volume("default", percent)
+    if effects_enabled and effects_volume > 0 and supportsCue("volume") then sounds.play("volume") end
 end
 
 function onToggleMute()
@@ -122,6 +200,9 @@ end
 
 <style>
     .audio-output { align-items: stretch; gap: 12px; }
+    .sound-previews { gap: 6px; flex-wrap: wrap; }
     .audio-meter { padding: 0; background: transparent; border-width: 0; box-shadow: none; }
     .settings-slider { min-width: 0; }
+    /* Wraps beside the mute button instead of pushing it out of the card. */
+    .audio-volume-copy { flex-shrink: 1; flex-basis: 0px; }
 </style>

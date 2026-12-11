@@ -9,6 +9,7 @@ pub mod service;
 
 pub mod catalog;
 
+mod deferred_drop;
 mod fingerprint;
 pub use fingerprint::{hash_json_value, slot_props_fingerprint};
 
@@ -20,6 +21,9 @@ pub use generation::RuntimeGenerationIndex;
 
 mod service_deps;
 pub use service_deps::NodeServiceFieldDependencies;
+
+mod preview;
+pub use preview::PreviewExpressionEvaluator;
 
 use mesh_core_elements::NodeId;
 

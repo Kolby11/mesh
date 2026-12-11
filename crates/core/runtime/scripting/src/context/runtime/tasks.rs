@@ -22,6 +22,19 @@ use std::time::{Duration, Instant};
 /// bounds what a runaway loop can queue.
 pub(crate) const MAX_PENDING_TASKS: usize = 256;
 
+static SCHEDULE_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A counter that changes whenever any task queue's scheduled deadlines
+/// change, or a queue is dropped. A caller that stored the earliest deadline
+/// across several contexts can keep it while this value is unchanged.
+pub fn task_schedule_revision() -> u64 {
+    SCHEDULE_REVISION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn schedule_changed() {
+    SCHEDULE_REVISION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
 /// The longest delay `task.delay` and `task.sleep` accept, in milliseconds.
 pub(crate) const MAX_TASK_DELAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 
@@ -50,6 +63,14 @@ impl std::fmt::Debug for TaskQueue {
     }
 }
 
+impl Drop for TaskQueue {
+    fn drop(&mut self) {
+        if !self.by_deadline.is_empty() {
+            schedule_changed();
+        }
+    }
+}
+
 impl TaskQueue {
     fn allocate_id(&mut self) -> mlua::Result<u64> {
         if self.len() >= MAX_PENDING_TASKS {
@@ -63,6 +84,7 @@ impl TaskQueue {
 
     fn insert(&mut self, deadline: Instant, body: TaskBody) -> mlua::Result<u64> {
         let id = self.allocate_id()?;
+        schedule_changed();
         self.by_deadline.insert((deadline, id), body);
         self.deadlines.insert(id, deadline);
         Ok(id)
@@ -98,6 +120,7 @@ impl TaskQueue {
     }
 
     fn reinsert(&mut self, id: u64, deadline: Instant, body: TaskBody) {
+        schedule_changed();
         self.by_deadline.insert((deadline, id), body);
         self.deadlines.insert(id, deadline);
     }
@@ -110,6 +133,7 @@ impl TaskQueue {
         let Some(deadline) = self.deadlines.remove(&id) else {
             return false;
         };
+        schedule_changed();
         self.by_deadline.remove(&(deadline, id));
         true
     }
@@ -127,11 +151,13 @@ impl TaskQueue {
             return None;
         }
         let body = self.by_deadline.remove(&(deadline, id))?;
+        schedule_changed();
         self.deadlines.remove(&id);
         Some((id, body))
     }
 
     pub(crate) fn clear(&mut self) {
+        schedule_changed();
         self.by_deadline.clear();
         self.deadlines.clear();
         self.awaiting.clear();

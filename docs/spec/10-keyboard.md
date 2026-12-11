@@ -154,8 +154,17 @@ under `shell.keyboard.shell_shortcuts` (`{ "help": { "key": "ctrl+/" } }`).
 | ------ | ------- | ------ |
 | `help` | `F1` | Toggle the keybind help window (`@mesh/keybind-help`) |
 | `hints` | `Ctrl+H` | Show each bound control's key on the control |
+| `switch_profile` | `Ctrl+Shift+P` | Switch to the next installed shell profile, in id order |
 | `debug_overlay` | `Ctrl+Shift+D` | Toggle the developer overlay |
 | `debug_picker` | `Ctrl+Shift+C` | Pick an element to inspect |
+
+`switch_profile` works in every profile, whatever its composition, so a shell
+with no switcher of its own can still be left. Like every shell action it needs
+a MESH surface to hold the keyboard; for a compositor-global key, bind
+`mesh-shell profile next`, which sends the `shell:switch_profile_next` IPC
+command. A composition whose active modules hold no `service.packages.control`
+grant has no switcher of its own and gets a `composition_without_profile_switcher`
+graph diagnostic.
 
 ### 2.4 Key hints
 

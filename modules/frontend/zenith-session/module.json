@@ -1,0 +1,63 @@
+{
+  "name": "@mesh/zenith-session",
+  "version": "0.1.0",
+  "description": "Session drawer that slides out of the right frame edge with large suspend, restart and power-off buttons. The Zenith bar's power button toggles it; Escape or an outside click closes it.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.session": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.session.read",
+        "service.session.control"
+      ]
+    },
+    "surface": {
+      "anchor": "right",
+      "center": true,
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Zenith session"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ],
+      "keybinds": {
+        "close": {
+          "label": { "t": "keybind.close.label", "fallback": "Close session menu" },
+          "description": { "t": "keybind.close.description", "fallback": "Hide the session menu" },
+          "category": { "t": "keybind.category", "fallback": "Session" },
+          "trigger": { "kind": "shortcut", "key": "Escape" }
+        }
+      }
+    }
+  }
+}

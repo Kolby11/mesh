@@ -312,3 +312,100 @@ fn clicking_a_submenu_parent_opens_and_focuses_the_child_menu() {
     assert!(runtime_bool(&component, "submenu"));
     assert_focus(&component, "child1");
 }
+
+#[test]
+fn submenu_triangle_holds_diagonal_travel_and_releases_on_reversal() {
+    for (offset, start_x, cross_x, reverse_x) in [(100, 8.0, 60.0, 36.0), (-100, 92.0, 40.0, 64.0)]
+    {
+        let markup = format!(
+            r#"
+            <menu class="panel" style="margin-left: 110px; flex-direction: column;" aria-label="Commands">
+                <menu-item class="item" ref="first" aria-label="First">
+                    <menu open={{first}} open-on="hover" ref="child" style="position: absolute; left: {offset}px; top: 0px; width: 100px; height: 100px;" aria-label="First group">
+                        <menu-item class="item" aria-label="Child" />
+                    </menu>
+                </menu-item>
+                <menu-item class="item" ref="second" aria-label="Second">
+                    <menu open={{second}} open-on="hover" aria-label="Second group">
+                        <menu-item class="item" aria-label="Another child" />
+                    </menu>
+                </menu-item>
+            </menu>"#
+        );
+        let mut component = host(&markup, "first = false; second = false");
+        let bounds = |component: &FrontendSurfaceComponent, name| {
+            find_node_bounds_by_key(
+                component.last_tree.as_ref().unwrap(),
+                &key_for(component, name),
+                0.0,
+                0.0,
+            )
+            .unwrap()
+        };
+        let (left, top, _, _) = bounds(&component, "first");
+        input(
+            &mut component,
+            ComponentInput::PointerMove {
+                x: left + start_x,
+                y: top + 8.0,
+            },
+        );
+        assert!(runtime_bool(&component, "first"));
+        let panel = bounds(&component, "child");
+        let origin = component.hovered_pos;
+        let (left, top, _, _) = bounds(&component, "second");
+        input(
+            &mut component,
+            ComponentInput::PointerMove {
+                x: left + cross_x,
+                y: top + 2.0,
+            },
+        );
+        assert!(
+            runtime_bool(&component, "first"),
+            "offset {offset}, from {origin:?} across {:?} toward {panel:?}",
+            component.hovered_pos
+        );
+        assert!(!runtime_bool(&component, "second"));
+        input(
+            &mut component,
+            ComponentInput::PointerMove {
+                x: left + reverse_x,
+                y: top + 2.0,
+            },
+        );
+        assert!(!runtime_bool(&component, "first"));
+        assert!(runtime_bool(&component, "second"));
+        let (left, top, _, _) = bounds(&component, "first");
+        input(
+            &mut component,
+            ComponentInput::PointerMove {
+                x: left + start_x,
+                y: top + 8.0,
+            },
+        );
+        let (left, top, _, _) = bounds(&component, "second");
+        input(
+            &mut component,
+            ComponentInput::PointerMove {
+                x: left + cross_x,
+                y: top + 2.0,
+            },
+        );
+        assert!(component.disclosures.pending_menu_open());
+        focus(&mut component, "first");
+        key(&mut component, "Right", false);
+        assert!(!component.disclosures.pending_menu_open());
+        let tree = component.last_tree.take().unwrap();
+        component
+            .run_due_disclosures(
+                &tree,
+                std::time::Instant::now() + std::time::Duration::from_secs(2),
+            )
+            .unwrap();
+        component.last_tree = Some(tree);
+        paint(&mut component);
+        assert!(runtime_bool(&component, "first"));
+        assert!(!runtime_bool(&component, "second"));
+    }
+}

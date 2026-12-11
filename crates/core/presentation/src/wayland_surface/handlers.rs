@@ -136,12 +136,22 @@ impl CompositorHandler for State {
     }
 }
 
+impl State {
+    fn forget_output_sizes(&mut self) {
+        if let Ok(sizes) = self.output_sizes.get_mut() {
+            sizes.clear();
+        }
+    }
+}
+
 impl OutputHandler for State {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
     }
 
-    fn new_output(&mut self, _c: &Connection, _q: &QueueHandle<Self>, _o: wl_output::WlOutput) {}
+    fn new_output(&mut self, _c: &Connection, _q: &QueueHandle<Self>, _o: wl_output::WlOutput) {
+        self.forget_output_sizes();
+    }
 
     fn update_output(
         &mut self,
@@ -149,6 +159,7 @@ impl OutputHandler for State {
         _q: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
+        self.forget_output_sizes();
         for (surface_id, entry) in &mut self.surfaces {
             if entry.is_on_output(&output) && entry.mark_output_revision_changed() {
                 tracing::debug!(
@@ -166,6 +177,7 @@ impl OutputHandler for State {
         _q: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
+        self.forget_output_sizes();
         for (surface_id, entry) in &mut self.surfaces {
             if entry.leave_output(&output) {
                 tracing::debug!(
@@ -546,14 +558,7 @@ impl PointerHandler for State {
                         .input_seats
                         .get(&seat_id)
                         .and_then(|input| input.pointer.as_ref())
-                        && let Err(error) = pointer.set_cursor(
-                            conn,
-                            if self.pointer_interactive {
-                                CursorIcon::Pointer
-                            } else {
-                                CursorIcon::Default
-                            },
-                        )
+                        && let Err(error) = pointer.set_cursor(conn, self.pointer_cursor)
                     {
                         tracing::debug!(
                             "[hover] layer_shell: failed to set cursor on enter: {error}"

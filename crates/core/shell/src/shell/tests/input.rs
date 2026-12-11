@@ -50,6 +50,26 @@ fn selection_input_contract_debug_shortcuts_remain_global() {
 }
 
 #[test]
+fn the_shell_switch_chord_requests_the_next_profile_from_any_surface() {
+    assert!(matches!(
+        shell_global_shortcut_request("p", true, true),
+        Some(CoreRequest::SwitchProfile { profile_id }) if profile_id == "next"
+    ));
+    assert!(
+        shell_global_shortcut_request_with(
+            &mesh_core_config::KeyboardSettings::default(),
+            "p",
+            true,
+            true,
+            false,
+            || None,
+        )
+        .is_none(),
+        "with no other profile the chord does nothing"
+    );
+}
+
+#[test]
 fn keyboard_shortcuts_shell_global_shortcuts_still_win() {
     assert!(matches!(
         shell_global_shortcut_request("d", true, true),

@@ -1,13 +1,13 @@
 {
   "name": "@mesh/notifications-interface",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "description": "Desktop notification contract: the current notification list, which ones are popped up, and do-not-disturb.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.notifications",
-      "version": "1.1",
+      "version": "1.3",
       "domain": "notifications",
       "relationship": "base",
       "contract": {
@@ -20,6 +20,10 @@
             "type": "Notification[]",
             "description": "Open notifications, newest first"
           },
+          "dnd_until": {
+            "type": "int",
+            "description": "Unix time in seconds when timed Do Not Disturb ends, or zero when no timer is active"
+          },
           "dnd": {
             "type": "boolean",
             "description": "Do not disturb: new notifications are listed but not popped up, except critical ones"
@@ -30,12 +34,13 @@
           "invoke": "(id: int, action: string) -> Result",
           "hide_popup": "(id: int) -> Result",
           "clear": "() -> Result",
+          "snooze": "(minutes: int) -> Result",
           "set_dnd": {
             "signature": "(enabled: boolean) -> Result",
             "stateBinding": { "field": "dnd", "fromArg": "enabled" }
           }
         },
-        "events": {},
+        "events": { "PopupShown": { "id": "int", "silent": "boolean" } },
         "types": {
           "Action": { "key": "string", "label": "string" },
           "Notification": {
@@ -55,11 +60,13 @@
         "capabilities": {
           "required": ["service.notifications.read"],
           "optional": ["service.notifications.control"],
+          "events": { "PopupShown": ["service.notifications.read"] },
           "methods": {
             "dismiss": ["service.notifications.control"],
             "invoke": ["service.notifications.control"],
             "hide_popup": ["service.notifications.control"],
             "clear": ["service.notifications.control"],
+            "snooze": ["service.notifications.control"],
             "set_dnd": ["service.notifications.control"]
           },
           "permissions": {

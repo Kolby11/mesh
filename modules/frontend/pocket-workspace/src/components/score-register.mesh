@@ -1,0 +1,16 @@
+<template>
+    <column class="instrument score-register">
+        <text class="name">{t("score-register")}</text>
+        <row class="controls"><text class="digits">{score}</text><button class="key" onclick={record} disabled={score >= best and best ~= 0}>{t("record")}</button></row><slider min="0" max="100" step="1" value={best} onchange={change} aria-label={t("newScore")} />
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local store
+score = 0
+best = 0
+function init(self) store = self.storage; score = tonumber(store.score) or 0; best = score end
+function change(value) best = tonumber(type(value) == "table" and value.value or value) or 0 end
+function record() if best > score then score = best; store.score = score end end
+</script>

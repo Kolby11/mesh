@@ -1,0 +1,69 @@
+<template>
+    <column class="instrument aspect-fitter">
+        <text class="name">{t("aspect-fitter")}</text>
+        <row class="fit-controls">
+            <button class:chosen={model.axis == "width"} aria-pressed={model.axis == "width"} onclick={dispatch("axis", "width")}>{t("fitWidth")}</button>
+            <button ref="fitByHeight" class:chosen={model.axis == "height"} aria-pressed={model.axis == "height"} onclick={dispatch("axis", "height")}>{t("fitHeight")}</button>
+        </row>
+        <input ref="fitLength" aria-label={model.axis == "width" and t("pixelWidth") or t("pixelHeight")} value={model.input} oninput={dispatch} />
+        {#if model.result ~= ""}
+            <text class="reading" selectable="true">{model.result}</text>
+        {:else}
+            <text>{t("fitHint")}</text>
+        {/if}
+        <row class="fit-controls">
+            <button ref="nextAspect" aria-label={t("changeAspect", {ratio = model.aspect})} onclick={dispatch("ratio", true)}>{model.aspect}</button>
+            <button onclick={dispatch("preset", true)}>{t("fitPreset")}</button>
+        </row>
+    </column>
+</template>
+
+<script lang="ts">
+const ratios = [[16, 9], [4, 3], [3, 2], [1, 1], [9, 16]];
+const presets = [320, 640, 960, 1280, 1920];
+let index = 0;
+const model = {input: "1280", axis: "width", aspect: "", result: ""};
+
+let size: number[] | null = null;
+
+function dimensions() {
+    const text = model.input.trim();
+    const length = Number(text);
+    if (!/^\d+$/.test(text) || length < 1 || length > 65535) return null;
+    const [x, y] = ratios[index];
+    const fitted = model.axis === "width"
+        ? [length, Math.max(1, Math.round(length * y / x))]
+        : [Math.max(1, Math.round(length * x / y)), length];
+    return fitted.every(n => n <= 65535) ? fitted : null;
+}
+
+function measure() {
+    model.aspect = ratios[index].join(" ∶ ");
+    size = dimensions();
+    model.result = size?.join(" × ") ?? "";
+}
+
+function dispatch(action: unknown, argument?: unknown) {
+    if (action === "axis" && (argument === "width" || argument === "height")) {
+        if (model.axis === argument) return;
+        if (size) model.input = String(size[argument === "width" ? 0 : 1]);
+        model.axis = argument;
+        if (size) return;
+    } else if (action === "ratio" && argument === true) {
+        index = (index + 1) % ratios.length;
+    } else if (action === "preset" && argument === true) {
+        model.input = String(presets.find(n => n > Number(model.input)) ?? presets[0]);
+    } else {
+        const value = typeof action === "object" && action !== null && "value" in action ? action.value : action;
+        model.input = String(value ?? "");
+    }
+    measure();
+}
+
+measure();
+</script>
+
+<style>
+.fit-controls { gap: 4px; flex-wrap: wrap; }
+.chosen { background: var(--color-primary); color: var(--color-on-primary); }
+</style>

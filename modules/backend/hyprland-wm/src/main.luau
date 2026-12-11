@@ -458,9 +458,12 @@ local GLASS_LAYERS = {
     ["@mesh/glass-bar#default"] = { preset = "mesh-pill", edge = 12 },
     ["@mesh/glass-dock#default"] = { preset = "mesh-pill", edge = 12 },
     ["@mesh/glass-notifications#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-dashboard#default"] = { preset = "mesh", edge = 22 },
+    ["@mesh/glass-dashboard#default"] = {
+        preset = "mesh-dashboard", edge = 16, threshold = 0.40,
+        min_blur = 1.0, extra_blur_passes = 2,
+    },
     ["@mesh/settings#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-wallpapers#default"] = { preset = "mesh", edge = 22 },
+    ["@mesh/glass-wallpapers#default"] = { preset = "mesh", edge = 22, threshold = 0.40 },
 }
 
 -- The last glass requests, reapplied after a compositor config reload: a reload
@@ -471,24 +474,32 @@ local glass_enabled = nil
 -- Re-point the glass layers at presets derived from the user's `mesh` and
 -- `mesh-pill` ones. Strength is a compositor setting: hyprglass ignores the
 -- `blur()` and `refract()` values a MESH style requests. The
--- layers return to the presets in the Hyprland config when `strength` is nil.
+-- layers use their base presets when `strength` is nil.
 -- Otherwise both values are 0-100.
 local function apply_glass_strength(strength)
-    local lines = { "local hg = hl.plugin and hl.plugin.hyprglass", "if not hg then return end" }
+    -- Modal scrims cover the output at 30% alpha. Only the denser panel
+    -- should contribute a contour, with enough frost to soften text behind it.
+    local lines = {
+        "local hg = hl.plugin and hl.plugin.hyprglass",
+        "if not hg then return end",
+        'hg.preset("mesh-dashboard", { inherits = "mesh", blur_strength = 1.0, blur_iterations = 3, edge_thickness_px = 16 })',
+    }
     for namespace, layer in pairs(GLASS_LAYERS) do
         local preset = layer.preset
         if strength then
             preset = layer.preset .. "-live"
+            local min_blur = strength.blur > 0 and layer.min_blur or 0.15
+            local passes = 1 + math.floor(strength.blur / 40) + (strength.blur > 0 and layer.extra_blur_passes or 0)
             lines[#lines + 1] = string.format(
                 "hg.preset(%q, { inherits = %q, blur_strength = %.3f, blur_iterations = %d, refraction_strength = %.3f, edge_thickness_px = %d })",
                 preset, layer.preset,
-                0.15 + 1.85 * strength.blur / 100, 1 + math.floor(strength.blur / 40),
+                min_blur + (2 - min_blur) * strength.blur / 100, math.min(4, passes),
                 0.6 * strength.liquid / 100, math.floor(layer.edge * strength.liquid / 100 + 0.5)
             )
         end
         lines[#lines + 1] = string.format(
-            "hg.layer(%q, { preset = %q, mask_mode = \"contour\", mask_threshold = 0.04 })",
-            namespace, preset
+            "hg.layer(%q, { preset = %q, mask_mode = \"contour\", mask_threshold = %.2f })",
+            namespace, preset, layer.threshold or 0.04
         )
     end
     local result = mesh.exec("hyprctl", { "eval", table.concat(lines, "\n") })
@@ -513,8 +524,8 @@ local function reapply_glass()
     if glass_enabled ~= nil then
         apply_glass_enabled(glass_enabled)
     end
-    if glass_strength then
-        apply_glass_strength(glass_strength)
+    if glass_strength ~= nil then
+        apply_glass_strength(glass_strength or nil)
     end
 end
 

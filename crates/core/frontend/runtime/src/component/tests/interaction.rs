@@ -46,6 +46,7 @@ mod diagnostics;
 mod disclosure;
 mod gestures;
 mod key_scopes;
+mod layout_animation;
 mod keybinds;
 mod navigation;
 mod policy;

@@ -16,55 +16,13 @@ pub mod validate;
 
 pub use settings::{
     SETTINGS_SCHEMA_VERSION, SHELL_NAMESPACE, SettingsNamespaceSchema, SettingsSchemaError,
-    SettingsStore, default_settings_path, load_shell_settings, merge_json,
+    SettingsStore, default_settings_path, merge_json,
     override_default_settings_path,
 };
 pub use validate::{
     FieldKind, FieldSpec, SettingsDiagnostic, SettingsDiagnosticSeverity, log_settings_diagnostics,
     new_settings_diagnostics, validate_json_schema, validate_object,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConfigDiagnosticSeverity {
-    Warning,
-    Error,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigDiagnostic {
-    pub severity: ConfigDiagnosticSeverity,
-    pub path: PathBuf,
-    pub field_path: Option<String>,
-    pub message: String,
-    pub suggested_action: String,
-}
-
-impl ConfigDiagnostic {
-    pub fn error(
-        path: impl Into<PathBuf>,
-        field_path: Option<String>,
-        message: impl Into<String>,
-        suggested_action: impl Into<String>,
-    ) -> Self {
-        Self {
-            severity: ConfigDiagnosticSeverity::Error,
-            path: path.into(),
-            field_path,
-            message: message.into(),
-            suggested_action: suggested_action.into(),
-        }
-    }
-}
-
-impl std::fmt::Display for ConfigDiagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.path.display())?;
-        if let Some(field_path) = &self.field_path {
-            write!(f, ": {field_path}")?;
-        }
-        write!(f, ": {} — {}", self.message, self.suggested_action)
-    }
-}
 
 /// Global shell settings sourced from JSON files.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -653,9 +611,6 @@ pub enum ConfigError {
 
     #[error("failed to parse json config: {0}")]
     Json(#[from] serde_json::Error),
-
-    #[error("configuration diagnostic: {diagnostic}")]
-    Diagnostic { diagnostic: ConfigDiagnostic },
 
     #[error("settings revision conflict: expected {expected}, found {actual}")]
     RevisionConflict { expected: u64, actual: u64 },

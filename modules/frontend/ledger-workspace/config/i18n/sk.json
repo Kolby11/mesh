@@ -1,0 +1,14 @@
+{
+  "write": "Napíšte poznámku",
+  "save": "Uložiť poznámku",
+  "begin": "Spustiť {n} min",
+  "durationMinutes": "{n} min",
+  "cancel": "Zrušiť",
+  "clear": "Žiadne upozornenia",
+  "dateline": "Denník",
+  "margin-note": "Poznámka na okraj",
+  "bulletin": "Prehľad upozornení",
+  "focus-session": "Čas na sústredenie",
+  "session-stamp": "Od spustenia",
+  "discard": "Zahodiť úpravy"
+}

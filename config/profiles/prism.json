@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 3,
+  "revision": 8,
+  "from": {
+    "module": "@mesh/prism-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "fonts": {
+        "ui_family": "CaskaydiaCove NF"
+      },
+      "icons": {
+        "default_pack": "Papirus-Dark"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/mount-fuji.jpg"
+        }
+      },
+      "theme": {
+        "active": "@mesh/liquid-glass:liquid-glass",
+        "tokens": {
+          "@mesh/glass-material.glass.backdrop.card": "blur(2.4px) refract(10px 8px) dispersion(0.6px)",
+          "@mesh/glass-material.glass.backdrop.dock": "blur(2px) refract(9px 7px) dispersion(0.6px)",
+          "@mesh/glass-material.glass.backdrop.flare": "blur(1px) refract(0px 0px)",
+          "@mesh/glass-material.glass.backdrop.lens": "refract(8px 8px)",
+          "@mesh/glass-material.glass.backdrop.panel": "blur(3.2px) refract(12px 9px) dispersion(0.6px)",
+          "@mesh/glass-material.glass.backdrop.pill": "blur(1.6px) refract(6px 5px) dispersion(0.4px)",
+          "glass.strength.blur": 10,
+          "glass.strength.liquid": 100,
+          "glass.strength.style": "liquid"
+        }
+      }
+    }
+  }
+}

@@ -92,7 +92,8 @@ keybinds surface as shortcut metadata on subscribed controls.
   dark/light — [04 §1](04-styling.md)).
 - A shell prop `shell.motion.reduced` (settings store) exposes the user's
   reduced-motion preference; when set, the animation engine clamps
-  non-essential transition/keyframe durations to zero. Components can read
+  non-essential transition/keyframe durations to zero and layout changes
+  land without animating ([04 §10](04-styling.md)). Components can read
   the token but normally shouldn't need to — the engine handles it.
 
 ## 6. Diagnostics

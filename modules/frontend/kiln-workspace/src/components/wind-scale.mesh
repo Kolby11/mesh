@@ -1,0 +1,22 @@
+<template>
+    <column class="instrument wind-scale">
+        <text class="name">{t("wind-scale")}</text>
+        <text class="reading">{force}</text><text>{speed}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+effect(function()
+    local v = weather.available and weather.wind_speed
+    local beaufort = 0
+    if v then
+        for _, limit in {1,6,12,20,29,39,50,62,75,89,103,118} do
+            if v >= limit then beaufort += 1 end
+        end
+    end
+    force = v and ("Bft " .. tostring(beaufort)) or "—"
+    speed = v and string.format("%.0f km/h", v) or "—"
+end)
+</script>

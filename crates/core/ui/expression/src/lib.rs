@@ -39,9 +39,26 @@ pub struct CompiledExpression {
     references: Vec<String>,
     is_reference: bool,
     reference_path: Option<Vec<String>>,
+    style_parts: Option<Vec<StylePart>>,
+}
+
+/// One piece of a style binding built only from literal text and
+/// `style:prop={path}` directives whose value is a plain reference path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StylePart {
+    Literal(String),
+    Declaration { property: String, path: Vec<String> },
 }
 
 pub type SharedCompiledExpression = Arc<CompiledExpression>;
+
+/// The host helper a `style:prop={value}` directive lowers to, called as
+/// `__mesh_style_declaration("prop", value)`. It returns `""` for `nil` or
+/// `false` and `"prop: value; "` otherwise, so `value` is evaluated once.
+/// Template evaluators bind it in every expression environment; it is pure,
+/// so calling it neither reads component members nor counts as a function
+/// call for dependency tracking.
+pub const STYLE_DECLARATION_HELPER: &str = "__mesh_style_declaration";
 
 impl CompiledExpression {
     pub fn source(&self) -> &str {
@@ -64,6 +81,13 @@ impl CompiledExpression {
     pub fn is_reference(&self) -> bool {
         self.is_reference
     }
+
+    /// The pieces of a style binding concatenated from string literals and
+    /// style directives over plain reference paths, which a host can evaluate
+    /// without the script runtime. `None` for any other expression.
+    pub fn style_parts(&self) -> Option<&[StylePart]> {
+        self.style_parts.as_deref()
+    }
 }
 
 #[derive(Default)]
@@ -76,14 +100,23 @@ struct ExpressionMetadata {
 }
 impl ExpressionMetadata {
     fn reference(&mut self, name: String) {
+        if name == STYLE_DECLARATION_HELPER {
+            return;
+        }
         if !self.scopes.iter().rev().any(|scope| scope.contains(&name)) {
             self.references.insert(name);
         }
     }
 }
 impl full_moon::visitors::Visitor for ExpressionMetadata {
-    fn visit_function_call(&mut self, _: &full_moon::ast::FunctionCall) {
-        self.calls_function = true;
+    fn visit_function_call(&mut self, call: &full_moon::ast::FunctionCall) {
+        let style_declaration = matches!(
+            call.prefix(),
+            full_moon::ast::Prefix::Name(name) if name.token().to_string() == STYLE_DECLARATION_HELPER
+        ) && call.suffixes().count() == 1;
+        if !style_declaration {
+            self.calls_function = true;
+        }
     }
     fn visit_var(&mut self, var: &full_moon::ast::Var) {
         if let full_moon::ast::Var::Name(name) = var {
@@ -183,6 +216,70 @@ fn is_reference_expression(mut expression: &full_moon::ast::Expression) -> bool 
     matches!(expression, full_moon::ast::Expression::Var(_))
 }
 
+fn collect_style_parts(
+    expression: &full_moon::ast::Expression,
+    parts: &mut Vec<StylePart>,
+) -> Option<()> {
+    use full_moon::ast::{BinOp, Call, Expression, FunctionArgs, Prefix, Suffix};
+    match expression {
+        Expression::Parentheses { expression, .. } => collect_style_parts(expression, parts),
+        Expression::BinaryOperator {
+            lhs,
+            binop: BinOp::TwoDots(_),
+            rhs,
+        } => {
+            collect_style_parts(lhs, parts)?;
+            collect_style_parts(rhs, parts)
+        }
+        Expression::String(token) => {
+            parts.push(StylePart::Literal(plain_string_literal(token)?));
+            Some(())
+        }
+        Expression::FunctionCall(call) => {
+            let Prefix::Name(name) = call.prefix() else {
+                return None;
+            };
+            if name.token().to_string() != STYLE_DECLARATION_HELPER {
+                return None;
+            }
+            let mut suffixes = call.suffixes();
+            let (
+                Some(Suffix::Call(Call::AnonymousCall(FunctionArgs::Parentheses {
+                    arguments, ..
+                }))),
+                None,
+            ) = (suffixes.next(), suffixes.next())
+            else {
+                return None;
+            };
+            let mut arguments = arguments.iter();
+            let (Some(Expression::String(property)), Some(value), None) =
+                (arguments.next(), arguments.next(), arguments.next())
+            else {
+                return None;
+            };
+            parts.push(StylePart::Declaration {
+                property: plain_string_literal(property)?,
+                path: reference_path(value)?,
+            });
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+/// The text of a single-line string literal without escapes.
+fn plain_string_literal(token: &full_moon::tokenizer::TokenReference) -> Option<String> {
+    match token.token().token_type() {
+        full_moon::tokenizer::TokenType::StringLiteral {
+            literal,
+            multi_line_depth: 0,
+            ..
+        } if !literal.contains('\\') => Some(literal.to_string()),
+        _ => None,
+    }
+}
+
 fn reference_path(mut expression: &full_moon::ast::Expression) -> Option<Vec<String>> {
     use full_moon::ast::{Expression, Index, Prefix, Suffix, Var};
     while let Expression::Parentheses {
@@ -253,7 +350,13 @@ fn expression_cache() -> std::sync::MutexGuard<'static, ExpressionCache> {
 
 /// `(calls_function, sorted references, is_reference, reference_path)`, or `None` when the
 /// source is not a valid expression.
-type ParsedExpression = Option<(bool, Vec<String>, bool, Option<Vec<String>>)>;
+type ParsedExpression = Option<(
+    bool,
+    Vec<String>,
+    bool,
+    Option<Vec<String>>,
+    Option<Vec<StylePart>>,
+)>;
 
 struct ParseJob {
     candidate: String,
@@ -296,7 +399,20 @@ fn parse_expression(candidate: &str) -> ParsedExpression {
                 Some(full_moon::ast::LastStmt::Return(statement)) => statement.returns().iter().next().and_then(reference_path),
                 _ => None,
             };
-            (metadata.calls_function, references, reference, path)
+            let style = match ast.nodes().last_stmt() {
+                Some(full_moon::ast::LastStmt::Return(statement)) => {
+                    statement.returns().iter().next().and_then(|expression| {
+                        let mut parts = Vec::new();
+                        collect_style_parts(expression, &mut parts)?;
+                        parts
+                            .iter()
+                            .any(|part| matches!(part, StylePart::Declaration { .. }))
+                            .then_some(parts)
+                    })
+                }
+                _ => None,
+            };
+            (metadata.calls_function, references, reference, path, style)
         })
         .ok()
 }
@@ -334,7 +450,8 @@ pub fn compile_expression(
                 },
             )
         })?;
-    let Some((calls_function, references, is_reference, reference_path)) = parsed else {
+    let Some((calls_function, references, is_reference, reference_path, style_parts)) = parsed
+    else {
         return Err(non_ascii.map_or(
             ExpressionCompileError::Malformed,
             |(byte_offset, character)| ExpressionCompileError::NonAscii {
@@ -350,6 +467,7 @@ pub fn compile_expression(
         references,
         is_reference,
         reference_path,
+        style_parts,
     });
     // Another thread may have compiled the same source meanwhile; keep the
     // first so every consumer shares one value.
@@ -370,6 +488,56 @@ fn first_non_ascii(source: &str) -> Option<(usize, char)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn style_declaration_helper_is_not_a_component_call() {
+        let plain = compile_expression(&format!(
+            r#""gap: 2px; " .. {STYLE_DECLARATION_HELPER}("opacity", (fade))"#
+        ))
+        .unwrap();
+        assert!(!plain.calls_function());
+        assert_eq!(plain.referenced_identifiers(), ["fade"]);
+        let nested =
+            compile_expression(&format!(r#"{STYLE_DECLARATION_HELPER}("color", tint(x))"#))
+                .unwrap();
+        assert!(nested.calls_function(), "a call inside the value still counts");
+        let chained =
+            compile_expression(&format!(r#"{STYLE_DECLARATION_HELPER}("color", x)(y)"#)).unwrap();
+        assert!(chained.calls_function());
+    }
+
+    #[test]
+    fn style_directives_over_reference_paths_expose_their_parts() {
+        let helper = STYLE_DECLARATION_HELPER;
+        let expression = compile_expression(&format!(
+            "\"width: 10px; \" .. {helper}(\"transform\", (bar.transform)) .. {helper}(\"opacity\", (fade))"
+        ))
+        .unwrap();
+        assert_eq!(
+            expression.style_parts(),
+            Some(
+                &[
+                    StylePart::Literal("width: 10px; ".into()),
+                    StylePart::Declaration {
+                        property: "transform".into(),
+                        path: vec!["bar".into(), "transform".into()],
+                    },
+                    StylePart::Declaration {
+                        property: "opacity".into(),
+                        path: vec!["fade".into()],
+                    },
+                ][..]
+            )
+        );
+        for computed in [
+            format!("\"\" .. {helper}(\"color\", tint(x))"),
+            format!("\"\" .. {helper}(\"color\", x .. \"px\")"),
+            format!("\"\" .. {helper}(\"color\", items[1])"),
+            "\"a\" .. \"b\"".to_string(),
+        ] {
+            assert_eq!(compile_expression(&computed).unwrap().style_parts(), None, "{computed}");
+        }
+    }
 
     #[test]
     fn static_reference_paths_exclude_dynamic_or_computed_keys() {

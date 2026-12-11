@@ -1,5 +1,12 @@
 use super::super::*;
 use mesh_core_service::RUNTIME_METADATA_STATE_FIELDS;
+use crate::shell::types::{ServiceDemandHolder, ServiceDemandReason};
+use std::hash::{Hash, Hasher};
+
+/// Interfaces that shell subsystems use from Rust, which no observation
+/// summary reports: layer geometry is read from its snapshot, and shell sounds
+/// play through `mesh.audio` commands (`sounds.rs`).
+const CORE_DEMAND_PINS: &[&str] = &[crate::shell::surface_geometry::INTERFACE, "mesh.audio"];
 
 impl Shell {
     /// Attribute a shell-derived service snapshot to the active provider when
@@ -50,7 +57,8 @@ impl Shell {
         if !self.record_shell_service_state(&event) {
             return Ok(VecDeque::new());
         }
-        let requests = self.deliver_service_event(&event)?;
+        let stored = self.stored_service_snapshot(&event);
+        let requests = self.deliver_service_event_with_snapshot(&event, stored)?;
         if let (
             Some(started),
             ServiceEvent::Updated {
@@ -217,7 +225,7 @@ impl Shell {
             && latest.identity == identity
             && (interface != crate::shell::surface_geometry::INTERFACE
                 || latest.layer_origins.is_some())
-            && latest.state.eq(payload)
+            && *latest.state == *payload
         {
             return false;
         }
@@ -289,7 +297,7 @@ impl Shell {
         let mut payload = self
             .latest_service_state
             .get(&interface)
-            .map(|latest| latest.state.clone())
+            .map(|latest| latest.state.as_ref().clone())
             .unwrap_or_else(|| serde_json::json!({ "available": true }));
         let previous = payload.get(field).cloned();
         if let Some(call_id) = call_id {
@@ -329,22 +337,21 @@ impl Shell {
             .latest_service_state
             .get(&interface)
             .map_or(1, |latest| latest.generation.saturating_add(1));
-        self.latest_service_state.insert(
+        let latest = LatestServiceState::new_with_identity(
             interface.clone(),
-            LatestServiceState::new_with_identity(
-                interface.clone(),
-                provider_id.clone(),
-                generation,
-                identity,
-                payload.clone(),
-            ),
+            provider_id.clone(),
+            generation,
+            identity,
+            payload.clone(),
         );
+        let stored = std::sync::Arc::clone(&latest.state);
+        self.latest_service_state.insert(interface.clone(), latest);
         let event = ServiceEvent::Updated {
             service: interface,
             source_module: provider_id,
             payload,
         };
-        match self.deliver_service_event(&event) {
+        match self.deliver_service_event_with_snapshot(&event, Some(stored)) {
             Ok(requests) => self.enqueue_effects(requests),
             Err(error) => tracing::warn!(%error, "bound service state delivery failed"),
         }
@@ -488,7 +495,7 @@ impl Shell {
         let mut payload = self
             .latest_service_state
             .get(&interface)
-            .map(|latest| latest.state.clone())
+            .map(|latest| latest.state.as_ref().clone())
             .unwrap_or_else(|| serde_json::json!({ "available": true }));
         if let Some(previous) = previous {
             payload[field] = previous;
@@ -510,7 +517,7 @@ impl Shell {
         let mut payload = self
             .latest_service_state
             .get(&interface)
-            .map(|latest| latest.state.clone())
+            .map(|latest| latest.state.as_ref().clone())
             .unwrap_or_else(|| serde_json::json!({ "available": true }));
         payload[field] = value;
         let identity = self.backend_identity_for_interface(&interface);
@@ -553,13 +560,40 @@ impl Shell {
         &mut self,
         event: &ServiceEvent,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        self.deliver_service_event_with_snapshot(event, None)
+    }
+
+    /// The stored snapshot of an update that `record_shell_service_state`
+    /// just admitted, which is equal to the event's payload.
+    fn stored_service_snapshot(
+        &self,
+        event: &ServiceEvent,
+    ) -> Option<std::sync::Arc<serde_json::Value>> {
+        let ServiceEvent::Updated { service, .. } = event else {
+            return None;
+        };
+        self.latest_service_state
+            .get(canonical_interface_name_cow(service).as_ref())
+            .map(|latest| std::sync::Arc::clone(&latest.state))
+    }
+
+    /// `stored` must equal the update's payload; recipients share it instead
+    /// of a fresh copy.
+    fn deliver_service_event_with_snapshot(
+        &mut self,
+        event: &ServiceEvent,
+        stored: Option<std::sync::Arc<serde_json::Value>>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         self.rebuild_service_delivery_index_if_needed();
         let mut requests = VecDeque::new();
         let mut component_failures = Vec::new();
         match event {
             ServiceEvent::Updated { service, payload, .. } => {
-                let shared = std::cell::LazyCell::new(|| {
-                    mesh_core_frontend_shell_adapter::SharedServicePayload::new(payload)
+                let shared = std::cell::LazyCell::new(|| match stored {
+                    Some(stored) => {
+                        mesh_core_frontend_shell_adapter::SharedServicePayload::from_shared(stored)
+                    }
+                    None => mesh_core_frontend_shell_adapter::SharedServicePayload::new(payload),
                 });
                 let service_name = crate::shell::service::service_name_from_interface_cow(service);
                 let interface = canonical_interface_name_cow(service);
@@ -769,7 +803,121 @@ impl Shell {
             }
         }
         index.dirty = false;
+        index.demand = std::mem::take(&mut self.service_delivery_index.demand);
+        index.demand.summary_revision = index.demand.summary_revision.wrapping_add(1);
         self.service_delivery_index = index;
+    }
+
+    /// A receiver of consumer demand for `interface`, for a provider that
+    /// declared `demand: "consumers"`.
+    pub(in crate::shell) fn service_demand_receiver(
+        &mut self,
+        interface: &str,
+    ) -> tokio::sync::watch::Receiver<bool> {
+        let service = crate::shell::service::service_name_from_interface_cow(interface);
+        self.service_delivery_index.demand.receiver(service.as_ref())
+    }
+
+    pub(in crate::shell) fn update_service_demand(&mut self) {
+        self.update_service_demand_at(std::time::Instant::now());
+    }
+
+    /// Recompute which services have consumers when summaries, visibility or
+    /// quarantine changed, then deliver due edges.
+    pub(in crate::shell) fn update_service_demand_at(&mut self, now: std::time::Instant) {
+        self.rebuild_service_delivery_index_if_needed();
+        let inputs = self.service_demand_inputs();
+        if self.service_delivery_index.demand.inputs() != Some(inputs) {
+            let (holders, unsummarized) = self.collect_service_demand_holders();
+            self.service_delivery_index
+                .demand
+                .set_holders(inputs, holders, unsummarized);
+        }
+        self.service_delivery_index.demand.apply(now);
+    }
+
+    pub(in crate::shell) fn service_demand_deadline(&self) -> Option<std::time::Instant> {
+        self.service_delivery_index.demand.next_deadline()
+    }
+
+    fn service_demand_inputs(&self) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.service_delivery_index
+            .demand
+            .summary_revision
+            .hash(&mut hasher);
+        self.components.len().hash(&mut hasher);
+        for runtime in &self.components {
+            runtime.quarantined.hash(&mut hasher);
+            self.surface_is_effectively_visible(&runtime.surface_id)
+                .hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// Who holds demand for each service. A template read holds it only while
+    /// its surface is visible; reads outside templates and event
+    /// subscriptions hold it while hidden, because they can show the surface.
+    /// A read whose origin the summary does not classify counts as a
+    /// background read.
+    fn collect_service_demand_holders(
+        &self,
+    ) -> (HashMap<String, Vec<ServiceDemandHolder>>, Vec<String>) {
+        let mut holders: HashMap<String, Vec<ServiceDemandHolder>> = HashMap::new();
+        let mut unsummarized = Vec::new();
+        let mut hold = |service: &str, holder: &str, reason: ServiceDemandReason| {
+            let entry = holders.entry(service.to_string()).or_default();
+            let holder = ServiceDemandHolder {
+                holder: holder.to_string(),
+                reason,
+            };
+            if !entry.contains(&holder) {
+                entry.push(holder);
+            }
+        };
+        for interface in CORE_DEMAND_PINS {
+            let service = crate::shell::service::service_name_from_interface_cow(interface);
+            hold(service.as_ref(), "@mesh/shell", ServiceDemandReason::CorePin);
+        }
+        for (index, runtime) in self.components.iter().enumerate() {
+            if runtime.quarantined {
+                continue;
+            }
+            let holder = runtime.surface_id.as_str();
+            let Some(Some(summary)) = self.service_delivery_index.component_summaries.get(index)
+            else {
+                unsummarized.push(holder.to_string());
+                continue;
+            };
+            let visible = self.surface_is_effectively_visible(holder);
+            for service in &summary.background_services {
+                hold(service, holder, ServiceDemandReason::BackgroundRead);
+            }
+            for service in &summary.foreground_services {
+                if visible && !summary.background_services.contains(service) {
+                    hold(service, holder, ServiceDemandReason::VisibleRead);
+                }
+            }
+            for subscription in &summary.interface_events {
+                hold(
+                    &subscription.service,
+                    holder,
+                    ServiceDemandReason::EventSubscription,
+                );
+            }
+            for service in &summary.update_services {
+                let classified = summary.foreground_services.contains(service)
+                    || summary.background_services.contains(service)
+                    || summary
+                        .interface_events
+                        .iter()
+                        .any(|subscription| &subscription.service == service);
+                if !classified {
+                    hold(service, holder, ServiceDemandReason::BackgroundRead);
+                }
+            }
+        }
+        (holders, unsummarized)
     }
 
     /// Whether an interface event has any possible observer in the current
@@ -1013,9 +1161,12 @@ impl Shell {
                 let event = ServiceEvent::Updated {
                     service: latest.interface.clone(),
                     source_module: latest.provider_id.clone(),
-                    payload: latest.state.clone(),
+                    payload: latest.state.as_ref().clone(),
                 };
-                requests.extend(self.deliver_service_event(&event)?);
+                requests.extend(self.deliver_service_event_with_snapshot(
+                    &event,
+                    Some(std::sync::Arc::clone(&latest.state)),
+                )?);
             }
             let latest_service_health = self
                 .latest_service_health

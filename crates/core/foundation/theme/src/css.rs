@@ -119,8 +119,12 @@ pub fn parse_selector(source: &str) -> Result<Selector, String> {
                 }
             }
             Token::Ident(tag) => parts.push(Selector::Tag(tag.to_string())),
-            Token::WhiteSpace(_) => {
-                return Err("descendant and sibling combinators are not supported".into());
+            Token::WhiteSpace(_) | Token::Delim('>' | '+' | '~') => {
+                return Err(format!(
+                    "selector `{}` uses a combinator; MESH styles match one element at a \
+                     time, so put a class on the target element instead",
+                    source.trim()
+                ));
             }
             other => {
                 return Err(format!(
@@ -1446,6 +1450,21 @@ mod reuse_tests {
             panic!("expected a container rule");
         };
         rule.query
+    }
+
+    #[test]
+    fn combinator_selectors_name_the_selector_and_the_fix() {
+        for source in [".a .b { color: red; }", ".a>.b { color: red; }", "a + b { color: red; }"] {
+            let error = parse_stylesheet(source, 0).unwrap_err();
+            assert!(
+                error.message.contains("uses a combinator")
+                    && error.message.contains("put a class on the target element"),
+                "{source}: {}",
+                error.message
+            );
+            assert_eq!(error.span.start, 0, "{source}");
+        }
+        assert!(parse_selector("button.primary:hover").is_ok());
     }
 
     #[test]

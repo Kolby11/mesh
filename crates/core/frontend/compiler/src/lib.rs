@@ -80,14 +80,11 @@ impl VariableStore for LayeredStore<'_> {
 
     fn template_locals(&self) -> Option<&Arc<TemplateLocals>> {
         Some(self.locals.get_or_init(|| {
-            let mut locals = self
-                .base
-                .template_locals()
-                .map(Arc::as_ref)
-                .cloned()
-                .unwrap_or_default();
-            locals.insert(self.item_name.to_owned(), self.item_value.clone());
-            Arc::new(locals)
+            Arc::new(TemplateLocals::bind(
+                self.base.template_locals().cloned(),
+                self.item_name,
+                self.item_value.clone(),
+            ))
         }))
     }
     fn loop_identity(&self) -> Option<&str> {
@@ -129,32 +126,56 @@ pub trait FrontendCompositionResolver {
         locals: &serde_json::Map<String, serde_json::Value>,
     ) -> Option<TemplateExpressionResult>;
 
+    /// Evaluate with the bindings of the enclosing `{#for}` iterations. The
+    /// default passes the bindings the expression names to
+    /// [`Self::evaluate_template_expression`].
+    fn evaluate_template_expression_in(
+        &self,
+        instance_key: &str,
+        expression: &mesh_core_expression::CompiledExpression,
+        locals: Option<&Arc<TemplateLocals>>,
+    ) -> Option<TemplateExpressionResult> {
+        let locals = locals
+            .map(|locals| locals.select(expression.referenced_identifiers()))
+            .unwrap_or_default();
+        self.evaluate_template_expression(instance_key, expression, &locals)
+    }
+
+    /// Build an imported component. A resolver that only evaluates
+    /// expressions, such as a preview evaluator, renders none.
+    #[allow(clippy::too_many_arguments)]
     fn render_import(
         &self,
-        host: &Manifest,
-        host_instance_key: &str,
-        owner_source_path: Option<&std::path::Path>,
-        alias: &str,
-        source_ordinal: usize,
-        duplicate_ordinal: Option<usize>,
-        repeated_by_loop: bool,
-        loop_identity: Option<&str>,
-        props: &ComponentCompositionProps,
-        prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
-        container_width: f32,
-        container_height: f32,
-    ) -> Option<WidgetNode>;
+        _host: &Manifest,
+        _host_instance_key: &str,
+        _owner_source_path: Option<&std::path::Path>,
+        _alias: &str,
+        _source_ordinal: usize,
+        _duplicate_ordinal: Option<usize>,
+        _repeated_by_loop: bool,
+        _loop_identity: Option<&str>,
+        _props: &ComponentCompositionProps,
+        _prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
+        _container_width: f32,
+        _container_height: f32,
+    ) -> Option<WidgetNode> {
+        None
+    }
 
+    /// Build slot contributions; an expression-only resolver renders none.
+    #[allow(clippy::too_many_arguments)]
     fn render_slot(
         &self,
-        host: &Manifest,
-        host_instance_key: &str,
-        extension_point: Option<&str>,
-        slot_name: Option<&str>,
-        customizable: bool,
-        container_width: f32,
-        container_height: f32,
-    ) -> Vec<WidgetNode>;
+        _host: &Manifest,
+        _host_instance_key: &str,
+        _extension_point: Option<&str>,
+        _slot_name: Option<&str>,
+        _customizable: bool,
+        _container_width: f32,
+        _container_height: f32,
+    ) -> Vec<WidgetNode> {
+        Vec::new()
+    }
 }
 
 pub struct TemplateExpressionResult {
@@ -650,24 +671,37 @@ impl CompiledFrontendModule {
     }
 
     pub fn build_preview_tree(&self, theme: &Theme, width: u32, height: u32) -> WidgetNode {
-        self.build_preview_tree_with_state(theme, width, height, None)
+        self.build_tree_with_state(
+            theme,
+            width,
+            height,
+            None,
+            FrontendRenderMode::Surface,
+            &self.manifest.package.id,
+            None,
+            None,
+        )
     }
 
+    /// Build the surface tree for `state`, evaluating template expressions
+    /// with `evaluator`. The compiler has no script runtime of its own: the
+    /// component host provides a Luau evaluator for previews.
     pub fn build_preview_tree_with_state(
         &self,
         theme: &Theme,
         width: u32,
         height: u32,
-        state: Option<&dyn VariableStore>,
+        state: &dyn VariableStore,
+        evaluator: &dyn FrontendCompositionResolver,
     ) -> WidgetNode {
         self.build_tree_with_state(
             theme,
             width,
             height,
-            state,
+            Some(state),
             FrontendRenderMode::Surface,
             &self.manifest.package.id,
-            None,
+            Some(evaluator),
             None,
         )
     }
@@ -909,6 +943,48 @@ impl CompiledFrontendModule {
         tags.sort();
         tags.dedup();
         tags
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    /// Evaluates each expression in a fresh Luau context seeded with the
+    /// state, standing in for the component host's evaluator in compiler tests.
+    pub(crate) struct LuauExpressions<'a>(pub(crate) &'a dyn VariableStore);
+
+    impl FrontendCompositionResolver for LuauExpressions<'_> {
+        fn evaluate_template_expression(
+            &self,
+            _instance_key: &str,
+            expression: &mesh_core_expression::CompiledExpression,
+            locals: &serde_json::Map<String, serde_json::Value>,
+        ) -> Option<TemplateExpressionResult> {
+            let mut context = mesh_core_scripting::ScriptContext::new(
+                "@test/frontend-expression",
+                Default::default(),
+            )
+            .unwrap();
+            let compiled = mesh_core_expression::compile_expression(expression.source()).unwrap();
+            context
+                .compile_and_execute_component_with_compiled("", &[], &[compiled])
+                .unwrap();
+            for name in self.0.keys() {
+                if let Some(value) = self.0.get_ref(&name).cloned().or_else(|| self.0.get(&name))
+                    && !value.is_null()
+                {
+                    context.seed_context_global(&name, value).unwrap();
+                }
+            }
+            let (value, service_reads) = context
+                .evaluate_compiled_template_expression(expression, locals)
+                .ok()?;
+            Some(TemplateExpressionResult {
+                value,
+                service_reads,
+            })
+        }
     }
 }
 
@@ -1220,7 +1296,13 @@ mod tests {
             watched_paths: Vec::new(),
             source_bytes: Default::default(),
         };
-        let tree = compiled.build_preview_tree_with_state(&theme, 400, 300, Some(&store));
+        let tree = compiled.build_preview_tree_with_state(
+            &theme,
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
         let texts = collect_text_content(&tree);
         assert!(
             texts.contains(&"Alice".to_string()),
@@ -1299,7 +1381,13 @@ mod tests {
             watched_paths: Vec::new(),
             source_bytes: Default::default(),
         };
-        let tree = compiled.build_preview_tree_with_state(&theme, 400, 300, Some(&store));
+        let tree = compiled.build_preview_tree_with_state(
+            &theme,
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
         fn find_tag<'a>(node: &'a WidgetNode, tag: &str) -> Option<&'a WidgetNode> {
             if node.tag == tag {
                 return Some(node);
@@ -1435,7 +1523,13 @@ mod tests {
             source_bytes: Default::default(),
         };
         let theme = mesh_core_theme::default_theme();
-        let tree = compiled.build_preview_tree_with_state(&theme, 400, 300, Some(&store));
+        let tree = compiled.build_preview_tree_with_state(
+            &theme,
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
         fn find_box(node: &WidgetNode) -> Option<&WidgetNode> {
             if node.tag == "box" {
                 return Some(node);
@@ -1639,7 +1733,13 @@ mod tests {
             owned_gets: Cell::new(0),
         };
 
-        let tree = compiled.build_preview_tree_with_state(&theme, 400, 300, Some(&store));
+        let tree = compiled.build_preview_tree_with_state(
+            &theme,
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
         let texts = collect_text_content(&tree);
         assert!(texts.contains(&"Item 255".to_string()));
         assert_eq!(
@@ -1683,7 +1783,13 @@ mod tests {
             .collect(),
         );
 
-        let tree = compiled.build_preview_tree_with_state(&theme, 400, 300, Some(&store));
+        let tree = compiled.build_preview_tree_with_state(
+            &theme,
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
         let texts = collect_text_content(&tree);
         assert!(
             texts.contains(&"Fallback".to_string()),
@@ -1818,7 +1924,13 @@ mod tests {
             "props".to_string(),
             serde_json::json!({ "blur_enabled": true }),
         )]));
-        let tree = compiled.build_preview_tree_with_state(&theme, 960, 40, Some(&state));
+        let tree = compiled.build_preview_tree_with_state(
+            &theme,
+            960,
+            40,
+            &state,
+            &test_support::LuauExpressions(&state),
+        );
         let nav_shell = first_node_with_class(&tree, "nav-shell").expect("nav-shell node");
 
         assert_eq!(tree.layout.width.round() as u32, 960);

@@ -1,7 +1,7 @@
 {
   "name": "@mesh/glass-notifications",
   "version": "0.1.0",
-  "description": "Liquid-glass notification toasts stacked under the top bar, with actions and dismissal.",
+  "description": "Liquid-glass notification toasts that drop in at the top centre under the bar, with actions and dismissal.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -9,6 +9,7 @@
       "interfaces": {
         "mesh.notifications": ">=1.0"
       },
+      "optionalInterfaces": { "mesh.sounds": ">=1.0" },
       "modules": {
         "@mesh/glass-material": ">=0.1.0"
       },
@@ -22,12 +23,19 @@
         "theme.read",
         "locale.read",
         "service.notifications.read",
-        "service.notifications.control"
+        "service.notifications.control",
+        "service.sounds.read",
+        "service.sounds.play"
       ]
+    },
+    "theme": {
+      "tokens": {
+        "toast.radius": "28px"
+      }
     },
     "entry": "src/main.mesh",
     "surface": {
-      "anchor": "left",
+      "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "on_demand",
       "visible_on_start": false

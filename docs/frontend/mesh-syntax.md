@@ -353,8 +353,10 @@ while the value is `nil` or `false`. Both combine with a static or bound
 ```
 
 Directives are shorthand for one `class` / `style` binding expression, so they
-are tracked and diffed like any other binding. Class names may contain
-letters, digits, `-` and `_`; style properties are lowercase with `-`.
+are tracked and diffed like any other binding. Each `style:` value is evaluated
+once per update, and the generated binding depends only on what the value reads.
+Class names may contain letters, digits, `-` and `_`; style properties are
+lowercase with `-`.
 
 ### Conditional and list blocks
 
@@ -860,6 +862,7 @@ end
 ### Selectable text
 
 - `selectable="true"` opts a `text` node into passive pointer selection.
+- The highlight uses the resolved `--color-selection-background` and `--color-selection-foreground` theme tokens.
 - Selection is currently bounded to that text node. MESH does not yet support document-style selection that spans multiple text nodes or containers.
 - `Ctrl+C` copies the current selection when the surface is receiving keyboard input.
 - Use this for status copy, proof surfaces, and read-only text such as the shipped navigation-bar status line. It does not make the element editable.
@@ -932,6 +935,78 @@ variables and functions are public fields/functions on the mounted component
 instance. `self.meta` and `self.storage` are runtime-provided current-instance
 context; external dependencies still come from `require(...)`.
 
+### JavaScript and TypeScript
+
+Use `lang="js"` or `lang="ts"` on a frontend component script. The full
+spellings `javascript` and `typescript` also work. Each instance has its own
+QuickJS runtime. TypeScript supports erasable type syntax through SWC. The
+template uses ordinary MESH expressions and reads a JSON snapshot named
+`model`. Input handlers call the script's synchronous `dispatch` function
+with JSON arguments. Returning from a successful call publishes the new
+snapshot and updates bindings. A literal `</script>` ends a JS or TS block.
+Use `<\/script>` to include that text inside a JavaScript string. The VS Code
+grammar selects JavaScript or TypeScript highlighting, and the MESH document
+formatter preserves the script body, including multiline string whitespace.
+
+```xml
+<template>
+    <button onclick={dispatch(1)}>{model.count}</button>
+</template>
+<script lang="ts">
+const model = { count: 0 };
+function dispatch(step: number) {
+    model.count += step;
+}
+</script>
+```
+
+For state that should survive a clean unmount, declare both lifecycle hooks.
+Return a JSON value from `saveState()`. On a later mount of the same instance,
+`restoreState(saved)` receives that value after the script initializes its
+model. A first mount uses the initial model. Both hooks run synchronously
+within the component callback budget. A failed restore leaves the previous
+save available for a later mount.
+
+```js
+function saveState() { return model.count; }
+function restoreState(saved) {
+    if (Number.isSafeInteger(saved)) model.count = saved;
+}
+```
+
+Component props and translated labels are available in the template. An action
+can pass a prop as an argument to `dispatch`. Other JS bindings are private.
+
+Services and timers go through the frozen `mesh` global. `mesh.use` takes a
+string literal, exactly like a static Luau `require`, and the module must
+declare the interface and its capabilities. The view's state fields update in
+place before the optional `onUpdate()` hook runs. Methods take the contract's
+positional arguments and return a request id; declare `onResult(id, result)` to
+receive the outcome. `view.on(event, handler)` subscribes to an event.
+`mesh.after(ms, fn)` and `mesh.every(ms, fn)` schedule timers (`every` needs at
+least 16 ms), and `mesh.cancel(id)` stops a timer or a subscription. Calls,
+timers and subscriptions take effect after the current callback returns, and
+every callback must return synchronously.
+
+```xml
+<template>
+    <button onclick={dispatch("toggle")}>{model.title} {model.time}</button>
+</template>
+<script lang="ts">
+const media = mesh.use("mesh.media@>=1.0");
+const snapshot = () => ({ title: media.title, time: Math.floor(media.position) });
+let model = snapshot();
+mesh.every(1000, () => { model = snapshot(); });
+function onUpdate() { model = snapshot(); }
+function dispatch(action: "toggle") { media.play_pause(); }
+</script>
+```
+
+For editor types, run `mesh-shell types --target typescript --out types` and
+include `types/mesh.d.ts` with the `<interface>.d.ts` files the component uses.
+`@mesh/media-pill` is a complete example. Storage beyond `saveState`, host
+APIs such as `mesh.exec`, and backend providers remain Luau-only.
+
 ### Receiving service data
 
 Service data is produced by backend modules, routed by the core, and exposed
@@ -972,7 +1047,9 @@ scheduled and produces a migration diagnostic.
 
 Use `effect(fn)` for reactive side effects. Effects run after setup and when
 observed public scalar inputs or service fields change. Compound public values,
-props, and settings use conservative invalidation. Return a cleanup function to
+props, and settings use conservative invalidation. When a parent or a settings
+change publishes new props, effects rerun before the component's template is
+built, so values they derive render in the same frame. Return a cleanup function to
 release resources before the next run and on reload or unmount. The returned
 handle supports `handle:cancel()`, which runs cleanup once. Effects run in
 registration order with bounded settling and a callback budget; one failing
@@ -1160,7 +1237,10 @@ Transitions currently interpolate `background-color`, `border-color`,
 `padding`, `margin`, and `transform`. On an `icon`, numeric axis values such
 as `--icon-fill` can also transition. See [icon axes](../spec/05-icons.md#7-variable-axes--style-tokens).
 `transition-timing-function` accepts the standard easing keywords plus
-`cubic-bezier(...)`. `transform` parses
+`cubic-bezier(...)`, `steps(...)` and `spring(<stiffness>, <damping>[, <mass>])`.
+A spring is released from rest; its motion until it settles within 0.1% is
+stretched over the duration, and an underdamped one (`damping² <
+4·stiffness·mass`) overshoots before settling. `transform` parses
 `translate(...)`, `scale(...)`, `rotate(...)`, `skew(...)`, `skewX(...)` and
 `skewY(...)`; paint, clipping and hit-testing share one affine matrix. The
 functions compose in a fixed order regardless of how they are written:

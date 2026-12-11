@@ -1,0 +1,42 @@
+<template>
+    <column class="card">
+        <text class="heading">{t("lunar")}</text>
+        <row class="line"><text>{model.date}</text><text>{model.light}%</text></row>
+        <text class="small">{t(model.phase)}</text>
+        <row class="navigation">
+            <button class="day-step" onclick={dispatch(-1)} aria-label={t("previous")}>−</button>
+            <button class="day-step" onclick={dispatch(0)}>{t("today")}</button>
+            <button class="day-step" ref="nextLunarDay" onclick={dispatch(1)} aria-label={t("next")}>+</button>
+        </row>
+    </column>
+</template>
+
+<script lang="ts">
+const cycleDays = 29.530588853;
+const referenceNewMoon = Date.UTC(2000, 0, 6, 18, 14);
+const phases = ["newMoon", "waxingCrescent", "firstQuarter", "waxingGibbous",
+                "fullMoon", "waningGibbous", "lastQuarter", "waningCrescent"];
+let offset = 0;
+function sample(dayOffset: number) {
+    const date = new Date();
+    date.setUTCHours(12, 0, 0, 0);
+    date.setUTCDate(date.getUTCDate() + dayOffset);
+    const cycles = (date.getTime() - referenceNewMoon) / 86400000 / cycleDays;
+    const age = cycles - Math.floor(cycles);
+    return {
+        date: date.toISOString().slice(0, 10),
+        phase: phases[Math.round(age * 8) % 8],
+        light: Math.round(50 * (1 - Math.cos(2 * Math.PI * age))),
+    };
+}
+let model = sample(offset);
+function dispatch(step: number) {
+    offset = step === 0 ? 0 : offset + Math.sign(step);
+    model = sample(offset);
+}
+</script>
+
+<style>
+.navigation { gap: 5px; }
+.day-step { min-width: 28px; }
+</style>

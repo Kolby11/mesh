@@ -1,0 +1,113 @@
+{
+  "name": "@mesh/prism-shelf",
+  "version": "0.1.0",
+  "description": "Compact bottom status capsule and tiled desktop controls.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.system": ">=1.0",
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.brightness": ">=1.0",
+        "mesh.bluetooth": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.display": ">=1.0",
+        "mesh.session": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.network.read",
+        "service.power.read",
+        "service.system.read",
+        "service.media.read",
+        "service.audio.read",
+        "service.brightness.read",
+        "service.bluetooth.read",
+        "service.notifications.read",
+        "service.display.read",
+        "service.wm.control",
+        "service.media.control",
+        "service.audio.control",
+        "service.brightness.control",
+        "service.bluetooth.control",
+        "service.notifications.control",
+        "service.display.control",
+        "service.session.read",
+        "service.session.control"
+      ],
+      "modules": {
+        "@mesh/app-launcher": ">=0.1.0"
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "anchor": "bottom",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true,
+      "center": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Prism shelf"
+        }
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    },
+    "iconRequirements": {
+      "required": [
+        "audio-volume-high",
+        "audio-volume-muted",
+        "audio-x-generic",
+        "battery-good",
+        "bluetooth",
+        "display-brightness-high",
+        "media-playback-pause",
+        "media-playback-start",
+        "media-skip-backward",
+        "media-skip-forward",
+        "network-wired",
+        "network-wireless-offline",
+        "network-wireless-signal-excellent",
+        "notifications",
+        "settings",
+        "view-grid",
+        "weather-clear-night",
+        "system-reboot",
+        "system-shutdown"
+      ]
+    }
+  }
+}

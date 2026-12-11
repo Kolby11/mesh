@@ -1,0 +1,35 @@
+<template>
+    <column class="instrument reset-list">
+        <text class="name">{t("reset-list")}</text>
+        {#for item in model.items key={item.label}}
+            <button ref={item.label} aria-pressed={item.done} onclick={dispatch(item.label)}>{item.done and "✓" or "○"} {t(item.label)}</button>
+        {/for}
+        {#if model.complete}
+            <button ref="newChecklist" onclick={dispatch("restart")}>{t("newChecklist")}</button>
+        {/if}
+    </column>
+</template>
+
+<script lang="ts">
+const model = {items: ["desk", "tabs", "plan"].map(label => ({label, done: false})), complete: false};
+
+function restoreState(saved: unknown) {
+    if (!Array.isArray(saved)) return;
+    for (const item of model.items) item.done = saved.includes(item.label);
+    model.complete = model.items.every(item => item.done);
+}
+
+function saveState() {
+    return model.items.filter(item => item.done).map(item => item.label);
+}
+
+function dispatch(label: string) {
+    if (label === "restart") {
+        restoreState([]);
+        return;
+    }
+    const item = model.items.find(item => item.label === label);
+    if (item) item.done = !item.done;
+    model.complete = model.items.every(item => item.done);
+}
+</script>

@@ -292,3 +292,7 @@ fn trigger_flag(component: &FrontendSurfaceComponent) -> Option<String> {
     collect_text_content(labels.first()?, &mut text);
     text.first().cloned()
 }
+
+mod media_pill;
+mod observatory;
+mod zenith;

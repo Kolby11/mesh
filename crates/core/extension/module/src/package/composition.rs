@@ -397,6 +397,7 @@ fn merge_surface(
         layer,
         keyboard_mode,
         visible_on_start,
+        center,
         blur,
         title,
         app_id,

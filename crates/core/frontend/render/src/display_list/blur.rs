@@ -1,8 +1,8 @@
 use super::sequence::PaintSequence;
 use mesh_core_elements::style::{BackgroundPaint, Corners};
 use mesh_core_elements::{
-    AffineClip, AffineTransform, LayoutRect, WidgetNode, child_transform, node_layout_bounds,
-    node_transform, root_transform,
+    AffineClip, AffineTransform, LayoutRect, WidgetNode, paint_child_transform, paint_node_layout_bounds,
+    paint_node_transform, root_transform,
 };
 
 use super::build::*;
@@ -54,20 +54,20 @@ fn collect_backdrop_blur_regions_with_transform(
     if node_is_explicitly_hidden(node) {
         return;
     }
-    let world_transform = node_transform(parent_transform, node);
-    let layout = node_layout_bounds(node, world_transform);
+    let world_transform = paint_node_transform(parent_transform, node);
+    let layout = paint_node_layout_bounds(node, world_transform);
 
     let backdrop = node.computed_style.backdrop_filter;
     if !masked
         && backdrop.blur_radius > 0.0
         && !(backdrop.has_refraction() && refraction_source)
-        && node.layout.width > 0.0
-        && node.layout.height > 0.0
+        && node.paint_layout().width > 0.0
+        && node.paint_layout().height > 0.0
         && clip.width > 0
         && clip.height > 0
     {
         for rect in clipped_outline_bands(
-            &mesh_core_elements::node_clip(node, world_transform),
+            &mesh_core_elements::paint_node_clip(node, world_transform),
             ancestors,
             DeviceRect::new(clip.x, clip.y, clip.width, clip.height),
         ) {
@@ -84,7 +84,7 @@ fn collect_backdrop_blur_regions_with_transform(
         clip
     };
     let scroll = node.resolved_scroll_metrics();
-    let child_transform = child_transform(world_transform, node, scroll.x, scroll.y);
+    let child_transform = paint_child_transform(world_transform, node, scroll.x, scroll.y);
     let masks_children = masked || mesh_core_elements::ShapeGeometry::clips_children(node);
     let mut extended;
     let ancestors = if !masks_children
@@ -94,7 +94,7 @@ fn collect_backdrop_blur_regions_with_transform(
             || !is_translation(world_transform))
     {
         extended = ancestors.to_vec();
-        extended.push(mesh_core_elements::node_clip(node, world_transform));
+        extended.push(mesh_core_elements::paint_node_clip(node, world_transform));
         extended.as_slice()
     } else {
         ancestors
@@ -229,6 +229,13 @@ pub(super) fn display_command_paints_pixels(command: &DisplayPaintCommand) -> bo
         return true;
     }
     let style = &command.node.style;
+    node_paints_own_pixels(command)
+        || style.backdrop_filter.blur_radius > 0.0
+        || style.backdrop_filter.has_refraction()
+}
+
+fn node_paints_own_pixels(command: &DisplayPaintCommand) -> bool {
+    let style = &command.node.style;
     !matches!(command.node.content, DisplayPaintContent::None)
         || style.background_color.a > 0
         || !matches!(style.background_paint, BackgroundPaint::None)
@@ -247,8 +254,115 @@ pub(super) fn display_command_paints_pixels(command: &DisplayPaintCommand) -> bo
             .iter()
             .any(|shadow| !shadow.is_none() && !shadow.inset)
         || !style.outline.is_none()
-        || style.backdrop_filter.blur_radius > 0.0
-        || style.backdrop_filter.has_refraction()
+}
+
+/// The smallest rect, in the surface's logical pixels, holding everything the
+/// surface's `backdrop-filter` panes read: each pane inflated by its blur and
+/// refraction reach, clipped to `surface`. `None` when no pane reads the
+/// backdrop. Ancestor clips are ignored, so the extent may only overestimate.
+pub fn backdrop_read_extent(
+    commands: &[DisplayPaintCommand],
+    surface: DamageRect,
+) -> Option<DamageRect> {
+    let mut extent: Option<DamageRect> = None;
+    for command in commands {
+        let filter = command.node.style.backdrop_filter;
+        if filter.blur_radius <= 0.0 && !filter.has_refraction() {
+            continue;
+        }
+        let pad = (filter.blur_radius.max(0.0) * 3.0 + filter.refraction_reach())
+            .ceil()
+            .min(i32::MAX as f32);
+        let local = command.node.local_layout;
+        let layout = command.node.transform.transform_rect(LayoutRect {
+            x: local.x - pad,
+            y: local.y - pad,
+            width: local.width + 2.0 * pad,
+            height: local.height + 2.0 * pad,
+        });
+        let Some(rect) = FractionalScale::identity()
+            .device_layout_rect(layout)
+            .to_nonnegative_damage_rect()
+            .and_then(|rect| clip_rect(rect, surface))
+        else {
+            continue;
+        };
+        extent = Some(extent.map_or(rect, |extent| {
+            let x = extent.x.min(rect.x);
+            let y = extent.y.min(rect.y);
+            DamageRect {
+                x,
+                y,
+                width: (extent.x.saturating_add(extent.width))
+                    .max(rect.x.saturating_add(rect.width))
+                    - x,
+                height: (extent.y.saturating_add(extent.height))
+                    .max(rect.y.saturating_add(rect.height))
+                    - y,
+            }
+        }));
+    }
+    extent
+}
+
+/// Whether these commands show the unmodified backdrop source across `rect`,
+/// in the surface's logical pixels: an opaque, unclipped `refract(0px 0px)`
+/// pane covers it and no later command paints there. Glass on a higher layer
+/// may then sample the same source for that area (spec 04 §11).
+pub fn backdrop_source_covers(commands: &[DisplayPaintCommand], rect: LayoutRect) -> bool {
+    let within = |outer: LayoutRect| {
+        outer.x <= rect.x
+            && outer.y <= rect.y
+            && outer.x + outer.width >= rect.x + rect.width
+            && outer.y + outer.height >= rect.y + rect.height
+    };
+    let clip_rect = |clip: DisplayListClip| LayoutRect {
+        x: clip.x as f32,
+        y: clip.y as f32,
+        width: clip.width as f32,
+        height: clip.height as f32,
+    };
+    let mut layers = 0usize;
+    let mut source = None;
+    for command in commands {
+        match command.kind {
+            DisplayPaintCommandKind::PushCompositingLayer
+            | DisplayPaintCommandKind::PushFilterLayer => layers += 1,
+            DisplayPaintCommandKind::PopCompositingLayer
+            | DisplayPaintCommandKind::PopFilterLayer => layers = layers.saturating_sub(1),
+            _ => {}
+        }
+        let node = &command.node;
+        let clip = clip_rect(command.clip);
+        if source.is_none() {
+            let filter = node.style.backdrop_filter;
+            if command.kind == DisplayPaintCommandKind::ApplyBackdropRefraction
+                && layers == 0
+                && filter.blur_radius <= 0.0
+                && filter.refract_edge <= 0.0
+                && filter.grain <= 0.0
+                && node.ancestor_clips.is_empty()
+                && within(node.layout)
+                && within(clip)
+            {
+                source = Some(node.id);
+            }
+            continue;
+        }
+        let paints = if source == Some(node.id) && command.kind == DisplayPaintCommandKind::Node {
+            node_paints_own_pixels(command)
+        } else {
+            display_command_paints_pixels(command)
+        };
+        let apart = clip.x >= rect.x + rect.width
+            || clip.y >= rect.y + rect.height
+            || clip.x + clip.width <= rect.x
+            || clip.y + clip.height <= rect.y;
+        if paints && !apart {
+            return false;
+        }
+    }
+    source.is_some()
 }
 
 fn refraction_corner_regions(

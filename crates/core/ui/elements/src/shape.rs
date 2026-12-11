@@ -55,6 +55,15 @@ pub enum ShapeKind {
     Polygon(Vec<(f32, f32)>),
     Polyline(Vec<(f32, f32)>),
     Path(ShapePath),
+    /// Filled bars of equal width across the box, rising from its bottom to
+    /// the given fractions of its height; `gap` px apart, with corners of
+    /// `radius` px.
+    Bars {
+        values: Vec<f32>,
+        floor: f32,
+        gap: f32,
+        radius: f32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -232,6 +241,12 @@ impl ShapeGeometry {
             Some("polygon") => ShapeKind::Polygon(points()?),
             Some("polyline") => ShapeKind::Polyline(points()?),
             Some("path") => ShapeKind::Path(ShapePath::from_node(node, width, height)?),
+            Some("bars") => ShapeKind::Bars {
+                values: parse_values(node.attributes.get(Prop::Values)?)?,
+                floor: number(Prop::Min).unwrap_or(0.0).clamp(0.0, 1.0),
+                gap: node.computed_style.column_gap.unwrap_or(node.computed_style.gap).max(0.0),
+                radius: node.computed_style.border_radius.top_left.max(0.0),
+            },
             Some(_) => return None,
         };
         Some(Self {
@@ -249,7 +264,7 @@ impl ShapeGeometry {
     /// Whether the painter fills the outline; unfilled shapes only stroke.
     pub fn is_filled(&self) -> bool {
         match &self.kind {
-            ShapeKind::Sector { .. } | ShapeKind::Polygon(_) => true,
+            ShapeKind::Sector { .. } | ShapeKind::Polygon(_) | ShapeKind::Bars { .. } => true,
             ShapeKind::Path(path) => path.fill,
             _ => false,
         }
@@ -293,6 +308,7 @@ impl ShapeGeometry {
                 polygon_contains(&vertices, x, y)
             }
             ShapeKind::Path(path) => path.contains(x, y, 0.0),
+            ShapeKind::Bars { .. } => self.bar_contains(x, y),
             ShapeKind::Polyline(_) | ShapeKind::Arc { .. } => false,
         }
     }
@@ -308,6 +324,35 @@ impl ShapeGeometry {
             ShapeKind::Sector { .. } => (radius - self.stroke / 2.0).max(0.0),
             _ => radius,
         }
+    }
+
+    /// Each bar as `(x, y, width, height, corner radius)` in local
+    /// coordinates; empty for any other kind.
+    fn bar_rects(&self) -> impl Iterator<Item = (f32, f32, f32, f32, f32)> + '_ {
+        let (values, floor, gap, radius) = match &self.kind {
+            ShapeKind::Bars {
+                values,
+                floor,
+                gap,
+                radius,
+            } => (values.as_slice(), *floor, *gap, *radius),
+            _ => (&[][..], 0.0, 0.0, 0.0),
+        };
+        let count = values.len() as f32;
+        let gap = if values.len() > 1 {
+            gap.min(self.width / (count - 1.0))
+        } else {
+            0.0
+        };
+        let bar_width = ((self.width - gap * (count - 1.0)) / count).max(0.0);
+        values.iter().enumerate().filter_map(move |(index, value)| {
+            let height = value.max(floor).clamp(0.0, 1.0) * self.height;
+            (height > 0.0 && bar_width > 0.0).then(|| {
+                let x = index as f32 * (bar_width + gap);
+                let corner = radius.min(bar_width / 2.0).min(height / 2.0);
+                (x, self.height - height, bar_width, height, corner)
+            })
+        })
     }
 
     fn vertex(&self, point: (f32, f32)) -> (f32, f32) {
@@ -336,6 +381,12 @@ impl ShapeGeometry {
                 ops
             }
             ShapeKind::Path(path) => path.outline(),
+            ShapeKind::Bars { .. } => self
+                .bar_rects()
+                .flat_map(|(x, y, width, height, radius)| {
+                    rounded_rect_ops(x, y, width, height, radius)
+                })
+                .collect(),
             ShapeKind::Arc { start, sweep } => arc_ops(cx, cy, outer, *start, *sweep, true),
             ShapeKind::Polygon(points) | ShapeKind::Polyline(points) => {
                 let mut ops = Vec::with_capacity(points.len() + 1);
@@ -388,7 +439,14 @@ impl ShapeGeometry {
                     .any(|pair| segment_distance(pair[0], pair[1], x, y) <= reach)
             }
             ShapeKind::Path(path) => path.contains(x, y, self.stroke),
+            ShapeKind::Bars { .. } => self.bar_contains(x, y),
         }
+    }
+
+    fn bar_contains(&self, x: f32, y: f32) -> bool {
+        self.bar_rects().any(|(left, top, width, height, _)| {
+            x >= left && x <= left + width && y >= top && y <= top + height
+        })
     }
 }
 
@@ -503,6 +561,41 @@ fn parse_path(source: &str) -> Option<ParsedPath> {
     (drawable && outline.is_finite()).then_some(ParsedPath { outline, fill })
 }
 
+/// Bars accepted from one `values` attribute.
+const MAX_BAR_VALUES: usize = 512;
+
+/// Fractions separated by spaces or commas, optionally inside `[...]` so a
+/// JSON number array binds directly. Each value is clamped to 0..=1.
+fn parse_values(source: &str) -> Option<Vec<f32>> {
+    let source = source.trim();
+    let source = source
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(source);
+    let values = source
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0)))
+        .collect::<Option<Vec<_>>>()?;
+    (!values.is_empty() && values.len() <= MAX_BAR_VALUES).then_some(values)
+}
+
+fn rounded_rect_ops(x: f32, y: f32, width: f32, height: f32, radius: f32) -> [ShapeOp; 10] {
+    let (right, bottom) = (x + width, y + height);
+    [
+        ShapeOp::Move(x + radius, y),
+        ShapeOp::Line(right - radius, y),
+        ShapeOp::Quad(right, y, right, y + radius),
+        ShapeOp::Line(right, bottom - radius),
+        ShapeOp::Quad(right, bottom, right - radius, bottom),
+        ShapeOp::Line(x + radius, bottom),
+        ShapeOp::Quad(x, bottom, x, bottom - radius),
+        ShapeOp::Line(x, y + radius),
+        ShapeOp::Quad(x, y, x + radius, y),
+        ShapeOp::Close,
+    ]
+}
+
 fn parse_points(source: &str) -> Option<Vec<(f32, f32)>> {
     let mut points = Vec::new();
     for pair in source.split_whitespace() {
@@ -587,6 +680,30 @@ mod tests {
             height: 200.0,
             stroke: 0.0,
         }
+    }
+
+    #[test]
+    fn bars_rise_from_the_bottom_with_gaps_and_a_floor() {
+        let bars = geometry(ShapeKind::Bars {
+            values: parse_values("[0.5, 0, 1]").unwrap(),
+            floor: 0.1,
+            gap: 10.0,
+            radius: 4.0,
+        });
+        let rects: Vec<_> = bars.bar_rects().collect();
+        assert_eq!(rects.len(), 3);
+        // 200 px across three bars and two 10 px gaps.
+        assert!((rects[0].2 - 60.0).abs() < 1e-3);
+        assert_eq!((rects[0].1, rects[0].3), (100.0, 100.0));
+        assert_eq!((rects[1].1, rects[1].3), (180.0, 20.0), "the floor lifts an empty bar");
+        assert_eq!((rects[2].0, rects[2].1), (140.0, 0.0));
+        assert!(bars.contains_fill(30.0, 150.0));
+        assert!(!bars.contains_fill(30.0, 50.0), "above the first bar");
+        assert!(!bars.contains_fill(65.0, 190.0), "in a gap");
+        assert_eq!(bars.outline().len(), 30);
+        assert_eq!(parse_values("0.25, 0.5 2"), Some(vec![0.25, 0.5, 1.0]));
+        assert_eq!(parse_values("0.5 x"), None);
+        assert_eq!(parse_values(""), None);
     }
 
     #[test]

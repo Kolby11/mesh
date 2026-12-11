@@ -1,0 +1,23 @@
+<template>
+<column class="module"><text class="label">{t("decks")}</text>
+    {#for ws in decks key={ws.id}}<button class="pad" class:selected={ws.active} onclick={focus(ws.id)} aria-label={ws.label} aria-pressed={ws.active}><row class="deck"><text>{ws.name}</text><text>{ws.windows}</text></row></button>{/for}
+</column>
+</template>
+<script>
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+decks = {}
+effect(function()
+    local list = {}
+    for _, ws in wm.workspaces or {} do
+        if ws.id > 0 then
+            table.insert(list, {id = ws.id, name = ws.name, windows = ws.windows, active = ws.id == wm.active_workspace, label = t("deck", {n = ws.name, w = tostring(ws.windows)})})
+        end
+    end
+    decks = list
+end)
+function focus(id) if wm.available then wm.focus_workspace(id) end end
+</script>
+<style>
+.deck { width: 100%; justify-content: space-between; }
+</style>

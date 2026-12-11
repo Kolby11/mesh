@@ -54,9 +54,34 @@ struct Disclosure {
     trigger_key: String,
     open_on: PopoverOpenOn,
     open: bool,
+    parent_menu: Option<String>,
+    leave_origin: Option<(f32, f32)>,
+    open_at: Option<Instant>,
     /// Pointer over the trigger or the popup at the last hover transition.
     pointer_inside: bool,
     close_at: Option<Instant>,
+}
+
+/// A ray from the point where the pointer left the row to either near corner
+/// of the submenu bounds encloses the region where crossing a sibling is incidental.
+fn heads_into_submenu(
+    origin: (f32, f32),
+    previous: (f32, f32),
+    current: (f32, f32),
+    (left, top, right, bottom): (f32, f32, f32, f32),
+) -> bool {
+    let edge = if origin.0 < left {
+        left
+    } else if origin.0 > right {
+        right
+    } else {
+        return false;
+    };
+    let t = (current.0 - origin.0) / (edge - origin.0);
+    (0.0..=1.0).contains(&t)
+        && (edge - current.0).abs() < (edge - previous.0).abs()
+        && current.1 >= origin.1 + (top - origin.1) * t
+        && current.1 <= origin.1 + (bottom - origin.1) * t
 }
 
 /// Popovers of one surface that resolve a trigger, keyed by popover node key.
@@ -74,6 +99,27 @@ pub(super) struct DisclosureRegistry {
 }
 
 impl DisclosureRegistry {
+    pub(super) fn pending_menu_open(&self) -> bool {
+        self.entries.values().any(|entry| entry.open_at.is_some())
+    }
+
+    pub(super) fn cancel_pointer_menu_intent(&mut self, tree: &WidgetNode, focus: Option<&str>) {
+        for (key, entry) in &mut self.entries {
+            entry.open_at = None;
+            if entry.parent_menu.is_some()
+                && entry.close_at.is_some()
+                && focus.is_some_and(|focus| {
+                    focus == entry.trigger_key
+                        || find_node_by_key(tree, key)
+                            .is_some_and(|menu| subtree_contains_key(menu, focus))
+                })
+            {
+                entry.close_at = None;
+                entry.leave_origin = None;
+            }
+        }
+    }
+
     fn managed(&self) -> impl Iterator<Item = (&String, &Disclosure)> {
         self.entries
             .iter()
@@ -87,7 +133,11 @@ impl DisclosureRegistry {
     pub(super) fn next_deadline(&self) -> Option<Instant> {
         self.entries
             .values()
-            .filter_map(|disclosure| disclosure.close_at)
+            .flat_map(|disclosure| {
+                [disclosure.close_at, disclosure.open_at]
+                    .into_iter()
+                    .flatten()
+            })
             .min()
     }
 
@@ -164,7 +214,13 @@ fn subtree_contains_key(node: &WidgetNode, key: &str) -> bool {
 
 fn collect_popovers<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
     mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::DisclosureRefresh);
-    if source_element_tag(node) == "popover" && node.mesh_key().is_some() {
+    let hover_menu = source_element_tag(node) == "menu"
+        && node
+            .attributes
+            .get(Prop::OpenOn)
+            .is_some_and(|mode| mode == "hover")
+        && node.open_binding().is_some();
+    if (source_element_tag(node) == "popover" || hover_menu) && node.mesh_key().is_some() {
         out.push(node);
     }
     for child in &node.children {
@@ -181,27 +237,52 @@ impl FrontendSurfaceComponent {
         let mut previous = std::mem::take(&mut self.disclosures.entries);
         let mut newly_open_triggers = Vec::new();
         for popover in popovers {
-            let Some(trigger_key) = popover
-                .popover_anchor_reference()
-                .and_then(|reference| find_key_by_reference(tree, reference))
-            else {
-                continue;
+            let (parent_menu, trigger_key) = if source_element_tag(popover) == "menu" {
+                let Some((parent, trigger)) =
+                    mesh_core_interaction::parent_menu_trigger(tree, popover)
+                else {
+                    continue;
+                };
+                (parent.mesh_key().map(str::to_owned), trigger)
+            } else {
+                let Some(trigger) = popover
+                    .popover_anchor_reference()
+                    .and_then(|reference| find_key_by_reference(tree, reference))
+                else {
+                    continue;
+                };
+                (None, trigger.to_owned())
             };
             let key = popover.mesh_key().expect("collected popovers have keys");
             let open = popover.is_popover_open();
-            let carried = previous.remove(key);
+            let open_on = PopoverOpenOn::from_node(popover).unwrap_or_default();
+            let carried = previous.remove(key).filter(|entry| {
+                entry.trigger_key == trigger_key
+                    && entry.parent_menu == parent_menu
+                    && entry.open_on == open_on
+            });
             if open && !carried.as_ref().is_some_and(|disclosure| disclosure.open) {
                 newly_open_triggers.push(trigger_key.to_string());
             }
-            let (pointer_inside, close_at) = carried
-                .map(|disclosure| (disclosure.pointer_inside, disclosure.close_at))
+            let (pointer_inside, close_at, open_at, leave_origin) = carried
+                .map(|disclosure| {
+                    (
+                        disclosure.pointer_inside,
+                        disclosure.close_at,
+                        disclosure.open_at,
+                        disclosure.leave_origin,
+                    )
+                })
                 .unwrap_or_default();
             self.disclosures.entries.insert(
                 key.to_string(),
                 Disclosure {
                     trigger_key: trigger_key.to_string(),
-                    open_on: PopoverOpenOn::from_node(popover).unwrap_or_default(),
+                    open_on,
                     open,
+                    parent_menu,
+                    leave_origin,
+                    open_at: open_at.filter(|_| !open),
                     pointer_inside,
                     close_at: close_at.filter(|_| open),
                 },
@@ -257,6 +338,7 @@ impl FrontendSurfaceComponent {
         &mut self,
         tree: &WidgetNode,
         previous_path: &[String],
+        previous_pos: (f32, f32),
     ) -> Result<Vec<CoreRequest>, ComponentError> {
         let now = Instant::now();
         let mut opens = Vec::new();
@@ -276,17 +358,50 @@ impl FrontendSurfaceComponent {
                     .iter()
                     .any(|entry| *entry == disclosure.trigger_key);
             disclosure.pointer_inside = inside;
+            if !on_trigger {
+                disclosure.open_at = None;
+            }
             if inside {
+                disclosure.leave_origin = None;
                 disclosure.close_at = None;
             } else if disclosure.open && disclosure.close_at.is_none() {
                 disclosure.close_at = Some(now + HOVER_INTENT_CLOSE_DELAY);
+                disclosure.leave_origin = Some(previous_pos);
             }
-            if entered_trigger && !disclosure.open {
+            if on_trigger && (entered_trigger || disclosure.open_at.is_some()) && !disclosure.open {
                 opens.push(key.clone());
             }
         }
         let mut requests = Vec::new();
         for key in opens {
+            if let Some(parent) = self.disclosures.entries[&key].parent_menu.as_deref() {
+                let siblings: Vec<_> = self
+                    .disclosures
+                    .entries
+                    .iter()
+                    .filter(|(other, d)| {
+                        *other != &key && d.open && d.parent_menu.as_deref() == Some(parent)
+                    })
+                    .map(|(key, d)| (key.clone(), d.leave_origin, d.close_at))
+                    .collect();
+                let delay = siblings.iter().find_map(|(other, origin, deadline)| {
+                    let bounds = find_node_bounds_by_key(tree, other, 0.0, 0.0)?;
+                    heads_into_submenu((*origin)?, previous_pos, self.hovered_pos, bounds)
+                        .then_some((*deadline)?)
+                });
+                if let Some(deadline) = delay {
+                    self.disclosures.entries.get_mut(&key).unwrap().open_at = Some(deadline);
+                    continue;
+                }
+                for (other, _, _) in siblings {
+                    requests.extend(self.set_disclosure_open(
+                        tree,
+                        &other,
+                        false,
+                        DisclosureReason::Leave,
+                    )?);
+                }
+            }
             requests.extend(self.set_disclosure_open(tree, &key, true, DisclosureReason::Hover)?);
         }
         Ok(requests)
@@ -497,6 +612,18 @@ impl FrontendSurfaceComponent {
                 DisclosureReason::Leave,
             )?);
         }
+        let opens: Vec<_> = self
+            .disclosures
+            .entries
+            .iter()
+            .filter(|(_, entry)| {
+                entry.open_at.is_some_and(|time| time <= now) && entry.pointer_inside
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in opens {
+            requests.extend(self.set_disclosure_open(tree, &key, true, DisclosureReason::Hover)?);
+        }
         Ok(requests)
     }
 
@@ -514,6 +641,7 @@ impl FrontendSurfaceComponent {
         };
         if let Some(disclosure) = self.disclosures.entries.get_mut(popover_key) {
             disclosure.close_at = None;
+            disclosure.open_at = None;
             if disclosure.open == open {
                 return Ok(Vec::new());
             }

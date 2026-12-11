@@ -1,0 +1,24 @@
+<template>
+    <column class="instrument cartridge-slot">
+        <text class="name">{t("cartridge-slot")}</text>
+        <text>{label}</text><row class="controls"><button class="key" disabled={few_games} onclick={advance} aria-label={t("cycle")}>→</button><button class="key" disabled={empty_games} onclick={launch}>{t("open")}</button></row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local apps = require("mesh.apps")
+index = 1
+effect(function()
+    games = apps.apps or {}
+    few_games = #games < 2
+    empty_games = #games == 0
+    local app = games[math.clamp(index, 1, math.max(1, #games))]
+    label = app and app.name or t("empty")
+end)
+function advance() if #games > 0 then index = index % #games + 1 end end
+function launch()
+    local app = games[math.clamp(index, 1, math.max(1, #games))]
+    if app and apps.available then apps.activate(app.id) end
+end
+</script>

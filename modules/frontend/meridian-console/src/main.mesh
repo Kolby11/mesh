@@ -1,0 +1,14 @@
+<template><column class="console"><Decks /><Comms /><Playback /><Energy /></column></template>
+<script>
+local Decks = require("./components/deck-bank.mesh")
+local Comms = require("./components/comms-latch.mesh")
+local Playback = require("./components/playback-console.mesh")
+local Energy = require("./components/energy-selector.mesh")
+</script>
+<style>
+.console { width: 128px; padding: 5px 0; gap: 5px; background: var(--color-background); }
+.module { width: 128px; padding: 6px; gap: 3px; background: var(--color-surface); }
+.label { font-size: 12px; color: var(--color-primary); font-weight: 650; }
+.pad { min-height: 36px; border-radius: 0; padding: 3px 6px; background: var(--color-secondary); color: var(--color-on-secondary); }
+.selected { background: var(--color-primary); color: var(--color-on-primary); }
+</style>

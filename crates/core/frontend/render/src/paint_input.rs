@@ -115,8 +115,10 @@ fn hash_material(style: &ComputedStyle) -> u64 {
     backdrop.refract.hash(&mut hasher);
     backdrop.refract_depth.to_bits().hash(&mut hasher);
     backdrop.refract_edge.to_bits().hash(&mut hasher);
+    backdrop.refract_curve.to_bits().hash(&mut hasher);
     backdrop.dispersion.to_bits().hash(&mut hasher);
     backdrop.grain.to_bits().hash(&mut hasher);
+    backdrop.reflection.to_bits().hash(&mut hasher);
     hasher.finish()
 }
 
@@ -144,14 +146,19 @@ fn hash_primitive(node: &WidgetNode) -> u64 {
         node.render_source_scope().hash(&mut hasher);
     }
     match node.tag.as_str() {
-        "shape" => hash_attributes(
-            node,
-            &[
-                Prop::Type, Prop::Start, Prop::End, Prop::Inner, Prop::Points,
-                Prop::D, Prop::FillRule, Prop::PathFill, Prop::ViewBox, Prop::ClipChildren,
-            ],
-            &mut hasher,
-        ),
+        "shape" => {
+            hash_attributes(
+                node,
+                &[
+                    Prop::Type, Prop::Start, Prop::End, Prop::Inner, Prop::Points,
+                    Prop::D, Prop::FillRule, Prop::PathFill, Prop::ViewBox, Prop::ClipChildren,
+                    Prop::Values, Prop::Min,
+                ],
+                &mut hasher,
+            );
+            let style = &node.computed_style;
+            style.column_gap.unwrap_or(style.gap).to_bits().hash(&mut hasher);
+        }
         "text" => hash_attributes(node, &[Prop::TextPath, Prop::ViewBox], &mut hasher),
         "input" => {
             hash_attributes(

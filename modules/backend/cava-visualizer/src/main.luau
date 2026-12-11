@@ -3,6 +3,11 @@
 -- cava sleeps after one second of silence and stops writing frames, so the
 -- provider marks itself inactive on an all-zero frame and publishes nothing
 -- until sound returns.
+--
+-- Levels are published in hundredths. Near-silent streams make cava emit
+-- values of a few thousandths on every frame; rounded, they read as silence
+-- instead of redrawing every consumer thirty times a second for no visible
+-- change, and a frame equal to the previous one is not published.
 
 local CAVA = "c=\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\"; printf '[general]\\nbars = 24\\nframerate = 30\\nsleep_timer = 1\\n[output]\\nmethod = raw\\nraw_target = /dev/stdout\\ndata_format = ascii\\nascii_max_range = 1000\\nbar_delimiter = 59\\nframe_delimiter = 10\\n[smoothing]\\nnoise_reduction = 77\\n' > \"$c\" && exec cava -p \"$c\""
 local BARS = 24
@@ -29,10 +34,18 @@ local function launch()
     return true
 end
 
+local function same_bars(a, b)
+    if #a ~= #b then return false end
+    for index = 1, #a do
+        if a[index] ~= b[index] then return false end
+    end
+    return true
+end
+
 local function publish(line)
     local bars, sum = {}, 0
     for value in line:gmatch("%d+") do
-        local level = math.min(1, (tonumber(value) or 0) / 1000)
+        local level = math.min(100, math.floor((tonumber(value) or 0) / 10 + 0.5)) / 100
         bars[#bars + 1] = level
         sum += level
     end
@@ -41,6 +54,9 @@ local function publish(line)
     end
     local active = sum > 0
     if not active and not state.active and state.available then
+        return
+    end
+    if state.available and active == state.active and same_bars(bars, state.bars) then
         return
     end
     state = { available = true, active = active, bars = bars }

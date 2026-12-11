@@ -2,6 +2,12 @@ use super::*;
 use crate::component::catalog::FrontendCatalog;
 use mesh_core_frontend_shell_adapter::ComponentContext;
 mod cpu_timing;
+mod dock_shelf;
+mod parallax_profile;
+mod date_panel;
+mod toasts;
+mod widget_resize;
+mod theme_preview;
 use mesh_core_diagnostics::Diagnostics;
 use mesh_core_elements::popover::PopoverAnchor;
 use mesh_core_frontend::compile_frontend_module;
@@ -387,30 +393,40 @@ fn liquid_glass_popup_anchor_geometry_stays_near_triggers() {
 }
 
 #[test]
+fn glass_music_island_opens_from_the_bar_and_seeks_the_current_track() {
+    let mut component = host("glass-bar");
+    update(
+        &mut component,
+        "mesh.media",
+        serde_json::json!({"available":true,"state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200}),
+    );
+    paint(&mut component, 1280, 100);
+    assert!(component.child_surface_requests().is_empty());
+    press(&mut component, "musicIsland", 1280, 100);
+    let requests = component.child_surface_requests();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].content_size.0 >= 360);
+    assert!(requests[0].content_size.1 >= 140);
+    let seek = reference(&component, "islandSeek");
+    let tree = component.last_tree.take().unwrap();
+    let requests = component
+        .call_node_handler(&tree, &seek, "change", &[serde_json::json!(37)])
+        .unwrap();
+    assert!(requests.iter().any(|request| service_request_parts(request)
+        .is_some_and(|(service, method, args)| service == "mesh.media"
+            && method == "seek" && args["position"].as_f64() == Some(37.0))));
+}
+
+#[test]
 fn liquid_glass_calendar_and_controls_are_promoted_local_popovers() {
     let mut component = host("glass-bar");
-    paint(&mut component, 1920, 100);
-    assert!(component.child_surface_requests().is_empty());
-    press(&mut component, "notificationsTrigger", 1920, 100);
-    assert_eq!(component.child_surface_requests().len(), 1);
-    component
-        .handle_input(
-            &theme(),
-            1920,
-            100,
-            ComponentInput::KeyPressed {
-                key: "Escape".into(),
-                modifiers: Default::default(),
-            },
-        )
-        .unwrap();
     paint(&mut component, 1920, 100);
     assert!(component.child_surface_requests().is_empty());
     press(&mut component, "glassCalendar", 1920, 100);
     let requests = component.child_surface_requests();
     assert_eq!(requests.len(), 1);
-    assert!(requests[0].content_size.0 >= 360);
-    assert!(requests[0].content_size.1 >= 300);
+    assert!(requests[0].content_size.0 >= 700);
+    assert!(requests[0].content_size.1 >= 500);
     component
         .handle_input(
             &theme(),
@@ -493,6 +509,234 @@ fn pointer_opened_launcher_focuses_its_search_field() {
     let search = first_node_by_class(tree, "search").unwrap();
     assert_eq!(component.focused_key.as_deref(), search.mesh_key());
     assert_eq!(component.focus_visible_key, None);
+}
+
+/// Typing into the launcher search filters its list on the retained tree:
+/// the edit re-projects the field and patches the bindings that read the
+/// query, without rebuilding the dock.
+#[test]
+fn launcher_search_filters_without_rebuilding_the_tree() {
+    let mut component = host("glass-dock");
+    paint(&mut component, 1920, 180);
+    update(&mut component, "mesh.apps", glass_apps_payload(2, 12));
+    paint(&mut component, 1920, 180);
+    press(&mut component, "glassLauncher", 1920, 180);
+    std::thread::sleep(Duration::from_millis(600));
+    paint(&mut component, 1920, 180);
+    let count = |component: &FrontendSurfaceComponent| {
+        first_node_by_class(component.last_tree.as_ref().unwrap(), "count")
+            .and_then(|node| node.attributes.get(Prop::Content).cloned())
+    };
+    assert_eq!(count(&component).as_deref(), Some("12"));
+    let search = first_node_by_class(component.last_tree.as_ref().unwrap(), "search")
+        .unwrap()
+        .mesh_key()
+        .unwrap()
+        .to_owned();
+    component.focused_key = Some(search);
+    component.set_profiling_enabled(true);
+    component.take_profiling_records();
+    component
+        .handle_input(&theme(), 1920, 180, ComponentInput::TextInput { text: "a".into() })
+        .unwrap();
+    paint(&mut component, 1920, 180);
+    assert_eq!(count(&component).as_deref(), Some("12"));
+    assert!(
+        !component
+            .take_profiling_records()
+            .iter()
+            .any(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild),
+        "a keystroke must not rebuild the tree"
+    );
+    // "Application 1", "Application 10", "Application 11".
+    component
+        .handle_input(&theme(), 1920, 180, ComponentInput::TextInput { text: "pplication 1".into() })
+        .unwrap();
+    paint(&mut component, 1920, 180);
+    assert_eq!(count(&component).as_deref(), Some("3"));
+}
+
+/// Per-keystroke cost of filtering a 300-app launcher: each character
+/// re-filters the list and repaints the popup.
+#[test]
+#[ignore = "release-only launcher typing profile"]
+fn launcher_typing_profile() {
+    let mut component = host("glass-dock");
+    paint(&mut component, 1920, 180);
+    update(&mut component, "mesh.apps", glass_apps_payload(6, 300));
+    paint(&mut component, 1920, 180);
+    press(&mut component, "glassLauncher", 1920, 180);
+    std::thread::sleep(Duration::from_millis(600));
+    paint(&mut component, 1920, 180);
+    // One theme and one retained buffer, as the shell keeps them.
+    let theme = theme();
+    let mut pixels = PixelBuffer::new(1920, 180);
+    let mut frame = |component: &mut FrontendSurfaceComponent| {
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(1920, 180), &mut pixels, 1.0)
+            .unwrap();
+    };
+    frame(&mut component);
+    let mut times = Vec::new();
+    // MESH_TYPING_ROUNDS repeats the query, deleting it between rounds, for
+    // a profiler to sample.
+    // MESH_TYPING_QUERY replaces the typed query.
+    // MESH_TYPING_STAGES prints the last round's paint stages per keystroke.
+    let query = std::env::var("MESH_TYPING_QUERY").unwrap_or_else(|_| "applic 21".into());
+    let rounds: usize = std::env::var("MESH_TYPING_ROUNDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1);
+    for round in 0..rounds {
+        if round > 0 {
+            for _ in 0..query.chars().count() {
+                component
+                    .handle_input(
+                        &theme,
+                        1920,
+                        180,
+                        ComponentInput::TextDelete {
+                            before_bytes: 1,
+                            after_bytes: 0,
+                        },
+                    )
+                    .unwrap();
+                frame(&mut component);
+            }
+            times.clear();
+        }
+    for character in query.chars() {
+        let started = std::time::Instant::now();
+        let tree = component.last_tree.as_ref().unwrap();
+        let search = first_node_by_class(tree, "search").unwrap().mesh_key().unwrap().to_owned();
+        component.focused_key = Some(search);
+        component
+            .handle_input(
+                &theme,
+                1920,
+                180,
+                ComponentInput::TextInput {
+                    text: character.to_string(),
+                },
+            )
+            .unwrap();
+        let handled = started.elapsed().as_secs_f64() * 1000.0;
+        component.set_profiling_enabled(true);
+        let _ = component.take_profiling_records();
+        frame(&mut component);
+        // MESH_TYPING_STAGES prints each keystroke's paint stages.
+        if std::env::var_os("MESH_TYPING_STAGES").is_some() && round + 1 == rounds {
+            super::navigation_profile::dump_stages(
+                &format!("keystroke {character:?}"),
+                component.take_profiling_records(),
+                1,
+            );
+        }
+        let visits = component
+            .take_invalidation_snapshot()
+            .map(|snapshot| {
+                let mut visits: Vec<_> = snapshot
+                    .node_visits
+                    .iter()
+                    .filter(|(_, count)| **count > 50)
+                    .map(|(pass, count)| format!("{pass}={count}"))
+                    .collect();
+                visits.sort();
+                visits.join(" ")
+            })
+            .unwrap_or_default();
+        component.set_profiling_enabled(false);
+        let total = started.elapsed().as_secs_f64() * 1000.0;
+        let count = component
+            .last_tree
+            .as_ref()
+            .and_then(|tree| first_node_by_class(tree, "count"))
+            .and_then(|node| node.attributes.get(Prop::Content).cloned());
+        eprintln!(
+            "keystroke {character:?}: input {handled:.1} ms, total {total:.1} ms, count {count:?}; {visits}"
+        );
+        times.push(total);
+    }
+    }
+    fn cells(node: &mesh_core_elements::WidgetNode) -> usize {
+        usize::from(node.class_tokens().iter().any(|class| class == "cell" || class == "app"))
+            + node.children.iter().map(cells).sum::<usize>()
+    }
+    let shown = component.last_tree.as_ref().map(cells).unwrap_or_default();
+    eprintln!("MESH_PERF launcher_typing keystroke_ms={times:.2?} shown_apps={shown}");
+}
+
+#[test]
+fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
+    // Layout lands on the list at once, so the grid never re-wraps mid-flight;
+    // only the painted panel narrows. The popup is reconfigured once for the
+    // animation's envelope and once when it settles, never per frame.
+    let mut component = host("glass-dock");
+    paint(&mut component, 1920, 180);
+    update(&mut component, "mesh.apps", glass_apps_payload(4, 24));
+    paint(&mut component, 1920, 180);
+    press(&mut component, "glassLauncher", 1920, 180);
+    std::thread::sleep(Duration::from_millis(600));
+    paint(&mut component, 1920, 180);
+    let launcher = |component: &FrontendSurfaceComponent| {
+        first_node_by_class(component.last_tree.as_ref().unwrap(), "launcher")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(launcher(&component).layout.width, 560.0);
+    let settled = component.child_surface_requests()[0].clone();
+    let list_button = first_node_by_class(component.last_tree.as_ref().unwrap(), "view")
+        .unwrap()
+        .mesh_key()
+        .unwrap()
+        .to_owned();
+    let tree = component.last_tree.take().unwrap();
+    component
+        .call_node_handler(&tree, &list_button, "click", &[])
+        .unwrap();
+    component.last_tree = Some(tree);
+    let mut painted_widths = Vec::new();
+    let mut popup_sizes = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        paint(&mut component, 1920, 180);
+        let panel = launcher(&component);
+        assert_eq!(panel.layout.width, 380.0, "layout is final on every frame");
+        painted_widths.push(panel.paint_layout().width);
+        let request = component.child_surface_requests()[0].clone();
+        let (left, top, right, bottom) = request.content_padding;
+        let padded = (
+            request.content_size.0 + left + right,
+            request.content_size.1 + top + bottom,
+        );
+        if popup_sizes.last() != Some(&(request.content_size, padded)) {
+            popup_sizes.push((request.content_size, padded));
+        }
+        if panel.paint_geometry.is_none() || std::time::Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    assert!(painted_widths.len() > 2, "the switch animates: {painted_widths:?}");
+    assert!(painted_widths[0] > 500.0, "it starts from the grid: {painted_widths:?}");
+    assert!(
+        painted_widths.windows(2).all(|pair| pair[1] <= pair[0]),
+        "the painted panel narrows monotonically: {painted_widths:?}"
+    );
+    assert_eq!(*painted_widths.last().unwrap(), 380.0);
+    assert!(
+        popup_sizes.len() <= 2,
+        "the popup is sized once for the envelope and once when it settles: {popup_sizes:?}"
+    );
+    let (content, padded) = popup_sizes[0];
+    assert!(content.0 < 520, "the popup content is the list's final box: {content:?}");
+    assert!(
+        padded.0 >= settled.content_size.0,
+        "the envelope covers the grid's width: {padded:?} vs {settled:?}"
+    );
+    let (final_content, final_padded) = *popup_sizes.last().unwrap();
+    assert!(final_padded.0 < 520 + settled.content_padding.0 + settled.content_padding.2);
+    assert_eq!(final_content, content);
 }
 
 #[test]
@@ -957,16 +1201,14 @@ fn wallpaper_parallax_shows_five_slanted_cards_with_panning_pictures() {
     let (stage, cards) = carousel_state(&component);
     // Two visible cards each side of the selection plus one buffer each.
     assert_eq!(cards.len(), 7);
-    // Slots carry each card's position; the card inside carries its slant
-    // and scale.
-    let slot = stage
-        .children
-        .iter()
-        .find(|slot| first_node_by_class(slot, "card-selected").is_some())
+    // The stage carries the slant, the strip the cards' positions and each
+    // card its scale.
+    let (left, slot) = parallax_slots(&stage)
+        .into_iter()
+        .find(|(_, slot)| first_node_by_class(slot, "card-selected").is_some())
         .unwrap();
     let selected = first_node_by_class(slot, "card-selected").unwrap();
-    let centre =
-        slot.layout.x + slot.computed_style.transform.translate_x + slot.layout.width / 2.0;
+    let centre = left + slot.layout.width / 2.0;
     assert!(
         (centre - (stage.layout.x + stage.layout.width / 2.0)).abs() < 1.0,
         "selected card is centred: {centre} in {:?}",
@@ -978,21 +1220,22 @@ fn wallpaper_parallax_shows_five_slanted_cards_with_panning_pictures() {
         "the stage holds the cards, not the output width: {:?}",
         stage.layout
     );
-    for slot in &stage.children {
-        let card = first_node_by_class(slot, "card").unwrap();
-        let overhang = card.layout.height / 2.0 * card.computed_style.transform.skew_x.tan().abs();
-        let left = slot.layout.x + slot.computed_style.transform.translate_x;
-        assert!(left - overhang >= stage.layout.x - 1.0);
-        assert!(left + slot.layout.width + overhang <= stage.layout.x + stage.layout.width + 1.0);
-    }
+    // The stage clips to the visible cards; the buffer cards wait wholly
+    // outside it.
+    let mut slots: Vec<_> = parallax_slots(&stage).into_iter().map(|(left, _)| left).collect();
+    slots.sort_by(f32::total_cmp);
+    let (start, end) = (stage.layout.x, stage.layout.x + stage.layout.width);
+    assert!(slots[0] + 220.0 <= start && slots[6] >= end, "{slots:?} in {:?}", stage.layout);
+    assert!(slots[1] >= start && slots[5] + 220.0 <= end, "{slots:?} in {:?}", stage.layout);
 
     // Equal slanted cards whose pictures are slanted back upright and pan
     // against the card's distance from the centre.
+    let skew = stage.computed_style.transform.skew_x;
+    assert!(skew < 0.0, "the strip is slanted: {skew}");
     let pans: Vec<f32> = cards
         .iter()
         .map(|card| {
-            let skew = card.computed_style.transform.skew_x;
-            assert!(skew < 0.0, "card is slanted: {skew}");
+            assert_eq!(card.computed_style.transform.skew_x, 0.0);
             let picture = first_node_by_class(card, "panorama").unwrap();
             let picture = picture.computed_style.transform;
             assert!((picture.skew_x + skew).abs() < 1e-5, "picture is upright");
@@ -1058,9 +1301,140 @@ fn wallpaper_parallax_shows_five_slanted_cards_with_panning_pictures() {
     );
 }
 
+#[test]
+fn parallax_strip_with_few_wallpapers_shows_each_once() {
+    let mut component = host("wallpaper-parallax");
+    update(&mut component, "mesh.wallpapers", sample_wallpapers(3));
+    paint(&mut component, 1920, 1080);
+    let (stage, _) = carousel_state(&component);
+    let mut shown: Vec<String> = parallax_slots(&stage)
+        .into_iter()
+        .filter(|(left, _)| *left + 220.0 > stage.layout.x && *left < stage.layout.x + stage.layout.width)
+        .map(|(_, slot)| card_label(first_node_by_class(slot, "card").unwrap()))
+        .collect();
+    shown.sort();
+    shown.dedup();
+    assert_eq!(shown.len(), 3, "{shown:?}");
+    assert!(stage.layout.width < 3.0 * 240.0 + 60.0, "{:?}", stage.layout);
+}
+
 fn carousel_selection(component: &FrontendSurfaceComponent) -> String {
     let (stage, _) = carousel_state(component);
     card_label(first_node_by_class(&stage, "card-selected").unwrap())
+}
+
+/// Each visible card's left edge on the stage.
+/// Each card slot with its left edge on the surface, before the stage's slant,
+/// as currently drawn: its place on the strip moved by the strip's and its
+/// own offsets.
+fn parallax_slots(stage: &WidgetNode) -> Vec<(f32, &WidgetNode)> {
+    let strip = first_node_by_class(stage, "strip").unwrap();
+    strip
+        .children
+        .iter()
+        .filter(|slot| slot.class_tokens().iter().any(|class| class == "slot"))
+        .map(|slot| {
+            let shift = strip.computed_style.transform.translate_x + slot.computed_style.transform.translate_x;
+            (slot.layout.x + shift, slot)
+        })
+        .collect()
+}
+
+/// Each card's left edge on the stage.
+fn parallax_card_edges(component: &FrontendSurfaceComponent) -> Vec<f32> {
+    let stage = first_node_by_class(component.last_tree.as_ref().unwrap(), "stage").unwrap();
+    let mut edges: Vec<f32> =
+        parallax_slots(stage).into_iter().map(|(left, _)| left - stage.layout.x).collect();
+    edges.sort_by(f32::total_cmp);
+    edges
+}
+
+#[test]
+fn parallax_strip_keeps_both_sides_filled_while_scrolling_fast() {
+    // Each card used to slide on its own and leave the strip as soon as its
+    // place did; a burst of wheel notches restarted every slide, so the strip
+    // bunched to one side and left the other empty. Showing the cards beyond
+    // the visible ones while browsing then filled it, but also showed them
+    // past both ends of the strip, and cards added mid-burst still overlapped
+    // their lagging neighbours.
+    let mut component = host("wallpaper-parallax");
+    update(&mut component, "mesh.wallpapers", sample_wallpapers(12));
+    let (width, height) = (2880, 900);
+    let theme = theme();
+    let extent = SurfaceExtent::unpadded(width, height);
+    let mut pixels = PixelBuffer::new(width, height);
+    let frame = |component: &mut FrontendSurfaceComponent, pixels: &mut PixelBuffer| {
+        component.tick().unwrap();
+        component
+            .paint_raster(&theme, extent, pixels, 1.0)
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(16));
+    };
+    for _ in 0..20 {
+        frame(&mut component, &mut pixels);
+    }
+    let stage = first_node_by_class(component.last_tree.as_ref().unwrap(), "stage")
+        .unwrap()
+        .layout;
+    let slant = 12f32.to_radians().tan();
+    let mid = stage.y + stage.height / 2.0;
+    // Painted pixels in the stage's rows that lie `from`..`to` from the
+    // slanted stage's left edge on that row.
+    let zone = |pixels: &PixelBuffer, from: f32, to: f32| {
+        let mut painted = 0;
+        for y in (stage.y as u32..(stage.y + stage.height) as u32).step_by(4) {
+            let edge = stage.x - (y as f32 - mid) * slant;
+            let first = (edge + from).clamp(0.0, width as f32) as u32;
+            let last = (edge + to).clamp(0.0, width as f32) as u32;
+            for x in (first..last).step_by(2) {
+                if pixels.data()[((y * width + x) * 4 + 3) as usize] > 8 {
+                    painted += 1;
+                }
+            }
+        }
+        painted
+    };
+    let outside = |pixels: &PixelBuffer| {
+        zone(pixels, -400.0, -2.0) + zone(pixels, stage.width + 2.0, stage.width + 400.0)
+    };
+    let inside = |edges: Vec<f32>| -> Vec<f32> {
+        edges.into_iter().filter(|x| *x + 220.0 > 0.0 && *x < stage.width).collect()
+    };
+    let rest = inside(parallax_card_edges(&component));
+    assert_eq!(rest.len(), 5, "{rest:?}");
+    let pitch = rest[1] - rest[0];
+    for step in 0..90 {
+        if step < 24 && step % 3 == 0 {
+            component
+                .call_namespaced_handler(
+                    "onScroll",
+                    &[serde_json::json!({"type": "scroll", "delta": {"x": 0, "y": 1}})],
+                )
+                .unwrap();
+        }
+        frame(&mut component, &mut pixels);
+        if (3..24).contains(&step) {
+            let edges = inside(parallax_card_edges(&component));
+            let widest = edges.windows(2).map(|pair| pair[1] - pair[0]).fold(0.0, f32::max);
+            assert!(edges.len() >= 5, "step {step}: {edges:?}");
+            assert!(widest < pitch * 1.6, "step {step}: a gap in {edges:?}");
+            // The cards move together: only the centre card's growth changes
+            // their spacing.
+            for pair in edges.windows(2) {
+                let spacing = pair[1] - pair[0];
+                assert!((spacing - pitch).abs() <= 34.0, "step {step}: cards bunch up in {edges:?}");
+            }
+            assert!(edges[0] < stage.width * 0.2, "step {step}: left side empty {edges:?}");
+            assert!(edges[edges.len() - 1] > stage.width * 0.6, "step {step}: right side empty {edges:?}");
+            assert_eq!(outside(&pixels), 0, "step {step}: a card shows past the strip's ends");
+        }
+    }
+    assert_eq!(inside(parallax_card_edges(&component)), rest, "the strip settles centred again");
+    // At rest nothing is left between the outer visible cards and the
+    // strip's ends, nor past them.
+    assert_eq!(zone(&pixels, rest[4] + 222.0, stage.width + 400.0), 0, "stale card at the right edge");
+    assert_eq!(zone(&pixels, -400.0, rest[0] - 2.0), 0, "stale card at the left edge");
+    assert!(zone(&pixels, rest[2], rest[2] + 200.0) > 500, "the cards are drawn");
 }
 
 #[test]
@@ -1445,7 +1819,7 @@ fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
     .unwrap();
     let mut overrides = HashMap::new();
     overrides.insert(
-        "glass.surface.flare".to_string(),
+        "glass.surface.dock".to_string(),
         mesh_core_theme::TokenValue::String(
             "linear-gradient(to bottom, #ffffff00, #ffffff00 40%, #ffffffff 40%, #ffffffff 45%, #ffffff00 45%)"
                 .to_string(),
@@ -1459,11 +1833,11 @@ fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
         },
         families: Vec::new(),
     }];
-    // The dock's own flare token beats the family share: compose gives the
+    // The dock's own surface token beats the family share: compose gives the
     // module layer the last word before the pack merges its @module block.
     let mut dock_tokens = HashMap::new();
     dock_tokens.insert(
-        "glass.surface.flare".to_string(),
+        "glass.surface.dock".to_string(),
         mesh_core_theme::TokenValue::String(
             "linear-gradient(to bottom, #ffffff00, #ffffff00 40%, #ffffffff 40%, #ffffffff 45%, #ffffff00 45%)"
                 .to_string(),
@@ -1508,26 +1882,24 @@ fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
         )
         .unwrap();
     let tree = component.last_tree.as_ref().unwrap();
-    let flare_node = first_node_by_class(tree, "flare").expect("dock flare");
+    let dock_node = first_node_by_class(tree, "dock").expect("dock shelf");
     assert!(
         matches!(
-            &flare_node.computed_style.background_paint,
+            &dock_node.computed_style.background_paint,
             mesh_core_elements::style::BackgroundPaint::Gradient(_)
         ),
         "{:?}",
-        flare_node.computed_style.background_paint
+        dock_node.computed_style.background_paint
     );
-    let flare = flare_node.layout;
-    // The flare's 30px scoop removes the top-left quarter disc, so probe the
-    // visible crescent one pixel inside the right edge.
-    let x = (flare.x + flare.width - 1.0) as u32;
-    let above_band = (flare.y + 10.0) as u32;
-    let band_mid = (flare.y + 12.5) as u32;
-    let below_band = (flare.y + 23.0) as u32;
-    let mid = pixels.get_pixel(x, band_mid.min(179));
+    let dock = dock_node.layout;
+    // Probe inside the shelf's end padding, clear of its rounded corners and
+    // of the launcher tiles.
+    let x = (dock.x + 14.0) as u32;
+    let at = |fraction: f32| ((dock.y + dock.height * fraction) as u32).min(179);
+    let mid = pixels.get_pixel(x, at(0.425));
     assert!(mid.a > 200, "band must be near-opaque: {mid:?}");
-    let above = pixels.get_pixel(x, above_band.min(179));
-    let below = pixels.get_pixel(x, below_band.min(179));
+    let above = pixels.get_pixel(x, at(0.3));
+    let below = pixels.get_pixel(x, at(0.55));
     assert!(
         mid.a > above.a + 100 && mid.a > below.a + 100,
         "the band is positioned, not evenly spaced: {mid:?} vs {above:?}/{below:?}"
@@ -1656,13 +2028,21 @@ fn desktop_media_tracks_playback_position_and_direction() {
         );
         paint(&mut component, 1920, 1000);
         let tree = component.last_tree.as_ref().unwrap();
-        let bar = first_node_by_class(tree, "spectrum-bar").unwrap();
-        let expected = (56.0_f32 * level).max(4.0) / 56.0;
-        assert!(
-            (bar.computed_style.transform.scale_y - expected).abs() < 0.00001,
-            "spectrum should reflect latest sample: {:?}",
-            bar.computed_style.transform
-        );
+        let bars = first_node_by_class(tree, "spectrum-bars").unwrap();
+        let geometry = mesh_core_elements::ShapeGeometry::from_node(bars);
+        if active {
+            let geometry = geometry.expect("active spectrum draws bars");
+            let mesh_core_elements::ShapeKind::Bars { values, .. } = geometry.kind() else {
+                panic!("spectrum is a bars shape");
+            };
+            assert_eq!(values.len(), 24);
+            assert!(
+                values.iter().all(|value| (value - level as f32).abs() < 0.00001),
+                "spectrum should reflect latest sample: {values:?}"
+            );
+        } else {
+            assert!(geometry.is_none(), "an idle spectrum draws no bars");
+        }
         assert_eq!(
             first_node_by_class(tree, "spectrum-idle").is_some(),
             !active
@@ -3541,13 +3921,13 @@ fn dashboard_spectrum_updates_preserve_layout() {
     }
     eprintln!("MESH_PERF spectrum updates=21 layout_frames={layout_frames}");
     assert_eq!(layout_frames, 0);
-    let bar = first_node_by_class(component.last_tree.as_ref().unwrap(), "spectrum-bar").unwrap();
-    assert_eq!(bar.layout.height, 44.0);
-    assert!((bar.computed_style.transform.scale_y - 35.0 / 44.0).abs() < 0.00001);
-    assert_eq!(
-        bar.computed_style.transform_origin.y,
-        mesh_core_elements::style::TransformOriginValue::Percent(100.0)
-    );
+    let bars = first_node_by_class(component.last_tree.as_ref().unwrap(), "spectrum-bars").unwrap();
+    assert_eq!(bars.layout.height, 44.0);
+    let geometry = mesh_core_elements::ShapeGeometry::from_node(bars).unwrap();
+    let mesh_core_elements::ShapeKind::Bars { values, .. } = geometry.kind() else {
+        panic!("spectrum is a bars shape");
+    };
+    assert!(values.iter().all(|value| (value - 0.8).abs() < 0.00001));
 }
 
 /// The bar's volume chip toggles mute on activation and steps the volume

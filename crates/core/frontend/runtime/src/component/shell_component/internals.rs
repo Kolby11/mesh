@@ -19,7 +19,8 @@ impl FrontendSurfaceComponent {
             return;
         }
         let Some(visible) = self.pending_embedded_popover_focus.take() else {
-            if !contains_open_popover(tree) {
+            // The tree walk only decides whether to forget a return target.
+            if self.embedded_popover_return_focus.is_some() && !contains_open_popover(tree) {
                 self.embedded_popover_return_focus = None;
             }
             return;
@@ -152,6 +153,7 @@ impl FrontendSurfaceComponent {
         paint_height: u32,
     ) -> Option<(Arc<str>, f32, f32)> {
         self.tooltip_popup = None;
+        self.tooltip_blur_regions.clear();
         if !self.tooltip_visible {
             return None;
         }
@@ -188,16 +190,7 @@ impl FrontendSurfaceComponent {
 
         // Measure the real logical tooltip box with the same style the painter
         // uses, so fit checks match what actually paints.
-        let font_family = theme
-            .resolve_token_value("typography.family")
-            .ok()
-            .flatten()
-            .and_then(|value| match value {
-                mesh_core_theme::TokenValue::String(value) => Some(value),
-                _ => None,
-            })
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "Inter".into());
+        let font_family = tooltip::tooltip_font_family_from_theme(theme);
         self.paint_context.tooltip_font_family = font_family.clone();
         let style = tooltip::tooltip_paint_style_from_theme(theme);
         self.paint_context.tooltip_style = style;
@@ -256,6 +249,16 @@ impl FrontendSurfaceComponent {
         );
         self.paint_context.tooltip_center_x = center_x;
         self.paint_context.tooltip_scale = sample.scale;
+        if placement.opacity >= 1.0 && (sample.scale - 1.0).abs() <= f32::EPSILON {
+            // Mirrors the painter's placement: centred for top and bottom, and
+            // kept 4px from the leading and 6px from the trailing edges.
+            let (width, height) = tooltip_size;
+            let left = if center_x { paint_x - width / 2.0 } else { paint_x };
+            let left = left.min(paint_width as f32 - width - 6.0).max(4.0);
+            let top = paint_y.min(paint_height as f32 - height - 6.0).max(4.0);
+            self.tooltip_blur_regions =
+                tooltip::tooltip_blur_regions(&style, (left, top, width, height));
+        }
 
         Some((Arc::clone(&tooltip_target.text), paint_x, paint_y))
     }

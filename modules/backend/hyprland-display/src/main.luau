@@ -2,7 +2,10 @@
 --
 -- Hyprland's Lua config does not accept `hyprctl keyword`, so changes go
 -- through `hyprctl eval`. They are runtime-only: they are persisted in
--- `self.storage` and re-applied at start.
+-- `self.storage` and re-applied on the first start in a Hyprland session.
+-- A provider restarted within the same session (a profile switch, a crash
+-- recovery) leaves the outputs alone: re-applying a monitor rule makes the
+-- compositor re-configure the output, which blanks the screen.
 
 state = {
     available = false,
@@ -21,6 +24,9 @@ local WATCHED_EVENTS = { monitoradded = true, monitoraddedv2 = true, monitorremo
 local IDLE_POLL_MS = 60000
 local EVENT_DELAY_MS = 300
 local event_stream = nil
+-- Hyprland's request socket beside the event socket; the monitor list is read
+-- there instead of starting `hyprctl`.
+local request_socket = nil
 local dirty = false
 
 local function shell_value(script)
@@ -40,6 +46,7 @@ local function subscribe_events()
         local socket = dir .. "/.socket2.sock"
         local started = mesh.socket_stream(socket)
         if started then
+            request_socket = dir .. "/.socket.sock"
             return type(started) == "table" and started.program or ("socket:" .. socket)
         end
     end
@@ -89,9 +96,16 @@ local function eval_ok(code)
 end
 
 local function read_outputs()
-    local result = mesh.exec("hyprctl", { "monitors", "-j" })
-    if not result.success then return nil end
-    local ok, list = pcall(mesh.json.decode, result.stdout or "")
+    local text
+    local reply = request_socket and mesh.socket_request(request_socket, "j/monitors")
+    if reply and reply.success then
+        text = reply.response
+    else
+        local result = mesh.exec("hyprctl", { "monitors", "-j" })
+        if not result.success then return nil end
+        text = result.stdout
+    end
+    local ok, list = pcall(mesh.json.decode, text or "")
     if not ok or type(list) ~= "table" then return nil end
     local outputs, vrr = {}, false
     for _, m in ipairs(list) do
@@ -171,6 +185,11 @@ function start(self)
     mesh.service.set_poll_interval(settled_poll_ms())
     refresh()
     local saved = self.storage
+    local session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
+    if session ~= nil and saved.restored_session == session then
+        return
+    end
+    if session ~= nil then saved.restored_session = session end
     if saved.adaptive_sync ~= nil and saved.adaptive_sync ~= state.adaptive_sync then
         apply_vrr(saved.adaptive_sync == true)
     end

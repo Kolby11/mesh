@@ -1,0 +1,41 @@
+{
+  "name": "@mesh/prism",
+  "version": "0.1.0",
+  "description": "Graphite, pearl and spectral blue with a polished ribbon wallpaper.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "prism",
+          "label": "Prism",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/prism-desktop",
+            "fonts": [
+              "Inter",
+              "Noto Sans"
+            ],
+            "icons": [
+              "Phosphor",
+              "Papirus-Dark",
+              "WhiteSur-dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

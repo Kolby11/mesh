@@ -23,6 +23,9 @@ pub struct ScenePreparationMetrics {
 pub(crate) struct NodePaintKey {
     pub scale: u32,
     pub clip: (i32, i32, i32, i32),
+    /// The canvas translation a node inside scroll content was recorded
+    /// under (its scroll offset); zero for every other node.
+    pub origin: (u32, u32),
     pub module: Option<String>,
 }
 
@@ -78,6 +81,7 @@ impl SceneNodeCache {
         node: &Arc<DisplayPaintNode>,
         scale: u32,
         clip: (i32, i32, i32, i32),
+        origin: (u32, u32),
         module: Option<&str>,
     ) -> Option<Rc<NodePicture>> {
         self.sync_resources(mesh_core_resources::resource_revision());
@@ -89,6 +93,7 @@ impl SceneNodeCache {
         if !Arc::ptr_eq(&entry.node, node)
             || entry.key.scale != scale
             || entry.key.clip != clip
+            || entry.key.origin != origin
             || entry.key.module.as_deref() != module
         {
             return None;
@@ -223,6 +228,7 @@ mod tests {
         let key = || NodePaintKey {
             scale: 1f32.to_bits(),
             clip: (0, 0, 8, 8),
+            origin: (0, 0),
             module: None,
         };
         for id in 1..=MAX_NODES + 8 {

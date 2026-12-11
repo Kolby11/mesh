@@ -691,6 +691,21 @@ impl FrameSnapshot {
         previous: &Self,
         dirty: &HashSet<NodeId>,
     ) -> Result<Self, FrameSnapshotError> {
+        Self::capture_dirty_split(root, revision, phases, previous, dirty, &HashSet::new())
+    }
+
+    /// [`Self::capture_dirty`] where the nodes in `geometry_only` (a subset of
+    /// `dirty`) changed nothing but their layout: their attributes, style,
+    /// state and semantic text are kept, and only their geometry and
+    /// semantic bounds are refreshed.
+    pub fn capture_dirty_split(
+        root: &WidgetNode,
+        revision: u64,
+        phases: FramePhaseStamps,
+        previous: &Self,
+        dirty: &HashSet<NodeId>,
+        geometry_only: &HashSet<NodeId>,
+    ) -> Result<Self, FrameSnapshotError> {
         if !phases.is_complete() {
             return Err(FrameSnapshotError::IncompletePhaseStamps);
         }
@@ -706,6 +721,7 @@ impl FrameSnapshot {
         }
         let mut affected = BTreeSet::new();
         let mut changed = BTreeSet::new();
+        let mut moved = BTreeSet::new();
         for id in dirty {
             let Some(&index) = previous.0.id_index.get(id) else {
                 return fallback();
@@ -724,6 +740,10 @@ impl FrameSnapshot {
                 };
             }
             validate_layout(live)?;
+            if geometry_only.contains(id) && policy == old.policy {
+                moved.insert(index);
+                continue;
+            }
             changed.insert(index);
             affected.insert(index);
             if policy.is_disabled() != old.policy.is_disabled() {
@@ -775,7 +795,21 @@ impl FrameSnapshot {
             node.semantic_text = Arc::from(text);
             node.policy = policy;
         }
+        for &index in &moved {
+            if affected.contains(&index) {
+                // Recomputed above as an ancestor; it still moved.
+                if let Some((live, _)) = previous.live_node(root, index) {
+                    Arc::make_mut(&mut nodes).get_mut(index).layout = live.layout;
+                }
+                continue;
+            }
+            let Some((live, _)) = previous.live_node(root, index) else {
+                return fallback();
+            };
+            Arc::make_mut(&mut nodes).get_mut(index).layout = live.layout;
+        }
         let mut projected = affected.clone();
+        projected.extend(moved.iter().copied());
         for index in &affected {
             if let Some(dependents) = previous.0.dependents.get(index) {
                 projected.extend(dependents.iter().copied());

@@ -1,0 +1,10 @@
+{
+  "session.title": "Relácia",
+  "session.suspend": "Uspať",
+  "session.reboot": "Reštartovať",
+  "session.poweroff": "Vypnúť",
+  "session.close": "Zavrieť",
+  "keybind.close.label": "Zavrieť ponuku relácie",
+  "keybind.close.description": "Skryť ponuku relácie",
+  "keybind.category": "Relácia"
+}

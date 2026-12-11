@@ -86,14 +86,6 @@ pub struct WindowStates {
     pub tiled: bool,
 }
 
-impl WindowStates {
-    /// Covers its whole allotment, so content should stretch rather than keep
-    /// a floating window's natural size.
-    pub fn is_filling(self) -> bool {
-        self.fullscreen || self.maximized
-    }
-}
-
 /// Abstracted shell surface that maps to compositor-specific protocols.
 pub trait ShellSurface {
     fn anchor(&mut self, edge: Edge);

@@ -58,6 +58,7 @@ use std::sync::{
 /// - `mesh.service.payload()` — get the current command payload as a Lua table
 /// - `mesh.service.has_capability(name)` — check whether the module was granted a capability
 /// - `mesh.service.can_exec(program, args)` — check the canonical executable policy
+/// - `mesh.service.has_consumers()` — whether anything consumes the interface now
 /// - `mesh.log(level, msg)` / `mesh.log.debug(msg)` / `mesh.log.info(msg)` / `mesh.log.warn(msg)` / `mesh.log.error(msg)`
 pub struct BackendScriptContext {
     module_id: String,
@@ -74,6 +75,7 @@ pub struct BackendScriptContext {
     streams: Arc<StreamState>,
     policy: RuntimePolicy,
     host_side_effects_enabled: Arc<AtomicBool>,
+    has_consumers: Arc<AtomicBool>,
     #[cfg(test)]
     host_setup_failure: Option<String>,
     script_loaded: bool,
@@ -104,6 +106,7 @@ enum SuspendedCallback {
     Poll,
     Stream,
     Stop,
+    Demand,
     Command { command: String, payload: JsonValue },
 }
 
@@ -119,6 +122,8 @@ pub struct BackendTaskRun {
     /// Suspended `on_poll` calls that finished.
     pub polls: Vec<Result<(), BackendScriptError>>,
     pub streams: Vec<Result<(), BackendScriptError>>,
+    /// Suspended `on_demand` calls that finished.
+    pub demand: Vec<Result<(), BackendScriptError>>,
     pub stop: Option<Result<(), BackendScriptError>>,
     /// Suspended commands that finished, by the task id
     /// [`BackendCommandRun::Suspended`] returned.
@@ -206,6 +211,17 @@ fn path_grants<'a>(
         home: std::env::var("HOME").ok().filter(|home| home.starts_with('/')),
     }
 }
+
+/// Collector pacing for provider VMs, as Luau's heap goal and step multiplier
+/// in percent. A provider's live heap is tens of kilobytes while each poll or
+/// stream batch allocates a comparable amount of short-lived data. Luau never
+/// returns a 16 KiB size-class page that still holds one object, so garbage
+/// left to double the heap (the default goal of 200) pins pages for the
+/// provider's lifetime. Starting a cycle at 125% and finishing it at four
+/// times the allocation rate held 13 shipped providers to about 70 KiB of
+/// growth each over 40 polls, against about 250 KiB at the defaults.
+const BACKEND_GC_GOAL: std::ffi::c_int = 125;
+const BACKEND_GC_STEP_MULTIPLIER: std::ffi::c_int = 400;
 
 fn require_started(host_side_effects_enabled: &AtomicBool) -> mlua::Result<()> {
     if host_side_effects_enabled.load(Ordering::Acquire) {
@@ -333,6 +349,7 @@ impl BackendScriptContext {
             streams: StreamState::new_with_budget(policy.budget()),
             policy,
             host_side_effects_enabled: Arc::new(AtomicBool::new(false)),
+            has_consumers: Arc::new(AtomicBool::new(true)),
             #[cfg(test)]
             host_setup_failure: None,
             script_loaded: false,
@@ -416,6 +433,7 @@ impl BackendScriptContext {
                     module_id: self.module_id.clone(),
                     message: error.to_string(),
                 })?;
+        lua.gc_inc(BACKEND_GC_GOAL, BACKEND_GC_STEP_MULTIPLIER, 0);
         self.lua = Some(lua);
         #[cfg(test)]
         if let Some(message) = self.host_setup_failure.take() {
@@ -545,7 +563,9 @@ impl BackendScriptContext {
                         module_id: self.module_id.clone(),
                         message: error.to_string(),
                     })?;
-                self.take_service_state_snapshot()
+                let state = self.take_service_state_snapshot();
+                self.collect_startup_garbage();
+                state
             }
             Ok(Driven::Suspended(task)) => {
                 self.suspended.insert(task, SuspendedCallback::Start);
@@ -559,6 +579,20 @@ impl BackendScriptContext {
                     message: error.to_string(),
                 })
             }
+        }
+    }
+
+    /// Loading the chunk and running `start(self)` leave temporaries behind,
+    /// and a running provider may not allocate enough to begin a collection
+    /// cycle for minutes.
+    fn collect_startup_garbage(&self) {
+        if let Some(lua) = &self.lua
+            && let Err(error) = lua.gc_collect()
+        {
+            tracing::debug!(
+                "{} could not collect startup garbage: {error}",
+                self.module_id
+            );
         }
     }
 
@@ -916,6 +950,9 @@ impl BackendScriptContext {
                 (Some(SuspendedCallback::Poll), finished) => {
                     run.polls.push(finished.map(|_| ()).map_err(runtime_error));
                 }
+                (Some(SuspendedCallback::Demand), finished) => {
+                    run.demand.push(finished.map(|_| ()).map_err(runtime_error));
+                }
                 (Some(SuspendedCallback::Command { command, .. }), Ok(returned)) => {
                     let outcome = self.command_result(&command, returned).map(|result| {
                         BackendCommandOutcome {
@@ -957,6 +994,9 @@ impl BackendScriptContext {
         }
         self.discard_cancelled_publications();
         self.runtime.lock().unwrap().current_payload = JsonValue::Null;
+        if matches!(run.start, Some(Ok(()))) {
+            self.collect_startup_garbage();
+        }
         run
     }
 
@@ -1177,6 +1217,56 @@ impl BackendScriptContext {
             Ok(Driven::Finished(_)) => self.take_service_state_snapshot(),
             Ok(Driven::Suspended(task)) => {
                 self.suspended.insert(task, SuspendedCallback::Poll);
+                Ok(None)
+            }
+            Err(error) => {
+                self.reset_for_call(JsonValue::Null);
+                Err(BackendScriptError::Runtime {
+                    module_id: self.module_id.clone(),
+                    message: error.to_string(),
+                })
+            }
+        }
+    }
+
+    /// Record whether the interface currently has consumers, as
+    /// `mesh.service.has_consumers()` reports it. Providers that did not opt
+    /// into demand always read `true`.
+    pub fn set_has_consumers(&self, active: bool) {
+        self.has_consumers.store(active, Ordering::Release);
+    }
+
+    pub fn has_consumers(&self) -> bool {
+        self.has_consumers.load(Ordering::Acquire)
+    }
+
+    /// Call `on_demand(self, active)` if it exists, after
+    /// [`Self::set_has_consumers`] recorded the new value. Returns any
+    /// exported service state; a suspended hook settles from
+    /// [`Self::run_due_tasks`] in [`BackendTaskRun::demand`].
+    pub fn run_demand_hook(
+        &mut self,
+        active: bool,
+    ) -> Result<Option<BackendState>, BackendScriptError> {
+        let _budget = self.policy.begin_callback();
+        self.host_side_effects_enabled
+            .store(true, Ordering::Release);
+        self.reset_for_call(JsonValue::Null);
+        let globals = self.script_environment()?;
+        let handler = match globals.get::<Function>("on_demand") {
+            Ok(handler) => handler,
+            Err(_) => return Ok(None),
+        };
+        let current_self =
+            self.current_self_table()
+                .map_err(|err| BackendScriptError::Runtime {
+                    module_id: self.module_id.clone(),
+                    message: err.to_string(),
+                })?;
+        match self.invoke_callback(handler, (current_self, active)) {
+            Ok(Driven::Finished(_)) => self.take_service_state_snapshot(),
+            Ok(Driven::Suspended(task)) => {
+                self.suspended.insert(task, SuspendedCallback::Demand);
                 Ok(None)
             }
             Err(error) => {
@@ -1568,6 +1658,13 @@ impl BackendScriptContext {
                 .create_function(move |_lua, capability: String| {
                     Ok(capabilities.contains(capability.as_str()))
                 })?,
+        )?;
+
+        let has_consumers = Arc::clone(&self.has_consumers);
+        service.set(
+            "has_consumers",
+            self.lua_ref()?
+                .create_function(move |_lua, ()| Ok(has_consumers.load(Ordering::Acquire)))?,
         )?;
 
         let executable_policy = self.exec_policy.clone();

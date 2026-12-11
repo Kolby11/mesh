@@ -22,6 +22,9 @@ local WATCHED_EVENTS = { configreloaded = true }
 local IDLE_POLL_MS = 60000
 local EVENT_DELAY_MS = 300
 local event_stream = nil
+-- Hyprland's request socket beside the event socket; option reads go there
+-- instead of starting `hyprctl` once per option.
+local request_socket = nil
 local dirty = false
 
 local function shell_value(script)
@@ -41,6 +44,7 @@ local function subscribe_events()
         local socket = dir .. "/.socket2.sock"
         local started = mesh.socket_stream(socket)
         if started then
+            request_socket = dir .. "/.socket.sock"
             return type(started) == "table" and started.program or ("socket:" .. socket)
         end
     end
@@ -76,9 +80,16 @@ local function log_warn(message)
 end
 
 local function option(name)
-    local result = mesh.exec("hyprctl", { "getoption", name, "-j" })
-    if not result.success then return nil end
-    local ok, value = pcall(mesh.json.decode, result.stdout or "")
+    local text
+    local reply = request_socket and mesh.socket_request(request_socket, "j/getoption " .. name)
+    if reply and reply.success then
+        text = reply.response
+    else
+        local result = mesh.exec("hyprctl", { "getoption", name, "-j" })
+        if not result.success then return nil end
+        text = result.stdout
+    end
+    local ok, value = pcall(mesh.json.decode, text or "")
     if not ok or type(value) ~= "table" then return nil end
     if value.bool ~= nil then return value.bool end
     if value.float ~= nil then return tonumber(value.float) end

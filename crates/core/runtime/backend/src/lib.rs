@@ -416,6 +416,7 @@ pub async fn spawn_backend_service(
         std::sync::Arc::new(std::sync::RwLock::new(
             mesh_core_runtime::BackendIdentity::default(),
         )),
+        None,
     )
     .await;
 }
@@ -478,6 +479,7 @@ pub async fn spawn_backend_service_bounded_with_events(
         std::sync::Arc::new(std::sync::RwLock::new(
             mesh_core_runtime::BackendIdentity::default(),
         )),
+        None,
     )
     .await;
 }
@@ -546,6 +548,44 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
     identity: mesh_core_runtime::BackendIdentity,
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
 ) {
+    spawn_backend_service_with_demand(
+        module_id,
+        service_name,
+        capabilities,
+        settings,
+        script_source,
+        tx,
+        cmd_rx,
+        command_registry,
+        event_registry,
+        generation,
+        identity,
+        identity_handle,
+        None,
+    )
+    .await;
+}
+
+/// [`spawn_backend_service_bounded_with_events_and_queue_with_identity`] for a
+/// provider that declared `demand: "consumers"`. `demand` carries whether the
+/// interface has consumers: while it is `false` the poll tick is suspended,
+/// and each change calls `on_demand(self, active)`; a rise also refreshes at
+/// once. `None` keeps the provider polling unconditionally.
+pub async fn spawn_backend_service_with_demand(
+    module_id: String,
+    service_name: String,
+    capabilities: CapabilitySet,
+    settings: impl Into<BackendSettings>,
+    script_source: String,
+    tx: mpsc::Sender<BackendServiceEvent>,
+    cmd_rx: mpsc::Receiver<BackendServiceCommand>,
+    command_registry: Option<mesh_core_scripting::BackendCommandRegistry>,
+    event_registry: Option<mesh_core_scripting::BackendEventRegistry>,
+    generation: u64,
+    identity: mesh_core_runtime::BackendIdentity,
+    identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
+    demand: Option<tokio::sync::watch::Receiver<bool>>,
+) {
     spawn_backend_service_inner(
         module_id,
         service_name,
@@ -559,6 +599,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
         generation,
         identity,
         identity_handle,
+        demand,
     )
     .await;
 }
@@ -597,6 +638,7 @@ async fn spawn_backend_service_inner(
     generation: u64,
     identity: mesh_core_runtime::BackendIdentity,
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
+    demand: Option<tokio::sync::watch::Receiver<bool>>,
 ) {
     let module_id: Arc<str> = Arc::from(module_id);
     let service_name: Arc<str> = Arc::from(service_name);
@@ -639,6 +681,7 @@ async fn spawn_backend_service_inner(
         settings,
         generation,
         identity_handle,
+        demand,
     )
     .await;
     lifecycle.finish(&mut ctx).await;
@@ -727,7 +770,13 @@ async fn run_backend_service(
     mut settings: tokio::sync::watch::Receiver<JsonValue>,
     generation: u64,
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
+    mut demand: Option<tokio::sync::watch::Receiver<bool>>,
 ) {
+    // `start(self)` already reads the demand the provider starts under.
+    let mut has_consumers = demand
+        .as_mut()
+        .is_none_or(|demand| *demand.borrow_and_update());
+    ctx.set_has_consumers(has_consumers);
     if let Err(e) = ctx.load_script(&script_source) {
         tracing::error!("{} failed to load backend script: {e}", module_id.as_ref());
         let _ = tx
@@ -798,6 +847,7 @@ async fn run_backend_service(
     let poll_enabled = ctx.has_poll_handler();
     let mut watch_settings = poll_enabled;
     let mut refresh_requested = false;
+    let mut watch_demand = demand.is_some();
 
     if let Some(payload) = init_payload {
         // The shell validates and stages this snapshot before treating the
@@ -886,6 +936,9 @@ async fn run_backend_service(
                         &mut tick, &identity_handle, &mut consecutive_stream_failures,
                     ).await { stop = true; }
                 }
+                for error in run.demand.into_iter().filter_map(Result::err) {
+                    if !send_demand_hook_failure(&tx, &service_name, &module_id, error, &identity_handle).await { return; }
+                }
                 for (task, outcome) in run.commands {
                     let Some(pending) = suspended_commands.remove(&task) else { continue };
                     let (outcome, result) = match outcome {
@@ -904,6 +957,36 @@ async fn run_backend_service(
                 }
                 if !publish_script_events(&tx, &service_name, &module_id, ctx.drain_events(), &identity_handle).await { break; }
                 if stop { break; }
+            }
+            changed = demand_changed(&mut demand), if watch_demand => {
+                let Ok(()) = changed else {
+                    // The shell dropped the channel; keep the last value.
+                    watch_demand = false;
+                    continue;
+                };
+                let active = demand.as_mut().is_some_and(|demand| *demand.borrow_and_update());
+                if active == has_consumers {
+                    continue;
+                }
+                has_consumers = active;
+                ctx.set_has_consumers(active);
+                // A consumer arriving sees fresh state on the next poll, which
+                // runs after the hook so it can reopen its sources first.
+                if active && poll_enabled {
+                    refresh_requested = true;
+                }
+                match ctx.run_demand_hook(active) {
+                    Ok(state) => {
+                        if let Some(payload) = state {
+                            if !publish_changed_update(&tx, &service_name, &module_id, &mut last_state_fingerprint, payload, &identity_handle).await { break; }
+                        }
+                        if !publish_script_events(&tx, &service_name, &module_id, ctx.drain_events(), &identity_handle).await { break; }
+                    }
+                    Err(error) => {
+                        if !send_demand_hook_failure(&tx, &service_name, &module_id, error, &identity_handle).await { break; }
+                    }
+                }
+                refresh_interval(&ctx, &mut interval_ms, &mut tick);
             }
             _ = stream_state.wait_for_event(), if !ctx.stream_in_flight() => {
                 let typed = ctx.has_stream_event_handler();
@@ -926,9 +1009,10 @@ async fn run_backend_service(
             // A provider without `on_poll` is purely event- and command-driven:
             // it never needs a periodic wakeup.
             // A poll suspended on a host operation finishes before the next
-            // one starts.
+            // one starts. A demand-gated provider without consumers does not
+            // poll; a settings change waits for the next consumer.
             _ = async { if !refresh_requested { tick.tick().await; } },
-                if poll_enabled && (refresh_requested || ctx.poll_interval_ms() != 0) && !ctx.poll_in_flight() => {
+                if poll_enabled && has_consumers && (refresh_requested || ctx.poll_interval_ms() != 0) && !ctx.poll_in_flight() => {
                 if refresh_requested {
                     refresh_requested = false;
                     tick.reset();
@@ -1327,6 +1411,36 @@ async fn send_task_failure(
         service: Arc::clone(service_name),
         source_module: Arc::clone(module_id),
         stage: "task".into(),
+        count: 1,
+        message: error.to_string(),
+        identity: backend_identity(identity_handle),
+    })
+    .await
+    .is_ok()
+}
+
+async fn demand_changed(
+    demand: &mut Option<tokio::sync::watch::Receiver<bool>>,
+) -> Result<(), tokio::sync::watch::error::RecvError> {
+    match demand {
+        Some(demand) => demand.changed().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Report a failed `on_demand` hook. It counts toward no failure streak, so
+/// a provider that cannot adjust its sources keeps serving commands.
+async fn send_demand_hook_failure(
+    tx: &BackendEventSender,
+    service_name: &Arc<str>,
+    module_id: &Arc<str>,
+    error: BackendScriptError,
+    identity_handle: &std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
+) -> bool {
+    tx.send(BackendServiceEvent::CallbackFailed {
+        service: Arc::clone(service_name),
+        source_module: Arc::clone(module_id),
+        stage: "demand".into(),
         count: 1,
         message: error.to_string(),
         identity: backend_identity(identity_handle),
@@ -2157,6 +2271,7 @@ mod tests {
             0,
             identity,
             Arc::new(std::sync::RwLock::new(identity)),
+            None,
         ));
         next_update(&mut rx, "initial state").await;
         tokio::time::timeout(Duration::from_secs(2), async {
@@ -3920,5 +4035,254 @@ end
         }
         assert_eq!(failures, 3);
         task.await.unwrap();
+    }
+}
+
+#[cfg(test)]
+mod demand_tests {
+    use super::*;
+
+    const SOURCE: &str = r#"
+        state = { polls = 0, started_with = false, hooks = "" }
+        function start()
+            state.started_with = mesh.service.has_consumers()
+            mesh.service.set_poll_interval(INTERVAL)
+        end
+        function on_poll() state.polls += 1 end
+        function on_demand(_, active)
+            state.hooks = state.hooks .. (active and "+" or "-")
+            if fail_hook then error("hook failed") end
+        end
+        function on_command_probe()
+            return {
+                ok = true,
+                polls = state.polls,
+                hooks = state.hooks,
+                consumers = mesh.service.has_consumers(),
+            }
+        end
+        function on_command_break_hook() fail_hook = true; return { ok = true } end
+    "#;
+
+    struct Provider {
+        events: mpsc::UnboundedReceiver<BackendServiceEvent>,
+        commands: mpsc::UnboundedSender<BackendServiceCommand>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    fn spawn(interval_ms: u64, demand: Option<tokio::sync::watch::Receiver<bool>>) -> Provider {
+        spawn_source(SOURCE.replace("INTERVAL", &interval_ms.to_string()), demand)
+    }
+
+    fn spawn_source(
+        source: String,
+        demand: Option<tokio::sync::watch::Receiver<bool>>,
+    ) -> Provider {
+        let (events_tx, events) = mpsc::unbounded_channel();
+        let (commands, command_rx) = mpsc::unbounded_channel();
+        let identity = BackendIdentity::default();
+        let task = tokio::spawn(spawn_backend_service_inner(
+            "@test/demand".into(),
+            "demand".into(),
+            CapabilitySet::default(),
+            BackendSettings::Fixed(serde_json::json!({})),
+            source,
+            BackendEventSender::Unbounded(events_tx),
+            CommandReceiver::Unbounded(command_rx),
+            None,
+            None,
+            0,
+            identity,
+            Arc::new(std::sync::RwLock::new(identity)),
+            demand,
+        ));
+        Provider {
+            events,
+            commands,
+            task,
+        }
+    }
+
+    impl Provider {
+        async fn call(&mut self, name: &str) -> JsonValue {
+            let call_id = CallId::next();
+            register_call(call_id, Duration::from_secs(5));
+            self.commands
+                .send(BackendServiceCommand {
+                    call_id,
+                    command: name.into(),
+                    payload: serde_json::json!({}),
+                    coalesce: false,
+                })
+                .unwrap();
+            loop {
+                if let BackendServiceEvent::CommandResult(result) = self.next(name).await {
+                    return result.result;
+                }
+            }
+        }
+
+        async fn next(&mut self, reason: &str) -> BackendServiceEvent {
+            tokio::time::timeout(Duration::from_secs(2), self.events.recv())
+                .await
+                .unwrap_or_else(|_| panic!("timed out waiting for {reason}"))
+                .expect("event channel should stay open")
+        }
+
+        async fn next_update(&mut self, reason: &str) -> JsonValue {
+            loop {
+                if let BackendServiceEvent::Update(update) = self.next(reason).await {
+                    return update.payload;
+                }
+            }
+        }
+
+        /// Every event published within `window`.
+        async fn drain_for(&mut self, window: Duration) -> Vec<BackendServiceEvent> {
+            let mut events = Vec::new();
+            let deadline = tokio::time::Instant::now() + window;
+            while let Ok(Some(event)) = tokio::time::timeout_at(deadline, self.events.recv()).await
+            {
+                events.push(event);
+            }
+            events
+        }
+
+        async fn stop(self) {
+            drop(self.commands);
+            let mut events = self.events;
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while events.recv().await.is_some() {}
+            })
+            .await
+            .expect("provider should stop");
+            self.task.await.unwrap();
+        }
+    }
+
+    fn polls(events: &[BackendServiceEvent]) -> Vec<i64> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                BackendServiceEvent::Update(update) => update.payload["polls"].as_i64(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn rising_demand_refreshes_an_idle_provider_once() {
+        let (demand, demand_rx) = tokio::sync::watch::channel(false);
+        // The interval never elapses here, so every poll is a demand refresh.
+        let mut provider = spawn(600_000, Some(demand_rx));
+        let initial = provider.next_update("initial state").await;
+        assert_eq!(initial["started_with"], false);
+        assert_eq!(initial["polls"], 0, "no poll without consumers");
+        assert!(polls(&provider.drain_for(Duration::from_millis(200)).await).is_empty());
+
+        let probe = provider.call("probe").await;
+        assert_eq!(probe["ok"], true, "commands run while idle");
+        assert_eq!(probe["consumers"], false);
+        assert_eq!(probe["hooks"], "");
+
+        demand.send(true).unwrap();
+        // The hook's own state change publishes first; the refresh follows.
+        let refreshed = loop {
+            let update = provider.next_update("refresh on rising demand").await;
+            if update["polls"] != 0 {
+                break update;
+            }
+            assert_eq!(update["hooks"], "+");
+        };
+        assert_eq!(refreshed["polls"], 1);
+        assert_eq!(refreshed["hooks"], "+", "on_demand(true) runs once, before the poll");
+        assert!(polls(&provider.drain_for(Duration::from_millis(200)).await).is_empty());
+        assert_eq!(provider.call("probe").await["consumers"], true);
+        provider.stop().await;
+    }
+
+    #[tokio::test]
+    async fn falling_demand_stops_the_poll_tick() {
+        let (demand, demand_rx) = tokio::sync::watch::channel(true);
+        let mut provider = spawn(50, Some(demand_rx));
+        let running = provider.drain_for(Duration::from_millis(300)).await;
+        assert!(polls(&running).len() >= 3, "polls run while demanded");
+
+        demand.send(false).unwrap();
+        provider.drain_for(Duration::from_millis(100)).await;
+        let idle = provider.drain_for(Duration::from_millis(300)).await;
+        assert!(polls(&idle).is_empty(), "no poll after demand falls");
+        let probe = provider.call("probe").await;
+        assert_eq!(probe["consumers"], false);
+        assert_eq!(probe["hooks"], "-");
+        provider.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_failing_demand_hook_is_reported_without_a_poll_strike() {
+        let (demand, demand_rx) = tokio::sync::watch::channel(true);
+        let mut provider = spawn(600_000, Some(demand_rx));
+        provider.next_update("initial state").await;
+        assert_eq!(provider.call("break_hook").await["ok"], true);
+        for round in 0..4 {
+            demand.send(round % 2 == 1).unwrap();
+            let failure = loop {
+                if let BackendServiceEvent::CallbackFailed { stage, count, .. } =
+                    provider.next("hook failure").await
+                {
+                    break (stage, count);
+                }
+            };
+            assert_eq!(failure, ("demand".to_string(), 1));
+        }
+        let events = provider.drain_for(Duration::from_millis(200)).await;
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, BackendServiceEvent::Failed { .. })),
+            "hook failures never stop the provider"
+        );
+        assert_eq!(provider.call("probe").await["ok"], true);
+        provider.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_provider_that_did_not_opt_in_always_has_consumers_and_polls() {
+        let mut provider = spawn(50, None);
+        let initial = provider.next_update("initial state").await;
+        assert_eq!(initial["started_with"], true);
+        let events = provider.drain_for(Duration::from_millis(300)).await;
+        assert!(polls(&events).len() >= 3);
+        let probe = provider.call("probe").await;
+        assert_eq!(probe["consumers"], true);
+        assert_eq!(probe["hooks"], "");
+        provider.stop().await;
+    }
+
+    /// Without capabilities every helper is denied, but a refresh still
+    /// publishes `available = true`, so state shows whether one ran.
+    #[tokio::test]
+    async fn bundled_network_details_provider_idles_until_a_consumer_arrives() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../../modules/backend/nmcli-network-details/src/main.luau"),
+        )
+        .unwrap();
+        let (demand, demand_rx) = tokio::sync::watch::channel(false);
+        let mut provider = spawn_source(source, Some(demand_rx));
+        let initial = provider.next_update("initial state").await;
+        assert_eq!(initial["available"], false, "start reads nothing without consumers");
+        let idle = provider.drain_for(Duration::from_millis(300)).await;
+        assert!(
+            !idle
+                .iter()
+                .any(|event| matches!(event, BackendServiceEvent::Update(_))),
+            "no refresh without consumers"
+        );
+
+        demand.send(true).unwrap();
+        let refreshed = provider.next_update("refresh on demand").await;
+        assert_eq!(refreshed["available"], true);
+        provider.stop().await;
     }
 }

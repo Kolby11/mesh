@@ -379,11 +379,11 @@ impl FrontendSurfaceComponent {
                     continue;
                 }
                 // Only top-level, fixed-shape loops enter the keyed patch path.
-                let locals = Arc::new(
-                    [(list.list.item_name.clone(), value.clone())]
-                        .into_iter()
-                        .collect(),
-                );
+                let locals = Arc::new(mesh_core_elements::TemplateLocals::bind(
+                    None,
+                    list.list.item_name.clone(),
+                    value.clone(),
+                ));
                 for path in &list.items[index] {
                     let Some(bindings) =
                         node_at_path(tree, path).and_then(WidgetNode::template_bindings)
@@ -545,6 +545,27 @@ impl FrontendSurfaceComponent {
             let Some(node) = node_at_path(&tree, &path) else {
                 continue;
             };
+            let previous = self
+                .template_binding_index
+                .components
+                .iter()
+                .find(|(component_path, _)| *component_path == path)
+                .map(|(_, previous)| previous);
+            if let Some(instance) = node.memo_instance().map(|instance| instance.to_string())
+                && let Some(previous) = previous
+                && let Some(child_patches) =
+                    self.patch_child_props(&tree, &instance, previous, &recipe)
+            {
+                for (child_path, child, change, child_dependencies_changed) in child_patches {
+                    dependencies_changed |= child_dependencies_changed;
+                    if !change.is_empty() {
+                        patched.insert(child.id);
+                        changes.mark(child.id, change);
+                    }
+                    staged.push((child_path, child));
+                }
+                continue;
+            }
             patched.insert(node.id);
             changes.mark(
                 node.id,
@@ -614,6 +635,94 @@ impl FrontendSurfaceComponent {
             self.style_only_dirty = true;
         }
         true
+    }
+}
+
+impl FrontendSurfaceComponent {
+    /// Write `recipe`'s new prop values into the live runtime of the local
+    /// child `instance` and re-evaluate, without building its subtree, the
+    /// child bindings that read what changed. `previous` is the recipe the
+    /// child was last built from. Returns the patched nodes, or `None` when
+    /// the change needs the child subtree refresh: a prop read by structure
+    /// (`{#if}`, loops, nested component props), a changed prop-bound
+    /// handler call, or a child that is not a live local component.
+    fn patch_child_props(
+        &self,
+        tree: &WidgetNode,
+        instance: &str,
+        previous: &super::composition::ComponentPropRecipe,
+        recipe: &super::composition::ComponentPropRecipe,
+    ) -> Option<Vec<(NodePath, WidgetNode, mesh_core_elements::ChangeClass, bool)>> {
+        // Prop-bound handler calls are wired onto the child's nodes when it
+        // is built, keyed by the values of their props.
+        let handlers_unchanged = recipe.handlers.keys().all(|name| {
+            previous.props.values.get_by_name(name.as_str())
+                == recipe.props.values.get_by_name(name.as_str())
+        });
+        if !handlers_unchanged || !self.refresh_local_component_props(instance, recipe) {
+            return None;
+        }
+        let (expressions, module_id) = {
+            let runtimes = self.runtimes.lock().unwrap();
+            let runtime = runtimes.get(instance)?;
+            if !runtime.script_ctx.dirty_state_affects_template() {
+                return Some(Vec::new());
+            }
+            let (expressions, _) = runtime.script_ctx.template_expressions_reading_changes()?;
+            if expressions.iter().any(|source| {
+                runtime
+                    .unpatchable_template_expressions
+                    .contains(source.trim())
+            }) {
+                return None;
+            }
+            (expressions, runtime.module_id.clone())
+        };
+        let index = &self.template_binding_index;
+        let mut paths = Vec::new();
+        for expression in &expressions {
+            let structural = index
+                .list_readers
+                .get(instance)
+                .is_some_and(|readers| readers.contains_key(expression))
+                || index
+                    .component_readers
+                    .get(instance)
+                    .is_some_and(|readers| readers.contains_key(expression.trim()));
+            if structural {
+                return None;
+            }
+            paths.extend(index.readers.get(instance)?.get(expression)?.iter().cloned());
+        }
+        paths.sort_unstable();
+        paths.dedup();
+        let state = self.runtime_state(instance)?;
+        let bound = LocaleBoundState::with_localized_misses(
+            &state,
+            self.locale.module_translator(&module_id),
+            self.localized_misses_handle(instance),
+        );
+        let mut patched = Vec::with_capacity(paths.len());
+        for path in paths {
+            let mut node = node_at_path(tree, &path)?.clone();
+            let patch = mesh_core_frontend::patch_template_bindings(&mut node, &bound, Some(self));
+            let change = if patch.changed() {
+                patch.change
+            } else {
+                mesh_core_elements::ChangeClass::empty()
+            };
+            patched.push((path, node, change, patch.dependencies_changed));
+        }
+        if self.has_template_expression_failure_for(instance) {
+            return None;
+        }
+        self.runtimes
+            .lock()
+            .unwrap()
+            .get_mut(instance)?
+            .script_ctx
+            .consume_template_changes();
+        Some(patched)
     }
 }
 

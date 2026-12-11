@@ -13,8 +13,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 mod rust;
+mod typescript;
 
 pub use rust::generate_rust_bindings;
+pub use typescript::{TYPESCRIPT_PRELUDE, generate_typescript_types};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratedContractArtifacts {

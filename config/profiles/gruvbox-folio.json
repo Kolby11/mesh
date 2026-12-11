@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/ledger-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {
+    "theme": "@mesh/gruvbox-folio"
+  },
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/gruvbox-folio:gruvbox-folio"
+      },
+      "fonts": {
+        "ui_family": "DejaVu Sans Mono"
+      }
+    }
+  }
+}

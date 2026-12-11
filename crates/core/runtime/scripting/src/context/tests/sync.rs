@@ -121,3 +121,78 @@ end
     assert_eq!(events[0].channel, "shell.toggle-debug-overlay");
     assert!(!ctx.pending_side_channels_for_test());
 }
+
+#[test]
+fn nested_and_shared_table_edits_sync_every_global_that_reaches_them() {
+    let mut ctx = ScriptContext::new("@test/shared-tables", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+local row = { name = "a", tags = { "x" } }
+first = { row }
+second = { pick = row }
+function rename() row.name = "b" end
+function retag() row.tags[1] = "y" end
+function unchanged() end
+"#,
+    )
+    .unwrap();
+    ctx.call_handler("unchanged", &[]).unwrap();
+    let generation = ctx.state.mutation_generation();
+    ctx.call_handler("unchanged", &[]).unwrap();
+    assert_eq!(ctx.state.mutation_generation(), generation);
+
+    ctx.call_handler("rename", &[]).unwrap();
+    assert_eq!(
+        ctx.state.get("first"),
+        Some(serde_json::json!([{ "name": "b", "tags": ["x"] }]))
+    );
+    assert_eq!(
+        ctx.state.get("second"),
+        Some(serde_json::json!({ "pick": { "name": "b", "tags": ["x"] } }))
+    );
+    ctx.call_handler("retag", &[]).unwrap();
+    assert_eq!(
+        ctx.state.get("second"),
+        Some(serde_json::json!({ "pick": { "name": "b", "tags": ["y"] } }))
+    );
+}
+
+#[test]
+fn frozen_tables_skip_rewalks_but_still_sync_replacements_and_mutable_children() {
+    let mut ctx = ScriptContext::new("@test/frozen-tables", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+local live = { count = 1 }
+catalog = table.freeze({ table.freeze({ name = "a" }), table.freeze({ name = "b" }) })
+mixed = table.freeze({ fixed = table.freeze({ 1, 2 }), live = live })
+function bump() live.count += 1 end
+function replace() catalog = table.freeze({ catalog[2], table.freeze({ name = "c" }) }) end
+function same() catalog = table.freeze({ catalog[1], catalog[2] }) end
+"#,
+    )
+    .unwrap();
+    ctx.call_handler("bump", &[]).unwrap();
+    assert_eq!(
+        ctx.state.get("mixed"),
+        Some(serde_json::json!({ "fixed": [1, 2], "live": { "count": 2 } })),
+        "a frozen table still syncs edits to a mutable child"
+    );
+    ctx.call_handler("bump", &[]).unwrap();
+    assert_eq!(
+        ctx.state.get("mixed"),
+        Some(serde_json::json!({ "fixed": [1, 2], "live": { "count": 3 } }))
+    );
+
+    let generation = ctx.state.mutation_generation();
+    ctx.call_handler("same", &[]).unwrap();
+    assert_eq!(
+        ctx.state.mutation_generation(),
+        generation,
+        "a new frozen table of cached frozen rows with equal content is no change"
+    );
+    ctx.call_handler("replace", &[]).unwrap();
+    assert_eq!(
+        ctx.state.get("catalog"),
+        Some(serde_json::json!([{ "name": "b" }, { "name": "c" }]))
+    );
+}

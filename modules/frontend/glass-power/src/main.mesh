@@ -100,7 +100,7 @@ function onPoweroff() confirm("poweroff", session.poweroff) end
         top: 70px;
         width: 4px;
         height: 56px;
-        border-radius: 2px;
+        border-radius: var(--glass-radius-round);
         background: var(--glass-rim-hover);
         opacity: 0.8;
         transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);

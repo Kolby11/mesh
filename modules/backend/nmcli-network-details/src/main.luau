@@ -22,8 +22,13 @@ local POLL_MS = 10000
 local IDLE_POLL_MS = 60000
 local CHANGE_DELAY_MS = 1500
 local NOISE_DELAY_MS = 10000
-local NOISE = { Strength = true, LastSeen = true }
+-- A background scan stamps `LastScan` and the link rate drifts; neither
+-- changes what a full re-read would add beyond the scan list.
+local NOISE = { Strength = true, LastSeen = true, LastScan = true, Bitrate = true }
 local monitor = nil
+local subscription = nil
+-- Subscriptions closed for lack of consumers whose close is still to come.
+local closing = 0
 local pending_ms = nil
 local HOTSPOT = "Hotspot"
 local SAVED_KINDS = {
@@ -103,27 +108,106 @@ local function read_saved()
     return saved, by_name
 end
 
-local function read_networks(by_name)
-    local networks, seen = {}, {}
+-- Scan results come from NetworkManager's D-Bus properties: one call per
+-- device and access point inside the shell, where `nmcli` would start a
+-- process with its own bus connection for every read.
+local NM = "org.freedesktop.NetworkManager"
+local NM_DEVICE_WIFI = 2
+local AP_PRIVACY = 0x1
+local KEY_MGMT_SAE = 0x400
+
+local function properties(path, interface)
+    local reply = mesh.dbus_call("system", {
+        destination = NM,
+        path = path,
+        interface = "org.freedesktop.DBus.Properties",
+        member = "GetAll",
+        signature = "s",
+        args = { interface },
+    })
+    if not reply.success then return nil end
+    local values = {}
+    for name, entry in pairs(reply.body[1] and reply.body[1].value or {}) do
+        values[name] = entry.value
+    end
+    return values
+end
+
+local function channel_of(mhz)
+    if mhz == 2484 then return 14 end
+    if mhz >= 2412 and mhz < 2484 then return (mhz - 2407) // 5 end
+    if mhz >= 5955 then return (mhz - 5950) // 5 end
+    if mhz >= 5000 then return (mhz - 5000) // 5 end
+    return 0
+end
+
+local function ap_security(point)
+    local rsn = tonumber(point.RsnFlags) or 0
+    local wpa = tonumber(point.WpaFlags) or 0
+    if bit32.band(rsn, KEY_MGMT_SAE) ~= 0 then return "WPA3" end
+    if rsn ~= 0 then return "WPA2" end
+    if wpa ~= 0 then return "WPA" end
+    if bit32.band(tonumber(point.Flags) or 0, AP_PRIVACY) ~= 0 then return "WEP" end
+    return "Open"
+end
+
+-- Access points of every Wi-Fi device, or nil when the bus cannot be read.
+local function bus_access_points(by_name)
+    local manager = properties("/org/freedesktop/NetworkManager", NM)
+    if not manager then return nil end
+    local entries = {}
+    for _, device in ipairs(manager.Devices or {}) do
+        local general = properties(device, NM .. ".Device")
+        if general and tonumber(general.DeviceType) == NM_DEVICE_WIFI then
+            local wireless = properties(device, NM .. ".Device.Wireless") or {}
+            for _, path in ipairs(wireless.AccessPoints or {}) do
+                local point = properties(path, NM .. ".AccessPoint")
+                local bytes = point and point.Ssid
+                if type(bytes) == "table" and #bytes > 0 then
+                    local mhz = tonumber(point.Frequency) or 0
+                    entries[#entries + 1] = {
+                        ssid = string.char(table.unpack(bytes)), bssid = point.HwAddress or "",
+                        frequency_mhz = mhz, channel = channel_of(mhz), band = band_of(mhz),
+                        security = ap_security(point), signal = tonumber(point.Strength) or 0,
+                        rate_mbps = (tonumber(point.MaxBitrate) or 0) // 1000,
+                        saved = by_name[string.char(table.unpack(bytes))] ~= nil,
+                        active = path == wireless.ActiveAccessPoint,
+                    }
+                end
+            end
+        end
+    end
+    return entries
+end
+
+local function nmcli_access_points(by_name)
+    local entries = {}
     local result = nmcli({ "-t", "-e", "yes", "-f", "IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no" })
-    if not result.success then return networks end
+    if not result.success then return entries end
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         local f = split_terse(line)
         local ssid = f[2] or ""
         if ssid ~= "" then
             local mhz = number_of(f[5])
-            local entry = {
+            entries[#entries + 1] = {
                 ssid = ssid, bssid = f[3] or "", frequency_mhz = mhz, channel = number_of(f[4]), band = band_of(mhz),
                 security = security_of(f[8]), signal = number_of(f[7]), rate_mbps = number_of(f[6]),
                 saved = by_name[ssid] ~= nil, active = f[1] == "*",
             }
-            local index = seen[ssid]
-            if not index then
-                networks[#networks + 1] = entry
-                seen[ssid] = #networks
-            elseif entry.active or (not networks[index].active and entry.signal > networks[index].signal) then
-                networks[index] = entry
-            end
+        end
+    end
+    return entries
+end
+
+local function read_networks(by_name)
+    local networks, seen = {}, {}
+    for _, entry in bus_access_points(by_name) or nmcli_access_points(by_name) do
+        local index = seen[entry.ssid]
+        if not index then
+            networks[#networks + 1] = entry
+            seen[entry.ssid] = #networks
+        elseif entry.active or (not networks[index].active and entry.signal > networks[index].signal) then
+            networks[index] = entry
         end
     end
     table.sort(networks, function(a, b)
@@ -206,6 +290,30 @@ local function refresh()
     }
 end
 
+-- Strength and last-seen changes move only the scan list and the active
+-- network's radio fields: one nmcli call instead of a full re-read.
+local function refresh_scan()
+    local by_name = {}
+    for _, entry in ipairs(state.saved) do by_name[entry.name] = entry end
+    local networks = read_networks(by_name)
+    local connection = table.clone(state.connection)
+    if connection.kind == "wifi" then
+        for _, n in ipairs(networks) do
+            if n.active then
+                connection.bssid, connection.frequency_mhz, connection.channel = n.bssid, n.frequency_mhz, n.channel
+                connection.band, connection.signal, connection.rate_mbps = n.band, n.signal, n.rate_mbps
+            end
+        end
+    end
+    state = {
+        available = state.available,
+        connection = connection,
+        networks = networks,
+        saved = state.saved,
+        hotspot_active = state.hotspot_active,
+    }
+end
+
 local function finish(result)
     if not result.success then
         log_warn("nmcli failed: " .. (result.stderr or result.stdout or "unknown error"))
@@ -214,18 +322,47 @@ local function finish(result)
     return { ok = result.success, error = result.stderr }
 end
 
-function start(self)
-    local started = mesh.dbus_subscribe("system", {
+local function subscribe()
+    subscription = mesh.dbus_subscribe("system", {
         sender = "org.freedesktop.NetworkManager",
         path_namespace = "/org/freedesktop/NetworkManager",
-    })
-    monitor = started and started.program or nil
+    }) or nil
+    monitor = subscription and subscription.program or nil
     mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or POLL_MS)
+end
+
+-- Nothing reads the details while no surface shows them: drop the signal
+-- subscription, and core stops polling until a consumer returns.
+local function unsubscribe()
+    if subscription and mesh.close_stream(subscription) then
+        closing += 1
+    end
+    subscription = nil
+    monitor = nil
+    pending_ms = nil
+end
+
+function start(self)
+    if not mesh.service.has_consumers() then return end
+    subscribe()
     refresh()
 end
 
+-- Core polls right after a consumer arrives, which refreshes the state.
+function on_demand(self, active)
+    if active then
+        if subscription == nil then subscribe() end
+    else
+        unsubscribe()
+    end
+end
+
 function on_poll(self)
-    refresh()
+    if pending_ms == NOISE_DELAY_MS and state.available then
+        refresh_scan()
+    else
+        refresh()
+    end
     if pending_ms ~= nil then
         pending_ms = nil
         mesh.service.set_poll_interval(IDLE_POLL_MS)
@@ -260,8 +397,13 @@ function on_stream_batch(self, program, lines)
 end
 
 function on_stream_closed(self, program, _success)
+    if closing > 0 then
+        closing -= 1
+        return
+    end
     if monitor ~= nil and program == monitor then
         monitor = nil
+        subscription = nil
         pending_ms = nil
         mesh.service.set_poll_interval(POLL_MS)
     end

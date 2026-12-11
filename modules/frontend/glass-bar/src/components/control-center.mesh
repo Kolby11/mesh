@@ -135,7 +135,7 @@ end
     .level-slider::fill { background-color: var(--glass-indicator); }
     .footer { width: 100%; align-items: center; gap: 8px; }
     .spacer { flex-grow: 1; }
-    .settings-link { padding: 5px 8px; border-radius: 10px; background: transparent; }
+    .settings-link { padding: 5px 8px; border-radius: var(--controls-link-radius); background: transparent; }
     .round-button:hover, .settings-link:hover, .connection:hover { background-color: var(--glass-hover); }
     .round-button:active, .connection:active { transform: scale(var(--animation-scale-press)); }
 </style>

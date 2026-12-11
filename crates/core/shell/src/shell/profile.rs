@@ -28,6 +28,17 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn the_next_profile_wraps_and_skips_the_active_one() {
+        let ids = ["a", "b", "c"].map(String::from);
+        assert_eq!(super::next_in_cycle(&ids, Some("a")).as_deref(), Some("b"));
+        assert_eq!(super::next_in_cycle(&ids, Some("c")).as_deref(), Some("a"));
+        assert_eq!(super::next_in_cycle(&ids, None).as_deref(), Some("a"));
+        assert_eq!(super::next_in_cycle(&ids, Some("gone")).as_deref(), Some("a"));
+        assert_eq!(super::next_in_cycle(&ids[..1], Some("a")), None);
+        assert_eq!(super::next_in_cycle(&[], None), None);
+    }
+
+    #[test]
     fn package_recovery_restores_the_published_theme_change_document() {
         let mut shell = Shell::new();
         shell.sync_theme_service_state().unwrap();
@@ -458,6 +469,26 @@ impl ActiveSnapshot {
     }
 }
 
+/// The previous profile's surfaces after a switch commits. They stay on screen
+/// until the new profile's visible surfaces have painted, then hide through
+/// their exit styles and retire, so the desktop never shows a gap between the
+/// two shells.
+pub(super) struct ProfileHandoff {
+    retiring: Vec<String>,
+    incoming: Vec<String>,
+    /// Hide the old surfaces now even if a new one has not painted.
+    hide_by: std::time::Instant,
+    /// Set once hidden: retire whatever is still closing by then.
+    retire_by: Option<std::time::Instant>,
+}
+
+/// How long the old profile waits for the new one's first frames.
+const HANDOFF_PAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(800);
+/// The fade the platform stylesheet gives a retiring surface, plus a frame.
+const HANDOFF_FADE: std::time::Duration = std::time::Duration::from_millis(300);
+/// The longest an exit animation may hold a retiring surface.
+const HANDOFF_EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(1200);
+
 pub(super) struct PendingProfileSwitch {
     plan: Arc<ActivationPlan>,
     prepared_frontends: Vec<PreparedProfileFrontend>,
@@ -737,6 +768,29 @@ pub(super) fn candidate_capabilities(
     (Arc::new(effective), failures)
 }
 
+fn next_in_cycle(profiles: &[String], current: Option<&str>) -> Option<String> {
+    let next = match current.and_then(|current| profiles.iter().position(|id| id == current)) {
+        Some(index) => profiles.get((index + 1) % profiles.len())?,
+        None => profiles.first()?,
+    };
+    (Some(next.as_str()) != current).then(|| next.clone())
+}
+
+/// Whether `module_id`'s manifest differs between the running and candidate
+/// module sets, including appearing in only one of them.
+fn manifest_changed(
+    current: &HashMap<String, ModuleInstance>,
+    candidate: &HashMap<String, ModuleInstance>,
+    module_id: &str,
+) -> bool {
+    let identity = |modules: &HashMap<String, ModuleInstance>| {
+        modules
+            .get(module_id)
+            .map(|module| serde_json::to_value(&module.manifest).ok())
+    };
+    identity(current) != identity(candidate)
+}
+
 /// Whether any module granted in both activations received a different grant.
 /// Modules present in only one side cannot back a retained runtime.
 fn grants_changed(
@@ -949,11 +1003,15 @@ impl Shell {
                 self.pending_graph_reconciliation = true;
             }
         }
+        // Not forced: the switch that deferred this reconciliation rewrites the
+        // profile pointer itself, and replaying that write as a forced change
+        // re-activated the profile just committed. Real changes still differ
+        // from the committed graph or profile authoring.
         if self.pending_graph_reconciliation
             && !self.profile_transition_pending()
             && self.pending_backend_runtimes.is_empty()
         {
-            self.reconcile_installed_graph_inner(true)
+            self.reconcile_installed_graph_inner(false)
         } else {
             VecDeque::new()
         }
@@ -1345,12 +1403,13 @@ impl Shell {
             })
     }
 
-    pub(in crate::shell) fn apply_node_slot_edit(
+    /// Apply `(root_instance, slot, nodes)` edits to one profile in a single
+    /// revision-checked write; `None` resets that slot to its defaults. The
+    /// edits are validated together, so either all of them persist or none.
+    pub(in crate::shell) fn apply_node_slot_edits(
         &mut self,
         profile_id: &str,
-        root_instance: &str,
-        slot: &str,
-        nodes: Option<serde_json::Value>,
+        edits: Vec<(String, String, Option<serde_json::Value>)>,
         expected_generation: &str,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         if self.profile_transition_pending() {
@@ -1369,23 +1428,34 @@ impl Shell {
             )));
         }
 
-        match nodes {
-            Some(nodes) => {
-                let nodes: Vec<ComponentPlacement> =
-                    serde_json::from_value(nodes).map_err(|error| {
-                        ShellRunError::Package(format!("invalid_node_props: {error}"))
-                    })?;
-                profile
-                    .node_slots
-                    .entry(root_instance.to_string())
-                    .or_default()
-                    .insert(slot.to_string(), NodeSlotOverride { nodes });
+        if edits.is_empty() {
+            return Err(ShellRunError::Package("invalid_node_slots: no slot edits".into()));
+        }
+        let mut edited = HashSet::new();
+        for (root_instance, slot, nodes) in edits {
+            if !edited.insert((root_instance.clone(), slot.clone())) {
+                return Err(ShellRunError::Package(format!(
+                    "invalid_node_slots: {root_instance}:{slot} is edited twice"
+                )));
             }
-            None => {
-                if let Some(slots) = profile.node_slots.get_mut(root_instance) {
-                    slots.remove(slot);
-                    if slots.is_empty() {
-                        profile.node_slots.remove(root_instance);
+            match nodes {
+                Some(nodes) => {
+                    let nodes: Vec<ComponentPlacement> =
+                        serde_json::from_value(nodes).map_err(|error| {
+                            ShellRunError::Package(format!("invalid_node_props: {error}"))
+                        })?;
+                    profile
+                        .node_slots
+                        .entry(root_instance)
+                        .or_default()
+                        .insert(slot, NodeSlotOverride { nodes });
+                }
+                None => {
+                    if let Some(slots) = profile.node_slots.get_mut(&root_instance) {
+                        slots.remove(&slot);
+                        if slots.is_empty() {
+                            profile.node_slots.remove(&root_instance);
+                        }
                     }
                 }
             }
@@ -1394,7 +1464,7 @@ impl Shell {
         let candidate = load_authoring_snapshot_for_profile(&graph_path, &profile)?;
         let previous_catalog = self.frontend_catalog.snapshot().catalog;
         FrontendCatalog::from_modules_reusing(
-            &self.modules,
+            &super::discovery::graph_module_instances(&candidate, &self.modules),
             Some(&candidate),
             Some(&previous_catalog),
         )?;
@@ -1716,6 +1786,17 @@ impl Shell {
         self.commit_control_plane_settings(candidate, None, None, false, false)
     }
 
+    /// The installed profile after the active one, in id order and wrapping
+    /// around; the first profile when none is active. `None` when no other
+    /// profile exists.
+    pub(in crate::shell) fn next_profile_id(&self) -> Option<String> {
+        let profiles = ProfilePaths::from_root_graph(&self.installed_module_graph_path())
+            .and_then(|paths| paths.list())
+            .inspect_err(|error| tracing::warn!("failed to list shell profiles: {error}"))
+            .ok()?;
+        next_in_cycle(&profiles, self.active_profile_id.as_deref())
+    }
+
     pub(in crate::shell) fn apply_switch_profile(
         &mut self,
         profile_id: &str,
@@ -1904,14 +1985,21 @@ impl Shell {
                 }
             };
         let candidate_interfaces = interface_catalog.as_ref();
+        // Surfaces still leaving from the previous switch must not count as
+        // already mounted for this one.
+        let handoff_effects = self.finish_profile_handoff();
+        self.enqueue_effects(handoff_effects);
+        // The candidate graph's manifests, not the running ones: a module.json
+        // edit must reach the compiled catalog, grants and backend launches.
+        let candidate_modules = super::discovery::graph_module_instances(&graph, &self.modules);
         let (effective_capabilities, capability_failures) =
-            candidate_capabilities(&self.capability_policy, &graph, &self.modules);
+            candidate_capabilities(&self.capability_policy, &graph, &candidate_modules);
         self.record_capability_failures(&capability_failures);
         let resolved_shell_settings =
             mesh_core_config::resolve_shell_locale_settings(settings.shell());
         let previous_catalog = self.frontend_catalog.snapshot().catalog;
         let catalog = match FrontendCatalog::from_modules_reusing(
-            &self.modules,
+            &candidate_modules,
             Some(&graph),
             Some(&previous_catalog),
         ) {
@@ -1920,7 +2008,11 @@ impl Shell {
                 reject_candidate!(error.to_string());
             }
         };
-        let temporary_catalog = FrontendCatalogHandle::from(catalog.clone());
+        // Candidate components initialize before the catalog is published, so
+        // their handle must already carry the candidate graph: it is what
+        // resolves their declared Luau libraries.
+        let temporary_catalog = FrontendCatalogHandle::default();
+        temporary_catalog.replace_with_graph(catalog.clone(), None, &graph);
         let entries = catalog.mountable_roots();
         let mut profile = profile;
         if !persist_active_profile {
@@ -1965,10 +2057,13 @@ impl Shell {
             grants_changed(&self.effective_capabilities, &effective_capabilities);
         let mut prepared_frontends = Vec::new();
         for (instance_id, root) in profile.roots.iter().filter(|(_, root)| root.is_active()) {
+            // A retained surface keeps the manifest it was built from, including
+            // its `mesh.surface` placement, so a changed manifest re-mounts it.
             if !retained_grants_changed
                 && existing_surface_modules
                     .get(instance_id)
                     .is_some_and(|module_id| module_id == &root.module)
+                && !manifest_changed(&self.modules, &candidate_modules, &root.module)
             {
                 continue;
             }
@@ -2012,7 +2107,7 @@ impl Shell {
                 let event = ServiceEvent::Updated {
                     service: state.interface.clone(),
                     source_module: state.provider_id.clone(),
-                    payload: state.state.clone(),
+                    payload: state.state.as_ref().clone(),
                 };
                 if component.observes_service_event(&event) {
                     match component.handle_service_event_with_generation(&event, state.generation) {
@@ -2031,7 +2126,7 @@ impl Shell {
 
         let (mut candidates, statuses) = backend_launch_candidates_from_graph_with_capabilities(
             &graph,
-            &self.modules,
+            &candidate_modules,
             &settings,
             candidate_interfaces,
             &effective_capabilities,
@@ -2128,14 +2223,20 @@ impl Shell {
                     .backend_runtimes
                     .get(&candidate.interface)
                     .is_some_and(|running| running.provider_id == candidate.module_id);
+                // The ambient `__shell` context is not provider configuration:
+                // a kept runtime receives the new one after commit.
                 let config_matches = current_configs.get(&candidate.interface).is_some_and(
                     |(provider_id, settings)| {
-                        provider_id == &candidate.module_id && settings == &candidate.settings
+                        provider_id == &candidate.module_id
+                            && authored_backend_settings(settings)
+                                == authored_backend_settings(&candidate.settings)
                     },
                 );
                 let grant_matches = self.effective_capabilities.get(&candidate.module_id)
                     == plan.effective_capabilities.get(&candidate.module_id);
-                !(running_matches && config_matches && grant_matches)
+                let manifest_matches =
+                    !manifest_changed(&self.modules, &candidate_modules, &candidate.module_id);
+                !(running_matches && config_matches && grant_matches && manifest_matches)
             })
             .cloned()
             .collect::<Vec<_>>();
@@ -2459,6 +2560,7 @@ impl Shell {
             }
         }
 
+        self.modules = super::discovery::graph_module_instances(&plan.graph, &self.modules);
         self.frontend_catalog
             .replace_with_graph(plan.catalog.clone(), None, &plan.graph);
         for prepared in &mut pending.prepared_frontends {
@@ -2483,15 +2585,24 @@ impl Shell {
             .iter()
             .map(|prepared| prepared.component.surface_id().to_string())
             .collect::<HashSet<_>>();
-        let mut retired_effects = VecDeque::new();
+        let mut retired_effects = self.finish_profile_handoff();
+        let mut handed_off = Vec::new();
         for index in (0..self.components.len()).rev() {
-            if !plan
-                .desired_surfaces
-                .contains(&self.components[index].surface_id)
-                || prepared_surfaces.contains(&self.components[index].surface_id)
-            {
+            let surface_id = &self.components[index].surface_id;
+            if prepared_surfaces.contains(surface_id) {
+                // The new instance takes this surface id, so it cannot overlap.
                 retired_effects.extend(self.retire_component(index, "profile replacement"));
+            } else if !plan.desired_surfaces.contains(surface_id) {
+                handed_off.push(surface_id.clone());
             }
+        }
+        if !handed_off.is_empty() {
+            self.profile_handoff = Some(ProfileHandoff {
+                retiring: handed_off,
+                incoming: prepared_surfaces.iter().cloned().collect(),
+                hide_by: std::time::Instant::now() + HANDOFF_PAINT_WAIT,
+                retire_by: None,
+            });
         }
         let mut requests = retired_effects;
         for prepared in pending.prepared_frontends {
@@ -2674,8 +2785,109 @@ impl Shell {
         if let Ok(next) = self.sync_composition_service_state() {
             requests.extend(next);
         }
+        match self.sync_packages_service_state() {
+            Ok(next) => requests.extend(next),
+            Err(error) => tracing::warn!("failed to publish package state: {error}"),
+        }
         self.sync_frontend_catalog_components();
+        self.refresh_backend_ambient_context();
         tracing::info!(profile_id = plan.profile_id, "switched shell profile live");
+        requests
+    }
+
+    /// Advances the hand-off from the previous profile's surfaces; see
+    /// [`ProfileHandoff`].
+    pub(in crate::shell) fn advance_profile_handoff(&mut self) -> VecDeque<SourcedRequest> {
+        let Some(handoff) = self.profile_handoff.as_ref() else {
+            return VecDeque::new();
+        };
+        let now = std::time::Instant::now();
+        let mut requests = VecDeque::new();
+        match handoff.retire_by {
+            None => {
+                let incoming_painted = handoff.incoming.iter().all(|surface_id| {
+                    !self.surface_is_effectively_visible(surface_id)
+                        || self
+                            .components
+                            .iter()
+                            .any(|runtime| &runtime.surface_id == surface_id && runtime.painted)
+                });
+                if !incoming_painted && now < handoff.hide_by {
+                    return requests;
+                }
+                let retiring = handoff.retiring.clone();
+                for surface_id in retiring {
+                    if !self.surface_is_effectively_visible(&surface_id) {
+                        continue;
+                    }
+                    // Fade through the platform's `.mesh-profile-exiting` rule
+                    // even when the module's root has no exit transition.
+                    if let Some(runtime) = self
+                        .components
+                        .iter_mut()
+                        .find(|runtime| runtime.surface_id == surface_id)
+                    {
+                        runtime.component.set_keyboard_mode_override(None);
+                        runtime.component.set_profile_exiting();
+                        runtime.component.set_surface_exiting(true);
+                    }
+                    if self.keyboard_focus_surface.as_deref() == Some(surface_id.as_str()) {
+                        self.keyboard_focus_surface = None;
+                    }
+                    let until = now + HANDOFF_FADE;
+                    self.core
+                        .surfaces
+                        .entry(surface_id)
+                        .and_modify(|state| {
+                            state.visible = true;
+                            state.closing_until = Some(until);
+                        })
+                        .or_insert(super::types::SurfaceState {
+                            visible: true,
+                            closing_until: Some(until),
+                        });
+                }
+                if let Some(handoff) = self.profile_handoff.as_mut() {
+                    handoff.retire_by = Some(now + HANDOFF_EXIT_WAIT);
+                }
+            }
+            Some(retire_by) => {
+                let closing = handoff.retiring.iter().any(|surface_id| {
+                    self.core
+                        .surfaces
+                        .get(surface_id)
+                        .is_some_and(|state| state.visible || state.closing_until.is_some())
+                });
+                if !closing || now >= retire_by {
+                    requests.extend(self.finish_profile_handoff());
+                }
+            }
+        }
+        requests
+    }
+
+    /// When the hand-off next needs a turn, if one is running.
+    pub(in crate::shell) fn profile_handoff_deadline(&self) -> Option<std::time::Instant> {
+        self.profile_handoff
+            .as_ref()
+            .map(|handoff| handoff.retire_by.unwrap_or(handoff.hide_by))
+    }
+
+    /// Retires every surface still waiting in a hand-off.
+    pub(in crate::shell) fn finish_profile_handoff(&mut self) -> VecDeque<SourcedRequest> {
+        let Some(handoff) = self.profile_handoff.take() else {
+            return VecDeque::new();
+        };
+        let mut requests = VecDeque::new();
+        for surface_id in handoff.retiring {
+            if let Some(index) = self
+                .components
+                .iter()
+                .position(|runtime| runtime.surface_id == surface_id)
+            {
+                requests.extend(self.retire_component(index, "profile replacement"));
+            }
+        }
         requests
     }
 
@@ -2753,6 +2965,14 @@ impl Shell {
             });
         }
     }
+}
+
+fn authored_backend_settings(settings: &serde_json::Value) -> serde_json::Value {
+    let mut authored = settings.clone();
+    if let Some(fields) = authored.as_object_mut() {
+        fields.remove("__shell");
+    }
+    authored
 }
 
 pub(super) fn profile_generation(

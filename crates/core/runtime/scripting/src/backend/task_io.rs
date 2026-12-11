@@ -1,15 +1,22 @@
 use crate::context::tasks::{AwaitedCall, realm_await_function};
 use mlua::{Function, Lua, LuaSerdeExt, Table};
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::sync::{
-    Arc, Mutex,
+    Arc, Condvar, LazyLock, Mutex,
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
+use std::time::Duration;
 use tokio::sync::Notify;
 
 static ACTIVE_HOST_WORKERS: AtomicUsize = AtomicUsize::new(0);
 static NEXT_OPERATION: AtomicU64 = AtomicU64::new(1);
 const MAX_HOST_WORKERS: usize = 64;
+static HOST_WORKERS: LazyLock<Arc<WorkerPool>> =
+    LazyLock::new(|| Arc::new(WorkerPool::new("mesh-host-io", HOST_WORKER_IDLE_EXIT)));
+/// A host I/O thread with no work for this long exits; steady pollers keep
+/// theirs alive, so an operation reuses a thread instead of starting one.
+const HOST_WORKER_IDLE_EXIT: Duration = Duration::from_secs(30);
 
 type Outcome = Result<Value, String>;
 
@@ -61,36 +68,119 @@ impl TaskIo {
         let outcome = Arc::new(Mutex::new(None::<Outcome>));
         let result = Arc::clone(&outcome);
         let owner = Arc::clone(self);
-        let spawn = std::thread::Builder::new()
-            .name(format!("mesh-host-io-{id}"))
-            .spawn(move || {
-                struct WorkerGuard;
-                impl Drop for WorkerGuard {
-                    fn drop(&mut self) {
-                        ACTIVE_HOST_WORKERS.fetch_sub(1, Ordering::AcqRel);
-                    }
+        let submitted = HOST_WORKERS.submit(Box::new(move || {
+            struct OperationGuard;
+            impl Drop for OperationGuard {
+                fn drop(&mut self) {
+                    ACTIVE_HOST_WORKERS.fetch_sub(1, Ordering::AcqRel);
                 }
-                let _guard = WorkerGuard;
-                if owner.closed.load(Ordering::Acquire) {
-                    return;
-                }
-                let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation))
-                    .unwrap_or_else(|_| Err("backend host I/O worker panicked".into()));
-                let mut completed = owner.completed.lock().unwrap();
-                if owner.closed.load(Ordering::Acquire) {
-                    return;
-                }
-                *result.lock().unwrap() = Some(value);
-                completed.push(id);
-                drop(completed);
-                owner.wakeup.notify_one();
-            });
-        if let Err(error) = spawn {
+            }
+            let _guard = OperationGuard;
+            if owner.closed.load(Ordering::Acquire) {
+                return;
+            }
+            let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation))
+                .unwrap_or_else(|_| Err("backend host I/O worker panicked".into()));
+            let mut completed = owner.completed.lock().unwrap();
+            if owner.closed.load(Ordering::Acquire) {
+                return;
+            }
+            *result.lock().unwrap() = Some(value);
+            completed.push(id);
+            drop(completed);
+            owner.wakeup.notify_one();
+        }));
+        if let Err(error) = submitted {
             ACTIVE_HOST_WORKERS.fetch_sub(1, Ordering::AcqRel);
             return Err(mlua::Error::external(error));
         }
         ticket(lua, id, outcome, resources)
     }
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Threads reused across blocking host operations. A job goes to an idle
+/// thread when one is free and otherwise starts a new one, so a job never
+/// waits behind another; the caller bounds how many run at once.
+struct WorkerPool {
+    name: &'static str,
+    idle_exit: Duration,
+    state: Mutex<PoolState>,
+    available: Condvar,
+}
+
+#[derive(Default)]
+struct PoolState {
+    queue: VecDeque<Job>,
+    idle: usize,
+    threads: usize,
+}
+
+impl WorkerPool {
+    fn new(name: &'static str, idle_exit: Duration) -> Self {
+        Self {
+            name,
+            idle_exit,
+            state: Mutex::default(),
+            available: Condvar::new(),
+        }
+    }
+
+    fn submit(self: &Arc<Self>, job: Job) -> std::io::Result<()> {
+        let mut state = self.state.lock().unwrap();
+        if state.idle > state.queue.len() {
+            state.queue.push_back(job);
+            self.available.notify_one();
+            return Ok(());
+        }
+        state.threads += 1;
+        drop(state);
+        let pool = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name(self.name.to_string())
+            .spawn(move || {
+                run_job(job);
+                pool.work();
+            });
+        if let Err(error) = spawned {
+            self.state.lock().unwrap().threads -= 1;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn work(&self) {
+        let mut state = self.state.lock().unwrap();
+        loop {
+            if let Some(job) = state.queue.pop_front() {
+                drop(state);
+                run_job(job);
+                state = self.state.lock().unwrap();
+                continue;
+            }
+            state.idle += 1;
+            let (next, wait) = self
+                .available
+                .wait_timeout(state, self.idle_exit)
+                .unwrap();
+            state = next;
+            state.idle -= 1;
+            if wait.timed_out() && state.queue.is_empty() {
+                state.threads -= 1;
+                return;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn threads(&self) -> usize {
+        self.state.lock().unwrap().threads
+    }
+}
+
+fn run_job(job: Job) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
 }
 
 fn ticket(
@@ -189,4 +279,61 @@ pub(super) fn read_file(path: &str, limit: usize) -> Value {
 #[cfg(test)]
 pub(super) fn active_workers() -> usize {
     ACTIVE_HOST_WORKERS.load(Ordering::Acquire)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    fn wait_until(condition: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !condition() {
+            assert!(Instant::now() < deadline, "condition not reached");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn pool_reuses_an_idle_thread_and_retires_it_after_the_idle_period() {
+        let pool = Arc::new(WorkerPool::new("test-pool", Duration::from_millis(200)));
+        let (sender, receiver) = mpsc::channel();
+        let mut threads = Vec::new();
+        for _ in 0..3 {
+            let sender = sender.clone();
+            pool.submit(Box::new(move || sender.send(std::thread::current().id()).unwrap()))
+                .unwrap();
+            threads.push(receiver.recv_timeout(Duration::from_secs(2)).unwrap());
+            wait_until(|| pool.state.lock().unwrap().idle == 1);
+        }
+        assert!(threads.windows(2).all(|pair| pair[0] == pair[1]));
+        assert_eq!(pool.threads(), 1);
+        wait_until(|| pool.threads() == 0);
+    }
+
+    #[test]
+    fn pool_starts_a_thread_for_each_job_that_finds_none_idle() {
+        let pool = Arc::new(WorkerPool::new("test-pool", Duration::from_secs(5)));
+        let (release, hold) = mpsc::channel::<()>();
+        let hold = Arc::new(Mutex::new(hold));
+        let (started, receiver) = mpsc::channel();
+        for _ in 0..3 {
+            let (hold, started) = (Arc::clone(&hold), started.clone());
+            pool.submit(Box::new(move || {
+                started.send(()).unwrap();
+                let _ = hold.lock().unwrap().recv();
+            }))
+            .unwrap();
+        }
+        for _ in 0..3 {
+            receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+        assert_eq!(pool.threads(), 3);
+        drop(release);
+        wait_until(|| pool.state.lock().unwrap().idle == 3);
+        pool.submit(Box::new(|| panic!("a panicking job keeps its thread"))).unwrap();
+        wait_until(|| pool.state.lock().unwrap().idle == 3);
+        assert_eq!(pool.threads(), 3);
+    }
 }

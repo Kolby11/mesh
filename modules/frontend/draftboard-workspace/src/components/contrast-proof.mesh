@@ -1,0 +1,73 @@
+<template>
+    <column class="instrument">
+        <text class="name">{t("contrastProof")}</text>
+        <text>{t("inkColor")}</text>
+        <input aria-label={t("inkColor")} value={ink} oninput={changeInk} />
+        <text>{t("paperColor")}</text>
+        <input aria-label={t("paperColor")} value={paper} oninput={changePaper} />
+        {#if ratio ~= ""}
+            <text class="sample" style={sampleStyle}>{t("proofSample")}</text>
+            <text class="reading">{ratio} ∶ 1</text>
+            <text>{t(verdict)}</text>
+        {:else}
+            <text>{t("hexHint")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+ink = "#9ddfff"
+paper = "#061a40"
+ratio = ""
+verdict = ""
+sampleStyle = ""
+
+local function rgb(input)
+    local hex = string.match(input, "^%s*#?(%x+)%s*$")
+    if hex and #hex == 3 then hex = string.gsub(hex, ".", "%0%0") end
+    if not hex or #hex ~= 6 then return nil end
+    return hex
+end
+
+local function channel(hex, index)
+    local value = tonumber(string.sub(hex, index, index + 1), 16) / 255
+    return value <= 0.04045 and value / 12.92 or ((value + 0.055) / 1.055) ^ 2.4
+end
+
+local function luminance(hex)
+    return 0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5)
+end
+
+local function measure()
+    local fg, bg = rgb(ink), rgb(paper)
+    if not fg or not bg then
+        ratio, verdict, sampleStyle = "", "", ""
+        return
+    end
+    local a, b = luminance(fg), luminance(bg)
+    local contrast = (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05)
+    -- Classify before formatting so a rounded result cannot cross an AA threshold.
+    verdict = contrast >= 4.5 and "aaNormal" or contrast >= 3 and "aaLarge" or "aaBelow"
+    ratio = string.format("%.2f", contrast)
+    sampleStyle = "color: #" .. fg .. "; background: #" .. bg .. ";"
+end
+
+function init()
+    measure()
+end
+
+function changeInk(event)
+    ink = tostring(type(event) == "table" and event.value or event)
+    measure()
+end
+
+function changePaper(event)
+    paper = tostring(type(event) == "table" and event.value or event)
+    measure()
+end
+</script>
+
+<style>
+.sample { width: 100%; padding: 6px; min-height: 32px; }
+</style>

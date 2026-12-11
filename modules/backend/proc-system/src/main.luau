@@ -9,6 +9,8 @@ local HISTORY = 30
 local DISK_EVERY = 15
 -- Processor package sensors, most specific first.
 local CPU_SENSORS = { "k10temp", "zenpower", "coretemp", "cpu_thermal", "acpitz" }
+local MAX_CARDS = 8
+local MAX_HWMON = 16
 
 state = {
     available = false,
@@ -26,10 +28,12 @@ state = {
 
 local previous_cpu = nil
 local previous_net = nil
+local net_history = {}
 local history = {}
 local polls = 0
 local disk = { used = 0, total = 0 }
 local sensor = nil
+local adapters = {}
 
 local function read(path)
     local reply = mesh.read_file(path)
@@ -57,11 +61,32 @@ local function cpu_counters()
     return { total = total, idle = idle }
 end
 
+local function cpu_frequency()
+    local total, count = 0, 0
+    for line in (read("/proc/cpuinfo") or ""):gmatch("[^\n]+") do
+        local mhz = tonumber(line:match("^cpu MHz%s*:%s*([%d%.]+)%s*$"))
+        if mhz and mhz > 0 then
+            total += mhz
+            count += 1
+        end
+    end
+    return count > 0 and total / count or nil
+end
+
 local function memory()
     local text = read("/proc/meminfo") or ""
     local total = tonumber(text:match("MemTotal:%s+(%d+)")) or 0
     local available = tonumber(text:match("MemAvailable:%s+(%d+)")) or 0
-    return (total - available) * 1024, total * 1024
+    local swap_total = tonumber(text:match("SwapTotal:%s+(%d+)"))
+    local swap_free = tonumber(text:match("SwapFree:%s+(%d+)"))
+    local swap_used
+    if swap_total and swap_free and swap_free <= swap_total then
+        swap_used = (swap_total - swap_free) * 1024
+        swap_total *= 1024
+    else
+        swap_total = nil
+    end
+    return (total - available) * 1024, total * 1024, swap_total, swap_used
 end
 
 local function network_counters()
@@ -69,18 +94,19 @@ local function network_counters()
     if not text then
         return nil
     end
-    local rx, tx = 0, 0
+    local interfaces = {}
     for name, fields in text:gmatch("\n%s*([^:%s]+):([^\n]+)") do
         if name ~= "lo" then
             local values = {}
             for value in fields:gmatch("%d+") do
                 values[#values + 1] = tonumber(value)
             end
-            rx += values[1] or 0
-            tx += values[9] or 0
+            if values[1] and values[9] then
+                interfaces[name] = { rx = values[1], tx = values[9] }
+            end
         end
     end
-    return { rx = rx, tx = tx }
+    return interfaces
 end
 
 local function find_sensor()
@@ -105,11 +131,79 @@ local function temperature()
     return millidegrees and millidegrees / 1000 or nil
 end
 
+local function number_in(path)
+    return tonumber((path and read(path) or ""):match("^%s*(%-?%d+)"))
+end
+
+local function asleep(adapter)
+    return (read(adapter.status) or ""):match("^%s*suspend") ~= nil
+end
+
+-- Adapters whose driver reports utilization in sysfs (amdgpu among others).
+-- Nothing is read from a runtime-suspended adapter, so sampling never wakes
+-- it; its sensor is looked up once it is awake.
+local function find_adapters()
+    local found = {}
+    for card = 0, MAX_CARDS - 1 do
+        local device = "/sys/class/drm/card" .. card .. "/device/"
+        local adapter = {
+            device = device,
+            busy = device .. "gpu_busy_percent",
+            status = device .. "power/runtime_status",
+            used = device .. "mem_info_vram_used",
+            total = device .. "mem_info_vram_total",
+        }
+        if asleep(adapter) or read(adapter.busy) then
+            found[#found + 1] = adapter
+        end
+    end
+    return found
+end
+
+local function adapter_sensor(adapter)
+    if adapter.temperature == nil then
+        adapter.temperature = false
+        for index = 0, MAX_HWMON - 1 do
+            local path = adapter.device .. "hwmon/hwmon" .. index .. "/temp1_input"
+            if read(path) then
+                adapter.temperature = path
+                break
+            end
+        end
+    end
+    return adapter.temperature or nil
+end
+
+local function graphics()
+    local busiest, busy = nil, nil
+    for _, adapter in adapters do
+        local percent = not asleep(adapter) and number_in(adapter.busy)
+        if percent and (not busy or percent > busy) then
+            busiest, busy = adapter, math.clamp(percent, 0, 100)
+        end
+    end
+    if not busiest then
+        return {}
+    end
+    local used, total = number_in(busiest.used), number_in(busiest.total)
+    if not (used and total and used >= 0 and used <= total) then
+        used, total = nil, nil
+    end
+    local millidegrees = number_in(adapter_sensor(busiest))
+    return {
+        busy = busy,
+        memory_used = used,
+        memory_total = total,
+        temperature = millidegrees and millidegrees / 1000 or nil,
+    }
+end
+
 local function read_disk()
-    local result = mesh.exec("df", { "-B1", "--output=size,used", "/" })
-    local total, used = (result.stdout or ""):match("\n%s*(%d+)%s+(%d+)")
+    local result = mesh.exec("df", { "-B1", "--output=size,used,avail", "/" })
+    if not result.success then return end
+    local total, used, available = (result.stdout or ""):match("\n%s*(%d+)%s+(%d+)%s+(%-?%d+)%s*$")
     if total then
-        disk = { total = tonumber(total), used = tonumber(used) }
+        disk = { total = tonumber(total), used = tonumber(used), available = math.max(0, tonumber(available)) }
     end
 end
 
@@ -135,13 +229,24 @@ local function sample()
     local uptime = tonumber((read("/proc/uptime") or ""):match("^([%d%.]+)"))
     local net = network_counters()
     if net and uptime and (not previous_net or uptime ~= previous_net.uptime) then
+        local rx, tx = 0, 0
         if previous_net and uptime > previous_net.uptime then
+            for name, counters in net do
+                local previous = previous_net.interfaces[name]
+                if previous then
+                    rx += math.max(0, counters.rx - previous.rx)
+                    tx += math.max(0, counters.tx - previous.tx)
+                end
+            end
             local elapsed = uptime - previous_net.uptime
-            rx_rate = math.max(0, (net.rx - previous_net.rx) / elapsed)
-            tx_rate = math.max(0, (net.tx - previous_net.tx) / elapsed)
+            rx_rate, tx_rate = rx / elapsed, tx / elapsed
+            net_history[#net_history + 1] = {uptime = uptime, rx = rx_rate, tx = tx_rate}
+            if #net_history > HISTORY then table.remove(net_history, 1) end
+        else
+            rx_rate, tx_rate = 0, 0
+            table.clear(net_history)
         end
-        net.uptime = uptime
-        previous_net = net
+        previous_net = { interfaces = net, uptime = uptime }
     end
 
     if polls % DISK_EVERY == 0 then
@@ -149,28 +254,49 @@ local function sample()
     end
     polls += 1
 
-    local used, total = memory()
+    local used, total, swap_total, swap_used = memory()
+    local gpu = graphics()
     state = {
         available = counters ~= nil,
         cpu = cpu,
+        cpu_frequency_mhz = cpu_frequency(),
         cpu_history = table.clone(history),
+        swap_total = swap_total,
+        swap_used = swap_used,
         memory_used = used,
         memory_total = total,
+        disk_available = disk.available,
         disk_used = disk.used,
         disk_total = disk.total,
         temperature = temperature(),
+        gpu = gpu.busy,
+        gpu_temperature = gpu.temperature,
+        gpu_memory_used = gpu.memory_used,
+        gpu_memory_total = gpu.memory_total,
         net_rx = rx_rate,
         net_tx = tx_rate,
+        net_history = #net_history > 0 and table.clone(net_history) or nil,
         uptime = uptime or 0,
     }
 end
 
 function start(self)
     sensor = find_sensor()
+    adapters = find_adapters()
     sample()
     mesh.service.set_poll_interval(POLL_MS)
 end
 
 function on_poll(self)
     sample()
+end
+
+-- Core stops polling while nothing reads the load. Rates and histories
+-- restart on return rather than averaging across the idle gap.
+function on_demand(self, active)
+    if active then return end
+    previous_cpu = nil
+    previous_net = nil
+    table.clear(history)
+    table.clear(net_history)
 end

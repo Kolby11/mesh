@@ -14,6 +14,7 @@ mod theme;
 mod wayland;
 
 pub(in crate::shell) use debug::DebugSnapshotCache;
+pub(in crate::shell) use render::BackdropScans;
 pub(in crate::shell) use request::{
     EffectScheduler, ScheduledEffect, UserActivation, UserActivationSource,
 };
@@ -70,6 +71,7 @@ impl Shell {
         self.heap_reclaim_at = None;
         runtime.spawn_blocking(|| {
             let started = std::time::Instant::now();
+            mesh_core_render::release_backdrop_source_pixels();
             // SAFETY: glibc's malloc_trim is thread-safe and takes no pointers.
             let released = unsafe { libc::malloc_trim(0) } != 0;
             tracing::debug!(released, elapsed = ?started.elapsed(), "reclaimed idle heap pages");
@@ -242,7 +244,7 @@ impl Shell {
         )
     }
 
-    fn surface_is_effectively_visible(&self, surface_id: &str) -> bool {
+    pub(in crate::shell) fn surface_is_effectively_visible(&self, surface_id: &str) -> bool {
         self.core
             .surfaces
             .get(surface_id)
@@ -396,11 +398,25 @@ impl Shell {
             next_deadline = next_deadline.min(closing_until);
         }
 
+        if let Some(deadline) = self.profile_handoff_deadline() {
+            if deadline <= now {
+                return Duration::ZERO;
+            }
+            next_deadline = next_deadline.min(deadline);
+        }
+
         for hide_at in self.pending_popover_hides.values() {
             if *hide_at <= now {
                 return Duration::ZERO;
             }
             next_deadline = next_deadline.min(*hide_at);
+        }
+
+        if let Some(deadline) = self.service_demand_deadline() {
+            if deadline <= now {
+                return Duration::ZERO;
+            }
+            next_deadline = next_deadline.min(deadline);
         }
 
         for runtime in &self.components {
@@ -627,8 +643,12 @@ impl Shell {
                 self.reap_completed_backend_tasks();
                 let loop_started = std::time::Instant::now();
                 if loop_started >= self.next_watch_reconcile {
-                    self.next_watch_reconcile =
-                        loop_started + self.reload_poll_interval(WATCH_RECONCILE_INTERVAL);
+                    self.next_watch_reconcile = loop_started
+                        + if self.file_watcher_active {
+                            WATCHED_RECONCILE_INTERVAL
+                        } else {
+                            WATCH_RECONCILE_INTERVAL
+                        };
                     self.reconcile_file_watcher();
                 }
                 pending.extend(self.reload_theme_if_changed()?);
@@ -660,6 +680,7 @@ impl Shell {
                 pending.extend(self.complete_due_surface_transitions()?);
                 pending.extend(self.poll_pending_resource_preparation());
                 pending.extend(self.retry_pending_graph_reconciliation());
+                pending.extend(self.advance_profile_handoff());
                 self.enqueue_effects(std::mem::take(&mut pending));
                 self.process_effects();
                 if self.core.shutting_down {
@@ -671,6 +692,8 @@ impl Shell {
                     .finish_frame()
                     .map_err(ShellRunError::Presentation)?;
                 self.flush_wayland()?;
+                // Rendering records template reads, so demand follows it.
+                self.update_service_demand();
 
                 let mut deadline = self.next_runtime_sleep(shell_message_backlog_likely);
                 // One hidden surface per idle turn, so input arriving meanwhile
@@ -896,7 +919,7 @@ impl Shell {
             } = message
             {
                 let _ = response.send(IpcProfileSwitchResponse::Rejected {
-                    profile_id,
+                    profile_id: profile_id.unwrap_or_default(),
                     generation: self.activation_generation,
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
                 });
@@ -1212,9 +1235,18 @@ impl Shell {
             ShellMessage::IpcProfileSwitch {
                 profile_id,
                 response,
-            } => {
-                pending.extend(self.apply_switch_profile_with_ack(&profile_id, Some(response)));
-            }
+            } => match profile_id.or_else(|| self.next_profile_id()) {
+                Some(profile_id) => {
+                    pending.extend(self.apply_switch_profile_with_ack(&profile_id, Some(response)))
+                }
+                None => {
+                    let _ = response.send(super::types::IpcProfileSwitchResponse::Rejected {
+                        profile_id: String::new(),
+                        generation: self.activation_generation,
+                        reason: "no other shell profile is installed".into(),
+                    });
+                }
+            },
             ShellMessage::ThemePreparationFinished { result } => {
                 let Some(preparing) = self.pending_control_plane_commit.take() else {
                     tracing::warn!(
@@ -1603,6 +1635,10 @@ impl Shell {
 
 /// Watch-set maintenance interval without a healthy watcher.
 const WATCH_RECONCILE_INTERVAL: Duration = Duration::from_secs(1);
+/// Watch-set safety reconcile while the managed watcher is healthy. Graph,
+/// profile, theme and reload commits reconcile the set themselves; the timer
+/// only catches inputs that changed some other way.
+const WATCHED_RECONCILE_INTERVAL: Duration = Duration::from_secs(10);
 /// Metadata-poll fallback interval while the managed file watcher is healthy.
 const WATCHED_RELOAD_POLL_INTERVAL: Duration = Duration::from_secs(2);
 

@@ -1,0 +1,49 @@
+<template>
+    <column class="instrument">
+        <text class="name">{t("logicalSize")}</text>
+        <input ref="assetDimensions" aria-label={t("logicalSize")} value={model.input} oninput={dispatch} />
+        <text>{t("displayScale")}</text>
+        <row class="scale-choices">
+            {#for scale in model.scales key={scale}}
+                <button ref={"assetScale" .. scale} class:chosen={scale == model.percent} aria-pressed={scale == model.percent} onclick={dispatch("scale", scale)}>{scale}%</button>
+            {/for}
+        </row>
+        {#if model.result ~= ""}
+            <text>{t("rasterSize")}</text>
+            <text class="reading" selectable="true">{model.result}</text>
+        {:else}
+            <text>{t("assetSizeHint")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="ts">
+const model = {input: "320 × 180", percent: 100, scales: [100, 125, 150, 175, 200, 300], result: ""};
+
+function measure() {
+    const match = /^\s*(\d+)\s*[x×]\s*(\d+)\s*$/i.exec(model.input);
+    const dimensions = match ? [Number(match[1]), Number(match[2])] : [];
+    if (dimensions.length !== 2 || !dimensions.every(n => n > 0 && Number.isSafeInteger(n * model.percent))) {
+        model.result = "";
+        return;
+    }
+    model.result = dimensions.map(n => Math.ceil(n * model.percent / 100)).join(" × ");
+}
+
+function dispatch(action: unknown, percent?: number) {
+    if (action === "scale" && percent !== undefined && model.scales.includes(percent)) {
+        model.percent = percent;
+    } else {
+        const value = typeof action === "object" && action !== null && "value" in action ? action.value : action;
+        model.input = String(value ?? "");
+    }
+    measure();
+}
+
+measure();
+</script>
+
+<style>
+.scale-choices { flex-wrap: wrap; gap: 4px; }
+.chosen { background: var(--color-primary); color: var(--color-on-primary); }
+</style>

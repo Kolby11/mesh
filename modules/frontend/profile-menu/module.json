@@ -14,6 +14,7 @@
       },
       "capabilities": [
         "theme.read",
+        "locale.read",
         "service.packages.read",
         "service.packages.control"
       ]
@@ -22,6 +23,13 @@
       "required": ["object-select"]
     },
     "entry": "src/main.mesh",
+    "i18n": { "defaultLocale": "en" },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    },
     "accessibility": {
       "role": "menu"
     }

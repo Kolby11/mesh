@@ -153,10 +153,30 @@ impl RetainedWidgetTree {
         self.update_inner(root, true)
     }
 
+    /// [`Self::synchronize_rebuilt_tree`] for a frame that kept every node's
+    /// structure, state, styles and attributes except those of `changed`:
+    /// other nodes refresh only their geometry.
+    pub(in crate::component) fn synchronize_relaid_tree(
+        &mut self,
+        root: &WidgetNode,
+        changed: &HashSet<NodeId>,
+    ) -> RetainedTreeDirtySummary {
+        self.update_inner_kept(root, true, Some(changed))
+    }
+
     pub(super) fn update_inner(
         &mut self,
         root: &WidgetNode,
         synchronize_render_fingerprints: bool,
+    ) -> RetainedTreeDirtySummary {
+        self.update_inner_kept(root, synchronize_render_fingerprints, None)
+    }
+
+    fn update_inner_kept(
+        &mut self,
+        root: &WidgetNode,
+        synchronize_render_fingerprints: bool,
+        changed: Option<&HashSet<NodeId>>,
     ) -> RetainedTreeDirtySummary {
         let _span = tracing::debug_span!("retained_tree_update").entered();
         #[cfg(test)]
@@ -193,6 +213,7 @@ impl RetainedWidgetTree {
             &mut render_dirty,
             &mut next_render_dirty_node_ids,
             synchronize_render_fingerprints,
+            changed,
         );
 
         // A non-structural pass visits exactly the retained slot count and
@@ -692,7 +713,7 @@ pub(super) struct RetainedNodeSnapshot {
     pub(super) last_seen_epoch: u64,
 }
 
-pub(super) type LayoutFingerprint = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
+pub(super) type LayoutFingerprint = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
 
 impl RetainedNodeSnapshot {
     pub(super) fn diff_flags(&self, next: &Self) -> (RetainedNodeDirtyFlags, u32) {
@@ -731,6 +752,7 @@ pub(super) fn update_retained_snapshots(
     render_dirty: &mut RenderObjectDirtySummary,
     render_dirty_node_ids: &mut HashSet<NodeId>,
     synchronize_render_fingerprints: bool,
+    changed: Option<&HashSet<NodeId>>,
 ) -> usize {
     update_retained_node(
         node,
@@ -743,7 +765,7 @@ pub(super) fn update_retained_snapshots(
         render_dirty,
         render_dirty_node_ids,
         synchronize_render_fingerprints,
-        false,
+        changed.is_some_and(|changed| !changed.contains(&node.id)),
     );
 
     let mut visited = 1;
@@ -759,6 +781,7 @@ pub(super) fn update_retained_snapshots(
             render_dirty,
             render_dirty_node_ids,
             synchronize_render_fingerprints,
+            changed,
         );
     }
     visited

@@ -1230,6 +1230,150 @@ end
 }
 
 #[test]
+fn root_disk_reports_application_capacity_separately_from_reserved_bytes() {
+    let source = bundled_backend_script("../../../../modules/backend/proc-system/src/main.luau");
+    let lua = mlua::Lua::new();
+    lua.load(&source).exec().unwrap();
+    lua.load(r#"
+        mesh = {
+            read_file = function() return {success = false} end,
+            service = {set_poll_interval = function() end},
+            exec = function(program, args)
+                assert(program == "df" and #args == 3 and args[1] == "-B1"
+                    and args[2] == "--output=size,used,avail" and args[3] == "/")
+                return {success = success, stdout = output}
+            end,
+        }
+        success = true
+        output = "size used avail\n  1000 800 50\n"
+        start()
+        assert(state.disk_total == 1000 and state.disk_used == 800 and state.disk_available == 50)
+        success = false
+        output = "size used avail\n  2500 400 1500\n"
+        for i = 1, 100 do on_poll() end
+        assert(state.disk_total == 1000 and state.disk_available == 50)
+        success = true
+        output = "size used avail\n  1000 990 -10\n"
+        for i = 1, 100 do on_poll() end
+        assert(state.disk_available == 0 and state.disk_used == 990)
+    "#).exec().unwrap();
+}
+
+#[test]
+fn processor_clock_averages_only_valid_reported_frequencies() {
+    let lua = mlua::Lua::new();
+    lua.load(bundled_backend_script("../../../../modules/backend/proc-system/src/main.luau"))
+        .exec()
+        .unwrap();
+    lua.load(r#"
+        mesh = {
+            read_file = function(path)
+                return {success = path == "/proc/cpuinfo" and text ~= nil, contents = text}
+            end,
+            exec = function() return {success = false} end,
+        }
+        text = "cpu MHz\t: 1000.25\ncpu MHz : 0\ncpu MHz : bad\ncpu MHz : 3000.75\n"
+        on_poll()
+        assert(state.cpu_frequency_mhz == 2000.5)
+        text = "processor : 0\nBogoMIPS : 1234\n"
+        on_poll()
+        assert(state.cpu_frequency_mhz == nil)
+        text = nil
+        on_poll()
+        assert(state.cpu_frequency_mhz == nil)
+    "#).exec().unwrap();
+}
+
+#[test]
+fn graphics_readings_follow_the_busiest_awake_adapter_without_waking_others() {
+    let lua = mlua::Lua::new();
+    lua.load(bundled_backend_script("../../../../modules/backend/proc-system/src/main.luau"))
+        .exec()
+        .unwrap();
+    lua.load(r#"
+        files = {
+            ["/sys/class/drm/card0/device/gpu_busy_percent"] = "12\n",
+            ["/sys/class/drm/card0/device/power/runtime_status"] = "active\n",
+            ["/sys/class/drm/card0/device/mem_info_vram_used"] = "100\n",
+            ["/sys/class/drm/card0/device/mem_info_vram_total"] = "400\n",
+            ["/sys/class/drm/card0/device/hwmon/hwmon3/temp1_input"] = "48000\n",
+            ["/sys/class/drm/card1/device/power/runtime_status"] = "suspended\n",
+            ["/sys/class/drm/card1/device/gpu_busy_percent"] = "90\n",
+            ["/sys/class/drm/card1/device/mem_info_vram_used"] = "7000\n",
+            ["/sys/class/drm/card1/device/mem_info_vram_total"] = "8000\n",
+            ["/sys/class/drm/card1/device/hwmon/hwmon5/temp1_input"] = "61500\n",
+            ["/sys/class/drm/card2/device/power/runtime_status"] = "active\n",
+        }
+        woken = {}
+        mesh = {
+            read_file = function(path)
+                local card = path:match("^/sys/class/drm/(card%d)/device/")
+                local status = card and files["/sys/class/drm/" .. card .. "/device/power/runtime_status"]
+                if status and status:find("suspended", 1, true) and not path:find("runtime_status", 1, true) then
+                    woken[#woken + 1] = path
+                end
+                return {success = files[path] ~= nil, contents = files[path]}
+            end,
+            exec = function() return {success = false} end,
+            service = {set_poll_interval = function() end},
+        }
+        start()
+        assert(#woken == 0, woken[1])
+        assert(state.gpu == 12 and state.gpu_memory_used == 100 and state.gpu_memory_total == 400)
+        assert(state.gpu_temperature == 48)
+
+        files["/sys/class/drm/card1/device/power/runtime_status"] = "active\n"
+        on_poll()
+        assert(state.gpu == 90 and state.gpu_memory_used == 7000 and state.gpu_memory_total == 8000)
+        assert(state.gpu_temperature == 61.5)
+
+        files["/sys/class/drm/card1/device/gpu_busy_percent"] = "250\n"
+        files["/sys/class/drm/card1/device/mem_info_vram_used"] = "9000\n"
+        files["/sys/class/drm/card1/device/hwmon/hwmon5/temp1_input"] = nil
+        on_poll()
+        assert(state.gpu == 100 and state.gpu_memory_used == nil and state.gpu_memory_total == nil)
+        assert(state.gpu_temperature == nil)
+
+        files["/sys/class/drm/card0/device/power/runtime_status"] = "suspended\n"
+        files["/sys/class/drm/card1/device/power/runtime_status"] = "suspended\n"
+        woken = {}
+        on_poll()
+        assert(#woken == 0, woken[1])
+        assert(state.gpu == nil and state.gpu_temperature == nil and state.gpu_memory_total == nil)
+
+        files = {}
+        start()
+        assert(state.gpu == nil and state.available == false)
+    "#).exec().unwrap();
+}
+
+#[test]
+fn swap_samples_distinguish_zero_capacity_from_unknown() {
+    let lua = mlua::Lua::new();
+    lua.load(bundled_backend_script("../../../../modules/backend/proc-system/src/main.luau"))
+        .exec()
+        .unwrap();
+    lua.load(r#"
+        mesh = {
+            read_file = function(path)
+                return {success = path == "/proc/meminfo", contents = mem}
+            end,
+            exec = function() return {success = false} end,
+        }
+        local function check(text, total, used)
+            mem = text
+            on_poll()
+            assert(state.swap_total == total and state.swap_used == used)
+        end
+        check("SwapTotal: 1024 kB\nSwapFree: 256 kB", 1048576, 786432)
+        check("SwapTotal: 1024 kB\nSwapFree: 1024 kB", 1048576, 0)
+        check("SwapTotal: 0 kB\nSwapFree: 0 kB", 0, 0)
+        check("SwapTotal: 1024 kB", nil, nil)
+        check("SwapTotal: 1024 kB\nSwapFree: 1025 kB", nil, nil)
+    "#).exec().unwrap();
+}
+
+#[test]
 fn bundled_system_provider_uses_elapsed_time_between_network_samples() {
     let mut ctx = BackendScriptContext::new("@mesh/proc-system");
     ctx.load_script(&bundled_backend_script(
@@ -1249,7 +1393,7 @@ mesh.read_file = function(path)
         return { success = true, contents = tostring(uptime) .. " 0\n" }
     elseif path == "/proc/net/dev" and received then
         local counters = string.format("\neth0: %d 0 0 0 0 0 0 0 %d\n", received, sent)
-        return { success = true, contents = counters }
+        return { success = true, contents = counters .. (extra or "") }
     end
     return { success = false }
 end
@@ -1272,6 +1416,39 @@ end
     assert_eq!(payload["net_rx"].as_f64(), Some(100.0));
     assert_eq!(payload["net_tx"].as_f64(), Some(50.0));
     assert_eq!(payload["uptime"].as_f64(), Some(108.0));
+    let samples = payload["net_history"].as_array().unwrap();
+    assert_eq!(samples.len(), 1);
+    assert_eq!(samples[0]["uptime"].as_f64(), Some(108.0));
+    assert_eq!(samples[0]["rx"].as_f64(), Some(100.0));
+    assert_eq!(samples[0]["tx"].as_f64(), Some(50.0));
+    let scenarios = [
+        (r"uptime = 110; received = 1900; sent = 2440; extra = '\nwg0: 90000 0 0 0 0 0 0 0 80000\n'", 50.0, 20.0),
+        (r"uptime = 112; received = 2000; sent = 2500; extra = '\nwg0: 90600 0 0 0 0 0 0 0 80400\n'", 350.0, 230.0),
+        (r"uptime = 114; received = 2100; sent = 2540; extra = ''", 50.0, 20.0),
+        (r"uptime = 116; received = 5; sent = 2600", 0.0, 30.0),
+        (r"uptime = 1; received = 20; sent = 30", 0.0, 0.0),
+    ];
+    for (sample, rx, tx) in scenarios {
+        lua.load(sample).exec().unwrap();
+        let payload = ctx.run_poll().unwrap().unwrap();
+        assert_eq!(payload["net_rx"].as_f64(), Some(rx), "{sample}");
+        assert_eq!(payload["net_tx"].as_f64(), Some(tx), "{sample}");
+    }
+    lua.load(r#"
+        assert(state.net_history == nil)
+        for i = 1, 35 do
+            uptime += 1
+            received += i
+            sent += i * 2
+            on_poll()
+        end
+        assert(#state.net_history == 30)
+        for i, point in state.net_history do
+            assert(point.uptime == i + 6 and point.rx == i + 5 and point.tx == 2 * (i + 5))
+        end
+        on_poll()
+        assert(#state.net_history == 30 and state.net_history[1].uptime == 7)
+    "#).exec().unwrap();
 }
 
 #[test]
@@ -1708,6 +1885,11 @@ end
         .globals()
         .set("online", false)
         .unwrap();
+    let interrupted = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(interrupted["available"], true, "one failed query keeps the dock's apps");
+    assert_eq!(interrupted["apps"], focused["apps"]);
+    assert_eq!(ctx.poll_interval_ms(), 1000, "and retries soon");
+    ctx.run_poll().unwrap();
     let disconnected = ctx.run_poll().unwrap().unwrap();
     assert_eq!(disconnected["available"], false);
     assert_eq!(disconnected["installed"][0]["running"], false);
@@ -4476,6 +4658,40 @@ end
 }
 
 #[test]
+fn wallpaper_listing_survives_a_failed_run_and_clears_for_a_missing_folder() {
+    let lua = mlua::Lua::new();
+    lua.load(bundled_backend_script(
+        "../../../../modules/backend/wallpaper-directory/src/main.luau",
+    ))
+    .exec()
+    .unwrap();
+    lua.load(r##"
+task = { spawn = function() end }
+mesh = { service = {} }
+local listing = { success = true, code = 0, stdout = "/library\0r\t/library/a.png\0" }
+local interval
+mesh.config = function() return { directory = "/library" } end
+mesh.service.set_poll_interval = function(ms) interval = ms end
+mesh.exec = function(_, argv)
+    if #argv == 4 then return listing end
+    return { success = false }
+end
+start({})
+assert(state.available and #state.wallpapers == 1)
+listing = { success = false, code = -1, stdout = "" }
+on_poll({})
+assert(state.available and #state.wallpapers == 1, "a failed run keeps the listing")
+assert(interval == 5000, "and retries soon")
+listing = { success = false, code = 1, stdout = "" }
+on_poll({})
+assert(not state.available and #state.wallpapers == 0, "a missing folder is unavailable")
+assert(interval == 60000)
+"##)
+    .exec()
+    .unwrap();
+}
+
+#[test]
 fn wallpaper_previews_follow_replacements_and_retry_failed_conversions() {
     let lua = mlua::Lua::new();
     lua.load(bundled_backend_script(
@@ -5020,6 +5236,55 @@ async fn http_yields_the_backend_until_the_bounded_worker_completes() {
     assert_eq!(state["body"], "hello");
 }
 
+fn weather_contract(manifest: &serde_json::Value) -> mesh_core_service::CompiledContract {
+    let interface = &manifest["mesh"]["interface"];
+    mesh_core_service::contract::parse_compiled_contract(
+        "mesh.weather",
+        interface["version"].as_str().unwrap(),
+        &interface["contract"],
+    )
+    .unwrap()
+}
+
+#[test]
+fn weather_daily_forecast_is_an_additive_minor_revision() {
+    let manifest: serde_json::Value = serde_json::from_str(&bundled_backend_script(
+        "../../../../modules/interfaces/weather/module.json",
+    ))
+    .unwrap();
+    assert_eq!(manifest["mesh"]["interface"]["version"], "1.1");
+    let mut previous = manifest.clone();
+    let contract = &mut previous["mesh"]["interface"]["contract"];
+    contract["state"].as_object_mut().unwrap().remove("daily");
+    contract["types"].as_object_mut().unwrap().remove("Day");
+    let (previous, current) = (weather_contract(&previous), weather_contract(&manifest));
+    let diff = mesh_core_service::diff_contracts_bidirectional(
+        &previous.to_interface_contract(),
+        &current.to_interface_contract(),
+    );
+    assert_eq!(
+        diff.classification().consumer,
+        mesh_core_service::CompatibilityClass::Additive,
+        "{:?}",
+        diff.consumer
+    );
+    assert!(
+        diff.provider
+            .breaking_changes()
+            .all(|change| change.path == "types.Day"),
+        "{:?}",
+        diff.provider
+    );
+    let without_daily = serde_json::json!({
+        "available": true, "location": "", "temperature": 1, "feels_like": 1, "unit": "C",
+        "condition": "clear", "is_day": true, "hourly": [], "updated_at": 1,
+    });
+    assert!(current.state_warnings(&without_daily).is_empty());
+    let mut incomplete = without_daily.clone();
+    incomplete["daily"] = serde_json::json!([{"time": 1, "low": 2, "condition": "clear"}]);
+    assert_eq!(current.state_warnings(&incomplete).len(), 1);
+}
+
 #[test]
 fn weather_refresh_with_older_settings_cannot_replace_the_latest_forecast() {
     let config = |unit| serde_json::json!({"unit": unit, "latitude": 1, "longitude": 2});
@@ -5041,14 +5306,27 @@ fn weather_refresh_with_older_settings_cannot_replace_the_latest_forecast() {
         mesh.http_request = function(request)
             local fahrenheit = request.url:find("temperature_unit=fahrenheit", 1, true)
             if hold_celsius and not fahrenheit then task.sleep(0) end
-            return { success = true, body = fahrenheit and '{"current":{"temperature_2m":68}}'
-                or '{"current":{"temperature_2m":20}}' }
+            assert(request.url:find("sunrise,sunset,uv_index_max", 1, true))
+            if partial then return {success = true, body = partial} end
+            return { success = true, body = fahrenheit and [[{
+                "current":{"temperature_2m":68,"apparent_temperature":66,"relative_humidity_2m":41,"wind_speed_10m":0},
+                "hourly":{"time":[10800,21600,32400],"temperature_2m":[0,-4]},
+                "daily":{"time":[1769990400,1770076800,1770163200,1770249600],
+                         "weather_code":[0,61,null,95],
+                         "temperature_2m_min":[55,48,null,50],"temperature_2m_max":[75,60,62,70.5],
+                         "uv_index_max":[3.5],"sunrise":[1770000000],"sunset":[1770040000]}
+            }]]
+                or '{"current":{"temperature_2m":0,"apparent_temperature":0}}' }
         end
     "#,
         )
         .exec()
         .unwrap();
-    assert_eq!(ctx.call_init().unwrap().unwrap()["unit"], "C");
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["unit"], "C");
+    assert_eq!(initial["available"], true);
+    assert_eq!(initial["feels_like"], 0);
+    assert!(initial.get("high").is_none());
     ctx.ensure_lua()
         .unwrap()
         .globals()
@@ -5062,12 +5340,75 @@ fn weather_refresh_with_older_settings_cannot_replace_the_latest_forecast() {
     settings.send_replace(config("F"));
     let updated = ctx.run_poll().unwrap().unwrap();
     assert_eq!(updated["temperature"], 68);
+    assert_eq!(updated["low"], 55);
+    assert_eq!(updated["high"], 75);
+    assert_eq!(updated["humidity"], 41);
+    assert_eq!(updated["wind_speed"], 0);
+    assert_eq!(updated["uv_max"], 3.5);
+    assert_eq!(updated["hourly"].as_array().unwrap().len(), 2);
+    assert_eq!(updated["hourly"][0]["temperature"], 0);
+    assert_eq!(updated["hourly"][1]["temperature"], -4);
+    assert_eq!(updated["sunrise"], 1770000000);
+    assert_eq!(updated["sunset"], 1770040000);
     assert_eq!(updated["unit"], "F");
+    assert_eq!(
+        updated["daily"],
+        serde_json::json!([
+            {"time": 1769990400, "low": 55, "high": 75, "condition": "clear"},
+            {"time": 1770076800, "low": 48, "high": 60, "condition": "rain"},
+            {"time": 1770249600, "low": 50, "high": 70.5, "condition": "storm"},
+        ])
+    );
+    let contract = weather_contract(&serde_json::from_str(&bundled_backend_script(
+        "../../../../modules/interfaces/weather/module.json",
+    ))
+    .unwrap());
+    assert_eq!(contract.state_warnings(&initial), Vec::<String>::new());
+    assert_eq!(contract.state_warnings(&updated), Vec::<String>::new());
     let completed = ctx.run_due_tasks(std::time::Instant::now());
     assert_eq!(completed.commands.len(), 1);
     let response = completed.commands.into_iter().next().unwrap().1.unwrap();
     assert_eq!(response.result["ok"], true);
     assert_eq!(completed.state.unwrap()["unit"], "F");
+    for partial in [
+        r#"{"current":{"temperature_2m":12}}"#,
+        r#"{"current":{"apparent_temperature":12}}"#,
+    ] {
+        let lua = ctx.ensure_lua().unwrap();
+        lua.globals().set("partial", partial).unwrap();
+        let reply = ctx
+            .run_command_finished("refresh", &serde_json::json!({}))
+            .unwrap();
+        assert_eq!(reply.result["ok"], false);
+        ctx.ensure_lua()
+            .unwrap()
+            .load("assert(state.temperature == 68 and state.feels_like == 66)")
+            .exec()
+            .unwrap();
+    }
+}
+
+#[test]
+fn bundled_mpris_idles_on_its_follow_streams() {
+    let script = bundled_backend_script("../../../../modules/backend/mpris-media/src/main.luau");
+    let mut ctx = BackendScriptContext::new("@mesh/mpris-media");
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+        mesh.exec_stream = function(program) return { id = 1, program = program } end
+        mesh.exec = function() return { success = true, stdout = "Paused\tplayer\t1\t0\t\tA\tB\tC" } end
+    "#,
+        )
+        .exec()
+        .unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_poll().unwrap();
+    assert_eq!(ctx.poll_interval_ms(), 60_000, "both streams report changes while paused");
+    let handle = ctx.stream_state().register("playerctl".into(), vec![]).unwrap();
+    ctx.run_stream_closed(&handle, false).unwrap();
+    assert_eq!(ctx.poll_interval_ms(), 10_000, "a closed stream returns to polling");
 }
 
 #[test]
@@ -5088,10 +5429,11 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
     ctx.set_event_registry(BackendEventRegistry::from_contract(&contract));
     ctx.load_script(&script).unwrap();
     ctx.ensure_lua().unwrap().load(r#"
-        sample_line = "Playing\tplayer\t200000000\t42000000\thttps://example.test/first.png\tArtist\tAlbum\tFirst"
+        sample_line = "Playing\tplayer.instance2\t200000000\t42000000\thttps://example.test/first.png\tArtist\tAlbum\tFirst"
         downloads = 0
         streams = {}
         mesh.exec_stream = function(program, args)
+            if args[2] == "metadata" then assert(args[4]:find("{{playerInstance}}", 1, true)) end
             streams[#streams + 1] = args[2]
             return { id = #streams, program = program }
         end
@@ -5128,8 +5470,8 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
         2
     );
     let latest = ctx.run_stream_batch("playerctl", &[
-        "Playing\tplayer\t200000000\t1000000\thttps://example.test/old.png\tArtist\tAlbum\tOld".into(),
-        "Paused\tplayer\t200000000\t9000000\thttps://example.test/latest.png\tArtist\tAlbum\tLatest".into(),
+        "Playing\tplayer.instance2\t200000000\t1000000\thttps://example.test/old.png\tArtist\tAlbum\tOld".into(),
+        "Paused\tplayer.instance2\t200000000\t9000000\thttps://example.test/latest.png\tArtist\tAlbum\tLatest".into(),
     ]).unwrap().unwrap();
     assert_eq!(latest["title"], "Latest");
     assert_eq!(latest["state"], "paused");
@@ -5149,7 +5491,7 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
         1
     );
     ctx.ensure_lua().unwrap().load(r#"
-        sample_line = "Playing\tplayer\t200000000\t10000000\tfile:///art/local%20cover.png\tArtist\tAlbum\tLatest"
+        sample_line = "Playing\tplayer.instance2\t200000000\t10000000\tfile:///art/local%20cover.png\tArtist\tAlbum\tLatest"
     "#).exec().unwrap();
     let resumed = ctx
         .run_stream_batch("playerctl", &["Playing".into()])
@@ -5158,11 +5500,23 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
     assert_eq!(resumed["state"], "playing");
     let args = ctx.ensure_lua().unwrap().globals().get::<Table>("last_args").unwrap();
     assert_eq!(args.get::<String>(1).unwrap(), "--player");
-    assert_eq!(args.get::<String>(2).unwrap(), "player");
+    assert_eq!(args.get::<String>(2).unwrap(), "player.instance2");
     let command = ctx.run_command_finished("play-pause", &serde_json::json!({})).unwrap();
     assert_eq!(command.result["ok"], true);
 
     assert_eq!(resumed["art_path"], "/art/local cover.png");
+    ctx.ensure_lua().unwrap().load(r#"
+        mesh.exec = function(_, args)
+            if args[1] == "--player" then return { success = false } end
+            return { success = true, stdout = "Paused\tsecond\t60000000\t3000000\t\tArtist\t\tAnother track" }
+        end
+    "#).exec().unwrap();
+    let remaining = ctx.run_stream_batch("playerctl", &["".into()]).unwrap().unwrap();
+    assert_eq!(remaining["available"], true);
+    assert_eq!(remaining["player"], "second");
+    assert_eq!(remaining["title"], "Another track");
+    assert_eq!(remaining["art_path"], "");
+    ctx.ensure_lua().unwrap().load("mesh.exec = function() return { success = false } end").exec().unwrap();
     let gone = ctx
         .run_stream_batch("playerctl", &["".into()])
         .unwrap()
@@ -5201,9 +5555,17 @@ fn bundled_cava_discards_superseded_frames_and_clears_on_exit() {
         .unwrap();
     assert_eq!(latest["active"], true);
     assert_eq!(latest["bars"][0], 0.25);
+    let repeated = ctx.run_stream_batch("sh", &[frame(252)]).unwrap().unwrap();
+    assert_eq!(
+        repeated.fingerprint(),
+        latest.fingerprint(),
+        "a frame that rounds to the published one publishes nothing new"
+    );
     let silent = ctx.run_stream_batch("sh", &[frame(0)]).unwrap().unwrap();
     assert_eq!(silent["active"], false);
     assert_eq!(silent["bars"][0], 0.0);
+    let noise = ctx.run_stream_batch("sh", &[frame(3)]).unwrap().unwrap();
+    assert_eq!(noise.fingerprint(), silent.fingerprint(), "near-silent noise reads as silence");
     let handle = ctx.stream_state().register("sh".into(), vec![]).unwrap();
     let closed = ctx.run_stream_closed(&handle, false).unwrap().unwrap();
     assert_eq!(closed["available"], false);
@@ -5217,10 +5579,12 @@ async fn start_live_backend(module: &str, directory: &str) -> (BackendState, u64
         "../../../../modules/backend/{directory}/module.json"
     )))
     .unwrap();
-    let grants = manifest["mesh"]["uses"]["capabilities"]
+    let uses = &manifest["mesh"]["uses"];
+    let grants = uses["capabilities"]
         .as_array()
         .unwrap()
         .iter()
+        .chain(uses["optionalCapabilities"].as_array().into_iter().flatten())
         .map(|value| value.as_str().unwrap().to_string())
         .collect::<Vec<_>>();
     let mut ctx = BackendScriptContext::new_with_capabilities(module, grants);
@@ -5248,12 +5612,63 @@ async fn live_bluetooth_idles_on_bluez_signals() {
 }
 
 #[tokio::test]
+#[ignore = "requires NetworkManager with Wi-Fi and nmcli"]
+async fn live_network_details_bus_scan_matches_nmcli() {
+    let (state, _) = start_live_backend("@mesh/nmcli-network-details", "nmcli-network-details").await;
+    let output = std::process::Command::new("nmcli")
+        .args(["-t", "-e", "yes", "-f", "SSID,SECURITY", "device", "wifi", "list", "--rescan", "no"])
+        .output()
+        .unwrap();
+    let label = |raw: &str| -> String {
+        if raw.is_empty() || raw == "--" { "Open".into() }
+        else if raw.contains("WPA3") { "WPA3".into() }
+        else if raw.contains("WPA2") { "WPA2".into() }
+        else if raw.contains("WPA1") { "WPA".into() }
+        else if raw.contains("WEP") { "WEP".into() }
+        else { raw.into() }
+    };
+    let mut expected: Vec<(String, String)> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (ssid, security) = line.rsplit_once(':')?;
+            let ssid = ssid.replace("\\:", ":");
+            (!ssid.is_empty()).then(|| (ssid, label(security)))
+        })
+        .collect();
+    expected.sort();
+    expected.dedup_by(|a, b| a.0 == b.0);
+    let mut actual: Vec<(String, String)> = state["networks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| (n["ssid"].as_str().unwrap().to_string(), n["security"].as_str().unwrap().to_string()))
+        .collect();
+    actual.sort();
+    println!("bus: {actual:?}");
+    assert_eq!(actual, expected);
+}
+
+#[tokio::test]
+#[ignore = "requires a backlight device and brightnessctl"]
+async fn live_backlight_idles_on_its_attribute_watch() {
+    let (state, poll_ms) =
+        start_live_backend("@mesh/backlight-brightness", "backlight-brightness").await;
+    println!("live backlight initial: {state:?}");
+    assert_eq!(state["available"], true);
+    assert_eq!(poll_ms, 60_000, "the attribute watch must replace polling");
+}
+
+#[tokio::test]
 #[ignore = "requires power-profiles-daemon on the system bus"]
 async fn live_power_profiles_idle_on_daemon_signals() {
     let (state, poll_ms) =
         start_live_backend("@mesh/power-profiles-daemon", "power-profiles-daemon").await;
     println!("live power profiles initial: {state:?}");
     assert_eq!(state["available"], true);
+    assert!(
+        state["profiles"].as_array().is_some_and(|profiles| !profiles.is_empty()),
+        "the daemon's profiles are read from its properties"
+    );
     assert_eq!(poll_ms, 60_000, "the signal subscription must replace polling");
 }
 
@@ -5312,6 +5727,127 @@ fn network_details_reads_cached_access_points_and_reports_explicit_scan_failures
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn network_details_reads_access_points_from_the_bus_without_nmcli() {
+    let mut ctx = BackendScriptContext::new("@mesh/nmcli-network-details");
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/nmcli-network-details/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+        scan_calls = 0
+        mesh.dbus_subscribe = function() return { program = "monitor" } end
+        local function v(value) return { value = value } end
+        local ap = function(ssid, mhz, strength, rsn, wpa, flags)
+            local bytes = { string.byte(ssid, 1, -1) }
+            return { Ssid = v(bytes), Frequency = v(mhz), Strength = v(strength), RsnFlags = v(rsn),
+                WpaFlags = v(wpa), Flags = v(flags), HwAddress = v("AA:" .. ssid), MaxBitrate = v(270000) }
+        end
+        local objects = {
+            ["/org/freedesktop/NetworkManager"] = { Devices = v({ "/dev/eth", "/dev/wlan" }) },
+            ["/dev/eth"] = { DeviceType = v(1) },
+            ["/dev/wlan"] = { DeviceType = v(2), AccessPoints = v({ "/ap/1", "/ap/2", "/ap/3", "/ap/4" }), ActiveAccessPoint = v("/ap/2") },
+            ["/ap/1"] = ap("Cafe", 2437, 60, 0, 0, 0),
+            ["/ap/2"] = ap("Home", 5180, 70, 0x500, 0, 1),
+            ["/ap/3"] = ap("Home", 2412, 90, 0x100, 0, 1),
+            ["/ap/4"] = ap("Office", 5955, 40, 0x100, 0, 1),
+        }
+        mesh.dbus_call = function(_, call)
+            local props = objects[call.path]
+            if not props then return { success = false, error = "no object" } end
+            local wanted = call.args[1]
+            if wanted:find("Wireless$") and call.path ~= "/dev/wlan" then return { success = false } end
+            return { success = true, body = { { value = props } } }
+        end
+        mesh.exec = function(_, args)
+            if args[7] == "wifi" and args[8] == "list" then scan_calls += 1 end
+            return { success = true, stdout = "" }
+        end
+    "#,
+        )
+        .exec()
+        .unwrap();
+    let state = ctx.call_init().unwrap().unwrap();
+    let networks = state["networks"].as_array().unwrap();
+    let names: Vec<_> = networks.iter().map(|n| n["ssid"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Home", "Cafe", "Office"], "the active network first, then by signal");
+    assert_eq!(networks[0]["active"], true);
+    assert_eq!(networks[0]["security"], "WPA3");
+    assert_eq!(networks[0]["channel"], 36);
+    assert_eq!(networks[0]["band"], "5 GHz");
+    assert_eq!(networks[0]["rate_mbps"], 270);
+    assert_eq!(networks[1]["security"], "Open");
+    assert_eq!(networks[1]["channel"], 6);
+    assert_eq!(networks[2]["security"], "WPA2");
+    assert_eq!(networks[2]["band"], "6 GHz");
+    assert_eq!(
+        ctx.ensure_lua().unwrap().globals().get::<u32>("scan_calls").unwrap(),
+        0,
+        "the scan list is not read through nmcli"
+    );
+}
+
+#[test]
+fn network_details_rereads_only_the_scan_list_on_strength_changes() {
+    let mut ctx = BackendScriptContext::new("@mesh/nmcli-network-details");
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/nmcli-network-details/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+        calls = {}
+        strength = 80
+        mesh.dbus_subscribe = function() return { program = "monitor" } end
+        mesh.exec = function(_, args)
+            local command = table.concat(args, " ", #args >= 8 and 6 or 1)
+            calls[#calls + 1] = command
+            if args[7] == "wifi" and args[8] == "list" then
+                return { success = true, stdout = "*:Home:ap:1:2412:54:" .. strength .. ":WPA2" }
+            end
+            if args[3] == "DEVICE,TYPE,STATE" then
+                return { success = true, stdout = "wlan0:wifi:connected" }
+            end
+            if args[7] == "show" and args[8] == "wlan0" then
+                return { success = true, stdout = "GENERAL.CONNECTION:Home\nIP4.ADDRESS[1]:10.0.0.2/24" }
+            end
+            return { success = true, stdout = "" }
+        end
+    "#,
+        )
+        .exec()
+        .unwrap();
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["connection"]["signal"], 80);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load("strength = 55; calls = {}").exec().unwrap();
+    let signal = serde_json::json!({
+        "member": "PropertiesChanged",
+        "body": [
+            {"value": "org.freedesktop.NetworkManager.AccessPoint"},
+            {"value": {"Strength": {"signature": "y", "value": 55}}},
+            {"value": []},
+        ],
+    });
+    ctx.run_stream_batch("monitor", &[signal.to_string()]).unwrap();
+    assert_eq!(ctx.poll_interval_ms(), 10_000);
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["connection"]["signal"], 55);
+    assert_eq!(state["connection"]["ip4"], "10.0.0.2/24");
+    assert_eq!(state["networks"][0]["signal"], 55);
+    assert_eq!(
+        lua.globals().get::<Table>("calls").unwrap().raw_len(),
+        1,
+        "a strength change reads only the scan list"
+    );
+    assert_eq!(ctx.poll_interval_ms(), 60_000);
 }
 
 #[tokio::test]
@@ -5462,8 +5998,10 @@ fn hyprland_surface_geometry_reports_local_logical_pixels_and_coalesces_layer_ev
 mesh.exec = function(_, args) return {success=true,stdout=args[2]:find("XDG_RUNTIME",1,true) and "/run/user/5" or "hypr"} end
 mesh.socket_stream = function(_) return {program="geometry"} end
 reads = 0
+plugins = '[{"name":"hyprbars"},{"name":"Hyprglass"}]'
 mesh.socket_request = function(_, request)
     reads += 1
+    if request == "j/plugin list" then return {success=true,response=plugins} end
     if request == "j/monitors" then return {success=true,response='[{"name":"A","x":-640,"y":500,"scale":2},{"name":"B","x":0,"y":800}]'} end
     return {success=true,response='{"A":{"levels":{"0":[{"namespace":"wall:blur","pid":14,"x":-647,"y":528,"w":360,"h":200},{"namespace":"invalid","w":0}]}},"B":{"levels":{"3":[{"namespace":"bar","pid":81,"x":0,"y":800,"w":640,"h":24}]}}}'}
 end
@@ -5473,8 +6011,10 @@ end
     assert_eq!(rows.len(), 2);
     assert_eq!(
         rows[0],
-        serde_json::json!({"output":"A","namespace":"wall:blur","pid":14,"x":-7,"y":28,"width":360,"height":200})
+        serde_json::json!({"output":"A","namespace":"wall:blur","pid":14,"x":-7,"y":28,"width":360,"height":200,"layer":"background","stack":1})
     );
+    assert_eq!(rows[1]["layer"], "overlay");
+    assert_eq!(initial["compositor_refraction"], true);
     ctx.run_stream_batch("geometry", &["activewindow>>unused".into()])
         .unwrap();
     assert_eq!(ctx.poll_interval_ms(), 60000);
@@ -5490,7 +6030,7 @@ end
             .globals()
             .get::<i64>("reads")
             .unwrap(),
-        2
+        3
     );
     ctx.run_poll().unwrap();
     assert_eq!(
@@ -5499,8 +6039,15 @@ end
             .globals()
             .get::<i64>("reads")
             .unwrap(),
-        4
+        6
     );
+    ctx.ensure_lua()
+        .unwrap()
+        .load("plugins = '[]'")
+        .exec()
+        .unwrap();
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["compositor_refraction"], false);
     assert_eq!(ctx.poll_interval_ms(), 60000);
 }
 
@@ -5521,5 +6068,660 @@ async fn hyprland_surface_geometry_reads_live_layers_through_the_host() {
             .iter()
             .all(|layer| layer["pid"].as_f64().unwrap() > 0.0
                 && !layer["output"].as_str().unwrap().is_empty())
+    );
+}
+
+#[test]
+fn volume_cues_coalesce_without_masking_other_events_or_latching_failures() {
+    let lua = mlua::Lua::new();
+    lua.load(
+        r#"
+        now = 0
+        os = { clock = function() return now end }
+        mesh = {
+            config = function() return { enabled = true, volume = 50 } end,
+            service = { payload = function() return { cue = cue } end },
+            exec = function(program, args)
+                if program == "sh" then return { success = true, stdout = args[4] } end
+                return { success = coroutine.yield() }
+            end,
+        }
+        function play(name)
+            cue = name
+            local player = coroutine.create(on_command_play)
+            local ok, response = coroutine.resume(player)
+            assert(ok, response)
+            if coroutine.status(player) == "dead" then return response.ok end
+            return player
+        end
+        function finish(player, success)
+            local ok, response = coroutine.resume(player, success)
+            assert(ok and response.ok == success)
+        end
+    "#,
+    )
+    .exec()
+    .unwrap();
+    lua.load(bundled_backend_script(
+        "../../../../modules/backend/pipewire-sounds/src/main.luau",
+    ))
+    .exec()
+    .unwrap();
+    lua.load(
+        r#"
+        start()
+        local first = play("volume")
+        for i = 1, 100 do
+            now = i / 1000
+            assert(play("volume") == true)
+        end
+        finish(play("confirm"), true)
+        finish(play("notification"), true)
+        now = 0.12
+        local second = play("volume")
+        finish(first, false)
+        assert(play("volume") == true)
+        finish(second, false)
+        finish(play("volume"), true)
+    "#,
+    )
+    .exec()
+    .unwrap();
+}
+
+#[test]
+fn desktop_notifications_emit_fresh_popup_events_with_sender_and_profile_silence() {
+    use serde_json::json;
+    let manifest: serde_json::Value = serde_json::from_str(&bundled_backend_script(
+        "../../../../modules/interfaces/notifications/module.json",
+    ))
+    .unwrap();
+    let interface = &manifest["mesh"]["interface"];
+    let contract = mesh_core_service::contract::parse_interface_contract(
+        "mesh.notifications",
+        interface["version"].as_str().unwrap(),
+        &interface["contract"],
+    )
+    .unwrap();
+    let mut ctx = BackendScriptContext::new_with_settings(
+        "@mesh/freedesktop-notifications",
+        json!({"muted_apps":"Quiet app"}),
+    );
+    ctx.set_event_registry(BackendEventRegistry::from_contract(&contract));
+    let mut script = bundled_backend_script(
+        "../../../../modules/backend/freedesktop-notifications/src/main.luau",
+    );
+    script.insert_str(
+        0,
+        "local os = {time = function() return mesh.fixture_time() end}\n",
+    );
+    script.push_str(
+        r#"
+function on_command_deliver(self)
+    on_stream_event(self, {type = "line", stream = {id = 1}, line = mesh.service.payload().line})
+    return {ok = true}
+end"#,
+    );
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+        clock = 1000
+        mesh.fixture_time = function() return clock end
+        mesh.dbus_serve = function() return {id = 1} end
+        mesh.dbus_reply = function(_, _, body) assert(#body == 1 and type(body[1]) == "number") end
+    "#,
+        )
+        .exec()
+        .unwrap();
+    ctx.call_init().unwrap();
+    let deliver = |ctx: &mut BackendScriptContext, app, replaces, hints| {
+        let call = json!({"type":"call","id":9,"member":"Notify",
+            "body":[app,replaces,"","Summary","Body",[],hints,0]});
+        ctx.run_command_finished("deliver", &json!({"line":call.to_string()}))
+            .unwrap();
+        ctx.drain_events()
+            .into_iter()
+            .map(|event| {
+                assert_eq!(event.name, "PopupShown");
+                event.payload
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        deliver(&mut ctx, "Chat", 0, json!({})),
+        [json!({"id":1,"silent":false})]
+    );
+    assert!(deliver(&mut ctx, "Chat", 1, json!({})).is_empty());
+    assert_eq!(
+        deliver(
+            &mut ctx,
+            "Chat",
+            0,
+            json!({"suppress-sound":{"signature":"b","value":true}})
+        ),
+        [json!({"id":2,"silent":true})]
+    );
+    assert!(deliver(&mut ctx, "Quiet app", 0, json!({})).is_empty());
+    assert_eq!(
+        deliver(&mut ctx, "Quiet app", 0, json!({"urgency":2})),
+        [json!({"id":4,"silent":true})]
+    );
+    ctx.run_command_finished("set_dnd", &json!({"enabled":true}))
+        .unwrap();
+    assert!(deliver(&mut ctx, "Chat", 0, json!({})).is_empty());
+    assert_eq!(
+        deliver(&mut ctx, "Chat", 0, json!({"urgency":2})),
+        [json!({"id":6,"silent":true})]
+    );
+    let advance = |ctx: &mut BackendScriptContext, now| {
+        ctx.ensure_lua()
+            .unwrap()
+            .globals()
+            .set("clock", now)
+            .unwrap();
+    };
+    ctx.run_command_finished("snooze", &json!({"minutes":15}))
+        .unwrap();
+    advance(&mut ctx, 1899);
+    assert_eq!(ctx.run_poll().unwrap().unwrap()["dnd_until"], 1900);
+    assert!(deliver(&mut ctx, "Chat", 0, json!({})).is_empty());
+    advance(&mut ctx, 1900);
+    assert_eq!(
+        deliver(&mut ctx, "Chat", 0, json!({})),
+        [json!({"id":8,"silent":false})]
+    );
+    ctx.run_command_finished("snooze", &json!({"minutes":60}))
+        .unwrap();
+    advance(&mut ctx, 5500);
+    let expired = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(expired["dnd"], false);
+    assert_eq!(expired["dnd_until"], 0);
+    ctx.run_command_finished("snooze", &json!({"minutes":15}))
+        .unwrap();
+    ctx.run_command_finished("set_dnd", &json!({"enabled":true}))
+        .unwrap();
+    advance(&mut ctx, 6500);
+    let indefinite = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(indefinite["dnd"], true);
+    assert_eq!(indefinite["dnd_until"], 0);
+}
+
+#[test]
+fn sound_discovery_respects_xdg_roots_extensions_and_disabled_markers() {
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+    let mut ctx = BackendScriptContext::new("@mesh/pipewire-sounds");
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/pipewire-sounds/src/main.luau",
+    ))
+    .unwrap();
+    let lua = ctx.ensure_lua().unwrap();
+    lua.load(
+        r#"
+        mesh.exec = function(_, args)
+            if args[4] == "complete" then lookup_args = args end
+            return {success = false}
+        end
+    "#,
+    )
+    .exec()
+    .unwrap();
+    ctx.call_init().unwrap();
+    let args: Vec<String> = ctx
+        .ensure_lua()
+        .unwrap()
+        .globals()
+        .get("lookup_args")
+        .unwrap();
+    let root = temp_storage_root("sound-lookup");
+    let user = root.join("user [sounds]");
+    let first = root.join("system one");
+    let second = root.join("system two");
+    let stereo = std::path::Path::new("sounds/freedesktop/stereo");
+    for dir in [&user, &first, &second] {
+        fs::create_dir_all(dir.join(stereo)).unwrap();
+    }
+    let player = root.join("pw-play");
+    fs::write(&player, "").unwrap();
+    fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+    let lookup = || {
+        let out = Command::new("/bin/sh")
+            .args(&args)
+            .env("XDG_DATA_HOME", &user)
+            .env(
+                "XDG_DATA_DIRS",
+                std::env::join_paths([&first, &second]).unwrap(),
+            )
+            .env("PATH", &root)
+            .output()
+            .unwrap();
+        out.status
+            .success()
+            .then(|| std::path::PathBuf::from(String::from_utf8(out.stdout).unwrap()))
+    };
+    for (dir, ext) in [
+        (&second, "oga"),
+        (&first, "ogg"),
+        (&user, "wav"),
+        (&user, "ogg"),
+        (&user, "oga"),
+    ] {
+        let file = dir.join(stereo).join(format!("complete.{ext}"));
+        fs::write(&file, "").unwrap();
+        assert_eq!(lookup(), Some(file));
+    }
+    fs::write(user.join(stereo).join("complete.disabled"), "").unwrap();
+    assert_eq!(lookup(), None);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn sound_discovery_reports_only_installed_cues() {
+    let source = bundled_backend_script("../../../../modules/backend/pipewire-sounds/src/main.luau");
+    let samples = [("complete", "confirm"), ("audio-volume-change", "volume"), ("message", "notification")];
+    for mask in 0..8 {
+        let mut ctx = BackendScriptContext::new("@mesh/pipewire-sounds");
+        ctx.load_script(&source).unwrap();
+        let lua = ctx.ensure_lua().unwrap();
+        let installed = lua.create_table().unwrap();
+        let mut expected = Vec::new();
+        for (index, (file, cue)) in samples.iter().enumerate() {
+            if mask & (1 << index) != 0 {
+                installed.set(*file, true).unwrap();
+                expected.push(*cue);
+            }
+        }
+        lua.globals().set("installed", installed).unwrap();
+        lua.load(r#"
+            mesh.exec = function(_, args)
+                local name = args[4]
+                return {success = installed[name] == true, stdout = "/sounds/" .. name}
+            end
+        "#).exec().unwrap();
+        let state = ctx.call_init().unwrap().unwrap();
+        assert_eq!(state["available"], mask != 0);
+        assert_eq!(state["cues"], serde_json::json!(expected));
+    }
+}
+
+#[test]
+fn desktop_sounds_apply_live_mute_gain_and_named_cues() {
+    let (settings, updates) = tokio::sync::watch::channel(serde_json::json!({"enabled":false}));
+    let mut ctx = BackendScriptContext::new_with_live_settings_and_capabilities(
+        "@mesh/pipewire-sounds", updates, mesh_core_capability::CapabilitySet::default(),
+    );
+    ctx.load_script(&bundled_backend_script("../../../../modules/backend/pipewire-sounds/src/main.luau")).unwrap();
+    ctx.ensure_lua().unwrap().load(r#"
+        starts = 0
+        mesh.exec = function(program, args)
+            if program == "sh" then return {success = true, stdout = "/sounds/" .. args[4] .. ".oga"} end
+            assert(program == "pw-play" and args[4] == "0.25")
+            assert(args[6] == "/sounds/complete.oga" or args[6] == "/sounds/audio-volume-change.oga" or args[6] == "/sounds/message.oga")
+            starts += 1
+            return {success = true}
+        end
+    "#).exec().unwrap();
+    assert_eq!(ctx.call_init().unwrap().unwrap()["available"], true);
+    let play = |ctx: &mut BackendScriptContext, cue: &str| {
+        let BackendCommandRun::Finished(reply) = ctx.run_command_with_result("play", &serde_json::json!({"cue":cue})).unwrap() else { panic!("unexpected suspension") };
+        reply.result["ok"].as_bool().unwrap()
+    };
+    assert!(play(&mut ctx, "confirm"));
+    settings.send_replace(serde_json::json!({"enabled":true, "volume":0}));
+    assert!(play(&mut ctx, "confirm"));
+    settings.send_replace(serde_json::json!({"enabled":true, "volume":25}));
+    assert!(play(&mut ctx, "confirm"));
+    assert!(play(&mut ctx, "notification"));
+    settings.send_replace(serde_json::json!({"enabled":true, "volume":25, "notification_enabled":false}));
+    assert!(play(&mut ctx, "notification"));
+    assert!(play(&mut ctx, "confirm"));
+    assert!(play(&mut ctx, "volume"));
+    assert!(!play(&mut ctx, "../missing"));
+    assert_eq!(ctx.ensure_lua().unwrap().globals().get::<u32>("starts").unwrap(), 4);
+}
+
+// cargo test -p mesh-core-scripting --release --lib -- task_exec_latency_profile --ignored --nocapture
+#[tokio::test]
+#[ignore = "release-only suspended mesh.exec latency benchmark"]
+async fn task_exec_latency_profile() {
+    assert!(!cfg!(debug_assertions), "run with --release");
+    for run in 0..3 {
+        let mut ctx = BackendScriptContext::new_with_capabilities(
+            "@test/task-exec-profile",
+            ["exec.argv:true:[]".to_string()],
+        );
+        ctx.load_script(
+            "state = {}; function start(self) for _ = 1, 200 do assert(mesh.exec('true', {}).success) end; state = {done = true} end",
+        )
+        .unwrap();
+        let started = std::time::Instant::now();
+        assert!(ctx.call_init().unwrap().is_none(), "start should suspend");
+        loop {
+            let due = ctx.run_due_tasks(std::time::Instant::now());
+            assert!(due.errors.is_empty(), "{:?}", due.errors);
+            if let Some(start) = due.start {
+                start.unwrap();
+                break;
+            }
+            let wakeup = ctx.task_wakeup();
+            tokio::select! {
+                _ = wakeup.notified() => {}
+                _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {}
+            }
+        }
+        eprintln!(
+            "suspended exec: program=true calls=200 run={run} total={:?}",
+            started.elapsed()
+        );
+    }
+}
+
+const WPCTL_STATUS_WITH_STREAM_PORTS: &str = "PipeWire 'pipewire-0' [1.4.0]
+Audio
+ ├─ Sinks:
+ │  *   57. Speaker                                [vol: 0.50]
+ ├─ Sources:
+ │  *   58. Microphone                             [vol: 0.80]
+ └─ Streams:
+        107. cava
+             69. input_FL        < ALC257 Analog:monitor_FL	[paused]
+             94. monitor_FL
+        112. firefox
+             113. output_FL      > Speaker:playback_FL	[active]
+             114. output_FR
+
+Video
+";
+
+fn wpctl_audio_devices(capabilities: &[&str]) -> BackendScriptContext {
+    let script =
+        bundled_backend_script("../../../../modules/backend/wpctl-audio-devices/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@mesh/wpctl-audio-devices",
+        capabilities.iter().map(|capability| capability.to_string()),
+    );
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(format!(
+            r#"
+exec_calls = {{}}
+subscribes = 0
+subscribe_result = {{ program = "pipewire" }}
+mesh.pipewire_subscribe = function()
+    subscribes += 1
+    return subscribe_result
+end
+mesh.exec = function(program, args)
+    exec_calls[#exec_calls + 1] = args[1] .. " " .. tostring(args[2])
+    if args[1] == "status" then
+        return {{ success = true, stdout = {WPCTL_STATUS_WITH_STREAM_PORTS:?}, stderr = "", code = 0 }}
+    end
+    return {{ success = true, stdout = "Volume: 0.40", stderr = "", code = 0 }}
+end
+"#
+        ))
+        .exec()
+        .unwrap();
+    ctx
+}
+
+/// Ports listed beneath a stream are not streams: reading each one's volume
+/// spawned a wpctl per port on every refresh.
+#[test]
+fn bundled_wpctl_audio_devices_reads_streams_without_their_ports() {
+    let mut ctx = wpctl_audio_devices(&["pipewire.observe"]);
+    ctx.call_init().unwrap();
+    let state = ctx.run_poll().unwrap().unwrap();
+    let streams: Vec<_> = state["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stream| stream["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(streams, ["cava", "firefox"]);
+    let calls = ctx
+        .ensure_lua()
+        .unwrap()
+        .globals()
+        .get::<Table>("exec_calls")
+        .unwrap();
+    let calls: Vec<String> = calls.sequence_values().map(Result::unwrap).collect();
+    assert!(
+        calls
+            .iter()
+            .all(|call| call == "status nil" || call == "get-volume 107" || call == "get-volume 112"),
+        "{calls:?}"
+    );
+}
+
+/// A native monitor that closes is retried on the next poll instead of
+/// leaving the provider polling wpctl every few seconds for good.
+#[test]
+fn bundled_wpctl_audio_devices_resubscribes_after_its_monitor_closes() {
+    let mut ctx = wpctl_audio_devices(&["pipewire.observe"]);
+    ctx.call_init().unwrap();
+    assert_eq!(ctx.poll_interval_ms(), 60_000);
+    let handle = ctx.stream_state().register("pipewire".into(), vec![]).unwrap();
+    ctx.run_stream_closed(&handle, false).unwrap();
+    assert_eq!(ctx.poll_interval_ms(), 3_000);
+    ctx.run_poll().unwrap();
+    let subscribes: i64 = ctx.ensure_lua().unwrap().globals().get("subscribes").unwrap();
+    assert_eq!(subscribes, 2);
+    assert_eq!(ctx.poll_interval_ms(), 60_000);
+}
+
+/// Once its native monitor has failed, pipewire-audio watches pw-mon, which
+/// reports every wpctl run as a client; the safety poll returns it to the
+/// native monitor and stops pw-mon.
+#[test]
+fn bundled_pipewire_backend_returns_from_pw_mon_to_the_native_monitor() {
+    let script = bundled_backend_script("../../../../modules/backend/pipewire-audio/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@mesh/pipewire-audio",
+        [
+            "pipewire.observe".to_string(),
+            "exec.argv:pw-mon:[\"--hide-props\",\"--hide-params\",\"--print-separator\"]"
+                .to_string(),
+        ],
+    );
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+native_available = true
+closed = {}
+mesh.pipewire_subscribe = function()
+    return native_available and { program = "pipewire" } or false
+end
+mesh.exec_stream = function(program, _args)
+    return program == "pw-mon" and { program = program, id = 9, generation = 0 } or false
+end
+mesh.close_stream = function(handle)
+    closed[#closed + 1] = handle.program
+    return true
+end
+mesh.exec = function(_program, _args)
+    return { success = true, stdout = "Volume: 0.40", stderr = "", code = 0 }
+end
+"#,
+        )
+        .exec()
+        .unwrap();
+    ctx.call_init().unwrap();
+    let native = ctx.stream_state().register("pipewire".into(), vec![]).unwrap();
+    // Closing at once: the native monitor is failing, so pw-mon takes over.
+    ctx.run_stream_closed(&native, false).unwrap();
+    let lua = ctx.ensure_lua().unwrap();
+    assert_eq!(lua.globals().get::<Table>("closed").unwrap().raw_len(), 0);
+    ctx.run_poll().unwrap();
+    let closed: Vec<String> = ctx
+        .ensure_lua()
+        .unwrap()
+        .globals()
+        .get::<Table>("closed")
+        .unwrap()
+        .sequence_values()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(closed, ["pw-mon"]);
+    assert_eq!(ctx.poll_interval_ms(), 30_000);
+}
+
+fn vm_bytes(ctx: &BackendScriptContext) -> usize {
+    ctx.lua.as_ref().map_or(0, mlua::Lua::used_memory)
+}
+
+/// Reports the bytes each shipped provider's VM holds from the allocator at
+/// every startup stage and after 40 poll rounds. Providers in `STARTED` only
+/// read host state in `start(self)`; the others claim bus names or start
+/// daemons, so they are measured after load only. Setting
+/// `MESH_BACKEND_VM_DEFAULT_GC` restores Luau's default collector pacing
+/// after startup for comparison.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "measurement: starts read-only shipped providers against the live session"]
+async fn report_bundled_backend_vm_memory() {
+    const STARTED: &[&str] = &[
+        "proc-system",
+        "sysfs-hardware",
+        "device-info",
+        "timedatectl-time",
+        "upower-power",
+        "backlight-brightness",
+        "hyprland-keybinds",
+        "networkmanager-network",
+        "hyprland-wm",
+        "hyprland-apps",
+        "hyprland-display",
+        "hyprland-input",
+        "power-profiles-daemon",
+    ];
+    let bare = mlua::Lua::new();
+    println!("bare Lua::new(): {} B", bare.used_memory());
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/backend");
+    let mut directories = std::fs::read_dir(&root)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().join("src/main.luau").is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    directories.sort();
+    println!("provider | source | host api | loaded | started | after 40 polls | full gc");
+    let mut totals = [0usize; 3];
+    let mut contexts = Vec::new();
+    for directory in directories {
+        let manifest: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join(&directory).join("module.json")).unwrap(),
+        )
+        .unwrap();
+        let uses = &manifest["mesh"]["uses"];
+        let grants = uses["capabilities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(uses["optionalCapabilities"].as_array().into_iter().flatten())
+            .filter_map(|value| value.as_str().map(str::to_string))
+            .collect::<Vec<_>>();
+        let source = std::fs::read_to_string(root.join(&directory).join("src/main.luau")).unwrap();
+        let mut ctx = BackendScriptContext::new_with_capabilities(
+            manifest["name"].as_str().unwrap_or(&directory),
+            grants,
+        );
+        ctx.ensure_lua().unwrap();
+        let host_api = vm_bytes(&ctx);
+        if let Err(error) = ctx.load_script(&source) {
+            println!("{directory}: load failed: {error}");
+            continue;
+        }
+        let loaded = vm_bytes(&ctx);
+        let mut started = None;
+        if STARTED.contains(&directory.as_str()) {
+            match ctx.call_init() {
+                Ok(_) => {
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    while ctx.start_pending() && std::time::Instant::now() < deadline {
+                        let _ = tokio::time::timeout(
+                            std::time::Duration::from_millis(200),
+                            ctx.task_wakeup().notified(),
+                        )
+                        .await;
+                        ctx.run_due_tasks(std::time::Instant::now());
+                    }
+                    started = Some(vm_bytes(&ctx));
+                }
+                Err(error) => println!("{directory}: start failed: {error}"),
+            }
+        }
+        contexts.push((directory, source.len(), host_api, loaded, started, ctx));
+    }
+    if std::env::var_os("MESH_BACKEND_VM_DEFAULT_GC").is_some() {
+        for (.., ctx) in &contexts {
+            ctx.lua.as_ref().unwrap().gc_inc(200, 200, 0);
+        }
+    }
+    let cpu_time = || {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+        // SAFETY: getrusage fills the provided struct for the calling process.
+        let usage = unsafe {
+            libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr());
+            usage.assume_init()
+        };
+        let micros = |time: libc::timeval| time.tv_sec as u64 * 1_000_000 + time.tv_usec as u64;
+        std::time::Duration::from_micros(micros(usage.ru_utime) + micros(usage.ru_stime))
+    };
+    let cpu_before = cpu_time();
+    let poll_started = std::time::Instant::now();
+    let mut peak = 0usize;
+    for _ in 0..40 {
+        for (directory, .., started, ctx) in &mut contexts {
+            if started.is_none() {
+                continue;
+            }
+            if let Err(error) = ctx.run_poll() {
+                println!("{directory}: poll failed: {error}");
+            }
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            let mut busy = false;
+            for (.., ctx) in &mut contexts {
+                ctx.run_due_tasks(std::time::Instant::now());
+                busy |= ctx.poll_in_flight();
+            }
+            if !busy || std::time::Instant::now() > deadline {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        peak = peak.max(contexts.iter().map(|(.., ctx)| vm_bytes(ctx)).sum());
+    }
+    println!(
+        "40 poll rounds: {:?} wall, {:?} process cpu, peak total {peak} B",
+        poll_started.elapsed(),
+        cpu_time() - cpu_before
+    );
+    for (directory, source, host_api, loaded, started, ctx) in &mut contexts {
+        let settled = vm_bytes(ctx);
+        let lua = ctx.lua.as_ref().unwrap();
+        lua.gc_collect().unwrap();
+        lua.gc_collect().unwrap();
+        let collected = vm_bytes(ctx);
+        totals[0] += *loaded;
+        totals[1] += settled;
+        totals[2] += collected;
+        println!(
+            "{directory} | {source} | {host_api} | {loaded} | {} | {settled} | {collected}",
+            started.map_or("-".to_string(), |bytes| bytes.to_string()),
+        );
+    }
+    println!(
+        "{} VMs: loaded {} B, settled {} B, after full gc {} B",
+        contexts.len(),
+        totals[0],
+        totals[1],
+        totals[2]
     );
 }

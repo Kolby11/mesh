@@ -144,6 +144,12 @@ pub const SHELL_ACTIONS: &[ShellAction] = &[
         description: "Show each control's key on the control: hold to peek, tap to keep them on",
     },
     ShellAction {
+        id: "switch_profile",
+        default_chord: "Ctrl+Shift+P",
+        label: "Next shell",
+        description: "Switch to the next installed shell profile",
+    },
+    ShellAction {
         id: "debug_overlay",
         default_chord: "Ctrl+Shift+D",
         label: "Debug overlay",

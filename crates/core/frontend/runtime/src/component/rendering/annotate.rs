@@ -326,7 +326,7 @@ pub(in crate::component) fn lifecycle_node_mut<'a>(
     lifecycle_node_by_id_mut(tree, snapshot, runtime_node_id_for_key(key))
 }
 
-fn lifecycle_node_by_id_mut<'a>(
+pub(in crate::component) fn lifecycle_node_by_id_mut<'a>(
     tree: &'a mut WidgetNode,
     snapshot: Option<&FrameSnapshot>,
     id: NodeId,

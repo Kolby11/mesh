@@ -11,7 +11,9 @@
 //! not reference survives one publication after it was put, so a callback can
 //! register bytes before the snapshot that uses them is taken, and is released
 //! at the next one. Dropping the owner, which happens when the provider stops
-//! or restarts, releases everything it held. Handles are rejected at
+//! or restarts, releases everything it held. A [`BlobLease`] taken on the
+//! state consumers last accepted keeps its blobs registered across provider
+//! releases until a replacement state is accepted. Handles are rejected at
 //! publication unless their owner registered them, so state can never refer
 //! to bytes that have not arrived (bulk-channel ordering, design note §5.3).
 
@@ -412,6 +414,50 @@ impl Drop for BlobOwner {
     }
 }
 
+/// A consumer-side hold on the blobs one accepted state references. While it
+/// lives, those blobs stay resolvable even after their provider publishes
+/// past them, aborts a candidate state or drops its owner. Handles no longer
+/// registered when the lease is taken are skipped.
+#[derive(Debug, PartialEq, Eq)]
+pub struct BlobLease {
+    handles: Box<[Arc<str>]>,
+}
+
+impl BlobLease {
+    pub fn new<'a>(handles: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut registry = lock_registry();
+        let mut held: Vec<Arc<str>> = Vec::new();
+        for handle in handles {
+            if held.iter().any(|existing| existing.as_ref() == handle) {
+                continue;
+            }
+            if let Some(entry) = registry.blobs.get_mut(handle) {
+                entry.holders += 1;
+                held.push(Arc::clone(&entry.blob.handle));
+            }
+        }
+        Self {
+            handles: held.into_boxed_slice(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.handles.is_empty()
+    }
+}
+
+impl Drop for BlobLease {
+    fn drop(&mut self) {
+        if self.handles.is_empty() {
+            return;
+        }
+        let mut registry = lock_registry();
+        for handle in self.handles.iter() {
+            registry.release(handle);
+        }
+    }
+}
+
 fn blob_handle(format: BlobFormat, bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(format.mime().as_bytes());
@@ -567,6 +613,26 @@ mod tests {
         assert!(lookup_blob(&handle).is_some());
         drop(second);
         assert!(lookup_blob(&handle).is_none());
+    }
+
+    #[test]
+    fn a_lease_keeps_accepted_blobs_until_it_drops() {
+        let owner = BlobOwner::new();
+        let (format, bytes) = argb(2, 2, 11);
+        let accepted = owner.put(format, bytes).unwrap();
+        owner.publish([accepted.as_ref()]).unwrap();
+        let unknown = format!("{BLOB_HANDLE_PREFIX}{}", "1".repeat(64));
+        let lease = BlobLease::new([accepted.as_ref(), accepted.as_ref(), unknown.as_str()]);
+        assert_eq!(lease.handles.len(), 1);
+
+        owner.publish([]).unwrap();
+        owner.publish([]).unwrap();
+        assert_eq!(owner.held_bytes(), 0);
+        assert!(lookup_blob(&accepted).is_some(), "the lease outlives the provider's pin");
+        drop(owner);
+        assert!(lookup_blob(&accepted).is_some(), "the lease outlives the provider");
+        drop(lease);
+        assert!(lookup_blob(&accepted).is_none());
     }
 
     #[test]

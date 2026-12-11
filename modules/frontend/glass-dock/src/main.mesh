@@ -1,7 +1,7 @@
 <props>
 {
     desktop_layout = { type = "enum", options = { "shelf", "floating", "paper", "tapedeck", "rail" }, default = "shelf" },
-    icon_size = { type = "number", default = 48, min = 32, max = 96, step = 2, label = "Icon size" },
+    icon_size = { type = "number", default = 64, min = 32, max = 96, step = 2, label = "Icon size" },
 }
 </props>
 
@@ -9,22 +9,7 @@
     <row class="dock-shell" class:compact-shelf={props.desktop_layout ~= "shelf"}
         class:floating-shelf={props.desktop_layout == "floating"} class:paper-shelf={props.desktop_layout == "paper"}
         class:app-rail={props.desktop_layout == "rail"}>
-        <box class="flare flare-left" class:compact-flare={props.desktop_layout ~= "shelf"} aria-hidden="true" />
         <row class="dock" class:compact-dock={props.desktop_layout ~= "shelf"} class:app-rail-dock={props.desktop_layout == "rail"} class:floating-dock={props.desktop_layout == "floating"} class:paper-dock={props.desktop_layout == "paper"} class:retro-dock={props.desktop_layout == "tapedeck"} onpointerleave={onLeave}>
-            <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                <button class="tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
-                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
-                    <Launcher side={props.desktop_layout == "rail" and "left" or "top"} />
-                </button>
-                <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
-            </column>
-            <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                <button class="tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.radial")} title={t("launcher.radial")} onclick={onRadial} keybind="radial" onkeybind={onRadial}>
-                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid" size="30" />
-                </button>
-                <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
-            </column>
-            <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
             {#for app in apps key={app.id}}
                 <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                     <button
@@ -41,11 +26,24 @@
                         <image class="app-icon" class:compact-icon={props.desktop_layout ~= "shelf"} src={app.icon} alt="" hidden={not app.has_file} />
                         <icon class="app-icon app-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-icon={props.desktop_layout ~= "shelf"} name="application-x-executable" size="64" hidden={app.has_file} />
                     </button>
-                    <box class="dot" class:rail-dot={props.desktop_layout == "rail"} class:dot-running={app.running} class:dot-focused={app.focused} />
+                    <box class="dot" class:rail-dot={props.desktop_layout == "rail"} class:dot-running={app.running} />
                 </column>
             {/for}
+            <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
+            <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
+                <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
+                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
+                    <Launcher side={props.desktop_layout == "rail" and "left" or "top"} />
+                </button>
+                <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
+            </column>
+            <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
+                <button class="tile glyph-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.radial")} title={t("launcher.radial")} onclick={onRadial} keybind="radial" onkeybind={onRadial}>
+                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid" size="30" />
+                </button>
+                <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
+            </column>
         </row>
-        <box class="flare flare-right" class:compact-flare={props.desktop_layout ~= "shelf"} aria-hidden="true" />
     </row>
 </template>
 
@@ -88,10 +86,11 @@ end
 
 <style>
     /* The layer surface spans the output's width (bottom anchor); this row
-    centers the shelf and seats it on the screen edge. */
+    centers the shelf and holds it a small gap above the screen edge. The top
+    padding leaves room for a magnified tile to rise above the shelf. */
     .dock-shell {
         width: 100%;
-        padding-top: 24px;
+        padding: 24px 0 10px;
         justify-content: center;
         align-items: flex-end;
         gap: 0;
@@ -99,47 +98,25 @@ end
         animation: dock-in 560 cubic-bezier(0.05, 0.7, 0.1, 1) both;
     }
 
-    /* A glass shelf standing on the screen edge: rounded shoulders on top,
-    square to the floor, where the flares below curve it into the edge. */
+    /* One low glass shelf sized to its icons. The radius stops short of a
+    pill so the ends stay distinctly rounded rectangles. */
     .dock {
-        height: 90px;
-        padding: 10px 14px 6px;
-        gap: 8px;
+        padding: 14px 20px 8px;
+        gap: 20px;
         align-items: flex-start;
-        border-radius: var(--glass-radius-window) var(--glass-radius-window) 0 0;
-        border-width: var(--glass-border-width) var(--glass-border-width) 0 var(--glass-border-width);
-        border-color: var(--glass-rim);
+        border-radius: 30px;
+        border: var(--glass-border-width) solid var(--glass-rim);
         background-image: var(--glass-surface-dock);
         box-shadow: var(--glass-shadow-dock);
         backdrop-filter: var(--glass-backdrop-dock);
     }
 
-    /* Concave feet: squares of the same glass whose upper outer corner is
-    scooped out, so the shelf sweeps outward into the floor. */
-    .flare {
-        width: 30px;
-        height: 30px;
-        flex-shrink: 0;
-        corner-shape: scoop;
-        background-image: var(--glass-surface-flare);
-        backdrop-filter: var(--glass-backdrop-flare);
-    }
-
-    .flare-left {
-        border-top-left-radius: var(--glass-radius-window);
-    }
-
-    .flare-right {
-        border-top-right-radius: var(--glass-radius-window);
-    }
-
     .slot {
-        gap: 4px;
+        gap: 6px;
         align-items: center;
     }
 
-    /* Each app sits on its own small glass lens, lighter than the shelf; the
-    focused app's lens takes the theme accent. */
+    /* App artwork sits directly on the shelf's glass. */
     .tile {
         width: 64px;
         height: 64px;
@@ -151,14 +128,20 @@ end
         /* A colour with any alpha counts as authored; alpha 0 would let the
         theme's opaque `button` fill paint over the glass. */
         background-color: var(--glass-fill-lens);
-        background-image: var(--glass-surface-lens);
-        box-shadow: var(--glass-shadow-lens);
-        backdrop-filter: var(--glass-backdrop-lens);
+        background-image: none;
+        box-shadow: none;
+        backdrop-filter: none;
     }
 
-    .tile-focused,
-    .tile-focused:hover {
-        background-image: var(--glass-surface-focused);
+    /* Launchers have no artwork of their own, so their glyph sits on a glass
+    squircle the size of an app icon. */
+    .glyph-tile {
+        width: 60px;
+        height: 60px;
+        margin: 2px;
+        border-radius: 16px;
+        border-color: var(--glass-rim-control);
+        background-image: var(--glass-surface-control);
     }
 
     .app-icon {
@@ -173,15 +156,15 @@ end
     .dot {
         width: 5px;
         height: 5px;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         background: transparent;
-        transition-property: background-color, width;
+        transition-property: background-color;
         transition-duration: var(--animation-duration-medium);
         transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
 
     .dot-running {
-        background: var(--glass-text);
+        background: var(--glass-indicator);
     }
 
     @keyframes dock-in {
@@ -220,7 +203,6 @@ end
     }
 
     .tile:hover {
-        background-image: var(--glass-surface-focused);
         transform: translateY(-12px) scale(1.22);
     }
 
@@ -234,33 +216,40 @@ end
     }
     .tile-neighbor { transform: translateY(-4px) scale(1.08); }
     .tile-hovered { transform: translateY(-12px) scale(1.22); }
-    .dot-focused { width: 14px; background: var(--glass-indicator); }
     .launcher-glyph { width: 30px; height: 30px; color: var(--glass-text-heading); }
-    .launcher-tile { background-image: var(--glass-surface-control); }
-    .dock-divider { width: 1px; height: 44px; margin: 10px 6px; background: var(--glass-rim); }
+    .dock-divider { width: 1px; height: 48px; margin: 8px -4px; background: var(--glass-rim-control); }
     @container (max-width: 900px) {
-        .tile { width: 50px; height: 54px; border-radius: var(--glass-radius-card); }
-        .app-icon { width: 38px; height: 38px; }
-        .dock { height: 78px; gap: 5px; padding-inline: 10px; }
+        .tile { width: 50px; height: 50px; }
+        .glyph-tile { width: 46px; height: 46px; }
+        .app-icon { width: 42px; height: 42px; }
+        .dock { gap: 12px; padding: 10px 14px 6px; border-radius: 24px; }
+        .dock-divider { height: 36px; margin: 7px -2px; }
     }
 
     .compact-shelf {
-        padding-top: 0;
+        padding: 0;
         margin-bottom: 14px;
         animation: none;
     }
 
     .compact-dock {
-        height: fit;
         padding: 6px;
         gap: 6px;
         align-items: center;
-        border: var(--glass-border-width) solid var(--glass-rim);
         border-radius: var(--glass-radius-window);
     }
 
-    .compact-flare { display: none; }
-    .compact-tile { width: 44px; height: 44px; border-radius: var(--glass-radius-control); }
+    /* Compact layouts keep a small glass lens under the tile the pointer or
+    keyboard is on. */
+    .compact-tile:hover,
+    .compact-tile.tile-hovered,
+    .compact-tile:focus-visible {
+        background-image: var(--glass-surface-lens);
+        box-shadow: var(--glass-shadow-lens);
+        backdrop-filter: var(--glass-backdrop-lens);
+    }
+
+    .compact-tile { width: 44px; height: 44px; margin: 0; border-radius: var(--glass-radius-control); }
     .compact-icon { width: 30px; height: 30px; }
     .compact-glyph { width: 22px; height: 22px; }
     .compact-divider { height: 28px; margin: 0 2px; }
@@ -302,6 +291,11 @@ end
         height: 46px;
         border-radius: var(--glass-radius-card);
         background-color: var(--color-on-surface-variant);
+        background-image: none;
+        box-shadow: none;
+        backdrop-filter: none;
+    }
+    .rail-tile:hover, .rail-tile.tile-hovered, .rail-tile:focus-visible {
         background-image: none;
         box-shadow: none;
         backdrop-filter: none;

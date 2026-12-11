@@ -24,6 +24,8 @@ fn reference_lens_shader(
         filter.refract_edge,
         filter.dispersion,
         rim_width_for_edge(filter.refract_edge),
+        filter.refract_curve,
+        filter.reflection,
     ];
     let bytes: Vec<u8> = uniforms
         .iter()
@@ -52,7 +54,7 @@ fn source() -> BackdropSource {
     BackdropSource {
         path: PathBuf::new(),
         fingerprint: None,
-        image: surface.image_snapshot(),
+        pixels: SourcePixels::resident(surface.image_snapshot()),
         prepared: Mutex::new(Vec::new()),
         samples_as_premul: OnceLock::new(),
     }
@@ -119,7 +121,8 @@ fn plain_wallpaper_reuses_source_pixels_and_preserves_cover_fit() {
     let rect = Rect::from_wh(96.0, 48.0);
     for output in [(114, 59), (160, 90)] {
         let mut source = source();
-        source.image = source.image.with_default_mipmaps().unwrap();
+        source.pixels =
+            SourcePixels::resident(source.pixels.image().unwrap().with_default_mipmaps().unwrap());
         let origin = (12.0, 8.0);
         let mut direct = surfaces::raster_n32_premul((96, 48)).unwrap();
         direct.canvas().clear(skia_safe::Color::TRANSPARENT);
@@ -221,7 +224,7 @@ fn dispersion_preserves_translucent_lens_coverage() {
             rect,
             Corners::all(8.0),
             filter,
-            backdrop(&source.image, (0.0, 0.0))
+            backdrop(&source.pixels.image().unwrap(), (0.0, 0.0))
         ));
         pixels(&mut target)
     };
@@ -240,11 +243,13 @@ fn dispersion_preserves_translucent_lens_coverage() {
 fn lens_effects_keep_the_reference_pixels() {
     let source = source();
     let image = source.prepared(160, 90, 6.0).unwrap();
-    for (edge, depth, dispersion) in [
-        (12.0, 18.0, 3.0),
-        (12.0, 18.0, 0.0),
-        (12.0, 0.0, 0.0),
-        (0.0, 0.0, 3.0),
+    for (edge, depth, dispersion, curve, reflection) in [
+        (12.0, 18.0, 3.0, VisualFilter::SQUIRCLE, 0.0),
+        (12.0, 18.0, 3.0, VisualFilter::CIRCLE, 0.0),
+        (12.0, 18.0, 3.0, VisualFilter::CIRCLE, 0.7),
+        (12.0, 18.0, 0.0, VisualFilter::SQUIRCLE, 0.0),
+        (12.0, 0.0, 0.0, VisualFilter::SQUIRCLE, 0.0),
+        (0.0, 0.0, 3.0, VisualFilter::SQUIRCLE, 0.0),
     ] {
         let mut reference = surfaces::raster_n32_premul((96, 64)).unwrap();
         let mut optimized = surfaces::raster_n32_premul((96, 64)).unwrap();
@@ -256,6 +261,8 @@ fn lens_effects_keep_the_reference_pixels() {
             refract: true,
             refract_depth: depth,
             refract_edge: edge,
+            refract_curve: curve,
+            reflection,
             dispersion,
             ..VisualFilter::NONE
         };
@@ -275,7 +282,18 @@ fn lens_effects_keep_the_reference_pixels() {
         let actual = pixels(&mut optimized);
         let reference_pixels = pixels(&mut reference);
         if edge > 0.0 {
-            assert_eq!(reference_pixels, actual);
+            // The specular exponent amplifies the last bit between the closed
+            // form and the reference's `refract()`: a few lit channels round
+            // one level apart.
+            let apart = |level| {
+                reference_pixels
+                    .iter()
+                    .zip(&actual)
+                    .filter(|(a, b)| a.abs_diff(**b) > level)
+                    .count()
+            };
+            assert_eq!(apart(1), 0);
+            assert!(apart(0) * 200 < actual.len(), "{} channels differ", apart(0));
         } else {
             let mut plain = surfaces::raster_n32_premul((96, 64)).unwrap();
             plain.canvas().clear(skia_safe::Color::TRANSPARENT);
@@ -285,6 +303,89 @@ fn lens_effects_keep_the_reference_pixels() {
             assert!(reference_pixels.iter().zip(actual).all(|(a, b)| a.abs_diff(b) <= 1));
         }
     }
+}
+
+#[test]
+fn a_circle_bezel_bends_across_its_width_where_a_squircle_stays_flat() {
+    let mut ramp = surfaces::raster_n32_premul((96, 64)).unwrap();
+    for x in 0..96 {
+        let mut paint = Paint::default();
+        paint.set_color(skia_safe::Color::from_rgb((x * 2) as u8, 0, 0));
+        ramp.canvas()
+            .draw_rect(Rect::from_xywh(x as f32, 0.0, 1.0, 64.0), &paint);
+    }
+    let image = ramp.image_snapshot();
+    let rect = Rect::from_xywh(4.0, 4.0, 88.0, 56.0);
+    let radii = Corners::all(16.0);
+    // Unlit, so the red channel measures only the horizontal displacement
+    // across an opaque ramp of two levels per pixel.
+    let red_at_mid_bezel = |curve: f32| {
+        let uniforms = [
+            rect.left,
+            rect.top,
+            rect.width(),
+            rect.height(),
+            16.0,
+            16.0,
+            16.0,
+            16.0,
+            18.0,
+            12.0,
+            0.0,
+            0.0,
+            curve,
+            0.0,
+        ];
+        let bytes: Vec<u8> = uniforms.iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let lens = REFERENCE_EFFECT.with(|effect| {
+            effect.make_shader(
+                Data::new_copy(&bytes),
+                &[ChildPtr::Shader(backdrop(&image, (0.0, 0.0)))],
+                None,
+            )
+        });
+        let mut surface = surfaces::raster_n32_premul((96, 64)).unwrap();
+        surface.canvas().clear(skia_safe::Color::TRANSPARENT);
+        draw_shader(surface.canvas(), rect, radii, lens.unwrap());
+        // Six pixels into the 12 px left bezel, on the vertical centre.
+        pixels(&mut surface)[(32 * 96 + 10) * 4 + 2]
+    };
+    let mut plain = surfaces::raster_n32_premul((96, 64)).unwrap();
+    plain.canvas().clear(skia_safe::Color::TRANSPARENT);
+    draw_shader(plain.canvas(), rect, radii, backdrop(&image, (0.0, 0.0)));
+    let flat = pixels(&mut plain)[(32 * 96 + 10) * 4 + 2];
+    let squircle = red_at_mid_bezel(VisualFilter::SQUIRCLE).abs_diff(flat);
+    let circle = red_at_mid_bezel(VisualFilter::CIRCLE).abs_diff(flat);
+    // About 1.6 px against 5.9 px of displacement.
+    assert!(squircle <= 4, "squircle moved {squircle} levels");
+    assert!(circle >= 9, "circle moved {circle} levels");
+}
+
+#[test]
+fn glass_tone_dims_light_backdrops_and_keeps_dark_ones() {
+    let luma = |c: skia_safe::Color| {
+        0.2126 * f32::from(c.r()) + 0.7152 * f32::from(c.g()) + 0.0722 * f32::from(c.b())
+    };
+    let tone = |color: skia_safe::Color| {
+        let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
+        let mut paint = Paint::default();
+        paint.set_color(color);
+        paint.set_color_filter(glass_tone());
+        surface.canvas().draw_paint(&paint);
+        let p = pixels(&mut surface);
+        skia_safe::Color::from_argb(p[3], p[2], p[1], p[0])
+    };
+    let sky = skia_safe::Color::from_rgb(196, 214, 232);
+    let toned = tone(sky);
+    assert!(luma(toned) < 150.0, "sky stayed at {}", luma(toned));
+    let forest = skia_safe::Color::from_rgb(30, 52, 36);
+    let toned = tone(forest);
+    assert!(
+        (luma(toned) - luma(forest) * 1.08).abs() < 3.0,
+        "dark content only gains the vibrancy lift: {} from {}",
+        luma(toned),
+        luma(forest)
+    );
 }
 
 #[test]
@@ -353,7 +454,7 @@ fn grain_interior_matches_the_full_lens() {
                 let canvas = target.canvas();
                 canvas.clear(skia_safe::Color::TRANSPARENT);
                 canvas.translate((offset, offset));
-                let shader = backdrop(&source.image, (2.5, 1.25));
+                let shader = backdrop(&source.pixels.image().unwrap(), (2.5, 1.25));
                 if split {
                     assert!(draw_backdrop(canvas, rect, radii, filter, shader));
                 } else {
@@ -541,7 +642,7 @@ fn gpu_glass_interior_matches_full_lens_at_fractional_origins() {
             let canvas = target.canvas();
             canvas.clear(skia_safe::Color::TRANSPARENT);
             canvas.translate((offset, offset));
-            let shader = backdrop(&source.image, (2.5, 1.25));
+            let shader = backdrop(&source.pixels.image().unwrap(), (2.5, 1.25));
             if reference {
                 let lens = if grain == 0.0 {
                     reference_lens_shader(rect, radii, filter, shader)
@@ -626,6 +727,7 @@ fn glass_raster_profile() {
         dispersion: 4.0,
         blur_radius: 6.0,
         grain: 0.0,
+        ..VisualFilter::NONE
     };
     for size in [(1920, 1080), (3840, 2160)] {
         let started = Instant::now();
@@ -691,7 +793,7 @@ fn glass_raster_profile() {
 
 fn full_resolution_blur(source: &BackdropSource, size: (i32, i32), blur: f32) -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul(size).unwrap();
-    let (iw, ih) = (source.image.width() as f32, source.image.height() as f32);
+    let (iw, ih) = (source.pixels.dimensions.width as f32, source.pixels.dimensions.height as f32);
     let scale = (size.0 as f32 / iw).max(size.1 as f32 / ih);
     let (dw, dh) = (iw * scale, ih * scale);
     let mut paint = Paint::default();
@@ -702,7 +804,7 @@ fn full_resolution_blur(source: &BackdropSource, size: (i32, i32), blur: f32) ->
         None,
     ));
     surface.canvas().draw_image_rect_with_sampling_options(
-        &source.image,
+        &source.pixels.image().unwrap(),
         None,
         Rect::from_xywh(
             (size.0 as f32 - dw) / 2.0,
@@ -732,7 +834,7 @@ fn banded_source() -> BackdropSource {
     BackdropSource {
         path: PathBuf::new(),
         fingerprint: None,
-        image: surface.image_snapshot(),
+        pixels: SourcePixels::resident(surface.image_snapshot()),
         prepared: Mutex::new(Vec::new()),
         samples_as_premul: OnceLock::new(),
     }
@@ -748,6 +850,7 @@ fn downsampled_blur_matches_full_resolution_blur() {
         let mut surface = surfaces::raster_n32_premul(size).unwrap();
         surface.canvas().clear(skia_safe::Color::TRANSPARENT);
         let frame = BackdropFrame {
+            compositor_glass: false,
             origin: (0.0, 0.0),
             output: (size.0 as f32, size.1 as f32),
             source_beneath: true,
@@ -885,7 +988,7 @@ fn backdrop_prepare_profile() {
         let source = BackdropSource {
             path: PathBuf::new(),
             fingerprint: None,
-            image: image.clone(),
+            pixels: SourcePixels::resident(image.clone()),
             prepared: Mutex::new(Vec::new()),
             samples_as_premul: OnceLock::new(),
         };
@@ -1014,6 +1117,7 @@ fn rim_band_clip_matches_shading_the_whole_rect() {
                 radii,
                 rim_width_for_edge(filter.refract_edge),
                 filter.grain,
+                RimLight::of(filter),
             )
             .unwrap();
             whole
@@ -1205,7 +1309,7 @@ fn native_wallpaper_preparation_cost() {
     let source = BackdropSource {
         path: PathBuf::new(),
         fingerprint: None,
-        image,
+        pixels: SourcePixels::resident(image),
         prepared: Mutex::new(Vec::new()),
         samples_as_premul: OnceLock::new(),
     };
@@ -1250,14 +1354,17 @@ fn native_wallpaper_lens_matches_the_premultiplied_output_raster() {
         } else {
             rgba.save(&path).unwrap();
         }
-        let image = decode(&path, std::fs::File::open(&path).unwrap())
+        let image = decode(&std::fs::read(&path).unwrap(), image::ImageFormat::Png)
             .unwrap()
             .with_default_mipmaps()
             .unwrap();
-        let source = BackdropSource { image, ..source() };
+        let source = BackdropSource {
+            pixels: SourcePixels::resident(image),
+            ..source()
+        };
         let mut raster = surfaces::raster_n32_premul((128, 64)).unwrap();
         raster.canvas().draw_image_rect_with_sampling_options(
-            &source.image,
+            &source.pixels.image().unwrap(),
             None,
             Rect::from_wh(128.0, 64.0),
             SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear),
@@ -1266,7 +1373,7 @@ fn native_wallpaper_lens_matches_the_premultiplied_output_raster() {
         let reference = raster.image_snapshot();
         let prepared = source.prepared(128, 64, 0.04).unwrap();
         assert_eq!(
-            source.image.unique_id() == prepared.unique_id(),
+            source.pixels.image().unwrap().unique_id() == prepared.unique_id(),
             variant != "translucent_rgba"
         );
         assert_eq!(
@@ -1331,7 +1438,7 @@ fn refracted_bezel_matches_reference_on_sharp_color_boundaries() {
         };
         let draw = |canvas: &Canvas, reference| {
             canvas.clear(skia_safe::Color::TRANSPARENT);
-            let shader = backdrop(&source.image, (14.25, 4.75));
+            let shader = backdrop(&source.pixels.image().unwrap(), (14.25, 4.75));
             let lens = if reference {
                 reference_lens_shader(rect, radii, filter, shader)
             } else {
@@ -1398,7 +1505,8 @@ fn glass_rim_mask_cost() {
                             rect,
                             radii,
                             rim_width_for_edge(filter.refract_edge),
-                            0.0
+                            0.0,
+                            RimLight::of(filter)
                         ));
                     }
                     canvas.restore_to_count(save);
@@ -1454,7 +1562,7 @@ fn reusable_rim_matches_direct_shader_across_sizes_clips_and_colors() {
                 canvas.clear(skia_safe::Color::from_argb(137, 23, 87, 169));
                 let mut tint = Paint::default();
                 tint.set_alpha_f(0.65);
-                canvas.draw_image(&source.image, (0.0, 0.0), Some(&tint));
+                canvas.draw_image(&source.pixels.image().unwrap(), (0.0, 0.0), Some(&tint));
                 canvas.clip_rect(clip, None, false);
                 canvas.translate((6.0, -2.0));
                 if cached {
@@ -1464,7 +1572,8 @@ fn reusable_rim_matches_direct_shader_across_sizes_clips_and_colors() {
                         canvas,
                         rect,
                         radii,
-                        rim_width_for_edge(filter.refract_edge)
+                        rim_width_for_edge(filter.refract_edge),
+                        RimLight::of(filter)
                     ));
                 } else {
                     assert!(draw_uncached_rim(
@@ -1472,7 +1581,8 @@ fn reusable_rim_matches_direct_shader_across_sizes_clips_and_colors() {
                         rect,
                         radii,
                         rim_width_for_edge(filter.refract_edge),
-                        0.0
+                        0.0,
+                        RimLight::of(filter)
                     ));
                 }
                 pixels(&mut target)
@@ -1580,7 +1690,7 @@ fn glass_interior_damage_cost() {
     let mut surface = surfaces::raster_n32_premul((512, 320)).unwrap();
     let rect = Rect::from_xywh(4.0, 4.0, 500.0, 310.0);
     let radii = Corners::all(20.0);
-    let shader = backdrop(&source.image, (0.25, 0.75));
+    let shader = backdrop(&source.pixels.image().unwrap(), (0.25, 0.75));
     for size in [8.0, 32.0] {
         let canvas = surface.canvas();
         let saved = canvas.save();
@@ -1627,7 +1737,7 @@ fn gpu_glass_interior_damage_cost() {
     let mut target = context.offscreen_target(512, 320).unwrap();
     let rect = Rect::from_wh(500.0, 310.0);
     let radii = Corners::all(40.0);
-    let shader = backdrop(&source.image, (0.25, 0.75));
+    let shader = backdrop(&source.pixels.image().unwrap(), (0.25, 0.75));
     for rotated in [false, true] {
         let saved = target.canvas().save();
         target
@@ -1670,7 +1780,7 @@ fn gpu_glass_interior_damage_cost() {
 #[test]
 fn glass_damage_inside_flat_interior_matches_full_paint() {
     let source = source();
-    let shader = backdrop(&source.image, (0.25, 0.75));
+    let shader = backdrop(&source.pixels.image().unwrap(), (0.25, 0.75));
     let rect = Rect::from_xywh(3.0, 4.0, 118.0, 54.0);
     let clip = skia_safe::IRect::from_xywh(37, 24, 21, 12);
     #[cfg(feature = "renderer-gpu")]
@@ -1766,8 +1876,10 @@ fn scooped_rim_follows_all_four_corners_past_the_centerline() {
             2 => radii.bottom_right = -42.0,
             _ => radii.bottom_left = -42.0,
         }
-        let x = if matches!(corner, 1 | 2) { 94 - 31 } else { 30 };
-        let y = if corner >= 2 { 52 - 31 } else { 30 };
+        // On the arc's specular line, past the centerline: the pixel centre
+        // lies 41.7 px from the cutout's centre, 0.3 px inside the outline.
+        let x = if matches!(corner, 1 | 2) { 64 } else { 29 };
+        let y = if corner >= 2 { 22 } else { 29 };
         let clip = skia_safe::IRect::from_xywh(x - 3, y - 3, 10, 10);
         let render = |partial| {
             let mut surface = surfaces::raster_n32_premul((94, 52)).unwrap();
@@ -1832,7 +1944,7 @@ fn asymmetric_round_glass_follows_the_normalized_corner() {
                     rect,
                     mixed,
                     filter,
-                    backdrop(&source.image, (3.25, 2.0)),
+                    backdrop(&source.pixels.image().unwrap(), (3.25, 2.0)),
                 )
                 .unwrap();
                 draw_shader(canvas, rect, requested, lens);
@@ -1842,7 +1954,7 @@ fn asymmetric_round_glass_follows_the_normalized_corner() {
                     rect,
                     radii,
                     filter,
-                    backdrop(&source.image, (3.25, 2.0))
+                    backdrop(&source.pixels.image().unwrap(), (3.25, 2.0))
                 ));
             }
         };
@@ -2016,7 +2128,7 @@ fn live_raster_sampler_matches_native_displacement_and_translucent_clamp() {
                 let mut surface = surfaces::raster_n32_premul((128, 64)).unwrap();
                 let canvas = surface.canvas();
                 canvas.clear(skia_safe::Color::TRANSPARENT);
-                canvas.draw_image(&source.image, (0, 0), None);
+                canvas.draw_image(&source.pixels.image().unwrap(), (0, 0), None);
                 if detail {
                     for x in 0..128 {
                         let mut p = Paint::default();
@@ -2072,4 +2184,362 @@ fn live_raster_sampler_matches_native_displacement_and_translucent_clamp() {
             );
         }
     }
+}
+
+struct LiquidDraw {
+    rect: Rect,
+    radii: Corners,
+    filter: VisualFilter,
+    clip: Option<Rect>,
+}
+
+/// The shipped Liquid Glass panes over a 2880x1800 wallpaper: the dock shelf
+/// (whole shelf, then one hover frame's tile damage with its lens) and the
+/// floating bar.
+fn liquid_workloads() -> Vec<(&'static str, (i32, i32), (f32, f32), Vec<LiquidDraw>)> {
+    let liquid = |blur, depth, edge, dispersion| VisualFilter {
+        refract: true,
+        blur_radius: blur,
+        refract_depth: depth,
+        refract_edge: edge,
+        refract_curve: VisualFilter::CIRCLE,
+        dispersion,
+        reflection: 0.7,
+        ..VisualFilter::NONE
+    };
+    let dock = liquid(1.0, 22.0, 22.0, 2.5);
+    let shelf = Rect::from_xywh(1010.0, 24.0, 860.0, 90.0);
+    let shoulders = Corners {
+        top_left: 24.0,
+        top_right: 24.0,
+        bottom_right: 0.0,
+        bottom_left: 0.0,
+    };
+    let tile_damage = Rect::from_xywh(1100.0, 14.0, 100.0, 100.0);
+    vec![
+        (
+            "dock",
+            (2880, 114),
+            (0.0, 1686.0),
+            vec![LiquidDraw {
+                rect: shelf,
+                radii: shoulders,
+                filter: dock,
+                clip: None,
+            }],
+        ),
+        (
+            "dock-hover",
+            (2880, 114),
+            (0.0, 1686.0),
+            vec![
+                LiquidDraw {
+                    rect: shelf,
+                    radii: shoulders,
+                    filter: dock,
+                    clip: Some(tile_damage),
+                },
+                LiquidDraw {
+                    rect: Rect::from_xywh(1118.0, 34.0, 64.0, 64.0),
+                    radii: Corners::all(18.0),
+                    filter: liquid(0.0, 14.0, 12.0, 2.0),
+                    clip: Some(tile_damage),
+                },
+            ],
+        ),
+        (
+            "bar",
+            (2856, 48),
+            (12.0, 12.0),
+            vec![LiquidDraw {
+                rect: Rect::from_xywh(0.0, 1.0, 2856.0, 46.0),
+                radii: Corners::all(16.0),
+                filter: liquid(0.8, 10.0, 10.0, 2.0),
+                clip: None,
+            }],
+        ),
+    ]
+}
+
+const LIQUID_OUTPUT: (f32, f32) = (2880.0, 1800.0);
+
+/// The pane as `draw_refraction` drew it before lens tiles: the toned
+/// wallpaper shader, evaluated for every damaged pixel.
+fn draw_direct_refraction(canvas: &Canvas, origin: (f32, f32), draw: &LiquidDraw) {
+    let source = SOURCE.lock().unwrap().clone().unwrap();
+    let prepared = source
+        .prepared(
+            LIQUID_OUTPUT.0 as i32,
+            LIQUID_OUTPUT.1 as i32,
+            draw.filter.blur_radius,
+        )
+        .unwrap();
+    let mut local = Matrix::translate((-origin.0, -origin.1));
+    local.pre_scale(
+        (
+            LIQUID_OUTPUT.0 / prepared.width() as f32,
+            LIQUID_OUTPUT.1 / prepared.height() as f32,
+        ),
+        None,
+    );
+    let shader = prepared
+        .to_shader(
+            (TileMode::Clamp, TileMode::Clamp),
+            SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
+            &local,
+        )
+        .unwrap()
+        .with_color_filter(glass_tone());
+    assert!(draw_backdrop(canvas, draw.rect, draw.radii, draw.filter, shader));
+}
+
+fn paint_liquid(canvas: &Canvas, origin: (f32, f32), draws: &[LiquidDraw], direct: bool) {
+    let frame = BackdropFrame {
+        compositor_glass: false,
+        origin,
+        output: LIQUID_OUTPUT,
+        source_beneath: true,
+    };
+    for draw in draws {
+        let saved = canvas.save();
+        if let Some(clip) = draw.clip {
+            canvas.clip_rect(clip, None, false);
+        }
+        if direct {
+            draw_direct_refraction(canvas, origin, draw);
+        } else {
+            assert!(draw_refraction(
+                canvas,
+                draw.rect,
+                draw.radii,
+                draw.filter,
+                frame,
+                mesh_core_elements::AffineTransform::IDENTITY
+            ));
+        }
+        assert!(draw_rim(canvas, draw.rect, draw.radii, draw.filter));
+        canvas.restore_to_count(saved);
+    }
+}
+
+#[test]
+#[ignore = "release Liquid Glass dock and bar material cost"]
+fn liquid_glass_material_cost() {
+    assert!(!cfg!(debug_assertions), "run with --release");
+    let _guard = crate::resource_state_test_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let path = std::env::var_os("MESH_BENCH_WALLPAPER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let path = dir.path().join("wallpaper.png");
+            image::RgbaImage::from_fn(2880, 1800, |x, y| {
+                image::Rgba([
+                    ((x / 5 + y / 17) % 256) as u8,
+                    ((x / 19 + y / 3) % 256) as u8,
+                    ((x / 7 + y / 11) % 256) as u8,
+                    255,
+                ])
+            })
+            .save(&path)
+            .unwrap();
+            path
+        });
+    set_backdrop_image(Some(&path)).unwrap();
+    let runs = 5;
+    for (name, size, origin, draws) in liquid_workloads() {
+        let mut surface = surfaces::raster_n32_premul(size).unwrap();
+        let frames = 20;
+        let mut samples = [Vec::new(), Vec::new()];
+        // The first run warms the prepared wallpaper, rim and lens caches.
+        for run in 0..=runs {
+            for direct in [run % 2 == 0, run % 2 != 0] {
+                let start = Instant::now();
+                for _ in 0..frames {
+                    paint_liquid(surface.canvas(), origin, &draws, direct);
+                    std::hint::black_box(surface.canvas().local_clip_bounds());
+                }
+                if run > 0 {
+                    samples[usize::from(direct)]
+                        .push(start.elapsed().as_secs_f64() * 1000.0 / frames as f64);
+                }
+            }
+        }
+        for (samples, path) in samples.iter_mut().zip(["cached", "direct"]) {
+            samples.sort_by(f64::total_cmp);
+            eprintln!(
+                "liquid CPU {name} {}x{} {path} per-frame ms min={:.3} median={:.3} max={:.3}",
+                size.0,
+                size.1,
+                samples[0],
+                samples[samples.len() / 2],
+                samples[samples.len() - 1]
+            );
+        }
+    }
+    #[cfg(feature = "renderer-gpu")]
+    if let Some(mut context) = gpu_context() {
+        for (name, size, origin, draws) in liquid_workloads() {
+            let mut target = context.offscreen_target(size.0 as u32, size.1 as u32).unwrap();
+            let frames = 200;
+            let mut samples = Vec::new();
+            for run in 0..=runs {
+                context.finish();
+                let start = Instant::now();
+                for _ in 0..frames {
+                    paint_liquid(target.canvas(), origin, &draws, false);
+                    context.flush();
+                }
+                context.finish();
+                if run > 0 {
+                    samples.push(start.elapsed().as_secs_f64() * 1000.0 / frames as f64);
+                }
+            }
+            samples.sort_by(f64::total_cmp);
+            eprintln!(
+                "liquid GPU {} {name} {}x{} per-frame ms min={:.3} median={:.3} max={:.3}",
+                context.renderer(),
+                size.0,
+                size.1,
+                samples[0],
+                samples[samples.len() / 2],
+                samples[samples.len() - 1]
+            );
+        }
+    }
+    set_backdrop_image(None).unwrap();
+}
+
+#[test]
+fn cached_lens_pane_matches_drawing_it_directly() {
+    let _guard = crate::resource_state_test_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallpaper.png");
+    // Light and dark stripes put lens samples on both sides of the tone's knee.
+    image::RgbaImage::from_fn(192, 108, |x, y| {
+        let v = ((x * 3 + y * 5) % 96) as u8;
+        if (x / 6 + y / 9) % 2 == 0 {
+            image::Rgba([160 + v, 200 + v / 2, 230, 255])
+        } else {
+            image::Rgba([20 + v / 2, 40 + v, 30, 255])
+        }
+    })
+    .save(&path)
+    .unwrap();
+    set_backdrop_image(Some(&path)).unwrap();
+    let frame = BackdropFrame {
+        compositor_glass: false,
+        origin: (20.0, 30.0),
+        output: (192.0, 108.0),
+        source_beneath: true,
+    };
+    let liquid = VisualFilter {
+        refract: true,
+        blur_radius: 1.0,
+        refract_depth: 14.0,
+        refract_edge: 12.0,
+        refract_curve: VisualFilter::CIRCLE,
+        dispersion: 2.5,
+        reflection: 0.7,
+        ..VisualFilter::NONE
+    };
+    let squircle = VisualFilter {
+        blur_radius: 6.0,
+        refract_curve: VisualFilter::SQUIRCLE,
+        reflection: 0.0,
+        ..liquid
+    };
+    let rect = Rect::from_xywh(4.5, 4.0, 118.0, 55.5);
+    let shoulders = Corners {
+        top_left: 18.0,
+        top_right: 18.0,
+        bottom_right: 0.0,
+        bottom_left: 0.0,
+    };
+    let scooped = Corners {
+        top_left: -12.0,
+        ..shoulders
+    };
+    for (filter, radii) in [
+        (liquid, Corners::all(18.0)),
+        (squircle, shoulders),
+        (liquid, scooped),
+    ] {
+        for translate in [(0.0, 0.0), (0.25, 0.5), (3.0, -2.0)] {
+            for clip in [None, Some(Rect::from_xywh(40.0, 0.0, 30.0, 64.0))] {
+                let paint = || {
+                    let mut surface = surfaces::raster_n32_premul((128, 64)).unwrap();
+                    let canvas = surface.canvas();
+                    // A translucent destination checks the edge blend too.
+                    canvas.clear(skia_safe::Color::from_argb(96, 200, 40, 90));
+                    canvas.translate(translate);
+                    if let Some(clip) = clip {
+                        canvas.clip_rect(clip, None, false);
+                    }
+                    assert!(draw_refraction(
+                        canvas,
+                        rect,
+                        radii,
+                        filter,
+                        frame,
+                        mesh_core_elements::AffineTransform::IDENTITY
+                    ));
+                    pixels(&mut surface)
+                };
+                lens_cache::clear();
+                let direct = paint();
+                assert_eq!(lens_cache::cached_bytes(), 0, "first paint draws directly");
+                let rasterized = paint();
+                assert!(lens_cache::cached_bytes() > 0, "second paint rasterizes");
+                let cached = paint();
+                assert_eq!(rasterized, cached);
+                assert!(
+                    direct == cached,
+                    "{radii:?}, translate {translate:?}, clip {clip:?}"
+                );
+            }
+        }
+    }
+    set_backdrop_image(None).unwrap();
+}
+
+#[test]
+fn small_blur_radii_share_a_prepared_copy() {
+    assert_eq!(prepared_blur_tenths(0.0), 0);
+    assert_eq!(prepared_blur_tenths(0.8), 10);
+    assert_eq!(prepared_blur_tenths(1.0), 10);
+    assert_eq!(prepared_blur_tenths(1.2), 10);
+    assert_eq!(prepared_blur_tenths(1.6), 15);
+    assert_eq!(prepared_blur_tenths(22.0), 220);
+}
+
+#[test]
+fn released_source_pixels_decode_again_to_the_same_copies() {
+    let png = source()
+        .pixels
+        .image()
+        .unwrap()
+        .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+        .unwrap();
+    let source = BackdropSource {
+        path: PathBuf::new(),
+        fingerprint: None,
+        pixels: SourcePixels::decode(Arc::from(png.as_bytes()), image::ImageFormat::Png).unwrap(),
+        prepared: Mutex::new(Vec::new()),
+        samples_as_premul: OnceLock::new(),
+    };
+    let pixels = |image: skia_safe::Image| {
+        let info = image.image_info().with_dimensions(image.dimensions());
+        let mut bytes = vec![0u8; info.compute_min_byte_size()];
+        assert!(image.read_pixels(&info, &mut bytes, info.min_row_bytes(), (0, 0), skia_safe::image::CachingHint::Allow));
+        bytes
+    };
+    let before = pixels(source.prepared(100, 50, 2.0).unwrap());
+    assert!(source.pixels.release());
+    assert!(source.pixels.decoded.lock().unwrap().is_none());
+    source.prepared.lock().unwrap().clear();
+    let after = pixels(source.prepared(100, 50, 2.0).unwrap());
+    assert_eq!(before, after);
+
+    assert!(source.pixels.image_for_direct_draw().is_some());
+    assert!(!source.pixels.release(), "pixels drawn directly stay decoded");
 }

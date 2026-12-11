@@ -356,7 +356,7 @@ struct RenderObjectPaintData {
 }
 
 type TransformSlot = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
-type GeometrySlot = (u32, u32, u32, u32, u32, u32, u32, u32);
+type GeometrySlot = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
 type ClipSlot = (bool, u32, u32, u32, u32, [u32; 4]);
 type AccessibilitySlot = (AccessibilityRoleSlot, Option<Arc<str>>, bool, bool);
 
@@ -602,8 +602,9 @@ fn clip_slot(node: &WidgetNode, geometry: GeometrySlot) -> ClipSlot {
     (clips, geometry.0, geometry.1, geometry.2, geometry.3, radii)
 }
 
+/// The painted box, followed by the final size content lays out at.
 fn geometry_slot(node: &WidgetNode) -> GeometrySlot {
-    let layout = node.layout;
+    let layout = node.paint_layout();
     let scroll = node.resolved_scroll_metrics();
     (
         layout.x.to_bits(),
@@ -614,6 +615,8 @@ fn geometry_slot(node: &WidgetNode) -> GeometrySlot {
         scroll.max_y.to_bits(),
         scroll.content_width.to_bits(),
         scroll.content_height.to_bits(),
+        node.layout.width.to_bits(),
+        node.layout.height.to_bits(),
     )
 }
 

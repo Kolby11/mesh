@@ -111,6 +111,92 @@ end
     );
 }
 
+/// A leaf's text changing elsewhere leaves the published refs as they are;
+/// a change to the referenced node itself republishes them.
+#[test]
+fn refs_follow_their_own_attributes_across_unrelated_text_changes() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.panel { width: 120px; height: 40px; }
+.count { width: 40px; height: 20px; }
+</style>
+<template>
+    <row>
+        <box ref="panel" class="panel" title={label} />
+        <text class="count">{count}</text>
+    </row>
+</template>
+<script lang="luau">
+label = "first"
+count = "1"
+seen = ""
+function tick() count = tostring(tonumber(count) + 1) end
+function rename() label = "second" end
+function read() seen = refs.panel.attributes.title or "" end
+</script>
+"#,
+    );
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(200, 60);
+    let mut buffer = PixelBuffer::new(200, 60);
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    let mut step = |component: &mut FrontendSurfaceComponent, handler: &str| {
+        component.call_namespaced_handler(handler, &[]).unwrap();
+        component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    };
+    step(&mut component, "tick");
+    step(&mut component, "read");
+    assert_eq!(runtime_value(&component, "seen"), Some(serde_json::json!("first")));
+    step(&mut component, "rename");
+    step(&mut component, "read");
+    assert_eq!(runtime_value(&component, "seen"), Some(serde_json::json!("second")));
+}
+
+/// A referenced container's accessible name follows the text inside it, but
+/// its published snapshot does not: only its own attributes republish it.
+#[test]
+fn text_inside_a_referenced_container_does_not_republish_refs() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.clock { width: 120px; height: 40px; }
+.seconds { width: 40px; height: 20px; }
+</style>
+<template>
+    <button ref="clock" class="clock" title={label}>
+        <row><text class="seconds">{seconds}</text></row>
+    </button>
+</template>
+<script lang="luau">
+label = "first"
+seconds = "1"
+seen = ""
+function tick() seconds = tostring(tonumber(seconds) + 1) end
+function rename() label = "second" end
+function read() seen = refs.clock.attributes.title or "" end
+</script>
+"#,
+    );
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(200, 60);
+    let mut buffer = PixelBuffer::new(200, 60);
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    let mut step = |component: &mut FrontendSurfaceComponent, handler: &str| {
+        component.call_namespaced_handler(handler, &[]).unwrap();
+        component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    };
+    step(&mut component, "tick");
+    let published = component.element_metric_publications.get();
+    step(&mut component, "tick");
+    step(&mut component, "tick");
+    assert_eq!(component.element_metric_publications.get(), published);
+    step(&mut component, "rename");
+    assert_eq!(component.element_metric_publications.get(), published + 1);
+    step(&mut component, "read");
+    assert_eq!(runtime_value(&component, "seen"), Some(serde_json::json!("second")));
+}
+
 #[test]
 fn refs_geometry_reads_reflect_the_painted_layout() {
     // `refs.<name>.width` reads the live geometry published from the last paint.

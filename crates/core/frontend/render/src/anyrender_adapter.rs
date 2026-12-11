@@ -272,6 +272,7 @@ mod tests {
                     width: 100.0,
                     height: 40.0,
                 },
+                content_size: None,
                 ancestor_clips: Vec::new().into(),
                 style: base_style(),
                 content,

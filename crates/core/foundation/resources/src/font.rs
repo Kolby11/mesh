@@ -196,13 +196,6 @@ impl FontRegistry {
         self.database.clone()
     }
 
-    /// Whether a family name is present in the host database or in one of the
-    /// prepared bundled faces. Font-pack requirements are intentionally soft;
-    /// callers use this only to explain a fallback, never to block activation.
-    pub fn has_family(&self, family: &str) -> bool {
-        self.is_host_family(family)
-    }
-
     /// Return soft requirements that are not present in the effective font
     /// database. Missing requirements never reject a pack; the resolver will
     /// use its normal system fallback and callers can surface this explanation.

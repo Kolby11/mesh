@@ -32,6 +32,11 @@ struct EffectInputs {
     generation: u64,
     revision: u64,
     public: HashMap<String, Option<Arc<serde_json::Value>>>,
+    /// Table globals the effect did not read through its environment, with
+    /// the Lua table each held. The effect can still reach such a table
+    /// through a reference taken earlier, so an in-place change re-runs it;
+    /// a replaced table is one no earlier reference points at.
+    aliased: HashMap<String, (usize, Option<Arc<serde_json::Value>>)>,
     services: HashMap<String, (Option<Arc<serde_json::Value>>, HashSet<String>)>,
 }
 
@@ -111,15 +116,21 @@ impl ScriptContext {
         reads: HashMap<String, HashSet<String>>,
         mut members: HashSet<String>,
     ) -> EffectInputs {
-        members.extend(
-            self.user_global_keys
-                .iter()
-                .filter(|key| !self.proxied_scalar_global_keys.contains(*key))
-                .cloned(),
-        );
+        let aliased = self
+            .user_global_keys
+            .iter()
+            .filter(|key| {
+                !self.proxied_scalar_global_keys.contains(*key) && !members.contains(*key)
+            })
+            .map(|key| {
+                let value = self.state.variables.get(key).cloned();
+                (key.clone(), (self.global_table_identity(key), value))
+            })
+            .collect();
         members.extend(["props".into(), "settings".into()]);
         let services = self.service_context_state.lock().unwrap();
         EffectInputs {
+            aliased,
             generation: self.state.mutation_generation(),
             revision: self.effect_revision.load(Ordering::Acquire),
             public: members
@@ -136,6 +147,14 @@ impl ScriptContext {
                     (name, (payload, fields))
                 })
                 .collect(),
+        }
+    }
+
+    /// The address of the Lua table a global holds; zero for anything else.
+    fn global_table_identity(&self, key: &str) -> usize {
+        match self.env().raw_get::<LuaValue>(key) {
+            Ok(LuaValue::Table(table)) => table.to_pointer() as usize,
+            _ => 0,
         }
     }
 
@@ -158,6 +177,21 @@ impl ScriptContext {
                     (None, None) => false,
                     _ => true,
                 }
+            })
+        {
+            return true;
+        }
+        if inputs.generation != self.state.mutation_generation()
+            && inputs.aliased.iter().any(|(key, (identity, previous))| {
+                *identity != 0
+                    && self.global_table_identity(key) == *identity
+                    && match (previous, self.state.variables.get(key)) {
+                        (Some(previous), Some(next)) => {
+                            !Arc::ptr_eq(previous, next) && !same_input(previous, next)
+                        }
+                        (None, None) => false,
+                        _ => true,
+                    }
             })
         {
             return true;

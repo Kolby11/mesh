@@ -7,13 +7,13 @@
 
 <template>
     {#if props.desktop_layout == "widgets"}
-    <row ref="widgetDesktop" class="desk" class:desk-resized={media_width > 0 or weather_width > 0}>
-        <box class="gap-left" class:gap-resized={media_width > 0 or weather_width > 0} />
+    <row ref="widgetDesktop" class="desk" class:desk-resized={media_width > 0 or weather_width > 0} class:desk-editing={editing ~= ""} class:desk-editing-stacked={editing ~= "" and (media_width > 0 or weather_width > 0)}>
+        <box ref="gapLeft" class="gap-left" class:gap-resized={media_width > 0 or weather_width > 0} />
         <column class="slot slot-media" class:slot-media-default={media_display_width == 0} style:--desktop-widget-width={media_display_width > 0 and tostring(media_display_width) .. "px" or nil}>
             <box ref="mediaFrame" class="card-frame" class:media-height-default={media_height == 0} style:--desktop-widget-height={media_height > 0 and tostring(media_height) .. "px" or nil}>
                 <MediaCard card_width={media_display_width > 0 and tostring(media_display_width) .. "px" or nil} card_height={media_height > 0 and tostring(media_height) .. "px" or nil} />
-                <box class="size-host">
-                    <SizeControls label={t("resize.media")} actual_width={media_display_width > 0 and media_display_width or refs.mediaFrame.width} actual_height={media_height > 0 and media_height or refs.mediaFrame.height} onwidth={onMediaWidth} onheight={onMediaHeight} onreset={onMediaReset} />
+                <box class="size-host" class:size-host-on={editing == "media"}>
+                <SizeControls label={t("resize.media")} editing={editing == "media"} preset={media_preset} actual_width={media_display_width > 0 and media_display_width or (compact and 360 or 480)} actual_height={media_height > 0 and media_height or (compact and 168 or 186)} onmeasure={measureMedia} onedit={onMediaEdit} onpreset={onMediaPreset} onwidth={onMediaWidth} onheight={onMediaHeight} onreset={onMediaReset} />
                 </box>
             </box>
             <Spectrum card_width={media_display_width > 0 and tostring(media_display_width) .. "px" or nil} />
@@ -21,8 +21,8 @@
         <box class="gap-middle" class:gap-resized={media_width > 0 or weather_width > 0} />
         <box ref="weatherFrame" class="slot slot-weather" class:slot-weather-default={weather_display_width == 0} class:weather-height-default={weather_height == 0} class:weather-resized={media_width > 0 or weather_width > 0} style:--desktop-widget-width={weather_display_width > 0 and tostring(weather_display_width) .. "px" or nil} style:--desktop-widget-height={weather_height > 0 and tostring(weather_height) .. "px" or nil}>
             <WeatherCard card_width={weather_display_width > 0 and tostring(weather_display_width) .. "px" or nil} card_height={weather_height > 0 and tostring(weather_height) .. "px" or nil} />
-            <box class="size-host">
-                <SizeControls label={t("resize.weather")} actual_width={weather_display_width > 0 and weather_display_width or refs.weatherFrame.width} actual_height={weather_height > 0 and weather_height or refs.weatherFrame.height} min_width="320" min_height="248" onwidth={onWeatherWidth} onheight={onWeatherHeight} onreset={onWeatherReset} />
+            <box class="size-host" class:size-host-on={editing == "weather"}>
+            <SizeControls label={t("resize.weather")} editing={editing == "weather"} preset={weather_preset} actual_width={weather_display_width > 0 and weather_display_width or (compact and 360 or 384)} actual_height={weather_height > 0 and weather_height or (compact and 248 or 268)} min_width="320" min_height="248" onmeasure={measureWeather} onedit={onWeatherEdit} onpreset={onWeatherPreset} onwidth={onWeatherWidth} onheight={onWeatherHeight} onreset={onWeatherReset} />
             </box>
         </box>
         <box class="gap-right" class:gap-resized={media_width > 0 or weather_width > 0} />
@@ -60,10 +60,52 @@ local function bounded_width(value)
 end
 media_display_width = 0
 weather_display_width = 0
+-- Matches the stylesheet's compact defaults below 800 px.
+compact = false
 effect(function()
     media_display_width = bounded_width(media_width)
     weather_display_width = bounded_width(weather_width)
+    compact = (tonumber(refs.widgetDesktop.width) or 1920) <= 800
 end)
+
+-- One card is edited at a time; "" when none is.
+editing = ""
+-- Medium is each card's default size, so choosing it resets the card.
+local PRESETS = {
+    media = { small = { 360, 168 }, medium = { 480, 186 }, large = { 640, 320 } },
+    weather = { small = { 320, 248 }, medium = { 384, 268 }, large = { 520, 360 } },
+}
+local function preset_of(kind, width, height)
+    if width == 0 and height == 0 then return "medium" end
+    for name, size in PRESETS[kind] do
+        if size[1] == width and size[2] == height then return name end
+    end
+    return ""
+end
+media_preset = "medium"
+weather_preset = "medium"
+effect(function()
+    media_preset = preset_of("media", media_width, media_height)
+    weather_preset = preset_of("weather", weather_width, weather_height)
+end)
+
+-- How far a card's right edge moves per pixel of width. Stacked cards are
+-- centred, so they grow on both sides; side by side, the flexible gaps before
+-- a card (flex-grow 515 and 93 of 1081) take their share of its growth.
+local function edge_factor(kind)
+    local stacked = (tonumber(refs.weatherFrame.top) or 0) >= (tonumber(refs.mediaFrame.bottom) or 0) - 1
+    if stacked then return 0.5 end
+    if (tonumber(refs.gapLeft.width) or 0) <= 1 then return 1 end
+    return kind == "media" and 566 / 1081 or 473 / 1081
+end
+function measureMedia()
+    return { width = refs.mediaFrame.width, height = refs.mediaFrame.height, factor = edge_factor("media") }
+end
+function measureWeather()
+    return { width = refs.weatherFrame.width, height = refs.weatherFrame.height, factor = edge_factor("weather") }
+end
+function onMediaEdit() editing = editing == "media" and "" or "media" end
+function onWeatherEdit() editing = editing == "weather" and "" or "weather" end
 
 function init(self)
     saved = self.storage
@@ -95,6 +137,18 @@ end
 function onWeatherReset()
     onWeatherWidth(0)
     onWeatherHeight(0)
+end
+function onMediaPreset(name)
+    local size = PRESETS.media[name]
+    if not size or name == "medium" then return onMediaReset() end
+    onMediaWidth(size[1])
+    onMediaHeight(size[2])
+end
+function onWeatherPreset(name)
+    local size = PRESETS.weather[name]
+    if not size or name == "medium" then return onWeatherReset() end
+    onWeatherWidth(size[1])
+    onWeatherHeight(size[2])
 end
 
 </script>
@@ -145,7 +199,13 @@ end
         position: relative;
         transition: none;
     }
-    .size-host { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; overflow: visible; }
+    /* The size controls: a toggle in the card's corner, covering the card
+    while it is being resized so the grips can sit on its outline. */
+    .size-host { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; overflow: visible; transition: none; }
+    .size-host-on { right: 0; top: 0; width: fit; height: fit; }
+    /* Editing reserves the tallest the cards can grow, so a drag resizes the
+    cards without resizing this full-width surface on every frame. */
+    .desk-editing { min-height: 640px; }
     .card-frame { --desktop-widget-height: 186px; position: relative; width: 100%; height: var(--desktop-widget-height); max-width: 100%; transition: none; }
     .slot-media { --desktop-widget-width: 480px; width: var(--desktop-widget-width); }
     .slot-weather { --desktop-widget-height: 268px; --desktop-widget-width: 384px; width: var(--desktop-widget-width); height: var(--desktop-widget-height); }
@@ -155,6 +215,7 @@ end
     }
     @container (max-width: 1600px) {
         .desk-resized { flex-direction: column; align-items: center; }
+        .desk-editing-stacked { min-height: 1160px; }
         .gap-resized { display: none; }
         .weather-resized { margin-top: 0; }
     }
@@ -172,6 +233,7 @@ end
     }
     @container (max-width: 960px) {
         .desk { flex-direction: column; margin-top: 100px; align-items: center; }
+        .desk-editing { min-height: 1160px; }
         .slot-weather { margin-top: 0; }
     }
 </style>

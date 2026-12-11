@@ -1058,6 +1058,8 @@ fn idle_profile_authoring_edits_reconcile_without_graph_changes() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
+        let mut handoff = shell.finish_profile_handoff();
+        shell.drain_requests(&mut handoff).unwrap();
         match change {
             "pointer" => assert_eq!(shell.active_profile_id.as_deref(), Some("second")),
             "remove" => assert_eq!(shell.active_profile_id, None),
@@ -1082,11 +1084,238 @@ fn mounted_composition_shell(dir: &Path) -> Shell {
     shell
 }
 
+fn configured_layer(shell: &Shell, surface_id: &str) -> mesh_core_presentation::SurfaceConfig {
+    shell
+        .presentation_engine
+        .testing_surface_configs()
+        .into_iter()
+        .find(|(id, _)| id == surface_id)
+        .unwrap_or_else(|| panic!("{surface_id} was never configured"))
+        .1
+}
+
+fn settle_frames(shell: &mut Shell, surface_id: &str) {
+    for _ in 0..4 {
+        shell.render_components().unwrap();
+        shell
+            .presentation_engine
+            .testing_set_surface_configured(surface_id, true);
+    }
+}
+
+fn show_first_root(shell: &mut Shell) -> String {
+    let surface_id = shell.components[0].surface_id.clone();
+    let mut requests = shell
+        .apply_request(CoreRequest::ShowSurface {
+            surface_id: surface_id.clone(),
+        })
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    settle_frames(shell, &surface_id);
+    surface_id
+}
+
+#[test]
+fn a_profile_switch_initializes_candidates_with_their_declared_libraries() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let library = dir.path().join("modules/lib");
+    fs::create_dir_all(library.join("lib")).unwrap();
+    fs::write(
+        library.join("module.json"),
+        serde_json::json!({
+            "name": "@test/lib", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "library",
+                "provides": {"libraries": [{"namespace": "@test/lib", "path": "lib"}]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        library.join("lib/greeting.luau"),
+        "return { text = 'from library' }",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("modules/second/module.json"),
+        serde_json::json!({
+            "name": "@test/second", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh",
+                "surface": {"role": "layer", "width": 200, "height": 40},
+                "uses": {"modules": {"@test/lib": ">=1.0.0"}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("modules/second/main.mesh"),
+        "<script>local greeting = require('@test/lib/greeting')\ntext = greeting.text</script>\
+         <template><box><text>{text}</text></box></template>",
+    )
+    .unwrap();
+    let graph_path = dir.path().join("module.json");
+    let mut root: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&graph_path).unwrap()).unwrap();
+    root["mesh"]["modules"]["@test/lib"] = serde_json::json!({"kind": "library", "path": "lib"});
+    fs::write(&graph_path, root.to_string()).unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let diagnostics = format!("{:?}", shell.diagnostics.snapshot());
+        assert!(
+            !diagnostics.contains("no Luau library"),
+            "a candidate component failed to resolve its library: {diagnostics}"
+        );
+        if shell.active_profile_id.as_deref() == Some("second") {
+            break;
+        }
+        requests.extend(shell.poll_pending_resource_preparation());
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_module_json_placement_edit_reaches_the_running_surface() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let surface_id = show_first_root(&mut shell);
+    assert_eq!(
+        configured_layer(&shell, &surface_id).edge,
+        Some(mesh_core_wayland::Edge::Top)
+    );
+
+    fs::write(
+        dir.path().join("modules/first/module.json"),
+        serde_json::json!({
+            "name": "@test/first", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh",
+                "surface": {"role": "layer", "anchor": "bottom", "width": 200, "height": 40}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut requests = shell.reconcile_installed_graph();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        requests.extend(shell.poll_pending_resource_preparation());
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    show_first_root(&mut shell);
+
+    assert_eq!(
+        configured_layer(&shell, &surface_id).edge,
+        Some(mesh_core_wayland::Edge::Bottom)
+    );
+}
+
+#[test]
+fn a_quarantined_component_recovers_its_root_surface_styles_on_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let source = |marker: &str| {
+        format!(
+            "<template><box class=\"root\"><text>{marker}</text></box></template>\
+             <style>.root {{ margin-top: 30px; exclusive-zone: none; height: 40px; }}</style>"
+        )
+    };
+    let main = dir.path().join("modules/first/main.mesh");
+    fs::write(&main, source("healthy")).unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let surface_id = show_first_root(&mut shell);
+    let healthy = configured_layer(&shell, &surface_id);
+    assert_eq!((healthy.margin_top, healthy.exclusive_zone), (30, 0));
+
+    for _ in 0..crate::shell::types::COMPONENT_FAILURES_BEFORE_QUARANTINE {
+        shell.contain_component_failure(0, "tick", "injected failure");
+    }
+    assert!(shell.component_is_quarantined(0));
+    settle_frames(&mut shell, &surface_id);
+
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(&main, source("recovered")).unwrap();
+    shell.next_frontend_reload_check = Instant::now();
+    shell.reload_frontend_components_if_changed().unwrap();
+    assert!(
+        !shell.component_is_quarantined(0),
+        "the source edit recovers it"
+    );
+    settle_frames(&mut shell, &surface_id);
+
+    let recovered = configured_layer(&shell, &surface_id);
+    assert_eq!(
+        (recovered.margin_top, recovered.exclusive_zone),
+        (30, 0),
+        "the recovered root's margin and exclusive zone reach the compositor"
+    );
+}
+
+#[test]
+fn a_multi_slot_edit_with_one_invalid_slot_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let profile_path = dir.path().join("profiles/first.json");
+    let before = fs::read(&profile_path).unwrap();
+    let generation = shell.latest_service_state["mesh.composition"].state["generation"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let error = shell
+        .apply_node_slot_edits(
+            "first",
+            vec![
+                (
+                    "@test/first#default".into(),
+                    "start".into(),
+                    Some(serde_json::json!([])),
+                ),
+                (
+                    "@test/first#default".into(),
+                    "end".into(),
+                    Some(serde_json::json!("not a node list")),
+                ),
+            ],
+            &generation,
+        )
+        .unwrap_err();
+
+    assert!(error.to_string().contains("invalid_node_props"), "{error}");
+    assert_eq!(fs::read(&profile_path).unwrap(), before);
+}
+
 #[test]
 fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
     let dir = tempfile::tempdir().unwrap();
     let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
     let mut shell = mounted_composition_shell(dir.path());
+    let packages = &shell.latest_service_state["mesh.packages"].state;
+    assert_eq!(packages["profiles"], serde_json::json!(["first", "second"]));
+    assert_eq!(packages["active_profile"], "first");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     shell.file_watcher_tx = Some(tx);
     fs::write(dir.path().join("active-profile"), "second\n").unwrap();
@@ -1111,6 +1340,10 @@ fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
+    assert_eq!(
+        shell.latest_service_state["mesh.packages"].state["active_profile"],
+        "second"
+    );
 }
 
 #[test]
@@ -1125,7 +1358,10 @@ fn reconcile_requests_during_a_graph_read_coalesce_into_one_rerun() {
     let first = shell.graph_load_ticket;
     shell.reconcile_installed_graph();
     shell.reconcile_installed_graph();
-    assert_eq!(shell.graph_load_ticket, first, "no second worker while one reads");
+    assert_eq!(
+        shell.graph_load_ticket, first,
+        "no second worker while one reads"
+    );
     assert!(shell.pending_graph_load.as_ref().unwrap().rerun);
 
     let message = rx.blocking_recv().unwrap();
@@ -1178,7 +1414,10 @@ fn retired_watcher_event_reconciles_current_profile() {
     shell
         .handle_shell_message(
             &mut requests,
-            super::types::ShellMessage::FilesystemChanged { generation: 1, paths: None },
+            super::types::ShellMessage::FilesystemChanged {
+                generation: 1,
+                paths: None,
+            },
         )
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -1246,6 +1485,8 @@ fn deferred_profile_changes_survive_candidate_commit_and_abort() {
                 );
                 std::thread::sleep(Duration::from_millis(1));
             }
+            let mut handoff = shell.finish_profile_handoff();
+            shell.drain_requests(&mut handoff).unwrap();
             match change {
                 "pointer" => {
                     assert_eq!(
@@ -1268,6 +1509,113 @@ fn deferred_profile_changes_survive_candidate_commit_and_abort() {
             }
         }
     }
+}
+
+#[test]
+fn the_previous_profile_stays_on_screen_until_the_new_one_paints() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let old = "@test/first#default";
+    let new = "@test/second#default";
+    let mut shown = shell
+        .set_surface_visibility_now(old.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    let mounted = |shell: &Shell, id: &str| shell.components.iter().any(|r| r.surface_id == id);
+    assert!(mounted(&shell, old) && mounted(&shell, new));
+    let mut shown = shell
+        .set_surface_visibility_now(new.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    assert!(shell.surface_is_effectively_visible(new));
+    let mut requests = shell.advance_profile_handoff();
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        shell
+            .core
+            .surfaces
+            .get(old)
+            .is_some_and(|state| state.visible),
+        "the old shell waits for the new one's first frame"
+    );
+    shell
+        .components
+        .iter_mut()
+        .find(|runtime| runtime.surface_id == new)
+        .unwrap()
+        .painted = true;
+    let mut requests = shell.advance_profile_handoff();
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        shell
+            .core
+            .surfaces
+            .get(old)
+            .is_some_and(|state| state.closing_until.is_some()),
+        "the old shell fades out instead of vanishing"
+    );
+    std::thread::sleep(Duration::from_millis(350));
+    let mut requests = shell.complete_due_surface_transitions().unwrap();
+    requests.extend(shell.advance_profile_handoff());
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(!mounted(&shell, old), "the old shell retires once hidden");
+    assert!(mounted(&shell, new));
+    assert!(shell.profile_handoff_deadline().is_none());
+}
+
+#[test]
+fn a_profile_switch_does_not_replay_its_own_pointer_write() {
+    // The switch rewrites the active-profile pointer, and the watcher reports
+    // that while the switch is still pending. Replaying the deferred event as
+    // a forced reconciliation re-activated the profile just committed.
+    let dir = tempfile::tempdir().unwrap();
+    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let mut requests = shell.apply_switch_profile("second");
+    shell.reconcile_installed_graph();
+    assert!(shell.pending_graph_reconciliation);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.active_profile_id.as_deref(), Some("second"));
+    let generation = shell.activation_generation;
+    let mut requests = shell.retry_pending_graph_reconciliation();
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(!shell.pending_graph_reconciliation);
+    assert!(!shell.profile_transition_pending());
+    assert!(shell.pending_resource_preparation.is_none());
+    assert_eq!(shell.activation_generation, generation);
 }
 
 #[test]
@@ -1318,6 +1666,8 @@ fn composition_startup_and_live_switch_have_identical_roots_and_settings() {
             ),
             "{acknowledgement:?}"
         );
+        let mut handoff = shell.finish_profile_handoff();
+        shell.drain_requests(&mut handoff).unwrap();
         assert_eq!(shell.components.len(), 1);
         assert_eq!(
             shell.components[0].surface_id,

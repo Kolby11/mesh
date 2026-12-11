@@ -1,0 +1,22 @@
+<template>
+    <column class="instrument life-cells">
+        <text class="name">{t("life-cells")}</text>
+        <row class="controls">{#for cell in cells key={cell.id}}<box class="cell" class:charged={cell.on} />{/for}</row><text>{charge}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local power = require("mesh.power")
+effect(function()
+    local parts = {}
+    for i = 1, 4 do parts[i] = {id = i, on = power.available and (power.level or 0) > (i - 1) * 25} end
+    cells = parts
+    charge = power.available and mesh.locale.format_percent(math.round(power.level or 0)) or "—"
+end)
+</script>
+
+<style>
+.cell { width: 14px; height: 22px; border: 2px solid var(--color-on-surface); }
+.charged { background: var(--color-primary); }
+</style>

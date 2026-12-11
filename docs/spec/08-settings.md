@@ -20,6 +20,11 @@ completion cannot clear a newer edit. Profile changes discard pending display
 state; instance teardown cancels the instance-owned waiting tasks. A failed
 request displays a localized update-failed notice.
 
+Audio Settings uses the optional `mesh.sounds` service for interaction sound previews.
+Version 1.1 providers publish the available semantic names in `cues`. The UI
+offers the corresponding previews and disables playback at zero gain or when
+effects are off. Version 1.0 providers retain the confirmation preview.
+
 Ordered customizable-slot placements are sparse profile composition, not
 settings-store preferences. They live in profile nodeSlots records because
 they affect the activation closure and runtime component tree. Source defaults

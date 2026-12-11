@@ -92,6 +92,9 @@ pub struct ScriptContext {
     /// Keys from the first full globals walk after `load_script`. Later syncs
     /// use targeted `get` lookups instead of iterating the globals table.
     pub(super) user_global_keys: Vec<String>,
+    /// Content fingerprints of compound globals as last synced, so an
+    /// unchanged table skips the JSON conversion.
+    pub(super) compound_global_fingerprints: std::collections::HashMap<String, u64>,
     pub(super) user_global_key_set: HashSet<String>,
     pub(super) proxied_scalar_global_keys: HashSet<String>,
     /// Whether the one-time discovery walk ran. Separate from
@@ -110,6 +113,14 @@ pub struct ScriptContext {
     /// table means "unknown", not "expression-free", so writes stay conservative.
     pub(super) template_dependencies_ready: bool,
     pub(super) template_expression_cache: Mutex<TemplateExpressionCache>,
+    /// One read-only Lua table per `{#for}` binding layer, indexing its
+    /// enclosing layer's table. Holding the `Arc` keeps its address unique.
+    pub(super) template_locals_tables: Mutex<
+        std::collections::HashMap<
+            usize,
+            (std::sync::Arc<mesh_core_elements::TemplateLocals>, mlua::RegistryKey),
+        >,
+    >,
     pub(super) tracked_service_fields: Arc<Mutex<HashMap<String, HashSet<String>>>>,
     pub(super) subscribed_interface_events: Arc<Mutex<HashMap<String, HashMap<String, usize>>>>,
     pub(super) published_events: Vec<PublishedEvent>,
@@ -352,6 +363,7 @@ impl ScriptContext {
             interface_bindings_generation: 0,
             builtin_globals: HashSet::new(),
             user_global_keys: Vec::new(),
+            compound_global_fingerprints: std::collections::HashMap::new(),
             user_global_key_set: HashSet::new(),
             proxied_scalar_global_keys: HashSet::new(),
             user_globals_discovered: false,
@@ -361,6 +373,7 @@ impl ScriptContext {
             changed_list_items: HashMap::new(),
             template_dependencies_ready: false,
             template_expression_cache: Mutex::new(TemplateExpressionCache::default()),
+            template_locals_tables: Mutex::new(std::collections::HashMap::new()),
             tracked_service_fields: Arc::new(Mutex::new(HashMap::new())),
             subscribed_interface_events: Arc::new(Mutex::new(HashMap::new())),
             published_events: Vec::new(),
@@ -562,6 +575,7 @@ impl ScriptContext {
         self.user_global_key_set.clear();
         self.proxied_scalar_global_keys.clear();
         self.user_globals_discovered = false;
+        self.compound_global_fingerprints.clear();
         self.last_element_metrics_fingerprint = None;
         self.assigned_global_keys.lock().unwrap().clear();
         self.pending_assigned_global_keys
@@ -686,6 +700,7 @@ impl ScriptContext {
         self.user_global_keys.clear();
         self.user_global_key_set.clear();
         self.user_globals_discovered = false;
+        self.compound_global_fingerprints.clear();
         self.assigned_global_keys.lock().unwrap().clear();
         self.pending_assigned_global_keys
             .store(false, Ordering::Release);
@@ -716,8 +731,15 @@ impl ScriptContext {
         let callbacks = self.initial_callback_props.clone();
         self.set_callback_props(&callbacks)?;
         let _budget = self.realm_policy.begin_callback();
-        self.lua()
-            .load(source)
+        let bytecode = crate::policy::cached_bytecode(source);
+        let chunk = match &bytecode {
+            Some(bytecode) => self
+                .lua()
+                .load(&bytecode[..])
+                .set_mode(mlua::ChunkMode::Binary),
+            None => self.lua().load(source),
+        };
+        chunk
             .set_name(&self.module_id)
             .set_environment(self.env().clone())
             .exec()

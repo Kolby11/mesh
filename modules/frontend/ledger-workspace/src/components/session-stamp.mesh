@@ -1,0 +1,16 @@
+<template>
+    <column class="instrument session-stamp">
+        <text class="name">{t("session-stamp")}</text>
+        <text class="headline">{age}</text><text>{device.hostname or "—"}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+local device = require("mesh.device")
+effect(function()
+    local minutes = math.floor((system.uptime or 0) / 60)
+    age = system.available and string.format("%dh %02dm", math.floor(minutes / 60), minutes % 60) or "—"
+end)
+</script>

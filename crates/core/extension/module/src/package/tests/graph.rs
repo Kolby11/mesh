@@ -141,17 +141,20 @@ fn dependency_closure_does_not_reactivate_a_trust_rejected_module() {
             MeshContributes::default(),
         )
     };
-    let provenance = std::collections::BTreeMap::from(
-        ["@mesh/front", "@mesh/disabled"].map(|id| {
+    let provenance =
+        std::collections::BTreeMap::from(["@mesh/front", "@mesh/disabled"].map(|id| {
             (
                 id.to_string(),
                 TrustAssessment::accepted(TrustTier::Verified),
             )
-        }),
-    );
+        }));
     let graph = InstalledModuleGraph::from_parts_with_provenance(
         root.clone(),
-        vec![front.clone(), library("@me/local"), library("@mesh/disabled")],
+        vec![
+            front.clone(),
+            library("@me/local"),
+            library("@mesh/disabled"),
+        ],
         CompositionContext::default(),
         provenance.clone(),
     )
@@ -210,6 +213,7 @@ fn graph_diff_reports_inventory_activation_and_provider_changes() {
                 label: None,
                 priority: 10,
                 features: Vec::new(),
+                demand: Default::default(),
             }],
             MeshContributes::default(),
         ),
@@ -246,6 +250,7 @@ fn graph_diff_reports_inventory_activation_and_provider_changes() {
                 label: None,
                 priority: 10,
                 features: Vec::new(),
+                demand: Default::default(),
             }],
             MeshContributes::default(),
         ),
@@ -261,6 +266,7 @@ fn graph_diff_reports_inventory_activation_and_provider_changes() {
                 label: None,
                 priority: 20,
                 features: Vec::new(),
+                demand: Default::default(),
             }],
             MeshContributes::default(),
         ),
@@ -492,6 +498,7 @@ fn installed_module_graph_blocks_required_consumers_from_incompatible_provider_v
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -508,11 +515,135 @@ fn installed_module_graph_blocks_required_consumers_from_incompatible_provider_v
     let graph = InstalledModuleGraph::from_parts(root, vec![frontend, interface, backend]).unwrap();
 
     assert!(!graph.module("@mesh/frontend").unwrap().enabled);
-    assert!(graph.active_provider("mesh.example").is_none());
+    assert_eq!(
+        graph
+            .active_provider("mesh.example")
+            .map(|provider| provider.module_id.as_str()),
+        Some("@mesh/backend"),
+        "once its incompatible consumer is blocked, the selected provider serves the rest"
+    );
     assert!(graph.diagnostics().iter().any(|diagnostic| {
         diagnostic.module_id == "@mesh/frontend"
             && diagnostic.status == "interface_dependency_blocked"
     }));
+    assert!(graph.diagnostics().iter().any(|diagnostic| {
+        diagnostic.module_id == "@mesh/frontend"
+            && diagnostic.status == "required_interface_version_mismatch"
+    }));
+}
+
+#[test]
+fn interface_blocking_propagates_through_the_module_dependency_closure() {
+    let requires = |module: &mut LoadedModuleManifest, dependency: &str| {
+        module.manifest.mesh.dependencies.modules.insert(
+            dependency.into(),
+            serde_json::from_value(serde_json::json!(">=0.1.0")).unwrap(),
+        );
+    };
+    let module = |name: &str, kind: ModuleKind| {
+        loaded_module(
+            name,
+            kind,
+            MeshDependencies::default(),
+            vec![],
+            MeshContributes::default(),
+        )
+    };
+    let mut frontend_dependencies = MeshDependencies::default();
+    frontend_dependencies
+        .backend
+        .insert("mesh.example".into(), ">=2.0.0".into());
+    let mut frontend = loaded_module(
+        "@mesh/frontend",
+        ModuleKind::Ui,
+        frontend_dependencies,
+        vec![],
+        MeshContributes::default(),
+    );
+    requires(&mut frontend, "@mesh/shared");
+    requires(&mut frontend, "@mesh/frontend-only");
+    let mut dependent = module("@mesh/dependent", ModuleKind::Ui);
+    requires(&mut dependent, "@mesh/frontend");
+    let mut unrelated = module("@mesh/unrelated", ModuleKind::Ui);
+    requires(&mut unrelated, "@mesh/shared");
+    let interface = interface_module(
+        "@mesh/example-interface",
+        "mesh.example",
+        "example",
+        InterfaceRelationship::Base,
+        None,
+    );
+    let backend = loaded_module(
+        "@mesh/backend",
+        ModuleKind::Backend,
+        MeshDependencies::default(),
+        vec![MeshProvidesDeclaration {
+            interface: "mesh.example".into(),
+            version: Some("1.0".into()),
+            base_module: Some("@mesh/example-interface".into()),
+            provider: Some("example".into()),
+            label: None,
+            priority: 100,
+            features: Vec::new(),
+            demand: Default::default(),
+        }],
+        MeshContributes::default(),
+    );
+    let mut root = root_with_modules(
+        &[
+            ("@mesh/frontend", ModuleKind::Ui),
+            ("@mesh/dependent", ModuleKind::Ui),
+            ("@mesh/unrelated", ModuleKind::Ui),
+            ("@mesh/shared", ModuleKind::Library),
+            ("@mesh/frontend-only", ModuleKind::Library),
+            ("@mesh/example-interface", ModuleKind::Interface),
+            ("@mesh/backend", ModuleKind::Backend),
+        ],
+        &[("mesh.example", "@mesh/backend")],
+        None,
+    );
+    for inferred in ["@mesh/shared", "@mesh/frontend-only"] {
+        root.modules.get_mut(inferred).unwrap().enabled = false;
+    }
+
+    let graph = InstalledModuleGraph::from_parts(
+        root,
+        vec![
+            frontend,
+            dependent,
+            unrelated,
+            module("@mesh/shared", ModuleKind::Library),
+            module("@mesh/frontend-only", ModuleKind::Library),
+            interface,
+            backend,
+        ],
+    )
+    .unwrap();
+
+    let enabled = |id: &str| graph.module(id).unwrap().enabled;
+    assert!(!enabled("@mesh/frontend"));
+    assert!(
+        !enabled("@mesh/dependent"),
+        "a module requiring a blocked root is blocked"
+    );
+    assert!(
+        !enabled("@mesh/frontend-only"),
+        "a dependency nothing active needs retires"
+    );
+    assert!(
+        enabled("@mesh/shared"),
+        "a dependency an active module needs stays"
+    );
+    assert!(enabled("@mesh/unrelated"));
+    let has = |module_id: &str, status: &str| {
+        graph
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.module_id == module_id && diagnostic.status == status)
+    };
+    assert!(has("@mesh/frontend", "interface_dependency_blocked"));
+    assert!(!has("@mesh/frontend", "module_dependency_blocked"));
+    assert!(has("@mesh/dependent", "module_dependency_blocked"));
 }
 
 #[test]
@@ -547,6 +678,7 @@ fn installed_module_graph_rejects_provider_versions_that_do_not_match_the_contra
             label: None,
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -627,6 +759,7 @@ fn installed_module_graph_keeps_provider_interface_and_frontend_requirements_sep
             label: None,
             priority: 200,
             features: Vec::new(),
+            demand: Default::default(),
         });
 
     let modules = vec![
@@ -651,6 +784,7 @@ fn installed_module_graph_keeps_provider_interface_and_frontend_requirements_sep
                 )),
                 priority: 100,
                 features: Vec::new(),
+                demand: Default::default(),
             }],
             MeshContributes::default(),
         ),
@@ -714,6 +848,7 @@ fn provider_capability_metadata_comes_only_from_backend_manifest() {
             )),
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -763,6 +898,7 @@ fn installed_module_graph_routes_generic_interface_provider_without_service_bran
             )),
             priority: 25,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -947,6 +1083,7 @@ fn installed_module_graph_requires_a_typed_contract_for_every_provider() {
                 label: None,
                 priority: 100,
                 features: Vec::new(),
+                demand: Default::default(),
             }],
             MeshContributes::default(),
         )
@@ -1005,6 +1142,7 @@ fn installed_module_graph_rejects_active_provider_interface_mismatch() {
             )),
             priority: 100,
             features: Vec::new(),
+            demand: Default::default(),
         }],
         MeshContributes::default(),
     );
@@ -1229,4 +1367,50 @@ fn installed_module_graph_rejects_contribution_path_escape() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_composition_without_a_profile_switcher_is_diagnosed() {
+    let composition = CompositionContext {
+        composition_module: Some("@mesh/comp".into()),
+        ..CompositionContext::default()
+    };
+    let bar = |capabilities: &[&str]| {
+        let mut bar = loaded_module(
+            "@mesh/bar",
+            ModuleKind::Ui,
+            MeshDependencies::default(),
+            vec![],
+            MeshContributes::default(),
+        );
+        bar.manifest.mesh.capabilities.required =
+            capabilities.iter().map(|capability| capability.to_string()).collect();
+        bar
+    };
+    let lacks_switcher = |graph: &InstalledModuleGraph| {
+        graph.diagnostics().iter().any(|diagnostic| {
+            diagnostic.module_id == "@mesh/comp"
+                && diagnostic.status == "composition_without_profile_switcher"
+        })
+    };
+    let root = || root_with_modules(&[("@mesh/bar", ModuleKind::Ui)], &[], None);
+
+    let graph = InstalledModuleGraph::from_parts_with_composition(
+        root(),
+        vec![bar(&["theme.read"])],
+        composition.clone(),
+    )
+    .unwrap();
+    assert!(lacks_switcher(&graph));
+
+    let graph = InstalledModuleGraph::from_parts_with_composition(
+        root(),
+        vec![bar(&["service.packages.control"])],
+        composition,
+    )
+    .unwrap();
+    assert!(!lacks_switcher(&graph));
+
+    let graph = InstalledModuleGraph::from_parts(root(), vec![bar(&[])]).unwrap();
+    assert!(!lacks_switcher(&graph), "legacy graphs have no composition to check");
 }

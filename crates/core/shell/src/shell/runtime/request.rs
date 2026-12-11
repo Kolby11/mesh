@@ -2046,23 +2046,27 @@ impl Shell {
                 slot,
                 nodes,
                 expected_generation,
-            } => self.apply_node_slot_edit(
+            } => self.apply_node_slot_edits(
                 &profile_id,
-                &root_instance,
-                &slot,
-                Some(nodes),
+                vec![(root_instance, slot, Some(nodes))],
                 &expected_generation,
             ),
+            CoreRequest::ApplyNodeSlots {
+                profile_id,
+                slots,
+                expected_generation,
+            } => match node_slot_edits(slots) {
+                Ok(edits) => self.apply_node_slot_edits(&profile_id, edits, &expected_generation),
+                Err(error) => Err(error),
+            },
             CoreRequest::ResetNodeSlot {
                 profile_id,
                 root_instance,
                 slot,
                 expected_generation,
-            } => self.apply_node_slot_edit(
+            } => self.apply_node_slot_edits(
                 &profile_id,
-                &root_instance,
-                &slot,
-                None,
+                vec![(root_instance, slot, None)],
                 &expected_generation,
             ),
             CoreRequest::SwitchProfile { profile_id } => Ok(self.apply_switch_profile(&profile_id)),
@@ -3159,7 +3163,7 @@ impl Shell {
         self.presentation_engine.request_keyboard_focus(&opener);
     }
 
-    fn set_surface_visibility(
+    pub(in crate::shell) fn set_surface_visibility(
         &mut self,
         surface_id: SurfaceId,
         visible: bool,
@@ -3569,7 +3573,7 @@ impl Shell {
         if !visible && self.keyboard_focus_surface.as_deref() == Some(surface_id.as_str()) {
             self.keyboard_focus_surface = None;
         }
-
+        self.update_service_demand();
         self.broadcast_core_event(CoreEvent::SurfaceVisibilityChanged {
             surface_id,
             visible,
@@ -3707,6 +3711,11 @@ fn core_service_request(
             nodes: payload.get("nodes")?.clone(),
             expected_generation: text("expected_generation")?,
         }),
+        ("mesh.composition", "apply_node_slots") => Some(CoreRequest::ApplyNodeSlots {
+            profile_id: text("profile_id")?,
+            slots: payload.get("slots")?.clone(),
+            expected_generation: text("expected_generation")?,
+        }),
         ("mesh.composition", "reset_node_slot") => Some(CoreRequest::ResetNodeSlot {
             profile_id: text("profile_id")?,
             root_instance: text("root_instance")?,
@@ -3762,6 +3771,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetProviderSetting { .. } => "set_provider_setting",
         CoreRequest::SetModuleProp { .. } => "set_module_prop",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
+        CoreRequest::ApplyNodeSlots { .. } => "apply_node_slots",
         CoreRequest::ResetNodeSlot { .. } => "reset_node_slot",
         CoreRequest::UnsetModuleProp { .. } => "unset_module_prop",
         CoreRequest::SwitchProfile { .. } => "switch_profile",
@@ -3775,6 +3785,33 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::RunDebugBenchmark { .. } => "run_debug_benchmark",
         CoreRequest::Shutdown => "shutdown",
     }
+}
+
+/// Read `apply_node_slots` records as `(root_instance, slot, nodes)` edits.
+fn node_slot_edits(
+    slots: serde_json::Value,
+) -> Result<Vec<(String, String, Option<serde_json::Value>)>, ShellRunError> {
+    let invalid = || {
+        ShellRunError::Package(
+            "invalid_node_slots: expected [{root_instance, slot, nodes}] records".into(),
+        )
+    };
+    let serde_json::Value::Array(records) = slots else {
+        return Err(invalid());
+    };
+    records
+        .into_iter()
+        .map(|mut record| {
+            let mut text = |key: &str| match record.get_mut(key).map(serde_json::Value::take) {
+                Some(serde_json::Value::String(value)) => Ok(value),
+                _ => Err(invalid()),
+            };
+            let root_instance = text("root_instance")?;
+            let slot = text("slot")?;
+            let nodes = record.get_mut("nodes").map(serde_json::Value::take).ok_or_else(invalid)?;
+            Ok((root_instance, slot, Some(nodes)))
+        })
+        .collect()
 }
 
 fn point_in_rect(x: f32, y: f32, rect: (i32, i32, i32, i32)) -> bool {
@@ -3876,6 +3913,38 @@ mod tests {
                 && slot == "end"
                 && expected_generation == "abc"
         ));
+    }
+
+    #[test]
+    fn multi_slot_composition_writes_become_one_typed_request() {
+        let apply = core_service_request(
+            "mesh.composition",
+            "apply_node_slots",
+            &serde_json::json!({
+                "profile_id": "desk",
+                "slots": [
+                    {"root_instance": "@mesh/bar#default", "slot": "start", "nodes": []},
+                    {"root_instance": "@mesh/bar#default", "slot": "end",
+                     "nodes": [{"id":"clock","use":"@mesh/bar:clock","props":{}}]},
+                ],
+                "expected_generation": "abc",
+            }),
+        )
+        .unwrap();
+        let CoreRequest::ApplyNodeSlots {
+            profile_id,
+            slots,
+            expected_generation,
+        } = apply
+        else {
+            panic!("expected ApplyNodeSlots");
+        };
+        assert_eq!((profile_id.as_str(), expected_generation.as_str()), ("desk", "abc"));
+        let edits = node_slot_edits(slots).unwrap();
+        assert_eq!(edits.len(), 2);
+        assert_eq!((edits[1].0.as_str(), edits[1].1.as_str()), ("@mesh/bar#default", "end"));
+        assert!(node_slot_edits(serde_json::json!([{"slot": "end", "nodes": []}])).is_err());
+        assert!(node_slot_edits(serde_json::json!({"slot": "end"})).is_err());
     }
 
     #[test]

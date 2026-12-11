@@ -2010,18 +2010,6 @@ impl LocaleEngine {
         catalogs.revision = catalogs.revision.saturating_add(1);
     }
 
-    pub fn load_core_catalog(&mut self, catalog: CompiledCatalog) {
-        let locale = catalog_locale(&catalog.locale);
-        let snapshot = Arc::make_mut(&mut self.snapshot);
-        let catalogs = Arc::make_mut(&mut snapshot.catalogs);
-        catalogs
-            .core
-            .entry(locale)
-            .or_default()
-            .extend(catalog.messages);
-        catalogs.revision = catalogs.revision.saturating_add(1);
-    }
-
     pub fn module_translator<'a>(&'a self, module_id: &'a str) -> ModuleTranslator<'a> {
         self.snapshot.module_translator(module_id)
     }

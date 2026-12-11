@@ -1,4 +1,6 @@
-state = { available = false, surfaces = {} }
+state = { available = false, surfaces = {}, compositor_refraction = false }
+
+local LEVELS = { [0] = "background", [1] = "bottom", [2] = "top", [3] = "overlay" }
 
 local directory, stream
 local pending = false
@@ -40,10 +42,24 @@ local function integer(x)
     return type(x) == "number" and x % 1 == 0 and x >= -2147483648 and x <= 2147483647
 end
 
+-- hyprglass refracts the real desktop behind whitelisted layers, windows
+-- included, so MESH leaves refraction over its wallpaper to it while loaded.
+local function draws_glass()
+    local plugins = query("plugin list")
+    if not plugins then return false end
+    for _, plugin in ipairs(plugins) do
+        if type(plugin) == "table" and type(plugin.name) == "string" and plugin.name:lower() == "hyprglass" then
+            return true
+        end
+    end
+    return false
+end
+
 local function refresh()
     local source = stream
     local monitors = query("monitors")
     local layers = monitors and query("layers")
+    local glass = layers ~= nil and draws_glass()
     if source ~= stream then return end
     local surfaces = {}
     if layers then
@@ -52,9 +68,10 @@ local function refresh()
                 or not integer(monitor.x) or not integer(monitor.y) then continue end
             local output = layers[monitor.name]
             if type(output) ~= "table" or type(output.levels) ~= "table" then continue end
-            for _, level in output.levels do
+            for index, level in output.levels do
                 if type(level) ~= "table" then continue end
-                for _, layer in ipairs(level) do
+                local layer_name = LEVELS[tonumber(index)]
+                for stack, layer in ipairs(level) do
                     if type(layer) ~= "table" or type(layer.namespace) ~= "string" or layer.namespace == ""
                         or not integer(layer.pid) or layer.pid <= 0 or not integer(layer.x) or not integer(layer.y)
                         or not integer(layer.w) or layer.w <= 0 or not integer(layer.h) or layer.h <= 0 then continue end
@@ -62,7 +79,7 @@ local function refresh()
                     if not integer(x) or not integer(y) then continue end
                     table.insert(surfaces, {
                         namespace = layer.namespace, pid = layer.pid, output = monitor.name,
-                        x = x, y = y, width = layer.w, height = layer.h,
+                        x = x, y = y, width = layer.w, height = layer.h, layer = layer_name, stack = stack,
                     })
                 end
             end
@@ -77,7 +94,7 @@ local function refresh()
             return a.height < b.height
         end)
     end
-    state = { available = layers ~= nil, surfaces = surfaces }
+    state = { available = layers ~= nil, surfaces = surfaces, compositor_refraction = glass }
 end
 
 function on_poll(self)
@@ -114,7 +131,7 @@ end
 function on_stream_closed(self, program)
     if program ~= stream then return end
     stream, pending = nil, false
-    state = { available = false, surfaces = {} }
+    state = { available = false, surfaces = {}, compositor_refraction = false }
     mesh.service.set_poll_interval(5000)
 end
 

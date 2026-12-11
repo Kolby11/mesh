@@ -1,0 +1,49 @@
+<template>
+    <column class="surface-area">
+        <column class="frame">
+            <row class="crown">
+                <DaylightClock />
+                <box class="fill" />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+            <row class="tray">
+                <WindScale />
+                <HeatReading />
+            </row>
+            <row class="tray">
+                <HumidityDial />
+                <ExposureIndex />
+            </row>
+            <ForecastBrowser />
+        </column>
+    </column>
+</template>
+
+<script>
+local Switcher = require("@mesh/profile-switcher")
+local ForecastBrowser = require("./components/forecast-browser.mesh")
+local DaylightClock = require("./components/daylight-clock.mesh")
+local WindScale = require("./components/wind-scale.mesh")
+local HeatReading = require("./components/heat-reading.mesh")
+local HumidityDial = require("./components/humidity-dial.mesh")
+local ExposureIndex = require("./components/exposure-index.mesh")
+</script>
+
+<style>
+.frame { width: 94%; max-width: 480px; margin: 6px; padding: 14px; border-radius: 30px; background: var(--color-background); border: 2px solid var(--color-secondary); gap: 10px; }
+.crown, .tray { gap: 12px; align-items: center; }
+.fill { flex-grow: 1; }
+@container (max-width: 520px) { .frame { width: 98%; margin: 2px; } }
+.profile { width: 36px; height: 36px; }
+.instrument { flex-grow: 1; padding: 8px; border-radius: 15px; background: var(--color-surface); min-width: 0; gap: 5px; }
+.name { color: var(--color-secondary); font-size: 14px; min-height: 21px; }
+.reading { font-size: 21px; min-height: 28px; color: var(--color-primary); }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.instrument { width: 188px; flex-grow: 0; }
+.daylight-clock { width: 300px; flex-grow: 0; }
+
+@container (max-width: 650px) { .instrument { width: 146px; }
+.daylight-clock { width: 220px; } }
+</style>

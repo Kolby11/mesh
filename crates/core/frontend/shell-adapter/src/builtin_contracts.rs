@@ -339,6 +339,14 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                     ],
                 ),
                 (
+                    "apply_node_slots",
+                    &[
+                        ("profile_id", "string"),
+                        ("slots", "object[]"),
+                        ("expected_generation", "string"),
+                    ],
+                ),
+                (
                     "reset_node_slot",
                     &[
                         ("profile_id", "string"),

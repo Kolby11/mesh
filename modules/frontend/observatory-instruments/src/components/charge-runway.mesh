@@ -1,0 +1,38 @@
+<template>
+    <column class="card">
+        <text class="heading">{t("power")}</text>
+        {#if available}
+            <text class="figure">{level}</text>
+            <progress value={power.level} max="100" aria-label={t("power")} />
+            <text class="small">{estimate}</text>
+        {:else}
+            <text>{t("offline")}</text>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local power = require("mesh.power")
+effect(function()
+    available = power.available == true and type(power.level) == "number"
+    if not available then return end
+    level = mesh.locale.format_percent(math.round(power.level))
+    local minutes
+    if power.charging then
+        if power.level >= 100 then
+            estimate = t("full")
+            return
+        end
+        minutes = power.time_to_full_minutes
+    else
+        minutes = power.time_remaining_minutes
+    end
+    if (minutes or 0) > 0 then
+        local duration = mesh.locale.format_duration(math.max(1, math.round(minutes * 60)))
+        estimate = t(power.charging and "untilFull" or "remaining", {duration = duration})
+    else
+        estimate = t(power.charging and "charge" or "discharge")
+    end
+end)
+</script>

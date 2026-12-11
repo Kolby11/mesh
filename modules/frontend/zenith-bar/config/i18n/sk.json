@@ -1,0 +1,19 @@
+{
+  "var.slots": "Počet pracovných plôch",
+  "var.show_window": "Zobraziť aktívne okno",
+  "bar.label": "Panel Zenith",
+  "bar.apps": "Aplikácie",
+  "bar.workspaces": "Pracovné plochy",
+  "bar.workspace": "Pracovná plocha {id}",
+  "bar.clock": "{time}, otvoriť prehľad",
+  "bar.session": "Relácia",
+  "status.offline": "Offline",
+  "status.wired": "Káblové pripojenie",
+  "status.wifi": "Wi-Fi",
+  "status.wifi_value": "{name} · {signal} %",
+  "status.bluetooth_on": "Bluetooth zapnutý",
+  "status.bluetooth_off": "Bluetooth vypnutý",
+  "status.battery": "Batéria",
+  "status.battery_value": "Batéria {value} %",
+  "status.battery_charging": "Nabíja sa, {value} %"
+}

@@ -1,0 +1,69 @@
+<template>
+    <column class="instrument forecast-browser">
+        <text class="name">{t("forecast-browser")}</text>
+        {#if has_forecast}
+            <text>{time_label}</text>
+            <text class="reading">{temperature}</text>
+            <text>{condition}</text>
+            <row class="forecast-controls">
+                <button class="forecast-step" disabled={at_start} onclick={step(-1)} aria-label={t("previous-forecast")}>←</button>
+                <text>{position}</text>
+                <button ref="nextForecast" class="forecast-step" disabled={at_end} onclick={step(1)} aria-label={t("next-forecast")}>→</button>
+            </row>
+        {:else}
+            <text>{t("no-forecast")}</text>
+        {/if}
+        {#if updated_label ~= ""}<text>{updated_label}</text>{/if}
+        {#if can_refresh}<button ref="refreshWeather" onclick={refresh}>{t("refresh")}</button>{/if}
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+local conditions = { clear = true, ["partly-cloudy"] = true, cloudy = true, fog = true,
+    drizzle = true, rain = true, snow = true, storm = true }
+selected_time = 0
+
+local function date_time(timestamp)
+    return mesh.locale.format_date(timestamp, "short") .. " · " .. mesh.locale.format_time(timestamp)
+end
+
+local function index_for(points)
+    for i, point in points do
+        if point.time >= selected_time then return i end
+    end
+    return #points
+end
+
+effect(function()
+    local points = weather.hourly or {}
+    has_forecast = weather.available and #points > 0
+    local updated = weather.updated_at or 0
+    updated_label = updated > 0 and t("forecast-updated", {time = date_time(updated)}) or ""
+    can_refresh = type(weather.refresh) == "function"
+    if not has_forecast then return end
+    local i = index_for(points)
+    local point = points[i]
+    time_label = date_time(point.time)
+    temperature = tostring(math.round(point.temperature)) .. "°" .. weather.unit
+    condition = t(conditions[point.condition] and "forecast-" .. point.condition or "forecast-unknown")
+    position = string.format("%d / %d", i, #points)
+    at_start = i == 1
+    at_end = i == #points
+end)
+
+function refresh()
+    if can_refresh then weather.refresh() end
+end
+
+function step(delta)
+    local points = weather.hourly or {}
+    if weather.available and #points > 0 then
+        selected_time = points[math.clamp(index_for(points) + delta, 1, #points)].time
+    end
+end
+</script>
+<style>
+.forecast-controls { gap: 8px; align-items: center; }
+.forecast-step { min-width: 32px; }
+</style>

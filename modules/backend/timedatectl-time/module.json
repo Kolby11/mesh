@@ -43,7 +43,8 @@
         "version": "1.0",
         "provider": "timedatectl-time",
         "label": "systemd timedatectl",
-        "priority": 100
+        "priority": 100,
+        "demand": "consumers"
       }
     ]
   }

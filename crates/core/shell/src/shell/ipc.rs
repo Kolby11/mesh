@@ -188,24 +188,31 @@ async fn handle_ipc_client(
             continue;
         }
 
-        match parse_ipc_command(command) {
-            Some(CoreRequest::SwitchProfile { profile_id }) => {
-                let (response, acknowledged) = oneshot::channel();
-                tx.send(ShellMessage::IpcProfileSwitch {
-                    profile_id,
-                    response,
-                })
-                .map_err(|_| {
-                    std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
-                })?;
-                wake.wake();
-                let response = acknowledged.await.map_err(|_| {
-                    std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed")
-                })?;
-                writer
-                    .write_all(profile_switch_response_line(&response).as_bytes())
-                    .await?;
-            }
+        let request = parse_ipc_command(command);
+        let profile_switch = match (command, &request) {
+            ("shell:switch_profile_next", _) => Some(None),
+            (_, Some(CoreRequest::SwitchProfile { profile_id })) => Some(Some(profile_id.clone())),
+            _ => None,
+        };
+        if let Some(profile_id) = profile_switch {
+            let (response, acknowledged) = oneshot::channel();
+            tx.send(ShellMessage::IpcProfileSwitch {
+                profile_id,
+                response,
+            })
+            .map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
+            })?;
+            wake.wake();
+            let response = acknowledged
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed"))?;
+            writer
+                .write_all(profile_switch_response_line(&response).as_bytes())
+                .await?;
+            continue;
+        }
+        match request {
             Some(request) => {
                 tx.send(ShellMessage::Ipc(request)).map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
@@ -495,9 +502,7 @@ mod tests {
             let listener = UnixListener::bind(&path).unwrap();
             let (tx, _rx) = mpsc::unbounded_channel();
             let (shutdown_tx, shutdown_rx) = oneshot::channel();
-            let server = tokio::spawn(serve_ipc(
-                listener, tx, test_wake_handle(), shutdown_rx, 2,
-            ));
+            let server = tokio::spawn(serve_ipc(listener, tx, test_wake_handle(), shutdown_rx, 2));
 
             async fn request(client: &mut BufReader<tokio::net::UnixStream>) -> String {
                 client.get_mut().write_all(b"unknown\n").await.unwrap();
@@ -509,7 +514,10 @@ mod tests {
             let mut first = BufReader::new(tokio::net::UnixStream::connect(&path).await.unwrap());
             let mut second = BufReader::new(tokio::net::UnixStream::connect(&path).await.unwrap());
             assert_eq!(request(&mut first).await, "error unknown-command unknown\n");
-            assert_eq!(request(&mut second).await, "error unknown-command unknown\n");
+            assert_eq!(
+                request(&mut second).await,
+                "error unknown-command unknown\n"
+            );
             let mut waiting = BufReader::new(tokio::net::UnixStream::connect(&path).await.unwrap());
             waiting.get_mut().write_all(b"unknown\n").await.unwrap();
             let mut response = String::new();
@@ -600,7 +608,7 @@ mod tests {
             else {
                 panic!("expected a profile switch IPC message");
             };
-            assert_eq!(profile_id, "work");
+            assert_eq!(profile_id.as_deref(), Some("work"));
             response
                 .send(IpcProfileSwitchResponse::Committed {
                     profile_id: "work".into(),

@@ -66,6 +66,9 @@ pub struct PainterDiagnosticSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TooltipPaintStyle {
     pub background: Color,
+    /// A two-stop top-to-bottom `linear-gradient()` painted over
+    /// `background`, as `background-image` paints over `background-color`.
+    pub background_gradient: Option<(Color, Color)>,
     pub border: Color,
     pub foreground: Color,
     pub border_width: f32,
@@ -76,10 +79,16 @@ pub struct TooltipPaintStyle {
     pub font_weight: u16,
     /// Wrap width of the text, excluding padding.
     pub max_width: f32,
+    /// `box-shadow` layers around the bordered box, first on top; unused
+    /// slots are [`BoxShadow::NONE`].
+    pub shadows: [BoxShadow; TooltipPaintStyle::MAX_SHADOWS],
+    /// `backdrop-filter` over what lies beneath the bordered box (spec 04 §13).
+    pub backdrop: VisualFilter,
 }
 
 impl TooltipPaintStyle {
     pub const LINE_HEIGHT: f32 = 1.3;
+    pub const MAX_SHADOWS: usize = 4;
 
     pub const DEFAULT_DARK: Self = Self {
         background: Color {
@@ -88,6 +97,7 @@ impl TooltipPaintStyle {
             b: 0x2f,
             a: 0xff,
         },
+        background_gradient: None,
         border: Color {
             r: 0x50,
             g: 0x49,
@@ -107,6 +117,8 @@ impl TooltipPaintStyle {
         font_size: 12.0,
         font_weight: 400,
         max_width: 320.0,
+        shadows: [BoxShadow::NONE; Self::MAX_SHADOWS],
+        backdrop: VisualFilter::NONE,
     };
 
     /// The tooltip box for text measured at this style's font size and wrap

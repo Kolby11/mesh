@@ -16,32 +16,32 @@
             {:else}
                 <text>{compact_label}</text>
             {/if}
-            <Calendar rail={props.rail} />
+            <DatePanel rail={props.rail} compact={true} />
         </button>
     {:else}
-    <row class="clock-group">
-        <button class="pill pill-clock" ref="glassCalendar" title={full_label} aria-label={full_label}>
-            <text class="big">{hours}</text>
+    <button class="clock-group" ref="glassCalendar" title={full_label} aria-label={full_label} aria-haspopup="true">
+        <row class="pill pill-clock">
+            <text class="big" font-features="tnum">{hours}</text>
             <column class="stack">
-                <text class="small">{minutes}</text>
-                <text class="small small-dim">{seconds}</text>
+                <text class="small" font-features="tnum">{minutes}</text>
+                <text class="small small-dim" font-features="tnum">{seconds}</text>
                 <text class="small small-dim" hidden={meridiem == ""}>{meridiem}</text>
             </column>
-            <Calendar />
-        </button>
-        <row class="pill pill-clock" title={full_label} aria-label={full_label}>
+        </row>
+        <row class="pill pill-clock">
             <text class="big">{day}</text>
             <column class="stack">
                 <text class="small">{weekday}</text>
                 <text class="small small-dim">{month}</text>
             </column>
         </row>
-    </row>
+        <DatePanel />
+    </button>
     {/if}
 </template>
 
 <script lang="luau">
-local Calendar = require("./calendar.mesh")
+local DatePanel = require("./date-panel.mesh")
 local settings_ok, settings_service = pcall(require, "mesh.settings")
 if not settings_ok then settings_service = nil end
 -- Preferences the Settings module stores under its own namespace.
@@ -122,14 +122,17 @@ end)
 
     .clock-group {
         height: 100%;
+        padding: 0;
         align-items: center;
         gap: 8px;
+        border-radius: var(--glass-radius-round);
+        background: transparent;
     }
 
     .pill {
         height: 36px;
         align-items: center;
-        border-radius: 999px;
+        border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
         background-color: transparent;
         background-image: var(--glass-surface-pill);

@@ -217,7 +217,7 @@ fn build_offscreen_source(
         &mut HashMap::new(),
         &mut LocalReuseMetrics::default(),
         BackdropBlurPolicy::InSurfaceFilter,
-        false,
+        RefractionBackdrop::default(),
         false,
     );
     let node = subtree

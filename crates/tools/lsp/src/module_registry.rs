@@ -1,7 +1,7 @@
 use mesh_core_icon::{FontAsset, FrontendIconBindings, IconMapping};
+use mesh_core_module::manifest::Manifest;
 #[cfg(test)]
-use mesh_core_module::manifest::load_canonical_manifest;
-use mesh_core_module::manifest::{Manifest, ModuleType};
+use mesh_core_module::manifest::{ModuleType, load_canonical_manifest};
 use mesh_core_module::package::{AuthoringSnapshot, ModuleManifestError};
 use mesh_core_resources::{
     ResourceAssetExplanation, ResourceExplanationSnapshot, ResourceMappingExplanation,
@@ -172,7 +172,6 @@ impl ModuleRegistry {
         let module_id = manifest.package.id.clone();
         let manifest_dir = loaded.path.parent().unwrap_or(dir).to_path_buf();
 
-        // Record exported component tag
         if let Some(tag) = manifest.exported_component_tag() {
             self.exported_tags
                 .insert(tag.to_string(), module_id.clone());
@@ -279,19 +278,6 @@ impl ModuleRegistry {
     /// Ids of every discovered module, sorted.
     pub fn module_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.manifests.keys().cloned().collect();
-        ids.sort();
-        ids
-    }
-
-    /// Ids of the discovered modules of one kind, sorted. Used to offer only
-    /// icon packs where an icon pack belongs.
-    pub fn module_ids_of_type(&self, module_type: ModuleType) -> Vec<String> {
-        let mut ids: Vec<String> = self
-            .manifests
-            .iter()
-            .filter(|(_, manifest)| manifest.package.module_type == module_type)
-            .map(|(id, _)| id.clone())
-            .collect();
         ids.sort();
         ids
     }

@@ -1,13 +1,13 @@
 {
   "name": "@mesh/surface-geometry-interface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Output-local placement of compositor layer surfaces.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.surface-geometry",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "surface-geometry",
       "relationship": "base",
       "contract": {
@@ -19,6 +19,10 @@
           "surfaces": {
             "type": "LayerRect[]",
             "description": "Layer rectangles in output-local logical coordinates"
+          },
+          "compositor_refraction": {
+            "type": "boolean?",
+            "description": "Whether the compositor itself refracts the desktop behind layer surfaces"
           }
         },
         "methods": {
@@ -33,7 +37,9 @@
             "x": "int",
             "y": "int",
             "width": "int",
-            "height": "int"
+            "height": "int",
+            "layer": "string?",
+            "stack": "int?"
           }
         },
         "capabilities": {

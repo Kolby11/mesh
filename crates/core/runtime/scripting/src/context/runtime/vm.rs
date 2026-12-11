@@ -66,13 +66,19 @@ pub(super) fn component_source_with_compiled_template_expressions(
 /// receives the component `_ENV` as an argument, so neither it nor the
 /// expressions need `getfenv`/`setfenv`. Each expression's environment
 /// resolves call locals first, then records the component member it read.
+/// The `style:` directive helper is a raw field of that environment, so
+/// calling it records no member read.
 const TEMPLATE_EXPRESSION_FACTORY: &str = r#"
-local component_env, setmetatable, pcall, error, pack, unpack = ...
+local component_env, setmetatable, pcall, error, pack, unpack, style_declaration_name = ...
 local no_locals = {}
+local function style_declaration(name, value)
+  if value == nil or value == false then return "" end
+  return name .. ": " .. value .. "; "
+end
 return function(member_reads)
   local current = no_locals
   local recording = true
-  local env = setmetatable({}, { __index = function(_, name)
+  local env = setmetatable({ [style_declaration_name] = style_declaration }, { __index = function(_, name)
     local value = current[name]
     if value ~= nil then return value end
     if recording and member_reads[name] == nil then
@@ -142,6 +148,7 @@ pub(super) fn install_template_expressions(
             lua.globals()
                 .get::<Table>("table")?
                 .get::<Function>("unpack")?,
+            mesh_core_expression::STYLE_DECLARATION_HELPER,
         ))?;
     for expression in expressions {
         let source = expression.source();

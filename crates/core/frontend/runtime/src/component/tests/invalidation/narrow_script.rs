@@ -543,6 +543,8 @@ fn equal_size_service_text_patches_skip_layout_and_match_full_paint() {
     for siblings in [16, 1024] {
         let mut patched = direct_audio_service_component(siblings, false, false);
         let mut full = direct_audio_service_component(siblings, false, false);
+        reduce_motion(&mut patched);
+        reduce_motion(&mut full);
         full.force_full_template_build = true;
         let mut pixels = PixelBuffer::new(640, 160);
         let mut expected = PixelBuffer::new(640, 160);

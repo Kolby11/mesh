@@ -6,8 +6,9 @@ use std::cell::RefCell;
 const DISPLACEMENT: &str = r#"
 uniform float depth;
 uniform float edge;
+uniform float curve;
 half4 main(float2 p) {
-    float2 offset = glass_ray(glass_geometry(p, true), depth, edge).xy;
+    float2 offset = glass_ray(glass_geometry(p, true), depth, edge, curve).xy;
     // The native displacement filter unpremultiplies this map. 127/254
     // represents zero offset exactly when the map is stored in RGBA8.
     const half alpha = 254.0 / 255.0;
@@ -22,14 +23,14 @@ fn channel_blender(body: &str) -> Option<Blender> {
 }
 
 thread_local! {
-    static FIELDS: RefCell<LruCache<[u32; 10], ImageFilter>> = RefCell::new(LruCache::new(32));
+    static FIELDS: RefCell<LruCache<[u32; 11], ImageFilter>> = RefCell::new(LruCache::new(32));
     static MAP: Option<RuntimeEffect> = geometry_effect("", DISPLACEMENT, false);
     static CORNER_MAP: Option<RuntimeEffect> = geometry_effect("", DISPLACEMENT, true);
     static RED: Option<Blender> = channel_blender("half4 main(half4 s, half4 d) { return half4(min(s.r,d.a),d.gba); }");
     static BLUE: Option<Blender> = channel_blender("half4 main(half4 s, half4 d) { return half4(d.rg,min(s.b,d.a),d.a); }");
 }
 
-fn geometry_uniforms(rect: Rect, radii: Corners, filter: VisualFilter) -> [f32; 10] {
+fn geometry_uniforms(rect: Rect, radii: Corners, filter: VisualFilter) -> [f32; 11] {
     [
         rect.left,
         rect.top,
@@ -41,6 +42,7 @@ fn geometry_uniforms(rect: Rect, radii: Corners, filter: VisualFilter) -> [f32; 
         radii.bottom_left,
         filter.refract_depth,
         filter.refract_edge,
+        filter.refract_curve,
     ]
 }
 
@@ -103,10 +105,11 @@ pub(in crate::surface) fn live_lens_filter(
 const RASTER_LENS: &str = r#"
 uniform float depth;
 uniform float edge;
+uniform float curve;
 uniform float spread;
 uniform shader backdrop;
 half4 main(float2 p) {
-    float2 off = glass_ray(glass_geometry(p, true), depth, edge).xy;
+    float2 off = glass_ray(glass_geometry(p, true), depth, edge, curve).xy;
     float2 d = (floor(127.5 + off * (127.0 / (1.2 * depth))) - 127.0) * (1.2 * depth / 127.0);
     half4 color = backdrop.eval(p + d);
     if (spread > 0) {
@@ -191,9 +194,9 @@ pub(in crate::surface) fn raster_lens(
         &Matrix::translate((read.left as f32, read.top as f32)),
     )?;
     let radii = fitted_glass_radii(rect, radii);
-    let mut uniforms = [0.0; 11];
-    uniforms[..10].copy_from_slice(&geometry_uniforms(rect, radii, filter));
-    uniforms[10] = 0.03 * filter.dispersion;
+    let mut uniforms = [0.0; 12];
+    uniforms[..11].copy_from_slice(&geometry_uniforms(rect, radii, filter));
+    uniforms[11] = 0.03 * filter.dispersion;
     let effect = if per_corner_geometry(rect, radii) {
         &CORNER_DIRECT
     } else {

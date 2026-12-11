@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 301,
+  "revision": 385,
   "from": {
     "module": "@mesh/glass"
   },
@@ -14,23 +14,24 @@
       "props": {
         "global": {
           "low_battery_percent": 15.0,
+          "reduce_motion": false,
           "show_battery_percent": true
         }
       }
     },
     "shell": {
       "fonts": {
-        "base_size": 16,
+        "base_size": 14,
         "shell_scale": 100,
-        "ui_family": "Noto Sans"
+        "ui_family": "Google Sans Flex"
       },
       "i18n": {
         "fallback_locale": "en",
-        "locale": "en",
+        "locale": "sk",
         "policy": "manual"
       },
       "icons": {
-        "default_pack": "Papirus"
+        "default_pack": "Papirus-Dark"
       },
       "keyboard": {
         "assigned": {
@@ -38,27 +39,28 @@
             "radial": "a"
           }
         },
-        "hint_corner": "top-right"
+        "hint_corner": "top-right",
+        "hint_mode": "both"
       },
       "render": {
         "backdrop": {
-          "image": "/home/kolby/Pictures/Wallpapers/mount-fuji.jpg"
+          "image": "/home/kolby/Pictures/Wallpapers/silk-folds.jpeg"
         }
       },
       "theme": {
-        "active": "@mesh/tapedeck:tapedeck",
+        "active": "@mesh/liquid-glass:liquid-glass",
         "tokens": {
-          "@mesh/glass-material.glass.backdrop.card": "blur(10.8px) refract(4.5px 3.6px) dispersion(0.3px)",
-          "@mesh/glass-material.glass.backdrop.dock": "blur(9px) refract(4.1px 3.2px) dispersion(0.3px)",
-          "@mesh/glass-material.glass.backdrop.flare": "blur(4.5px) refract(0px 0px)",
-          "@mesh/glass-material.glass.backdrop.lens": "refract(3.6px 3.6px)",
-          "@mesh/glass-material.glass.backdrop.panel": "blur(14.4px) refract(5.4px 4.1px) dispersion(0.3px)",
-          "@mesh/glass-material.glass.backdrop.pill": "blur(7.2px) refract(2.7px 2.3px) dispersion(0.2px)",
-          "color-on-primary": "#181127",
-          "color-primary": "#a78bfa",
-          "glass.strength.blur": 45,
-          "glass.strength.liquid": 45,
-          "glass.strength.style": "soft"
+          "@mesh/glass-material.glass.backdrop.card": "blur(1.2px) refract(18px 18px circle) dispersion(2.5px) reflection(0.7)",
+          "@mesh/glass-material.glass.backdrop.dock": "blur(1px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
+          "@mesh/glass-material.glass.backdrop.flare": "blur(1px) refract(0px 1px circle) reflection(0.7)",
+          "@mesh/glass-material.glass.backdrop.lens": "refract(14px 12px circle) dispersion(2px) reflection(0.7)",
+          "@mesh/glass-material.glass.backdrop.panel": "blur(1.6px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
+          "@mesh/glass-material.glass.backdrop.pill": "blur(0.8px) refract(10px 10px circle) dispersion(2px) reflection(0.7)",
+          "color-on-primary": "#ffffff",
+          "color-primary": "#0a6fe0",
+          "glass.strength.blur": 5,
+          "glass.strength.liquid": 100,
+          "glass.strength.style": "liquid"
         }
       }
     }

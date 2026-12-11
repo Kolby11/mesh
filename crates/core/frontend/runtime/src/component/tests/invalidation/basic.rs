@@ -95,6 +95,38 @@ fn service_update_marks_component_dirty_only_when_tracked_fields_change() {
 }
 
 #[test]
+fn bar_values_and_gap_repaint_their_shape() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+  <shape type="bars" values={levels} style="width: 40px; height: 40px; gap: 0px; background-color: #ff0000" />
+</template>
+<script lang="luau">
+levels = { 0.25, 0.25 }
+function rise() levels = { 1, 0.25 } end
+</script>
+"#,
+    );
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(40, 40);
+    let mut buffer = PixelBuffer::new(40, 40);
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    let top_left = (4 * 40 + 4) * 4;
+    let bottom_left = (36 * 40 + 4) * 4;
+    assert_eq!(buffer.data()[bottom_left + 3], 255, "a quarter-height bar is drawn");
+    assert_eq!(buffer.data()[top_left + 3], 0);
+
+    component.call_namespaced_handler("rise", &[]).unwrap();
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    assert_eq!(
+        buffer.data()[top_left + 3],
+        255,
+        "a new sample repaints the bar to full height"
+    );
+    assert_eq!(buffer.data()[(4 * 40 + 36) * 4 + 3], 0, "the second bar is unchanged");
+}
+
+#[test]
 fn material_binding_updates_retained_subtree_pixels() {
     let mut component = test_frontend_component(
         r#"
@@ -1067,9 +1099,10 @@ fn typed_invalidations_cover_text_metrics_and_surface_configuration() {
     component.dirty_types = ComponentDirtyFlags::empty();
 
     component.invalidate_text_state();
-    let (requires_tree_rebuild, _, flags, _) = component.take_dirty_for_paint();
-    assert!(requires_tree_rebuild);
-    assert!(flags.contains(ComponentDirtyFlags::TEXT));
+    let (requires_tree_rebuild, can_use_retained_path, flags, _) = component.take_dirty_for_paint();
+    assert!(!requires_tree_rebuild, "an input edit keeps the retained tree");
+    assert!(can_use_retained_path);
+    assert!(flags.contains(ComponentDirtyFlags::LAYOUT));
     assert!(flags.contains(ComponentDirtyFlags::METRICS));
     assert!(flags.contains(ComponentDirtyFlags::ACCESSIBILITY));
 
@@ -1098,7 +1131,7 @@ fn surface_config_only_invalidations_do_not_request_immediate_rerender() {
 }
 
 #[test]
-fn phase18_script_and_text_invalidations_take_full_rebuild_paint_path() {
+fn phase18_script_invalidations_rebuild_and_input_edits_stay_retained() {
     let mut component = test_frontend_component("<template><button>Push</button></template>");
     let theme = default_theme();
     let mut buffer = PixelBuffer::new(160, 48);
@@ -1149,18 +1182,17 @@ fn phase18_script_and_text_invalidations_take_full_rebuild_paint_path() {
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(160, 48), &mut buffer, 1.0)
         .unwrap();
-    let text_snapshot = component
+    let edit_snapshot = component
         .take_invalidation_snapshot()
-        .expect("text paint should record invalidation");
-    assert!(text_snapshot.full_rebuild);
-    assert!(!text_snapshot.retained_path);
-    assert_eq!(text_snapshot.component.text, 1);
+        .expect("an input edit paint should record invalidation");
+    assert!(!edit_snapshot.full_rebuild);
+    assert!(edit_snapshot.retained_path);
     assert!(
-        component
+        !component
             .take_profiling_records()
             .iter()
             .any(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild),
-        "TEXT invalidation must call build_tree_with_state through the full rebuild path"
+        "an input edit re-projects the edited node on the retained tree"
     );
 }
 
@@ -2368,6 +2400,7 @@ button.after { background: #0000ff; width: 200px; }
 </style>
 "#,
     );
+    reduce_motion(&mut component);
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(640, 160);
     let mut buffer = PixelBuffer::new(640, 160);
@@ -2533,7 +2566,8 @@ fn animated_ancestor_scoped_update_leaves_nothing_for_a_full_update() {
                 continue;
             }
             assert!(
-                component.transitions.has_active(Instant::now()),
+                component.transitions.has_active(Instant::now())
+                    || component.layout_animator.is_animating(),
                 "{property}: transition must be running"
             );
             let layout_affecting = matches!(property, "padding" | "width");
@@ -3083,6 +3117,7 @@ function mutate() items[1].label = "after" items[1].show = false end
 "#
         );
         let mut component = test_frontend_component(&source);
+        reduce_motion(&mut component);
         let theme = default_theme();
         let extent = SurfaceExtent::unpadded(320, 100);
         let mut pixels = PixelBuffer::new(320, 100);

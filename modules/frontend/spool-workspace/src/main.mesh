@@ -1,0 +1,52 @@
+<template>
+    <column class="surface-area">
+        <column class="rack">
+            <row class="lcd">
+                <SpectrumBank />
+                <TrackCredit />
+            </row>
+            <PlaybackKeys />
+            <row class="keys">
+                <JogDial />
+                <CueMemory />
+            </row>
+            <row class="bottom">
+                <TempoPad />
+                <TrackIndex />
+                <box class="profile">
+                    <Switcher />
+                </box>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script>
+local Switcher = require("@mesh/profile-switcher")
+local SpectrumBank = require("./components/spectrum-bank.mesh")
+local TrackCredit = require("./components/track-credit.mesh")
+local PlaybackKeys = require("./components/playback-keys.mesh")
+local JogDial = require("./components/jog-dial.mesh")
+local CueMemory = require("./components/cue-memory.mesh")
+local TrackIndex = require("./components/track-index.mesh")
+local TempoPad = require("./components/tempo-pad.mesh")
+</script>
+
+<style>
+.rack { width: 94%; max-width: 440px; margin: 6px; padding: 8px; gap: 5px; background: var(--color-surface); border: 3px solid var(--color-outline); }
+.lcd { background: var(--color-background); border: 2px solid var(--color-primary); gap: 14px; padding: 7px; }
+.keys, .bottom { align-items: center; gap: 10px; }
+.bottom { flex-wrap: wrap; }
+@container (max-width: 470px) { .rack { width: 98%; margin: 2px; }
+.lcd { flex-direction: column; } }
+.profile { width: 36px; height: 36px; }
+.instrument { padding: 5px; gap: 4px; min-width: 0; }
+.name { color: var(--color-secondary); font-weight: 700; font-size: 13px; min-height: 20px; }
+.display { font-size: 19px; min-height: 26px; color: var(--color-primary); }
+button { border: 1px solid var(--color-outline); border-radius: 2px; padding: 4px 8px; }
+.surface-area { width: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
+.instrument { width: 168px; flex-grow: 0; }
+.spectrum-bank { width: 140px; flex-grow: 0; }
+
+@container (max-width: 650px) { .instrument { width: 152px; } }
+</style>

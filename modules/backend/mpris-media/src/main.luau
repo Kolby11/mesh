@@ -4,9 +4,17 @@
 -- and external seeks on players that omit them from metadata notifications.
 -- Art downloads run separately so they cannot delay playback publications.
 
-local FORMAT = "{{status}}\t{{playerName}}\t{{mpris:length}}\t{{position}}\t{{mpris:artUrl}}\t{{xesam:artist}}\t{{xesam:album}}\t{{xesam:title}}"
+local FORMAT = "{{status}}\t{{playerInstance}}\t{{mpris:length}}\t{{position}}\t{{mpris:artUrl}}\t{{xesam:artist}}\t{{xesam:album}}\t{{xesam:title}}"
 local POSITION_POLL_MS = 2000
 local IDLE_POLL_MS = 10000
+-- While both `--follow` streams run they report status changes and new
+-- players, so an idle sample is only a safety net.
+local STREAMED_IDLE_POLL_MS = 60000
+local live_streams = 0
+
+local function idle_poll_ms()
+    return live_streams >= 2 and STREAMED_IDLE_POLL_MS or IDLE_POLL_MS
+end
 local POSITION_TOLERANCE = 1.5
 
 local EMPTY = {
@@ -107,7 +115,7 @@ end
 local function commit(self, next_state, url)
     local track_changed = next_state.title ~= state.title or next_state.artist ~= state.artist
     keep_extrapolated_position(next_state)
-    set_poll(next_state.state == "playing" and POSITION_POLL_MS or IDLE_POLL_MS)
+    set_poll(next_state.state == "playing" and POSITION_POLL_MS or idle_poll_ms())
     url = url or ""
     local file = url:match("^file://(.+)$")
     next_state.art_path = file and url_decode(file) or (url == art_url and art_path or "")
@@ -153,10 +161,14 @@ end
 
 function start(self)
     set_poll(POSITION_POLL_MS)
-    if not mesh.exec_stream("playerctl", { "--follow", "metadata", "--format", FORMAT }) then
+    if mesh.exec_stream("playerctl", { "--follow", "metadata", "--format", FORMAT }) then
+        live_streams += 1
+    else
         mesh.log.warn("[mpris-media] metadata stream unavailable; polling")
     end
-    if not mesh.exec_stream("playerctl", { "--follow", "status" }) then
+    if mesh.exec_stream("playerctl", { "--follow", "status" }) then
+        live_streams += 1
+    else
         mesh.log.warn("[mpris-media] status stream unavailable; polling")
     end
     sample(self)
@@ -165,10 +177,8 @@ end
 function on_stream_batch(self, program, lines)
     if program ~= "playerctl" or #lines == 0 then return end
     local line = lines[#lines]
-    if line == "Playing" or line == "Paused" or line == "Stopped" then
+    if line == "" or line == "Playing" or line == "Paused" or line == "Stopped" then
         sample(self)
-    elseif line == "" then
-        commit(self, table.clone(EMPTY))
     else
         local parsed, url = parse(line)
         if parsed then commit(self, parsed, url) end
@@ -179,6 +189,7 @@ function on_stream_closed(self, program, _success)
     if program ~= "playerctl" then
         return
     end
+    live_streams = math.max(0, live_streams - 1)
     sample(self)
 end
 

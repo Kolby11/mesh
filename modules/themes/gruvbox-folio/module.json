@@ -1,0 +1,44 @@
+{
+  "name": "@mesh/gruvbox-folio",
+  "version": "0.1.0",
+  "description": "A two-mode Gruvbox desk journal with olive outlines, ochre accents and square controls.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "gruvbox-folio",
+          "label": "Gruvbox Folio",
+          "modes": {
+            "light": "theme.css",
+            "dark": "dark.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            },
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/ledger-desktop",
+            "fonts": [
+              "DejaVu Sans Mono",
+              "monospace"
+            ],
+            "icons": [
+              "Papirus"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

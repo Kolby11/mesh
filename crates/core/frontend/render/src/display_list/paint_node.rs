@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use mesh_core_elements::style::{BackgroundPaint, BlendMode, Color, Edges};
 use mesh_core_elements::{
-    AffineClipStack, AffineTransform, LayoutRect, WidgetNode, node_layout_bounds,
+    AffineClipStack, AffineTransform, LayoutRect, WidgetNode, paint_node_layout_bounds,
 };
 
 use super::types::*;
@@ -26,7 +26,7 @@ pub(super) fn build_paint_node_with_previous(
 ) -> DisplayPaintNode {
     build_paint_node_with_previous_transform_and_clips(
         node,
-        mesh_core_elements::node_transform(
+        mesh_core_elements::paint_node_transform(
             mesh_core_elements::root_transform(offset_x, offset_y),
             node,
         ),
@@ -52,10 +52,16 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
         local_layout: LayoutRect {
             x: 0.0,
             y: 0.0,
-            width: node.layout.width.max(0.0),
-            height: node.layout.height.max(0.0),
+            width: node.paint_layout().width.max(0.0),
+            height: node.paint_layout().height.max(0.0),
         },
-        layout: node_layout_bounds(node, world_transform),
+        layout: paint_node_layout_bounds(node, world_transform),
+        content_size: node
+            .paint_geometry
+            .filter(|painted| {
+                painted.width != node.layout.width || painted.height != node.layout.height
+            })
+            .map(|_| (node.layout.width.max(0.0), node.layout.height.max(0.0))),
         ancestor_clips: ancestor_clips.as_slice().into(),
         style: DisplayPaintStyle {
             ui_scale: node.computed_style.ui_scale,

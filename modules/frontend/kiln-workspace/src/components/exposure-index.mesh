@@ -1,0 +1,16 @@
+<template>
+    <column class="instrument exposure-index">
+        <text class="name">{t("exposure-index")}</text>
+        <text class="reading">{index}</text><text>{level}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+effect(function()
+    local uv = weather.available and weather.uv_max
+    index = uv and string.format("%.1f", uv) or "—"
+    level = uv and t(uv < 3 and "low" or uv < 6 and "moderate" or uv < 8 and "high" or uv < 11 and "veryHigh" or "extreme") or ""
+end)
+</script>

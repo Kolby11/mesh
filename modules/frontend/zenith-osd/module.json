@@ -1,0 +1,59 @@
+{
+  "name": "@mesh/zenith-osd",
+  "version": "0.1.0",
+  "description": "Volume and brightness drawer that slides out of the right frame edge with two vertical level bars whenever either level changes, then hides.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.audio": ">=1.0",
+        "mesh.brightness": ">=1.0"
+      },
+      "modules": {
+        "@mesh/volume-presentation": ">=0.1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.audio.read",
+        "service.brightness.read"
+      ]
+    },
+    "surface": {
+      "anchor": "right",
+      "center": true,
+      "layer": "overlay",
+      "keyboard_mode": "none",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Zenith levels"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "status"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

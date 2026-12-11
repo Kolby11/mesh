@@ -1,0 +1,21 @@
+<template>
+    <column class="instrument baseline-grid">
+        <text class="name">{t("baseline-grid")}</text>
+        <text>{model.step} px · {model.lines} {t("lines")}</text><column>{#for tick in model.ticks key={tick}}<box class="rule" style={model.spacing} />{/for}</column><button onclick={dispatch()}>{t("spacing")}</button>
+    </column>
+</template>
+
+<script lang="js">
+const steps = [4, 8, 12, 16, 24];
+let index = 1;
+function grid() {
+    const step = steps[index], lines = Math.floor(48/step);
+    return {step, lines, spacing: "margin-bottom: "+(step-1)+"px;", ticks: Array.from({length:lines}, (_,i)=>i+1)};
+}
+let model = grid();
+function dispatch() { index = (index+1) % steps.length; model = grid(); }
+</script>
+
+<style>
+.rule { height: 1px; background: var(--color-primary); }
+</style>
