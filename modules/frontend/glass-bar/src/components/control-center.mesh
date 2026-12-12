@@ -3,7 +3,7 @@
 </props>
 
 <template>
-    <popover class="control-shell" open={open} anchor-ref="glassControls" anchor={props.rail and "right" or "bottom"} gravity={props.rail and "right" or "bottom"} offset-x={props.rail and 12 or 0} offset-y={props.rail and 0 or 12} open-on="click" grab="click" aria-label={t("controls.title")}>
+    <popover class="control-shell" open={open} anchor-ref="glassControls" anchor={props.rail and "right" or "bottom-right"} gravity={props.rail and "right" or "bottom-left"} offset-x={props.rail and 12 or 0} offset-y={props.rail and 0 or 12} open-on="click" grab="click" aria-label={t("controls.title")}>
         <column class="panel">
             <row class="heading">
                 <column class="heading-copy">

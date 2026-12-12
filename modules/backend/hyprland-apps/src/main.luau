@@ -206,7 +206,9 @@ local function refresh()
     local clients = decode(query("clients"))
     if clients == nil then
         query_failures += 1
-        mesh.service.set_poll_interval(RETRY_MS)
+        -- Outside Hyprland every query fails; slow down instead of spawning
+        -- hyprctl every retry interval forever.
+        mesh.service.set_poll_interval(math.min(RETRY_MS * query_failures, SAFETY_POLL_MS))
         if state.available and query_failures < FAILURES_BEFORE_UNAVAILABLE then
             return
         end

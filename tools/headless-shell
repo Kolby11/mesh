@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+# Run MESH in a private headless sway session for UX and visual testing.
+# The session gets its own runtime directory, IPC socket, config copy and
+# settings file, so profile switches and settings writes never reach the
+# checkout's config/ or a shell running on the real desktop.
+set -euo pipefail
+
+readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+readonly NAME="${MESH_HEADLESS_NAME:-default}"
+readonly BASE="${MESH_HEADLESS_DIR:-${XDG_RUNTIME_DIR:-/tmp}/mesh-headless}/$NAME"
+readonly RUNTIME="$BASE/run"
+readonly SANDBOX="$ROOT/target/headless/$NAME/config"
+readonly LOG="$BASE/logs"
+readonly BINARY="${MESH_HEADLESS_BINARY:-$ROOT/target/release/mesh-shell}"
+# Programs whose mutating calls the session blocks (see tools/headless-guard).
+readonly GUARDED=(systemctl loginctl brightnessctl nmcli bluetoothctl powerprofilesctl
+  timedatectl wpctl pactl hyprctl shutdown poweroff reboot halt gtk-launch xdg-open
+  systemd-run uwsm uwsm-app app2unit dex wf-recorder swaylock hyprlock)
+
+usage() {
+  cat <<'EOF'
+Usage: ./tools/headless-shell <command> [args]
+
+  up [profile] [WxH] [scale]  start sway and MESH (default: active profile, 1920x1080, 1)
+  down                        stop MESH and sway
+  restart [profile]           restart MESH only, keeping sway
+  refresh                     re-copy config/ into the sandbox (new profiles, graph edits)
+  profile <id>                switch the running test shell to a profile
+  shot <file.png>             screenshot the whole headless output
+  click <x> <y> [button]      move the pointer to logical x,y and click
+  move <x> <y>                move the pointer to logical x,y
+  scroll <dy>                 scroll vertically at the pointer
+  type <text>                 type text
+  key <keysym>                press one key (e.g. Escape, Return, super+space)
+  ipc <command>               send a MESH IPC command to the test shell
+  run <cmd...>                run a command inside the session (swaymsg, grim, wlrctl...)
+  env                         print the environment for running clients
+  pid                         print the MESH pid
+  log                         tail the MESH log
+
+The session has private D-Bus buses and guards mutating calls of host tools
+(power, backlight, radios, volume, app launches); blocked calls land in
+logs/blocked.log under the session directory.
+MESH_HEADLESS_WRAPPER prefixes the shell command (e.g. "heaptrack -o out").
+Several sessions can run side by side with MESH_HEADLESS_NAME=<name>.
+Needs sway, wlrctl, grim and wtype; missing ones come from nixpkgs.
+EOF
+}
+
+tool_path() {
+  local missing=()
+  for tool in sway wlrctl grim wtype; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("nixpkgs#$tool")
+  done
+  if ((${#missing[@]})); then
+    nix shell "${missing[@]}" -c bash -c 'echo "$PATH"'
+  else
+    echo "$PATH"
+  fi
+}
+
+session_env() {
+  unset HYPRLAND_INSTANCE_SIGNATURE NIRI_SOCKET
+  export XDG_RUNTIME_DIR="$RUNTIME"
+  export WAYLAND_DISPLAY="$(cat "$BASE/display" 2>/dev/null || echo wayland-1)"
+  export SWAYSOCK="$(ls "$RUNTIME"/sway-ipc.*.sock 2>/dev/null | head -1)"
+  export MESH_IPC_SOCKET="$RUNTIME/mesh.sock"
+  export MESH_MODULE_GRAPH_PATH="$SANDBOX/module.json"
+  export MESH_SETTINGS_PATH="$SANDBOX/settings.json"
+  export MESH_HOME="$BASE/home"
+  export MESH_HEADLESS_BLOCKED_LOG="$LOG/blocked.log"
+  # Private buses: media players, notifications and system services of the
+  # real session stay out of reach.
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNTIME/bus"
+  export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$RUNTIME/system_bus"
+  if [[ -f "$BASE/path" ]]; then
+    PATH="$BASE/guards:$(cat "$BASE/path")"
+    export PATH
+  fi
+}
+
+write_guards() {
+  local dir="$BASE/guards" search program real
+  search="$(cat "$BASE/path")"
+  mkdir -p "$dir"
+  for program in "${GUARDED[@]}"; do
+    real="$(PATH="$search" command -v "$program" || true)"
+    printf '#!/usr/bin/env bash\nexec %q %q %q "$@"\n' \
+      "$ROOT/tools/headless-guard" "$program" "$real" >"$dir/$program"
+    chmod +x "$dir/$program"
+  done
+}
+
+start_buses() {
+  local name address
+  for name in bus system_bus; do
+    address="unix:path=$RUNTIME/$name"
+    if [[ -S "$RUNTIME/$name" ]] && dbus-send --address="$address" --dest=org.freedesktop.DBus \
+      --type=method_call / org.freedesktop.DBus.GetId >/dev/null 2>&1; then
+      continue
+    fi
+    rm -f "$RUNTIME/$name"
+    dbus-daemon --session --fork --address="$address" --print-pid=1 >>"$BASE/dbus.pids"
+  done
+}
+
+prepare_sandbox() {
+  mkdir -p "$RUNTIME" "$LOG" "$BASE/home"
+  chmod 700 "$RUNTIME"
+  if [[ ! -f "$SANDBOX/module.json" ]]; then
+    mkdir -p "$SANDBOX"
+    cp -r "$ROOT/config/." "$SANDBOX/"
+    python3 - "$SANDBOX/module.json" "$ROOT/modules" <<'PY'
+import json, sys
+path, modules = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    doc = json.load(f)
+import os
+doc["mesh"]["modulesDir"] = os.path.relpath(modules, os.path.dirname(path))
+with open(path, "w") as f:
+    json.dump(doc, f, indent=2)
+    f.write("\n")
+PY
+  fi
+}
+
+start_sway() {
+  local size="${1:-1920x1080}" scale="${2:-1}"
+  tool_path >"$BASE/path"
+  session_env
+  if [[ -n "$SWAYSOCK" ]] && swaymsg -t get_version >/dev/null 2>&1; then
+    return
+  fi
+  cat >"$BASE/sway.conf" <<EOF
+output * bg #20242c solid_color
+output HEADLESS-1 resolution $size scale $scale
+seat * hide_cursor 0
+default_border none
+EOF
+  env -u DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+    WLR_RENDERER="${MESH_HEADLESS_RENDERER:-gles2}" \
+    setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/sway.pid" \
+    sway -c "$BASE/sway.conf" >"$LOG/sway.log" 2>&1 </dev/null &
+  for _ in $(seq 50); do
+    local sock
+    sock="$(ls "$RUNTIME"/wayland-* 2>/dev/null | grep -v lock | head -1 || true)"
+    if [[ -n "$sock" ]]; then
+      basename "$sock" >"$BASE/display"
+      break
+    fi
+    sleep 0.1
+  done
+  session_env
+  for _ in $(seq 50); do
+    swaymsg -t get_outputs >/dev/null 2>&1 && break
+    sleep 0.1
+    session_env
+  done
+  setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/anchor.pid" \
+    python3 "$ROOT/tools/headless-input-anchor.py" >"$LOG/anchor.log" 2>&1 </dev/null &
+}
+
+start_mesh() {
+  local profile="${1:-}"
+  session_env
+  write_guards
+  start_buses
+  rm -f "$BASE/mesh.pid"
+  if [[ -n "$profile" ]]; then
+    echo "$profile" >"$SANDBOX/active-profile"
+  fi
+  (cd "$ROOT" && setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/mesh.pid" \
+    env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET ${MESH_HEADLESS_WRAPPER:-} "$BINARY" start \
+    >"$LOG/mesh.log" 2>&1 </dev/null &)
+  for _ in $(seq 20); do
+    [[ -s "$BASE/mesh.pid" ]] && break
+    sleep 0.05
+  done
+  for _ in $(seq 100); do
+    [[ -S "$MESH_IPC_SOCKET" ]] && break
+    sleep 0.1
+  done
+}
+
+stop_mesh() {
+  session_env
+  if [[ -f "$BASE/mesh.pid" ]]; then
+    local pid
+    pid="$(cat "$BASE/mesh.pid")"
+    timeout 5 "$BINARY" ipc shell:shutdown >/dev/null 2>&1 || true
+    for _ in $(seq 30); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill "$pid" 2>/dev/null || true
+    rm -f "$BASE/mesh.pid" "$MESH_IPC_SOCKET"
+  fi
+}
+
+pointer_to() {
+  # wlrctl moves are relative; park at the origin first.
+  wlrctl pointer move -100000 -100000
+  wlrctl pointer move "$1" "$2"
+}
+
+cmd="${1:-}"
+shift || true
+case "$cmd" in
+  up)
+    prepare_sandbox
+    start_sway "${2:-1920x1080}" "${3:-1}"
+    start_mesh "${1:-}"
+    session_env
+    echo "MESH pid $(cat "$BASE/mesh.pid") on $WAYLAND_DISPLAY (runtime $RUNTIME)"
+    ;;
+  down)
+    stop_mesh
+    if [[ -f "$BASE/anchor.pid" ]]; then
+      kill "$(cat "$BASE/anchor.pid")" 2>/dev/null || true
+      rm -f "$BASE/anchor.pid"
+    fi
+    if [[ -f "$BASE/dbus.pids" ]]; then
+      xargs -r kill <"$BASE/dbus.pids" 2>/dev/null || true
+      rm -f "$BASE/dbus.pids" "$RUNTIME/bus" "$RUNTIME/system_bus"
+    fi
+    if [[ -f "$BASE/sway.pid" ]]; then
+      pid="$(cat "$BASE/sway.pid")"
+      kill "$pid" 2>/dev/null || true
+      for _ in $(seq 30); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      rm -f "$BASE/sway.pid"
+    fi
+    ;;
+  refresh)
+    rm -rf "$SANDBOX"
+    prepare_sandbox
+    ;;
+  restart)
+    stop_mesh
+    start_mesh "${1:-}"
+    ;;
+  profile)
+    session_env
+    "$BINARY" ipc "shell:switch_profile:$1"
+    ;;
+  shot)
+    session_env
+    grim "$1"
+    ;;
+  click)
+    session_env
+    pointer_to "$1" "$2"
+    sleep 0.05
+    wlrctl pointer click "${3:-left}"
+    ;;
+  move)
+    session_env
+    pointer_to "$1" "$2"
+    ;;
+  scroll)
+    session_env
+    wlrctl pointer scroll "$1" 0
+    ;;
+  type)
+    session_env
+    wtype "$*"
+    ;;
+  key)
+    session_env
+    IFS='+' read -ra parts <<<"$1"
+    args=()
+    for ((i = 0; i < ${#parts[@]} - 1; i++)); do
+      args+=(-M "${parts[i]}")
+    done
+    args+=(-k "${parts[-1]}")
+    for ((i = ${#parts[@]} - 2; i >= 0; i--)); do
+      args+=(-m "${parts[i]}")
+    done
+    wtype "${args[@]}"
+    ;;
+  ipc)
+    session_env
+    "$BINARY" ipc "$@"
+    ;;
+  run)
+    session_env
+    exec "$@"
+    ;;
+  env)
+    session_env
+    env | grep -E '^(XDG_RUNTIME_DIR|WAYLAND_DISPLAY|SWAYSOCK|MESH_[A-Z_]+)=' | sed 's/^/export /'
+    ;;
+  pid)
+    cat "$BASE/mesh.pid"
+    ;;
+  log)
+    tail -n "${1:-60}" "$LOG/mesh.log"
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac

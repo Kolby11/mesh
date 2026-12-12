@@ -79,6 +79,30 @@ Run the generic handler-free input matrix locally:
 nix develop -c cargo test -p mesh-core-frontend-runtime --features gpu --lib scroll_contract
 ```
 
+## Headless sessions for visual and UX checks
+
+`tools/headless-shell` runs the release shell in a private headless sway
+session, so profiles can be screenshotted and clicked through without touching
+the desktop the developer is using:
+
+```bash
+export MESH_HEADLESS_NAME=demo          # several sessions can run side by side
+./tools/headless-shell up glass         # sway + MESH at 1920x1080 (args: profile WxH scale)
+./tools/headless-shell click 1880 37    # pointer and keyboard: move, scroll, type, key
+./tools/headless-shell shot out.png
+./tools/headless-shell profile zenith   # switch the test shell's profile
+./tools/headless-shell down
+```
+
+Each session copies `config/` into `target/headless/<name>/config` and has its
+own runtime directory, IPC socket, settings file and D-Bus session and system
+buses. Host tools that would change the machine (power and session actions,
+backlight, radios, volume, app launches, screen recording) are replaced by
+`tools/headless-guard`, which lets read-only calls through and records the rest
+in the session's `logs/blocked.log`. Hyprland-only services are unavailable.
+`tools/headless-input-anchor.py` keeps one virtual pointer on the seat so
+`wlrctl` clicks are not lost while the client re-binds its pointer.
+
 ## Performance regression checks
 
 The repository stores workload tolerances in

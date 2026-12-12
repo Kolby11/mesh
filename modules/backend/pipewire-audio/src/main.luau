@@ -42,6 +42,9 @@ end
 
 local FALLBACK_POLL_MS = 250
 local SAFETY_POLL_MS = 30000
+-- Without PipeWire every poll spawns a failing wpctl; back off to the safety
+-- interval instead of retrying four times a second.
+local unavailable_poll_ms = FALLBACK_POLL_MS
 -- A native monitor that closes this soon after starting is failing, not
 -- interrupted; fall back instead of retrying it at once.
 local NATIVE_MIN_LIFETIME_S = 5
@@ -230,6 +233,13 @@ end
 function on_poll(self)
     retry_native()
     refresh_state()
+    if stream_active then return end
+    if state.available then
+        unavailable_poll_ms = FALLBACK_POLL_MS
+    else
+        unavailable_poll_ms = math.min(unavailable_poll_ms * 2, SAFETY_POLL_MS)
+    end
+    mesh.service.set_poll_interval(unavailable_poll_ms)
 end
 
 local function maybe_emit_volume_changed(self)

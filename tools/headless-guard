@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Exec guard for tools/headless-shell: `headless-guard <program> <real> [args]`.
+# The session puts one wrapper per guarded program first on PATH. Read-only
+# invocations run the real program; anything that would change the host
+# (power, backlight, radios, volume, app launches, recordings) is logged to
+# $MESH_HEADLESS_BLOCKED_LOG and reported as a success.
+set -uo pipefail
+
+program="$1"
+real="$2"
+shift 2
+
+any_arg() {
+  local arg pattern
+  for arg in "${@:2}"; do
+    for pattern in $1; do
+      [[ "$arg" == $pattern ]] && return 0
+    done
+  done
+  return 1
+}
+
+first_command() {
+  local arg
+  for arg in "$@"; do
+    [[ "$arg" == -* ]] || { printf '%s' "$arg"; return; }
+  done
+}
+
+allowed() {
+  case "$program" in
+    systemctl)
+      case "$(first_command "$@")" in
+        show | status | is-active | is-enabled | is-failed | list-units | list-unit-files | cat | "") return 0 ;;
+      esac
+      return 1
+      ;;
+    loginctl)
+      case "$(first_command "$@")" in
+        show-session | show-user | show-seat | list-sessions | list-users | list-seats | session-status | user-status | "") return 0 ;;
+      esac
+      return 1
+      ;;
+    brightnessctl) ! any_arg "set s" "$@" ;;
+    nmcli) ! any_arg "connect disconnect up down modify delete add reapply on off import export" "$@" ;;
+    bluetoothctl) ! any_arg "power connect disconnect pair remove trust untrust block unblock scan discoverable pairable agent default-agent" "$@" ;;
+    powerprofilesctl) [[ "$(first_command "$@")" != set && "$(first_command "$@")" != launch ]] ;;
+    timedatectl) ! any_arg "set-*" "$@" ;;
+    wpctl | pactl) ! any_arg "set-* move-* load-module unload-module" "$@" ;;
+    *) return 1 ;;
+  esac
+}
+
+if [[ -x "$real" ]] && allowed "$@"; then
+  exec "$real" "$@"
+fi
+printf '%s blocked: %s %s\n' "$(date +%T)" "$program" "$*" >>"${MESH_HEADLESS_BLOCKED_LOG:-/dev/null}"
+exit 0

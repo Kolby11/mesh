@@ -447,8 +447,16 @@ function on_stream_closed(self, program, _success)
     mesh.service.set_poll_interval(FALLBACK_POLL_MS)
 end
 
+local unavailable_polls = 0
+
 function on_poll(self)
     refresh_state(self)
+    if stream_active then return end
+    -- Without a compositor to answer, each poll only spawns failing helpers.
+    unavailable_polls = state.available and 0 or unavailable_polls + 1
+    mesh.service.set_poll_interval(
+        math.min(FALLBACK_POLL_MS * (1 + unavailable_polls), SAFETY_POLL_MS)
+    )
 end
 
 -- Glass layers the hyprglass plugin draws for, with the base preset each uses
