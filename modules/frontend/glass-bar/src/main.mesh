@@ -9,8 +9,8 @@
     <row class="bar">
         <row class="cluster cluster-start">
             <row class="pill pill-tight">
-                <button class="glyph-btn" onclick={onSettings} title="Settings" aria-label="Settings">
-                    <icon class="glyph" name="settings" size="15" />
+                <button class="glyph-btn" onclick={onSettings} title={t("controls.settings")} aria-label={t("controls.settings")}>
+                    <icon class="glyph" name="preferences-system-symbolic" size="15" />
                 </button>
                 <button class="glyph-btn" onclick={onDashboard} title={t("bar.dashboard")} aria-label={t("bar.dashboard")}>
                     <icon class="glyph" name="view-dashboard" size="15" />
@@ -41,7 +41,7 @@
                     {#if props.desktop_layout == "paper"}
                         <text class="brand">Mesh</text>
                     {:else}
-                        <icon name="view-grid" size="18" />
+                        <icon name="view-grid-symbolic" size="18" />
                         <text hidden={props.desktop_layout ~= "tapedeck"}>{t("desktop.apps")}</text>
                     {/if}
                     <Launcher side={props.desktop_layout == "rail" and "right" or "bottom"} />

@@ -7,32 +7,32 @@
 
 <template>
     <row class="status" class:compact={props.compact} class:rail={props.rail}>
-        <row hidden={props.rail} class="status-pill status-chip language" class:compact-pill={props.compact} title={t("status.language_title")} aria-label={t("status.language", { language = language })}>
-            <icon class="status-glyph" name="input-keyboard" size="13" />
+        <button hidden={props.rail} class="status-pill status-chip status-chip-btn language" class:compact-pill={props.compact} onclick={onLanguage} title={t("status.language_title")} aria-label={t("status.language", { language = language })}>
+            <icon class="status-glyph" name="preferences-desktop-locale-symbolic" size="13" />
             <text class="status-label">{language}</text>
-        </row>
-        <row class="status-pill status-round" class:compact-pill={props.compact} class:rail-pill={props.rail} title={network_label} aria-label={network_label}>
+        </button>
+        <button class="status-pill status-round status-chip-btn" class:compact-pill={props.compact} class:rail-pill={props.rail} onclick={onOpenControls} title={network_label} aria-label={network_label}>
             <icon class="status-glyph" name={network_glyph} size="14" />
-        </row>
+        </button>
         <button
             class="status-pill status-chip status-chip-btn" class:compact-pill={props.compact} class:rail-pill={props.rail}
-            onclick={onToggleMute}
+            onclick={onVolumeClick}
             onscroll={onVolumeScroll}
             ontwofingerscroll={onVolumeScroll}
             onkeydown={onVolumeKey}
-            title={volume_label}
+            title={volume_hint}
             aria-label={volume_label}
         >
             <icon class="status-glyph" name={volume_glyph} size="14" />
             <text class="status-label" hidden={props.rail}>{volume_text}</text>
         </button>
-        <row class="status-pill status-chip status-battery" class:rail-battery={props.rail} class:compact-pill={props.compact} class:rail-pill={props.rail} class:status-battery-low={battery_low} title={battery_label} aria-label={battery_label}>
+        <button hidden={not battery_present} class="status-pill status-chip status-chip-btn status-battery" class:rail-battery={props.rail} class:compact-pill={props.compact} class:rail-pill={props.rail} class:status-battery-low={battery_low} onclick={onOpenControls} title={battery_label} aria-label={battery_label}>
             <icon class="status-glyph status-glyph-dark" class:compact-battery-text={props.compact} name={battery_glyph} size="13" />
             <text class="status-label status-label-dark" class:compact-battery-text={props.compact} class:compact-low-text={props.compact and battery_low} hidden={not battery_show}>{battery_text}</text>
-        </row>
+        </button>
         <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} class:rail-pill={props.rail} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
-            <icon class="status-glyph" name="settings" size="16" />
-            <ControlCenter rail={props.rail} />
+            <icon class="status-glyph" name="preferences-system-symbolic" size="16" />
+            <ControlCenter rail={props.rail} bind:this={controls} />
         </button>
     </row>
 </template>
@@ -59,12 +59,15 @@ language = string.upper(string.sub(mesh.locale.current() or "en", 1, 2))
 effect(function()
     language = string.upper(string.sub(mesh.locale.current() or "en", 1, 2))
 end)
-network_glyph = "network-wireless-offline"
+network_glyph = "network-wireless-offline-symbolic"
 network_label = t("status.offline")
 volume_glyph = "audio-volume-high"
 volume_text = "--"
 volume_label = t("status.volume")
-battery_glyph = "battery-full"
+volume_hint = t("status.volume")
+battery_present = false
+controls = nil
+battery_glyph = "battery-full-symbolic"
 battery_text = "--"
 battery_label = t("status.battery")
 battery_low = false
@@ -72,37 +75,47 @@ battery_show = true
 
 effect(function()
     if network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+        network_glyph = "network-wireless-offline-symbolic"
         network_label = t("status.offline")
     elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+        network_glyph = "network-wired-symbolic"
         network_label = t("status.wired")
     else
         local signal = network.signal or 0
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
+        network_glyph = signal >= 66 and "network-wireless-signal-excellent-symbolic"
+            or signal >= 33 and "network-wireless-signal-ok-symbolic"
+            or "network-wireless-signal-weak-symbolic"
         network_label = ((network.ssid or "") ~= "" and network.ssid or t("status.wifi")) .. " · " .. tostring(signal) .. "%"
     end
 end)
 
 effect(function()
-    if audio.available == false then
+    if audio.available ~= true then
         volume_text = "--"
-        volume_glyph = "audio-volume-muted"
-        volume_label = t("status.volume")
+        volume_glyph = "audio-volume-muted-symbolic"
+        volume_label = t("status.volume_unavailable")
+        volume_hint = volume_label
         return
     end
     local percent = volume.percent(audio.percent)
     volume_text = tostring(percent) .. "%"
-    volume_glyph = volume.icon(percent, audio.muted)
+    volume_glyph = volume.icon(percent, audio.muted) .. "-symbolic"
     volume_label = audio.muted and t("status.muted") or t("status.volume_value", { value = volume_text })
+    volume_hint = volume_label .. " · " .. t("status.volume_hint")
 end)
 
+-- A battery that reports no capacity and no charge is a placeholder, not a
+-- battery: desktops and sessions without UPower show no pill at all.
+local function has_battery()
+    if power.available ~= true then return false end
+    return (power.energy_full_watt_hours or 0) > 0 or (power.level or 0) > 0
+end
+
 effect(function()
-    if power.available == false then
+    battery_present = has_battery()
+    if not battery_present then
         battery_text = "--"
-        battery_glyph = "battery-caution"
+        battery_glyph = "battery-missing-symbolic"
         battery_label = t("status.battery")
         battery_low = false
         return
@@ -112,16 +125,33 @@ effect(function()
     battery_text = tostring(level) .. "%"
     battery_show = pref("show_battery_percent", true)
     battery_low = level <= (tonumber(pref("low_battery_percent", 15)) or 15) and not power.charging
-    battery_glyph = power.charging and "battery-full-charging"
+    battery_glyph = (power.charging and "battery-full-charging"
         or level >= 90 and "battery-full"
         or level >= 50 and "battery-good"
         or level >= 20 and "battery-low"
-        or "battery-caution"
+        or "battery-caution") .. "-symbolic"
     battery_label = t(power.charging and "status.battery_charging" or "status.battery_value", { value = battery_text })
 end)
 
-function onToggleMute()
-    audio.toggle_mute()
+-- Status pills that have no control of their own open the control center,
+-- which holds the network, sound, brightness and power details.
+function onOpenControls()
+    if controls then controls.show() end
+end
+
+-- The interface language is chosen in Settings.
+function onLanguage()
+    mesh.shell.show_surface("@mesh/settings")
+end
+
+-- Without an audio service there is nothing to mute; the control center
+-- explains the state instead.
+function onVolumeClick()
+    if audio.available == true then
+        audio.toggle_mute()
+    else
+        onOpenControls()
+    end
 end
 
 -- The chip toggles mute on activation; the arrow keys step the volume the
@@ -174,6 +204,8 @@ end
         justify-content: center;
     }
 
+    .status-chip-btn { background-color: transparent; }
+    .status-round { padding: 0; }
     .control-trigger { padding: 0; background-color: transparent; }
     .control-trigger:active { transform: scale(var(--animation-scale-press)); }
 

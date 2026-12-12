@@ -2,19 +2,25 @@
     <button
         class="pill rec"
         class:rec-live={recording}
-        onclick={onToggle}
-        title={recording and "Stop recording" or "Start screen recording"}
-        aria-label={recording and "Stop recording" or "Start screen recording"}
+        ref="glassRecorder"
+        title={recording and t("recorder.stop") or t("recorder.title")}
+        aria-label={recording and t("recorder.stop") or t("recorder.title")}
+        aria-haspopup="true"
         aria-pressed={recording}
+        hidden={not available}
     >
         <box class="dot" class:dot-live={recording} />
         <text class="elapsed">{elapsed}</text>
+        <RecorderPanel />
     </button>
 </template>
 
 <script lang="luau">
 local recorder = require("mesh.recorder")
+local t = import("mesh.i18n", "t")
+local RecorderPanel = require("./recorder-panel.mesh")
 
+available = false
 recording = false
 elapsed = "00:00"
 
@@ -36,6 +42,7 @@ local function tick_while_recording()
 end
 
 function render()
+    available = recorder.available == true or recorder.recording == true
     recording = recorder.available == true and recorder.recording == true
     if not recording then
         elapsed = "00:00"
@@ -47,10 +54,6 @@ function render()
 end
 
 effect(render)
-
-function onToggle()
-    recorder.toggle()
-end
 </script>
 
 <style>
@@ -87,6 +90,8 @@ end
         background: var(--glass-indicator-recording);
         animation: rec-pulse 1200 ease-in-out infinite alternate;
     }
+
+    .rec { background-color: transparent; }
 
     .elapsed {
         height: 20px;

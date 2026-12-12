@@ -1,0 +1,109 @@
+<template>
+    <popover class="rec-shell" open={open} anchor-ref="glassRecorder" anchor="bottom" gravity="bottom" offset-y="10" open-on="click" grab="click" aria-label={t("recorder.title")}>
+        <column class="rec-panel">
+            <row class="rec-heading">
+                <box class="dot dot-large" class:dot-live={recording} />
+                <text class="rec-title">{recording and t("recorder.recording", { time = elapsed }) or t("recorder.title")}</text>
+            </row>
+            <text class="rec-note">{recording and t("recorder.recording_note") or t("recorder.note")}</text>
+            <text class="rec-path" hidden={output == ""}>{t("recorder.last", { path = output })}</text>
+            <button class="rec-action" class:rec-action-stop={recording} onclick={onToggle} autofocus="true">
+                <text class="rec-action-label" class:rec-label-stop={recording}>{recording and t("recorder.stop") or t("recorder.start")}</text>
+            </button>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local recorder = require("mesh.recorder")
+local t = import("mesh.i18n", "t")
+
+open = false
+recording = false
+output = ""
+elapsed = "00:00"
+
+local ticking = false
+local render
+local function tick_while_open()
+    if ticking then return end
+    ticking = true
+    task.spawn(function()
+        while recording and open do
+            task.sleep(1000)
+            if recording and open then render() end
+        end
+        ticking = false
+    end)
+end
+
+function render()
+    recording = recorder.available == true and recorder.recording == true
+    output = recorder.output or ""
+    if not recording then
+        elapsed = "00:00"
+        return
+    end
+    local seconds = math.max(0, os.time() - (recorder.started_at or os.time()))
+    elapsed = string.format("%02d:%02d", seconds // 60, seconds % 60)
+    if open then tick_while_open() end
+end
+
+effect(function()
+    local _ = open
+    render()
+end)
+
+-- Starting asks for a confirming press inside the panel, so one stray click
+-- on the bar never begins a capture.
+function onToggle()
+    open = false
+    recorder.toggle()
+end
+</script>
+
+<style>
+    .rec-shell {
+        width: fit; height: fit; padding: 12px; background: transparent;
+        opacity: 1; transform: translateY(0px) scale(1);
+        transition: transform var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+    .rec-shell.mesh-surface-entering { opacity: 0; transform: translateY(-10px) scale(0.94); }
+    .rec-shell.mesh-surface-exiting { opacity: 0; transform: translateY(-6px) scale(0.96); transition-duration: var(--animation-duration-fast); }
+    .rec-panel {
+        width: 300px; padding: 18px; gap: 10px;
+        border-radius: var(--glass-radius-window);
+        border: var(--glass-border-width) solid var(--glass-rim);
+        background-image: var(--glass-surface-panel);
+        box-shadow: var(--glass-shadow-card);
+        backdrop-filter: var(--glass-backdrop-panel);
+    }
+    .rec-heading { width: 100%; align-items: center; gap: 10px; }
+    .dot-large { width: 12px; height: 12px; }
+    .rec-title { height: auto; font-size: 15px; font-weight: 650; color: var(--glass-text-heading); }
+    .rec-note, .rec-path { width: 100%; height: auto; font-size: 12px; line-height: 1.4; color: var(--glass-text-muted); text-overflow: ellipsis; }
+    .rec-action {
+        width: 100%; min-height: 38px; margin-top: 4px; padding: 8px 14px;
+        justify-content: center; align-items: center;
+        border-radius: var(--glass-radius-control);
+        background-image: var(--glass-control-fill-primary);
+    }
+    .rec-action-stop { background-image: var(--glass-control-fill-danger); }
+    .rec-action-label { height: auto; font-size: 14px; font-weight: 600; color: var(--glass-control-text-primary); }
+    .rec-label-stop { color: var(--glass-control-text-danger); }
+    .rec-action:hover { border-color: var(--glass-rim-hover); }
+    .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: var(--glass-radius-round);
+        background: var(--glass-indicator);
+    }
+    .dot-live {
+        background: var(--glass-indicator-recording);
+        animation: rec-pulse 1200 ease-in-out infinite alternate;
+    }
+    @keyframes rec-pulse {
+        0% { opacity: 1; }
+        100% { opacity: 0.35; }
+    }
+</style>

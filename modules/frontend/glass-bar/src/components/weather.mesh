@@ -1,12 +1,13 @@
 <template>
-    <row class="pill weather" hidden={not available} title={summary} aria-label={summary}>
+    <button class="pill weather" hidden={not available} onclick={onOpen} title={summary} aria-label={summary}>
         <icon class="glyph" name={glyph} size="14" />
         <text class="temp">{temperature}</text>
-    </row>
+    </button>
 </template>
 
 <script lang="luau">
 local weather = require("mesh.weather")
+local t = import("mesh.i18n", "t")
 
 local GLYPHS = {
     clear = "weather-clear",
@@ -36,8 +37,13 @@ effect(function()
         glyph = GLYPHS[condition] or GLYPHS.cloudy
     end
     temperature = string.format("%.1f°%s", weather.temperature or 0, weather.unit or "C")
-    summary = (weather.location or "") .. " " .. condition
+    summary = t("weather.summary", { place = weather.location or "", condition = t("weather.condition." .. condition) })
 end)
+
+-- The dashboard holds the full forecast.
+function onOpen()
+    mesh.shell.toggle_surface("@mesh/glass-dashboard")
+end
 </script>
 
 <style>
@@ -52,6 +58,7 @@ end)
     }
 
     .weather {
+        background-color: transparent;
         gap: 7px;
         padding: 0 14px 0 11px;
     }
