@@ -29,6 +29,16 @@
         "service.visualizer.read"
       ]
     },
+    "icons": {
+      "overrides": {
+        "settings": "material-rounded/settings",
+        "media-playback-start": "material-rounded/media-playback-start",
+        "media-playback-pause": "material-rounded/media-playback-pause",
+        "media-skip-backward": "material-rounded/media-skip-backward",
+        "media-skip-forward": "material-rounded/media-skip-forward",
+        "audio-x-generic": "material-rounded/audio-x-generic"
+      }
+    },
     "entry": "src/main.mesh",
     "surface": {
       "anchor": "top",

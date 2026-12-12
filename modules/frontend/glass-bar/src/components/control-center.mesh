@@ -10,7 +10,7 @@
                     <text class="eyebrow">{t("controls.eyebrow")}</text>
                     <text class="heading-title">{t("controls.welcome")}</text>
                 </column>
-                <button class="round-button" onclick={onSettings} aria-label={t("controls.settings")}><icon name="preferences-system-symbolic" size="20" /></button>
+                <button class="round-button" onclick={onSettings} aria-label={t("controls.settings")}><icon name="settings" size="20" /></button>
             </row>
             <row class="tiles">
                 <button class="connection" onclick={onSettings} aria-label={network_label}>
@@ -19,18 +19,18 @@
                     <text class="caption">{network_label}</text>
                 </button>
                 <button class="connection" class:connection-active={audio_available and not muted} onclick={onMute} disabled={not audio_available} aria-pressed={audio_available and not muted}>
-                    <icon class="connection-icon" name={muted and "audio-volume-muted-symbolic" or "audio-volume-high-symbolic"} size="24" />
+                    <icon class="connection-icon" name={muted and "audio-volume-muted" or "audio-volume-high"} size="24" />
                     <text class="tile-title">{not audio_available and t("controls.sound") or muted and t("controls.muted") or t("controls.sound_on")}</text>
                     <text class="caption">{audio_available and t("controls.toggle") or t("controls.unavailable")}</text>
                 </button>
             </row>
             <column class="level">
                 <row class="level-heading"><text class="tile-title">{t("controls.volume")}</text><text class="value">{volume_label}</text></row>
-                <row class="slider-row"><icon class="slider-glyph" name="audio-volume-high-symbolic" size="20" /><slider class="level-slider" ref="glassVolume" value={volume} min="0" max="100" onchange={onVolume} onrelease={onVolumeRelease} disabled={not audio_available} aria-label={t("controls.volume")} /></row>
+                <row class="slider-row"><icon class="slider-glyph" name="audio-volume-high" size="20" /><slider class="level-slider" ref="glassVolume" value={volume} min="0" max="100" onchange={onVolume} onrelease={onVolumeRelease} disabled={not audio_available} aria-label={t("controls.volume")} /></row>
             </column>
             <column class="level">
                 <row class="level-heading"><text class="tile-title">{t("controls.brightness")}</text><text class="value">{brightness_label}</text></row>
-                <row class="slider-row"><icon class="slider-glyph" name="display-brightness-symbolic" size="20" /><slider class="level-slider" ref="glassBrightness" value={brightness_level} min="0" max="100" onchange={onBrightness} disabled={not brightness_available} aria-label={t("controls.brightness")} /></row>
+                <row class="slider-row"><icon class="slider-glyph" name="display-brightness-high" size="20" /><slider class="level-slider" ref="glassBrightness" value={brightness_level} min="0" max="100" onchange={onBrightness} disabled={not brightness_available} aria-label={t("controls.brightness")} /></row>
             </column>
             <row class="footer"><icon class="slider-glyph" name={battery_glyph} size="18" /><text class="caption">{battery_label}</text><box class="spacer"/><button class="settings-link" onclick={onSettings}><text>{t("controls.all_settings")}</text></button></row>
         </column>
@@ -53,8 +53,8 @@ brightness_level = 0
 brightness_label = "--"
 brightness_available = false
 network_label = t("controls.offline")
-network_glyph = "network-wireless-offline-symbolic"
-battery_glyph = "battery-missing-symbolic"
+network_glyph = "network-wireless-offline"
+battery_glyph = "battery-caution"
 battery_label = t("controls.power_unavailable")
 effect(function()
     audio_available = audio.available == true
@@ -72,10 +72,10 @@ effect(function()
     brightness_label = brightness_available and (tostring(brightness_level) .. "%") or t("controls.unavailable")
     local connected = network.available == true and network.kind ~= "none"
     network_label = connected and ((network.ssid or "") ~= "" and network.ssid or network.kind or t("controls.connected")) or t("controls.offline")
-    network_glyph = connected and (network.kind == "ethernet" and "network-wired-symbolic" or "network-wireless-signal-excellent-symbolic") or "network-wireless-offline-symbolic"
+    network_glyph = connected and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
     local level = power.level or 0
     local has_battery = power.available == true and ((power.energy_full_watt_hours or 0) > 0 or level > 0)
-    battery_glyph = not has_battery and "battery-missing-symbolic" or power.charging and "battery-full-charging-symbolic" or "battery-good-symbolic"
+    battery_glyph = not has_battery and "battery-caution" or power.charging and "battery-full-charging" or "battery-good"
     battery_label = has_battery and (tostring(math.floor(level + 0.5)) .. "%" .. (power.charging and (" · " .. t("controls.charging")) or (" · " .. t("controls.on_battery")))) or t("controls.power_unavailable")
 end)
 function onMute() audio.toggle_mute() end

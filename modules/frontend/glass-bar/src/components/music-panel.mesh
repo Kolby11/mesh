@@ -4,7 +4,7 @@
             <row class="track-row">
                 <box class="cover">
                     <image class="cover-image" src={art} alt="" hidden={art == ""} />
-                    <icon name="audio-x-generic-symbolic" size="32" hidden={art ~= ""} />
+                    <icon name="audio-x-generic" size="32" hidden={art ~= ""} />
                 </box>
                 <column class="details">
                     <text class="track-title">{full_title}</text>
@@ -19,13 +19,13 @@
             </row>
             <row class="transport">
                 <button class="ctl" onclick={onPrevious} aria-label={t("media.previous")}>
-                    <icon class="ctl-glyph" name="media-skip-backward-symbolic" size="18" />
+                    <icon class="ctl-glyph" name="media-skip-backward" size="18" />
                 </button>
                 <button class="ctl primary" onclick={onToggle} aria-label={t(playing and "media.pause" or "media.play")}>
-                    <icon class="ctl-glyph primary-glyph" name={playing and "media-playback-pause-symbolic" or "media-playback-start-symbolic"} size="18" />
+                    <icon class="ctl-glyph primary-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="18" />
                 </button>
                 <button class="ctl" onclick={onNext} aria-label={t("media.next")}>
-                    <icon class="ctl-glyph" name="media-skip-forward-symbolic" size="18" />
+                    <icon class="ctl-glyph" name="media-skip-forward" size="18" />
                 </button>
             </row>
         </column>

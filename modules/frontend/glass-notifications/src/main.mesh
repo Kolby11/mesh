@@ -17,7 +17,7 @@
                         <text class="toast-time">{toast.age}</text>
                         <box class="toast-head-fill" />
                         <button class="toast-close" onclick={onDismiss(toast.id)} aria-label={t("toasts.dismiss")} title={t("toasts.dismiss")}>
-                            <icon class="toast-close-glyph" name="window-close-symbolic" size="14" />
+                            <icon class="toast-close-glyph" name="window-close" size="14" />
                         </button>
                     </row>
                     <row class="toast-content">
@@ -114,7 +114,7 @@ local function card(item)
         app = item.app_name ~= "" and item.app_name or t("toasts.label"),
         time = item.time,
         icon_path = is_path and icon or "",
-        icon_name = (icon ~= "" and not is_path) and icon or "notifications-symbolic",
+        icon_name = (icon ~= "" and not is_path) and icon or "notifications",
         summary = item.summary,
         body = item.body,
         -- Sender pixels (a blob) win over an image path.

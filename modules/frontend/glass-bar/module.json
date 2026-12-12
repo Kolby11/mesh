@@ -60,6 +60,32 @@
         "@mesh/volume-presentation": ">=0.1.0"
       }
     },
+    "icons": {
+      "overrides": {
+        "settings": "material-rounded/settings",
+        "media-playback-start": "material-rounded/media-playback-start",
+        "media-playback-pause": "material-rounded/media-playback-pause",
+        "media-skip-backward": "material-rounded/media-skip-backward",
+        "media-skip-forward": "material-rounded/media-skip-forward",
+        "audio-x-generic": "material-rounded/audio-x-generic",
+        "battery-full": "material-rounded/battery-full",
+        "battery-good": "material-rounded/battery-good",
+        "battery-low": "material-rounded/battery-low",
+        "battery-caution": "material-rounded/battery-caution",
+        "battery-full-charging": "material-rounded/battery-full-charging",
+        "network-wired": "material-rounded/network-wired",
+        "network-wireless-offline": "material-rounded/network-wireless-offline",
+        "network-wireless-signal-excellent": "material-rounded/network-wireless-signal-excellent",
+        "network-wireless-signal-ok": "material-rounded/network-wireless-signal-ok",
+        "network-wireless-signal-weak": "material-rounded/network-wireless-signal-weak",
+        "audio-volume-muted": "material-rounded/audio-volume-muted",
+        "audio-volume-low": "material-rounded/audio-volume-low",
+        "audio-volume-medium": "material-rounded/audio-volume-medium",
+        "audio-volume-high": "material-rounded/audio-volume-high",
+        "display-brightness-high": "material-rounded/display-brightness-high",
+        "preferences-desktop-locale": "material-rounded/preferences-desktop-locale"
+      }
+    },
     "theme": {
       "tokens": {
         "island.surface": "var(--glass-surface-panel)",

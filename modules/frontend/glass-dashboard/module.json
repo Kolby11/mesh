@@ -34,6 +34,15 @@
         "service.weather.read"
       ]
     },
+    "icons": {
+      "overrides": {
+        "media-playback-start": "material-rounded/media-playback-start",
+        "media-playback-pause": "material-rounded/media-playback-pause",
+        "media-skip-backward": "material-rounded/media-skip-backward",
+        "media-skip-forward": "material-rounded/media-skip-forward",
+        "audio-x-generic": "material-rounded/audio-x-generic"
+      }
+    },
     "theme": {
       "tokens": {
         "dashboard.surface": "var(--glass-surface-panel)",
