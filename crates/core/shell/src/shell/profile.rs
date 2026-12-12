@@ -863,10 +863,11 @@ impl Shell {
         }
     }
 
-    /// Re-read the installed graph and activate it only when its normalized
-    /// graph state changed. Source-only changes remain on the frontend reload
-    /// path; module, provider, contribution, and resource deltas all enter the
-    /// same activation coordinator.
+    /// Re-read the installed graph and activate it only when a change reaches
+    /// the active composition. Source-only changes remain on the frontend
+    /// reload path; module, provider, contribution, and resource deltas all
+    /// enter the same activation coordinator. Modules installed or edited
+    /// outside the activation closure wait for the next activation.
     pub(in crate::shell) fn reconcile_installed_graph(&mut self) -> VecDeque<SourcedRequest> {
         self.reconcile_installed_graph_inner(false)
     }
@@ -982,9 +983,24 @@ impl Shell {
             && self
                 .installed_module_graph
                 .as_ref()
-                .is_some_and(|active| active.diff(&candidate).is_empty())
+                .is_some_and(|active| !active.affects_active_composition(&candidate))
         {
             return VecDeque::new();
+        }
+        if let Some(active) = self.installed_module_graph.as_ref() {
+            let diff = active.diff(&candidate);
+            tracing::info!(
+                force,
+                profile_unchanged,
+                added = ?diff.added_modules,
+                removed = ?diff.removed_modules,
+                updated = ?diff.updated_modules,
+                enabled = ?diff.enabled_modules,
+                disabled = ?diff.disabled_modules,
+                providers = diff.provider_changes.len(),
+                effects = ?diff.profile_effects,
+                "reactivating the shell graph"
+            );
         }
         self.activate_graph_candidate(candidate)
     }

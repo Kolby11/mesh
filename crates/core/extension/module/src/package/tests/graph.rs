@@ -1441,3 +1441,60 @@ fn a_composition_without_a_profile_switcher_is_diagnosed() {
     let graph = InstalledModuleGraph::from_parts(root(), vec![bar(&[])]).unwrap();
     assert!(!lacks_switcher(&graph), "legacy graphs have no composition to check");
 }
+
+#[test]
+fn inactive_module_changes_do_not_affect_the_active_composition() {
+    let front = loaded_module(
+        "@me/front",
+        ModuleKind::Ui,
+        MeshDependencies::default(),
+        vec![],
+        MeshContributes::default(),
+    );
+    let idle = loaded_module(
+        "@me/idle",
+        ModuleKind::Ui,
+        MeshDependencies::default(),
+        vec![],
+        MeshContributes::default(),
+    );
+    let mut root = root_with_modules(&[("@me/front", ModuleKind::Ui)], &[], None);
+    let before = InstalledModuleGraph::from_parts(root.clone(), vec![front.clone()]).unwrap();
+
+    let mut inactive_root = root_with_modules(
+        &[("@me/front", ModuleKind::Ui), ("@me/idle", ModuleKind::Ui)],
+        &[],
+        None,
+    );
+    inactive_root.modules.get_mut("@me/idle").unwrap().enabled = false;
+    let added = InstalledModuleGraph::from_parts(
+        inactive_root.clone(),
+        vec![front.clone(), idle.clone()],
+    )
+    .unwrap();
+    assert_eq!(before.diff(&added).added_modules, vec!["@me/idle"]);
+    assert!(!before.affects_active_composition(&added));
+
+    let mut edited_idle = idle.clone();
+    edited_idle.manifest.mesh.entry = Some("src/changed.mesh".into());
+    let edited = InstalledModuleGraph::from_parts(inactive_root, vec![front.clone(), edited_idle])
+        .unwrap();
+    assert_eq!(added.diff(&edited).updated_modules, vec!["@me/idle"]);
+    assert!(!added.affects_active_composition(&edited));
+
+    let mut edited_front = front.clone();
+    edited_front.manifest.mesh.entry = Some("src/changed.mesh".into());
+    let active_edit = InstalledModuleGraph::from_parts(root.clone(), vec![edited_front]).unwrap();
+    assert!(before.affects_active_composition(&active_edit));
+
+    root.modules.insert(
+        "@me/idle".into(),
+        InstalledModuleEntry {
+            kind: ModuleKind::Ui,
+            path: "modules/@me/idle".into(),
+            enabled: true,
+        },
+    );
+    let activated = InstalledModuleGraph::from_parts(root, vec![front, idle]).unwrap();
+    assert!(before.affects_active_composition(&activated));
+}

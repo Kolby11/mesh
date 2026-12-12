@@ -1565,6 +1565,51 @@ impl InstalledModuleGraph {
         diff
     }
 
+    /// Whether `next` changes anything the running composition uses: a module
+    /// in either graph's activation closure, provider selection, a resource
+    /// chain, layout or node slot, or a theme owned by an active module.
+    /// Installed modules outside both closures only matter to a later
+    /// activation, which reads the graph again.
+    pub fn affects_active_composition(&self, next: &Self) -> bool {
+        let diff = self.diff(next);
+        let active = |id: &str| {
+            [self, next].iter().any(|graph| {
+                graph
+                    .inventory
+                    .modules
+                    .get(id)
+                    .is_some_and(|module| module.enabled)
+            })
+        };
+        if !diff.enabled_modules.is_empty()
+            || !diff.disabled_modules.is_empty()
+            || !diff.provider_changes.is_empty()
+            || diff
+                .added_modules
+                .iter()
+                .chain(&diff.removed_modules)
+                .chain(&diff.updated_modules)
+                .any(|id| active(id))
+        {
+            return true;
+        }
+        let themes_changed = self.inventory.theme_catalog != next.inventory.theme_catalog;
+        if diff.profile_effects.len() > usize::from(themes_changed) {
+            return true;
+        }
+        themes_changed
+            && !self
+                .inventory
+                .theme_catalog
+                .iter()
+                .filter(|theme| active(&theme.owner_module))
+                .eq(next
+                    .inventory
+                    .theme_catalog
+                    .iter()
+                    .filter(|theme| active(&theme.owner_module)))
+    }
+
     pub fn enabled_modules(&self) -> Vec<&InstalledModuleNode> {
         self.inventory
             .modules
