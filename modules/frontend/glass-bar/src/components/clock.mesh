@@ -119,10 +119,12 @@ end)
         box-shadow: inset 1px 1px 0 var(--glass-rim-inset);
     }
 
+    /* Time and date are one control that opens one panel, so they sit
+    close together and lift as a unit. */
     .clock-group {
         padding: 0;
         align-items: center;
-        gap: 8px;
+        gap: 3px;
         border-radius: var(--glass-radius-round);
         background: transparent;
     }
@@ -179,8 +181,14 @@ end)
         transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
 
-    .pill:hover {
+    .clock-group {
+        transform: translateY(0px);
+        transition-property: transform;
+        transition-duration: var(--animation-duration-medium);
+        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    .clock-group:hover {
         transform: translateY(var(--animation-lift-hover));
-        border-color: var(--glass-rim-hover);
     }
 </style>

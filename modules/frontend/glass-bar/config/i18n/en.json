@@ -99,5 +99,6 @@
   "weather.condition.drizzle": "Drizzle",
   "weather.condition.rain": "Rain",
   "weather.condition.snow": "Snow",
-  "weather.condition.storm": "Thunderstorm"
+  "weather.condition.storm": "Thunderstorm",
+  "notifications.unavailable": "Notifications unavailable"
 }

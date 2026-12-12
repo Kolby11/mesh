@@ -34,7 +34,7 @@
         {:else}
             <column class="notice-empty">
                 <icon class="notice-bell" name="notifications" size="110" />
-                <text class="notice-empty-label">{available and t("notifications.empty") or t("controls.unavailable")}</text>
+                <text class="notice-empty-label">{available and t("notifications.empty") or t("notifications.unavailable")}</text>
             </column>
         {/if}
         <row class="notice-footer">

@@ -99,5 +99,6 @@
   "weather.condition.drizzle": "Mrholenie",
   "weather.condition.rain": "Dážď",
   "weather.condition.snow": "Sneženie",
-  "weather.condition.storm": "Búrka"
+  "weather.condition.storm": "Búrka",
+  "notifications.unavailable": "Oznámenia nie sú dostupné"
 }
