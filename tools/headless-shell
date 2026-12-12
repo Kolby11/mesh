@@ -73,6 +73,16 @@ session_env() {
   # real session stay out of reach.
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNTIME/bus"
   export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$RUNTIME/system_bus"
+  # EGL device enumeration loads every glvnd vendor; with only Mesa's, a
+  # discrete NVIDIA GPU is neither opened nor woken by test sessions.
+  local vendor
+  for vendor in /run/opengl-driver/share/glvnd/egl_vendor.d/*mesa*.json \
+    /etc/glvnd/egl_vendor.d/*mesa*.json /usr/share/glvnd/egl_vendor.d/*mesa*.json; do
+    if [[ -f "$vendor" && -z "${MESH_HEADLESS_RENDER_NODE:-}" ]]; then
+      export __EGL_VENDOR_LIBRARY_FILENAMES="$vendor"
+      break
+    fi
+  done
   if [[ -f "$BASE/path" ]]; then
     PATH="$BASE/guards:$(cat "$BASE/path")"
     export PATH
@@ -124,6 +134,25 @@ PY
   fi
 }
 
+# Prefer an integrated GPU's render node so test sessions do not hold a
+# discrete GPU awake; MESH_HEADLESS_RENDER_NODE overrides.
+render_node() {
+  local node driver fallback=""
+  if [[ -n "${MESH_HEADLESS_RENDER_NODE:-}" ]]; then
+    echo "$MESH_HEADLESS_RENDER_NODE"
+    return
+  fi
+  for node in /sys/class/drm/renderD*; do
+    driver="$(basename "$(readlink "$node/device/driver")" 2>/dev/null)"
+    [[ -z "$fallback" ]] && fallback="/dev/dri/$(basename "$node")"
+    case "$driver" in
+      nvidia | nouveau) ;;
+      *) echo "/dev/dri/$(basename "$node")"; return ;;
+    esac
+  done
+  echo "$fallback"
+}
+
 start_sway() {
   local size="${1:-1920x1080}" scale="${2:-1}"
   tool_path >"$BASE/path"
@@ -138,7 +167,7 @@ seat * hide_cursor 0
 default_border none
 EOF
   env -u DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
-    WLR_RENDERER="${MESH_HEADLESS_RENDERER:-gles2}" \
+    WLR_RENDERER="${MESH_HEADLESS_RENDERER:-gles2}" WLR_RENDER_DRM_DEVICE="$(render_node)" \
     setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/sway.pid" \
     sway -c "$BASE/sway.conf" >"$LOG/sway.log" 2>&1 </dev/null &
   for _ in $(seq 50); do
@@ -164,8 +193,19 @@ EOF
     python3 "$ROOT/tools/headless-input-anchor.py" "$BASE/keymap.xkb" >"$LOG/anchor.log" 2>&1 </dev/null &
 }
 
+# The dev shell's library path, so the shell finds libEGL and PipeWire and
+# renders on the GPU as it does when started from `nix develop`.
+library_path() {
+  if [[ ! -s "$BASE/ldpath" ]]; then
+    (cd "$ROOT" && nix develop -c printenv LD_LIBRARY_PATH 2>/dev/null | tail -1) >"$BASE/ldpath" || true
+  fi
+  cat "$BASE/ldpath"
+}
+
 start_mesh() {
   local profile="${1:-}"
+  local ldpath
+  ldpath="$(library_path)"
   session_env
   write_guards
   start_buses
@@ -174,7 +214,8 @@ start_mesh() {
     echo "$profile" >"$SANDBOX/active-profile"
   fi
   (cd "$ROOT" && setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/mesh.pid" \
-    env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET ${MESH_HEADLESS_WRAPPER:-} "$BINARY" start \
+    env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET LD_LIBRARY_PATH="$ldpath" \
+    ${MESH_HEADLESS_WRAPPER:-} "$BINARY" start \
     >"$LOG/mesh.log" 2>&1 </dev/null &)
   for _ in $(seq 20); do
     [[ -s "$BASE/mesh.pid" ]] && break
