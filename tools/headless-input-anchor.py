@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Hold one virtual pointer on a headless Wayland seat until killed.
+"""Hold one virtual pointer and keyboard on a headless Wayland seat until killed.
 
-wlrctl creates and destroys a virtual pointer per invocation. On a seat with
-no other pointer that toggles the seat's pointer capability, and a client
-re-binding wl_pointer loses the button event that follows. Keeping one device
-alive pins the capability, so short-lived wlrctl calls deliver every event.
-Speaks the Wayland wire protocol directly; needs only WAYLAND_DISPLAY.
+wlrctl and wtype create and destroy a virtual device per invocation. On a seat
+with no other device that toggles the seat's capability, and a client
+re-binding wl_pointer or wl_keyboard loses the events that follow. Keeping one
+device of each kind alive pins the capabilities, so short-lived tools deliver
+every event. Speaks the Wayland wire protocol directly; needs WAYLAND_DISPLAY
+and, for the keyboard, an XKB keymap file as the first argument.
 """
 import os
 import socket
@@ -70,8 +71,23 @@ def main():
     bind(manager_id, "zwlr_virtual_pointer_manager_v1", 1)
     # create_virtual_pointer(seat, new_id)
     sock.sendall(message(manager_id, 0, struct.pack("<II", seat_id, pointer_id)))
-    sock.sendall(message(1, 0, struct.pack("<I", 7)))
     print("virtual pointer anchored", flush=True)
+
+    keymap = sys.argv[1] if len(sys.argv) > 1 else None
+    if keymap and "zwp_virtual_keyboard_manager_v1" in globals_:
+        keyboard_manager_id, keyboard_id = 7, 8
+        bind(keyboard_manager_id, "zwp_virtual_keyboard_manager_v1", 1)
+        # create_virtual_keyboard(seat, new_id)
+        sock.sendall(message(keyboard_manager_id, 0, struct.pack("<II", seat_id, keyboard_id)))
+        with open(keymap, "rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            # keymap(format = xkb_v1, fd, size); the fd travels as ancillary data
+            sock.sendmsg(
+                [message(keyboard_id, 0, struct.pack("<II", 1, size))],
+                [(socket.SOL_SOCKET, socket.SCM_RIGHTS, struct.pack("i", source.fileno()))],
+            )
+        print("virtual keyboard anchored", flush=True)
+    sock.sendall(message(1, 0, struct.pack("<I", 9)))
     while sock.recv(65536):
         pass
 

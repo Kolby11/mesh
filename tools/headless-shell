@@ -156,8 +156,12 @@ EOF
     sleep 0.1
     session_env
   done
+  if [[ ! -s "$BASE/keymap.xkb" ]]; then
+    nix shell nixpkgs#libxkbcommon -c xkbcli compile-keymap --layout us >"$BASE/keymap.xkb" 2>/dev/null || true
+    printf '\0' >>"$BASE/keymap.xkb"
+  fi
   setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/anchor.pid" \
-    python3 "$ROOT/tools/headless-input-anchor.py" >"$LOG/anchor.log" 2>&1 </dev/null &
+    python3 "$ROOT/tools/headless-input-anchor.py" "$BASE/keymap.xkb" >"$LOG/anchor.log" 2>&1 </dev/null &
 }
 
 start_mesh() {
