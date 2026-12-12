@@ -120,7 +120,6 @@ end)
     }
 
     .clock-group {
-        height: 100%;
         padding: 0;
         align-items: center;
         gap: 8px;
@@ -129,7 +128,7 @@ end)
     }
 
     .pill {
-        height: 36px;
+        min-height: 36px;
         align-items: center;
         border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
@@ -147,7 +146,6 @@ end)
 
 
     .big {
-        height: 28px;
         font-size: 21px;
         font-weight: 600;
         line-height: 1.2;
@@ -160,7 +158,6 @@ end)
     }
 
     .small {
-        height: 13px;
         font-size: 10px;
         font-weight: 600;
         line-height: 1.2;

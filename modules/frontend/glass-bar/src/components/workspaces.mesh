@@ -95,7 +95,7 @@ function onLeave() end
 
 <style>
     .pill {
-        height: 36px;
+        min-height: 36px;
         align-items: center;
         gap: 7px;
         padding-inline: 13px;

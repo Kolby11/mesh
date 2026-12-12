@@ -179,13 +179,12 @@ end
 <style>
     .status {
         --status-foreground: var(--glass-text);
-        height: 100%;
         align-items: center;
         gap: 8px;
     }
 
     .status-pill {
-        height: 36px;
+        min-height: 36px;
         align-items: center;
         border-radius: var(--glass-radius-bar);
         border: 1px solid var(--glass-rim);
@@ -200,7 +199,7 @@ end
     }
 
     .status-round {
-        width: 36px;
+        min-width: 36px;
         justify-content: center;
     }
 
@@ -237,7 +236,6 @@ end
     }
 
     .status-label {
-        height: 20px;
         font-size: 13px;
         font-weight: 600;
         color: var(--status-foreground);
@@ -286,7 +284,7 @@ end
 
     .compact { height: fit; gap: 3px; }
     .status-pill.compact-pill {
-        height: 26px;
+        min-height: 26px;
         padding: 0 5px;
         gap: 4px;
         border: 0;
@@ -295,7 +293,7 @@ end
         backdrop-filter: none;
         transform: none;
     }
-    .compact-pill.status-round { width: 26px; }
+    .compact-pill.status-round { width: 26px; min-width: 26px; }
     .compact-battery-text { color: var(--status-foreground); }
     .compact-low-text { color: var(--color-error); }
     button.compact-pill:hover { background: var(--glass-hover); }

@@ -334,8 +334,10 @@ icon {
   background: transparent;
 }
 
+/* Text takes the height of its own line box, so a larger base text size
+   grows rows instead of clipping descenders at a fixed 22 px. */
 text {
-  height: 22;
+  height: auto;
   font-size: 14;
   background: transparent;
 }

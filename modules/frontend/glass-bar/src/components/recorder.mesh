@@ -58,7 +58,7 @@ effect(render)
 
 <style>
     .pill {
-        height: 36px;
+        min-height: 36px;
         align-items: center;
         border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
@@ -94,7 +94,6 @@ effect(render)
     .rec { background-color: transparent; }
 
     .elapsed {
-        height: 20px;
         font-size: 14px;
         font-weight: 600;
         color: var(--glass-text);

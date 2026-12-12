@@ -369,9 +369,11 @@ end
         border-radius: 0;
     }
 
+    /* The sidebar grows with the text size up to its maximum share. */
     .settings-sidebar {
-        width: 264px;
-        flex-shrink: 1;
+        width: fit-content;
+        min-width: 264px;
+        flex-shrink: 0;
         max-width: 38%;
         padding: 12px;
         background: var(--glass-settings-sidebar);
@@ -740,6 +742,7 @@ end
 
     .settings-value {
         min-width: 48px;
+        flex-shrink: 0;
         color: var(--glass-settings-text);
         font-size: var(--typography-size-sm);
         font-weight: 750;

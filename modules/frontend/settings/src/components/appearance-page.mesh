@@ -58,8 +58,11 @@
                 <box class="settings-group-divider" />
                 <row class="settings-group-row">
                     <text class="settings-group-label">{t('appearance.base_size')}</text>
-                    <slider class="appearance-size" min="10" max="32" step="1" value={base_size} onchange={onBaseSize} onrelease={onBaseSizeCommit} aria-label={t('appearance.base_size')} />
-                    <text class="settings-value">{tostring(base_size) .. " px"}</text>
+                    <row class="appearance-size-control">
+                        <slider class="appearance-size" min="10" max="32" step="1" value={base_size} onchange={onBaseSize} onrelease={onBaseSizeCommit} aria-label={t('appearance.base_size')} />
+                        <text class="settings-value">{tostring(base_size) .. " px"}</text>
+                        <GlassButton variant="ghost" label={t('appearance.base_size_reset')} onclick={onBaseSizeReset} hidden={base_size == 14} />
+                    </row>
                 </row>
             </column>
         </row>
@@ -122,7 +125,6 @@
 
                 <GlassButton label={theme_pin_label} onclick={onThemePin} hidden={theme_pin_hidden} />
                 <GlassButton label={shell_offer_label} onclick={onShellSwitch} hidden={shell_offer_hidden} />
-                <GlassButton variant="ghost" label={t('appearance.base_size_reset')} onclick={onBaseSizeReset} />
             </row>
         </column>
         <column class="settings-section" hidden={glass_hidden}>
@@ -694,8 +696,9 @@ end
     .appearance-columns { width: 100%; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
     .settings-group.appearance-card { width: auto; min-width: 0; max-width: 100%; flex-basis: 290px; flex-grow: 1; }
     .appearance-icon-picker { min-width: 0; padding: 6px 10px; border-radius: var(--glass-radius-control); }
-    .appearance-size { min-width: 65px; flex-grow: 1; }
-    .accent-options { gap: 6px; align-items: center; flex-wrap: wrap; }
+    .appearance-size-control { flex-grow: 1; min-width: 200px; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+    .appearance-size { min-width: 120px; flex-grow: 1; }
+    .accent-options { flex-shrink: 0; gap: 6px; align-items: center; }
     .accent-swatch { width: 20px; height: 20px; padding: 0; flex-shrink: 0; border-radius: var(--radius-full); }
     .accent-swatch-active { border: 2px solid var(--glass-settings-text); }
     .wallpaper-grid { width: 100%; gap: 10px; flex-wrap: wrap; }
@@ -828,9 +831,13 @@ end
         box-shadow: var(--glass-shadow-group);
     }
 
+    /* Rows wrap whole controls onto a second line when a larger text size
+       leaves no room beside the label, instead of squeezing the controls. */
     .settings-group-row {
         width: 100%;
         min-height: 48px;
+        flex-wrap: wrap;
+        row-gap: var(--spacing-xs);
         align-items: center;
         gap: var(--spacing-md);
         padding-inline: var(--spacing-sm);
