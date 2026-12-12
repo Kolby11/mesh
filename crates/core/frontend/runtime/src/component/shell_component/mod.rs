@@ -1960,6 +1960,10 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.last_surface_size
     }
 
+    fn bottom_paint_overflow(&self) -> u32 {
+        self.bottom_paint_overflow
+    }
+
     fn declared_or_measured_size(&self) -> (u32, u32) {
         self.requested_layout_size()
     }
@@ -2672,11 +2676,17 @@ impl FrontendSurfaceComponent {
             width: paint_width,
             height: paint_height,
         };
+        // A desktop layer can reserve space below its layout for painted
+        // overflow. Other layers' tooltip reserves belong to the overlay alone.
+        let desktop = self.surface_layout.role == mesh_core_wayland::SurfaceRole::Layer
+            && self.surface_layout.layer == mesh_core_wayland::Layer::Bottom
+            && self.surface_layout.edge == Edge::Top
+            && !self.popup_promoted;
         let content_damage = DamageRect {
             x: 0,
             y: 0,
-            width: content_width.max(1),
-            height: content_height.max(1),
+            width: content_width,
+            height: if desktop { paint_height } else { content_height },
         };
         let display_list_started = std::time::Instant::now();
         let display_list_span = tracing::debug_span!("display_list_update").entered();
@@ -2692,8 +2702,8 @@ impl FrontendSurfaceComponent {
             render_object_dirty,
             self.retained_tree.render_dirty_node_ids(),
             &|id| self.retained_tree.render_fingerprint(id),
-            content_width,
-            content_height,
+            content_damage.width,
+            content_damage.height,
             self.surface_pixels_invalid,
             true,
         );
@@ -2833,6 +2843,30 @@ impl FrontendSurfaceComponent {
                 self.surface_layout.edge,
             );
             let measured_size = measured_geometry.content_size;
+            // The previous configure can still centre the root in a taller
+            // surface. Measure relative to its layout origin, preserving CSS
+            // transforms in the painted bounds.
+            let overflow = if desktop && !measured_geometry.fills_output {
+                let roots = if tree.tag == "surface" {
+                    tree.children.as_slice()
+                } else {
+                    std::slice::from_ref(&tree)
+                };
+                let origin_y = roots.first().map_or(0.0, |root| root.layout.y);
+                roots
+                    .iter()
+                    .filter_map(mesh_core_render::display_list::widget_subtree_visual_bounds)
+                    .map(|bounds| (bounds.y + bounds.height - origin_y).ceil() as u32)
+                    .max()
+                    .unwrap_or_default()
+                    .saturating_sub(measured_size.1)
+            } else {
+                0
+            };
+            if self.bottom_paint_overflow != overflow {
+                self.bottom_paint_overflow = overflow;
+                self.invalidate_surface_config();
+            }
             if self.measured_size != Some(measured_size) {
                 self.measured_size = Some(measured_size);
                 // Only schedule a surface reconfigure when the measurement

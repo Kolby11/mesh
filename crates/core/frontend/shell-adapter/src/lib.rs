@@ -2077,6 +2077,11 @@ pub trait ShellComponent: Send {
     fn set_entering_child_keys_from_slice(&mut self, keys: &[&str]) {
         self.set_entering_child_keys(keys.iter().map(|key| (*key).to_owned()).collect());
     }
+    /// Logical pixels below the measured content needed by visible desktop effects.
+    fn bottom_paint_overflow(&self) -> u32 {
+        0
+    }
+
     /// Best-known logical content size for surface sizing: the measured content
     /// size once a paint has produced one, otherwise the manifest-declared
     /// width/height. Never returns a zero/`1x1` placeholder, so popup creation

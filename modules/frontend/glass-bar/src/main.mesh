@@ -51,8 +51,8 @@
                     <button class="bar-button menu-action" onclick={onDashboard}><text>{t("bar.dashboard")}</text></button>
                     <button class="bar-button menu-action" onclick={onWallpapers}><text>{t("bar.wallpapers")}</text></button>
                 {/if}
-                <box class="switcher-slot">
-                    <ProfileSwitcher trigger_hover="var(--glass-hover)" trigger_color={props.desktop_layout == "rail" and "var(--color-inverse-on-surface)" or "var(--color-on-surface)"} side={props.desktop_layout == "rail" and "right" or "bottom"} />
+                <box class="switcher-slot" class:rail-switcher={props.desktop_layout == "rail"}>
+                    <ProfileSwitcher trigger_hover="var(--glass-hover)" trigger_color="var(--color-on-surface)" side={props.desktop_layout == "rail" and "right" or "bottom"} />
                 </box>
             </row>
 
@@ -76,7 +76,24 @@
             {#if props.desktop_layout == "floating"}
                 <text class="window-title">{window_title}</text>
             {/if}
-            <box class="spacer" />
+            {#if props.desktop_layout == "rail"}
+                <box class="rail-divider" />
+                <column class="rail-apps">
+                    {#for app in tasks key={app.id}}
+                        <button class="rail-app" class:rail-focused={app.focused} ref={app.id}
+                            onclick={onActivate(app.id)} title={app.name} aria-label={app.name} aria-pressed={app.focused}>
+                            {#if app.icon ~= ""}
+                                <image class="rail-icon" src={app.icon} alt="" />
+                            {:else}
+                                <icon class="rail-icon" name="applications-all" size="28" />
+                            {/if}
+                        </button>
+                    {/for}
+                </column>
+                <box class="rail-divider" />
+            {:else}
+                <box class="spacer" />
+            {/if}
 
             {#if props.desktop_layout == "floating"}
                 <Clock compact={true} />
@@ -164,7 +181,7 @@ effect(function()
     if props.desktop_layout == "floating" then
         local window = wm.active_window
         window_title = window and window.title or ""
-    elseif props.desktop_layout == "tapedeck" then
+    elseif props.desktop_layout == "tapedeck" or props.desktop_layout == "rail" then
         local running = {}
         for _, app in apps.apps or {} do
             if app.running then
@@ -342,7 +359,9 @@ function onActivate(id) apps.activate(id) end
         box-shadow: var(--glass-shadow-pill);
     }
 
-    .rail {
+    .desktop-bar.rail {
+        min-width: 74px;
+        flex-shrink: 0;
         width: 74px;
         height: 100%;
         margin: 16px 0 16px 16px;
@@ -361,11 +380,49 @@ function onActivate(id) apps.activate(id) end
     }
 
     .rail-group {
+        width: 100%;
         flex-direction: column;
-        gap: 6px;
+        align-items: center;
+        gap: 8px;
     }
 
+    .rail-divider {
+        width: 32px;
+        height: 1px;
+        flex-shrink: 0;
+        background: var(--color-outline);
+    }
+
+    .rail-apps {
+        height: 0;
+        width: 100%;
+        flex-grow: 1;
+        flex-basis: 0;
+        min-height: 0;
+        align-items: center;
+        gap: 8px;
+        padding-block: 4px;
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .rail-app {
+        width: 48px;
+        height: 48px;
+        flex-shrink: 0;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 16px;
+        background: transparent;
+        color: var(--color-inverse-on-surface);
+    }
+    .rail-app:hover, .rail-app:focus-visible { background: var(--color-secondary-fixed-dim); color: var(--color-on-secondary-fixed); }
+    .rail-app.rail-focused { background: var(--color-primary-fixed-dim); color: var(--color-on-primary-fixed); }
+    .rail-icon { width: 30px; height: 30px; color: inherit; }
+
     .switcher-slot { width: 28px; height: 28px; flex-shrink: 0; }
+    .rail-switcher { --profile-switcher-foreground: var(--color-on-secondary-fixed); width: 36px; height: 36px; border-radius: 18px; background: var(--color-secondary-fixed-dim); }
 
     .bar-button {
         min-width: 28px;
@@ -387,8 +444,8 @@ function onActivate(id) apps.activate(id) end
     .rail-menu {
         width: 44px;
         height: 44px;
-        background: var(--color-primary);
-        color: var(--color-on-primary);
+        background: var(--color-primary-fixed-dim);
+        color: var(--color-on-primary-fixed);
     }
 
     .task-list {
@@ -419,6 +476,7 @@ function onActivate(id) apps.activate(id) end
 
     @container (max-width: 760px) {
         .desktop-bar { gap: 5px; }
+        .desktop-bar.rail { gap: 10px; }
         .window-title, .menu-action { display: none; }
     }
 </style>

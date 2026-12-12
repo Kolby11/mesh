@@ -1388,7 +1388,7 @@ fn rasterize_glyph(
     // cosmic-text's SwashCache is an unbounded HashMap. Keep the bounded
     // Skia atlas below as the sole resident glyph cache and rasterize
     // misses without populating the dependency's cache.
-    let image = rasterizer
+    let mut image = rasterizer
         .get_or_insert_with(|| Box::new(SwashCache::new()))
         .get_image_uncached(font_system, cache_key)?;
     let width = image.placement.width;
@@ -1426,6 +1426,18 @@ fn rasterize_glyph(
     let row_bytes = checked_pixel_bytes(width, 1, bytes_per_pixel)?;
     if image.data.len() != bytes {
         return None;
+    }
+    // Swash decodes embedded PNGs with straight alpha. Layered color
+    // outlines already use the premultiplied format shared by both atlases.
+    if matches!(image.source, swash::scale::Source::ColorBitmap(_))
+        && matches!(image.content, SwashContent::Color)
+    {
+        for pixel in image.data.chunks_exact_mut(4) {
+            let alpha = u16::from(pixel[3]);
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
+        }
     }
     let data = Data::new_copy(image.data.as_slice());
     let sk_image = images::raster_from_data(&info, data, row_bytes)?;
@@ -2796,6 +2808,29 @@ mod tests {
             base,
             TextLayoutParams::from_context(&context, TextAlign::Left, 7, 4).cache_key
         );
+    }
+
+    #[test]
+    fn emoji_pixels_are_premultiplied_before_compositing() {
+        let renderer = TextRenderer::new();
+        let mut buffer = PixelBuffer::new(120, 60);
+        renderer.render_clipped(
+            "🍓👽",
+            "Noto Color Emoji",
+            24.0,
+            400,
+            1.2,
+            TextAlign::Left,
+            Color::BLACK,
+            &mut buffer,
+            4,
+            4,
+            (0, 0, 120, 60),
+            None,
+        );
+        for pixel in buffer.data().chunks_exact(4) {
+            assert!(pixel[..3].iter().all(|&c| c <= pixel[3]), "{pixel:?}");
+        }
     }
 
     #[test]

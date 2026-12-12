@@ -446,7 +446,8 @@ impl FrontendSurfaceComponent {
         node_key: &str,
         key: &str,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
-        let Some(target) = Self::resolve_keyboard_target(tree, node_key) else {
+        let root = self.disclosures.open_popup_for(tree, node_key).unwrap_or(tree);
+        let Some(target) = Self::resolve_keyboard_target(root, node_key) else {
             return Ok(Vec::new());
         };
         if !target.node.event_handlers.contains_key("click")

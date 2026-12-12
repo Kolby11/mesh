@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 2,
   "from": {
     "module": "@mesh/ledger-desktop"
   },
@@ -13,11 +13,14 @@
   "nodeSlots": {},
   "settings": {
     "shell": {
-      "theme": {
-        "active": "@mesh/gruvbox-folio:gruvbox-folio"
-      },
       "fonts": {
         "ui_family": "DejaVu Sans Mono"
+      },
+      "icons": {
+        "default_pack": "Papirus"
+      },
+      "theme": {
+        "active": "@mesh/gruvbox-folio:gruvbox-folio"
       }
     }
   }

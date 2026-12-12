@@ -65,7 +65,20 @@ impl FrontendSurfaceComponent {
         tree: &WidgetNode,
         backward: bool,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
-        let next_key = next_focus_target(tree, self.focused_key.as_deref(), backward);
+        // The parent surface's clip can exclude an entire promoted popup.
+        // Traverse its own content first, retaining normal Tab at the edges.
+        let current = self.focused_key.as_deref();
+        let next_key = current
+            .and_then(|key| self.disclosures.adjacent_tab_stop(tree, key, backward))
+            .or_else(|| next_focus_target(tree, current, backward));
+        self.focus_tab_stop(tree, next_key)
+    }
+
+    fn focus_tab_stop(
+        &mut self,
+        tree: &WidgetNode,
+        next_key: Option<String>,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
         let requests = self.set_focus_target(tree, next_key, true)?;
         if let Some(key) = self.focused_key.clone() {
             self.reveal_keyboard_focus(tree, &key);
@@ -75,10 +88,12 @@ impl FrontendSurfaceComponent {
 
     /// Scroll each scrollable ancestor just enough to show a control that
     /// keyboard traversal reached outside its viewport.
-    fn reveal_keyboard_focus(&mut self, tree: &WidgetNode, key: &str) {
+    pub(in crate::component) fn reveal_keyboard_focus(&mut self, tree: &WidgetNode, key: &str) {
         let options = serde_json::json!({ "smooth": true, "duration": 160 });
         let mut moved = false;
-        for (container, target) in scroll_into_view_offsets(tree, key, &self.scroll_offsets) {
+        // The parent surface can clip the entire child popup.
+        let root = self.disclosures.open_popup_for(tree, key).unwrap_or(tree);
+        for (container, target) in scroll_into_view_offsets(root, key, &self.scroll_offsets) {
             let current = self
                 .scroll_offsets
                 .get(&container)
@@ -132,6 +147,16 @@ impl FrontendSurfaceComponent {
         tree: &WidgetNode,
         backward: bool,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        // A click grab owns the keyboard until dismissal, even when the host
+        // has its own return target or clips the entire child surface.
+        if let Some(key) = self.focused_key.as_deref()
+            && let Some(popup) = self.disclosures.open_popup_for(tree, key)
+            && PopoverPlacement::from_node(popup)
+                .is_ok_and(|placement| placement.grab == mesh_core_elements::PopoverGrab::Click)
+        {
+            let next = next_focus_target(popup, Some(key), backward);
+            return self.focus_tab_stop(tree, next);
+        }
         if mesh_core_interaction::active_modal_scope(tree).is_some() {
             return self.advance_keyboard_focus(tree, backward);
         }

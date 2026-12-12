@@ -4,9 +4,9 @@ use super::*;
 /// `width` x `height`, together with the [`SurfacePadding`] that size implies.
 ///
 /// **Both halves come from here, and nothing else may inflate a surface.** A
-/// parent surface reserves extra logical pixels so tooltips can paint outside
-/// its content box; those pixels are transparent, and a compositor routes
-/// clicks over them to MESH unless the surface's input region says otherwise.
+/// parent surface reserves extra pixels for effects and tooltips outside its
+/// content box. The compositor routes clicks over those pixels to MESH unless
+/// the surface's input region says otherwise.
 /// Returning the inflated size and the reserve as one value is what makes the
 /// two impossible to change independently — the reserve is not an extra step
 /// somebody can forget, it is the second half of the return type. `SurfaceEntry`
@@ -26,15 +26,14 @@ use super::*;
 /// reserve could only come out of the content, leaving a full-screen overlay
 /// short of the screen edge by the reserve.
 ///
-/// When the compositor supports `xdg_popup` (`popup_supported`), there is no
-/// reserve at all: a tooltip that leaves the content box is promoted to a
-/// popup, so the reserve would only be transparent pixels every frame.
+/// With `xdg_popup` support, tooltips can leave the surface but desktop
+/// shadows still need their own reserve below the content.
 pub(super) fn surface_geometry_with_overlay_reserve(
     surface_id: &str,
     role: SurfaceRole,
     edge: Option<mesh_core_wayland::Edge>,
-    width: u32,
-    height: u32,
+    (width, height): (u32, u32),
+    bottom_overflow: u32,
     spans: (bool, bool),
     popup_supported: bool,
 ) -> (u32, u32, SurfacePadding) {
@@ -54,6 +53,14 @@ pub(super) fn surface_geometry_with_overlay_reserve(
             Some(mesh_core_wayland::Edge::Right) => (0, extra_h),
             _ => (extra_w, extra_h),
         }
+    };
+    let extra_h = if role == SurfaceRole::Layer
+        && edge == Some(mesh_core_wayland::Edge::Top)
+        && !spans.1
+    {
+        extra_h.max(bottom_overflow)
+    } else {
+        extra_h
     };
     (
         width.saturating_add(extra_w),
@@ -152,8 +159,8 @@ mod overlay_reserve_tests {
                 "@test/dock",
                 SurfaceRole::Layer,
                 edge,
-                120,
-                80,
+                (120, 80),
+                0,
                 (false, false),
                 false,
             );
@@ -191,8 +198,8 @@ mod overlay_reserve_tests {
             "@test/dashboard",
             SurfaceRole::Layer,
             Some(Edge::Top),
-            2880,
-            1800,
+            (2880, 1800),
+            0,
             (true, true),
             false,
         );
@@ -205,8 +212,8 @@ mod overlay_reserve_tests {
             "@test/narrow",
             SurfaceRole::Layer,
             Some(Edge::Top),
-            100,
-            40,
+            (100, 40),
+            0,
             (true, false),
             false,
         );
@@ -215,13 +222,29 @@ mod overlay_reserve_tests {
     }
 
     #[test]
+    fn desktop_visual_overflow_reserves_only_noninteractive_pixels() {
+        let (width, height, padding) = surface_geometry_with_overlay_reserve(
+            "@test/cards",
+            SurfaceRole::Layer,
+            Some(Edge::Top),
+            (1600, 248),
+            6,
+            (true, false),
+            true,
+        );
+        assert_eq!((width, height), (1600, 254));
+        assert_eq!(padding.bottom, 6);
+        assert_eq!(padding.content_rect(width, height).unwrap().height, 248);
+    }
+
+    #[test]
     fn no_reserve_when_tooltips_can_be_popups() {
         let (width, height, padding) = surface_geometry_with_overlay_reserve(
             "@test/bar",
             SurfaceRole::Layer,
             Some(Edge::Top),
-            120,
-            48,
+            (120, 48),
+            0,
             (false, false),
             true,
         );

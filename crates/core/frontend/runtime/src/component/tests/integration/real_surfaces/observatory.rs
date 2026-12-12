@@ -360,10 +360,20 @@ fn showcase_workspaces_mount_their_localized_controls() {
         use serde_json::json;
         match id {
             "meridian" | "pocket" => {
+                if module == "meridian-console" {
+                    let workspaces = (1..=24)
+                        .map(|id| json!({"id":id, "name":id.to_string(), "windows":3}))
+                        .collect::<Vec<_>>();
+                    update(
+                        &mut surface,
+                        "mesh.wm",
+                        json!({"available":true, "workspaces":workspaces, "active_workspace":1}),
+                    );
+                }
                 update(
                     &mut surface,
                     "mesh.apps",
-                    crate::component::testing::glass::glass_apps_payload(2, 4),
+                    crate::component::testing::glass::glass_apps_payload(if id == "meridian" { 32 } else { 2 }, 32),
                 );
                 update(
                     &mut surface,
@@ -426,7 +436,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
         let theme = mesh_core_theme::load_theme_from_source(&source, id, id).unwrap();
         let resources = mesh_core_render::ResourcePaintConsumer::default();
         let _resource_scope = resources.enter();
-        for width in [1280, 390] {
+        for width in [1280, 640, 390] {
             let mut pixels = PixelBuffer::new(width, 720);
             surface.surface_size_changed(width, 720);
             surface
@@ -472,6 +482,31 @@ fn showcase_workspaces_mount_their_localized_controls() {
                         "missing cover at {width}px"
                     );
                     std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+            let tree = surface.last_tree.as_ref().unwrap();
+            let node = |token| {
+                crate::component::testing::first_node_with_class_token(tree, token)
+                    .unwrap_or_else(|| panic!("{module}: missing {token}"))
+            };
+            if module == "meridian-console" {
+                assert!(node("deck-scroll").resolved_scroll_metrics().max_y > 0.0);
+                let energy = node("energy").layout;
+                assert!(energy.y + energy.height <= 720.0);
+            } else {
+                let profile = node("profile").layout;
+                assert!(profile.x + profile.width <= width as f32, "{module} {width}");
+                if module == "meridian-ribbon" {
+                    let tasks = node("task-scroll");
+                    assert!(tasks.resolved_scroll_metrics().max_x > 0.0);
+                    assert!(tasks.layout.width > 0.0);
+                    assert!(tasks.layout.x + tasks.layout.width <= node("settings").layout.x);
+                } else {
+                    let panel = &node("surface-area").children[0];
+                    assert!(panel.layout.height <= 720.0, "{module} {width}");
+                    if width == 390 && matches!(id, "draftboard" | "workbench" | "phosphor") {
+                        assert!(panel.resolved_scroll_metrics().max_y > 0.0, "{module}");
+                    }
                 }
             }
             let labels = rendered_text(&surface);

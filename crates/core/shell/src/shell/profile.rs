@@ -2101,19 +2101,10 @@ impl Shell {
             if let Err(error) = component.locale_changed(&locale) {
                 reject_candidate!(error.to_string());
             }
-            for state in self.latest_service_state.values() {
-                let event = ServiceEvent::Updated {
-                    service: state.interface.clone(),
-                    source_module: state.provider_id.clone(),
-                    payload: state.state.as_ref().clone(),
-                };
-                if component.observes_service_event(&event) {
-                    match component.handle_service_event_with_generation(&event, state.generation) {
-                        Ok(next) => requests.extend(origin.attribute(next)),
-                        Err(error) => {
-                            reject_candidate!(error.to_string());
-                        }
-                    }
+            match self.seed_frontend_services(&mut component) {
+                Ok(next) => requests.extend(origin.attribute(next)),
+                Err(error) => {
+                    reject_candidate!(error.to_string());
                 }
             }
             prepared_frontends.push(PreparedProfileFrontend {

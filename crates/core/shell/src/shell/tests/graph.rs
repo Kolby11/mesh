@@ -1797,3 +1797,69 @@ fn unavailable_startup_composition_enters_recovery() {
     assert!(matches!(mode, ShellCompositionMode::Recovery { .. }));
     assert!(profile.is_none());
 }
+
+#[test]
+fn remounted_surface_reads_unchanged_packages_on_first_paint() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let path = dir.path().join("module.json");
+    let mut graph: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    graph["mesh"]["capabilityApprovals"] =
+        serde_json::json!({"@test/first": ["service.packages.read"]});
+    fs::write(&path, graph.to_string()).unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let module = dir.path().join("modules/first");
+    fs::write(
+        module.join("main.mesh"),
+        r#"<script lang="luau">
+local packages = require("mesh.packages")
+function installed() return #(packages.profiles or {}) end
+</script>
+<template><box><text>{installed()}</text></box></template>"#,
+    )
+    .unwrap();
+    fs::write(
+        module.join("module.json"),
+        serde_json::json!({
+            "name": "@test/first", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh",
+                "uses": {"interfaces": {"mesh.packages": ">=1.0"},
+                         "capabilities": ["service.packages.read"]},
+                "surface": {"role": "layer", "anchor": "bottom"}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut requests = shell.reconcile_installed_graph();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        requests.extend(shell.poll_pending_resource_preparation());
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    let id = show_first_root(&mut shell);
+    let component = shell.components.iter().find(|r| r.surface_id == id).unwrap();
+    let tree = component.component.last_widget_tree().unwrap();
+    let text = tree
+        .children
+        .first()
+        .and_then(|root| root.children.first())
+        .and_then(|node| node.attributes.get(mesh_core_elements::Prop::Content));
+    assert_eq!(
+        text.map(String::as_str),
+        Some("2"),
+        "root {id} child {:?} diagnostics {:?}",
+        tree.children.first().map(|n| (&n.tag, &n.attributes)),
+        shell.diagnostics.snapshot()
+    );
+}

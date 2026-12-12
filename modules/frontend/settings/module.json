@@ -91,6 +91,9 @@
       ],
       "modules": {
         "@mesh/sounds-interface": "^1.0.0",
+        "@mesh/notifications-interface": ">=1.0.0",
+        "@mesh/apps-interface": ">=1.0.0",
+        "@mesh/session-interface": ">=1.0.0",
         "@mesh/shell-ui-interface": ">=1.0.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-controls": ">=0.1.0",

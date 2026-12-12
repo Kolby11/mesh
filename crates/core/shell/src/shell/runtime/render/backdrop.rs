@@ -184,7 +184,8 @@ pub(super) fn predicted_origin(
                     && other.visible
                     && other.edge == surface.edge
                     && other.exclusive_zone > 0
-                    && layer_rank(other.layer) > layer_rank(surface.layer)
+                    && (layer_rank(other.layer) > layer_rank(surface.layer)
+                        || (surface.exclusive_zone == 0 && other.layer == surface.layer))
             })
             .map(|other| other.exclusive_zone as f32)
             .sum()
@@ -328,6 +329,21 @@ impl Shell {
                 compositor_glass: false,
             });
         }
+        let origin = self.layer_origin(surface_id, surface, output);
+        mesh_core_render::BackdropFrame {
+            origin,
+            output,
+            source_beneath: true,
+            compositor_glass: unsampled.compositor_glass,
+        }
+    }
+
+    pub(in crate::shell) fn layer_origin(
+        &self,
+        surface_id: &str,
+        surface: &StubSurface,
+        output: (f32, f32),
+    ) -> (f32, f32) {
         let placement = |id: &str, surface: &StubSurface| {
             Placement::on_output(surface, self.presentation_engine.active_output_id(id))
         };
@@ -336,15 +352,8 @@ impl Shell {
             .iter()
             .filter(|(id, _)| id.as_str() != surface_id)
             .map(|(id, other)| placement(id, other));
-        let origin = self
-            .reported_layer_origin(surface_id)
-            .unwrap_or_else(|| predicted_origin(placement(surface_id, surface), others, output));
-        mesh_core_render::BackdropFrame {
-            origin,
-            output,
-            source_beneath: true,
-            compositor_glass: unsampled.compositor_glass,
-        }
+        self.reported_layer_origin(surface_id)
+            .unwrap_or_else(|| predicted_origin(placement(surface_id, surface), others, output))
     }
 }
 
@@ -403,6 +412,13 @@ mod tests {
         assert_eq!(
             predicted_origin(bar, std::iter::empty(), output),
             (17.0, 8.0)
+        );
+
+        let drawer = layer_surface(Edge::Top, Layer::Top, (800, 300), 0);
+        assert_eq!(
+            predicted_origin(drawer, std::iter::once(bar), output),
+            (1040.0, 52.0),
+            "a nonexclusive drawer starts below a strip on its own layer"
         );
 
         let mut cards = layer_surface(Edge::Top, Layer::Bottom, (0, 600), 0);

@@ -1536,3 +1536,65 @@ fn settings_first_paint_profile() {
         }
     }
 }
+
+#[test]
+fn settings_shell_layout_lists_installed_profiles() {
+    let mut settings =
+        real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(920, 900);
+    for count in [2, 3] {
+        settings
+            .handle_service_event(&ServiceEvent::Updated {
+                service: "mesh.packages".into(),
+                source_module: "@mesh/shell".into(),
+                payload: serde_json::json!({
+                    "profiles": &["bubblegum", "glass", "paper"][..count],
+                    "active_profile": "bubblegum",
+                    "providers": {},
+                    "modules": []
+                }),
+            })
+            .unwrap();
+        if count == 2 {
+            settings
+                .call_namespaced_handler("__mesh_embed__::@mesh/settings::showShell", &[])
+                .unwrap();
+        }
+        settings
+            .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
+            .unwrap();
+        let tree = settings.last_tree.as_ref().unwrap();
+        assert_eq!(count_class_token(tree, "profile-choice"), count);
+        assert_eq!(count_class_token(tree, "profile-choice-active"), 1);
+    }
+}
+
+#[test]
+fn settings_wallpaper_choices_expand_past_the_first_six() {
+    let mut settings =
+        real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(920, 900);
+    let wallpapers = (0..7)
+        .map(|i| serde_json::json!({
+            "name": format!("Ribbon {i}"),
+            "path": format!("/walls/{i}.jpg"),
+            "thumbnail": format!("/walls/{i}.jpg"),
+            "panorama": "", "color": ""
+        }))
+        .collect::<Vec<_>>();
+    settings.handle_service_event(&ServiceEvent::Updated {
+        service: "mesh.wallpapers".into(),
+        source_module: "@mesh/wallpaper-directory".into(),
+        payload: serde_json::json!({"available":true, "directory":"/walls", "wallpapers":wallpapers}),
+    }).unwrap();
+    for (handler, count) in [
+        ("__mesh_embed__::@mesh/settings::showAppearance", 6),
+        ("__mesh_embed__::@mesh/settings/local:AppearancePage::onShowMoreWallpapers", 7),
+    ] {
+        settings.call_namespaced_handler(handler, &[]).unwrap();
+        settings.paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0).unwrap();
+        assert_eq!(count_class_token(settings.last_tree.as_ref().unwrap(), "wallpaper-choice"), count);
+    }
+}

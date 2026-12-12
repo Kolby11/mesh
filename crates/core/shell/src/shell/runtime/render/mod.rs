@@ -426,19 +426,16 @@ impl Shell {
                 // Compare all copy fields before cloning namespace (the only heap field).
                 let size_policy = self.components[index].parent.surface_size_policy;
                 let layer = surface.layer.unwrap_or(Layer::Top);
-                // The compositor-facing layer surface is inflated by the
-                // tooltip overlay reserve so tooltips can paint outside the
-                // content box. `surface.width/height` (and everything the
-                // component sees) stay content-sized, and `configured_padding`
-                // travels with the inflated size so the presentation layer can
-                // confine pointer input back to the content rect.
+                // Keep desktop effects and tooltip overflow out of layout and
+                // input. Only the presentation extent carries the reserve.
                 let spans = (surface.width == 0, surface.height == 0);
+                let bottom_overflow = self.components[index].component.bottom_paint_overflow();
                 let (requested_width, requested_height, _) = surface_geometry_with_overlay_reserve(
                     &surface_id,
                     surface.role,
                     surface.edge,
-                    surface.width,
-                    surface.height,
+                    (surface.width, surface.height),
+                    bottom_overflow,
                     spans,
                     self.presentation_engine.popup_supported(),
                 );
@@ -465,8 +462,8 @@ impl Shell {
                     &surface_id,
                     surface.role,
                     surface.edge,
-                    content.width(),
-                    content.height(),
+                    (content.width(), content.height()),
+                    bottom_overflow,
                     spans,
                     self.presentation_engine.popup_supported(),
                 );
@@ -837,8 +834,8 @@ impl Shell {
                         &surface_id,
                         role,
                         edge,
-                        width,
-                        height,
+                        (width, height),
+                        bottom_overflow,
                         spans,
                         self.presentation_engine.popup_supported(),
                     );
@@ -969,6 +966,7 @@ impl Shell {
                 // pass, so the configure it owes goes out in this frame instead
                 // of a later one.
                 if (!self.components[index].component.wants_immediate_rerender()
+                    && self.components[index].component.bottom_paint_overflow() == bottom_overflow
                     && !defer_popup_create
                     && !first_layer_configure
                     && !unmeasured_configure)

@@ -12235,3 +12235,23 @@ Only the interface subscription check skips parsing when no colon could introduc
 Release module library, LTO off, 16 codegen units, counters off. shipped_module_graph_loads_repo_module_fixture on the repository config and modules including process startup and exit, CPU 6, eight fresh alternating pairs after a warmup pair. Compared with the validated digest walk already enabled, 333.406–353.867 → 247.901–255.256 ms, medians 342.087 → 251.071 ms, eight faster pairs. Same graph in unpinned fresh heaptrack ABBA runs, 999,290–999,291 → 716,549–716,571 requests and 360,258,707–360,261,565 → 266,263,465–266,266,891 requested bytes. Peak live 32,534,172–34,585,952 → 32,048,699–32,113,204 bytes.
 
 Combined validated digest walk and interface event filter against the build preceding both changes, same graph and protocols. 339.155–349.421 → 242.100–256.129 ms, medians 343.333 → 250.371 ms, eight faster pairs. 1,005,186–1,005,228 → 716,498–716,528 allocation requests, 373,741,161–373,741,325 → 266,253,745–266,257,559 requested bytes, 32,332,304–34,488,782 → 32,438,573–32,589,811 peak live bytes. No consistent peak reduction.
+
+### 2026-12-12 — Launcher view switching with 300 apps
+
+Measured the real Liquid Glass dock in the unoptimized frontend runtime test
+profile with debug info. Two fresh unpinned test processes per revision,
+1920×180 host, four pinned apps, 300 synthetic apps using fallback glyphs.
+After 600 ms, ran two grid → list → grid rounds with 450 ms between changes.
+Timed direct view activation through the first parent paint including theme
+and text checks. This excludes compositor presentation. No performance gate.
+
+| Switch | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| First grid → list | 286.868–302.760 | 145.555–154.282 |
+| Second grid → list | 59.412–63.671 | 67.338–69.208 |
+| List → grid | 70.271–74.855 | 67.795–77.060 |
+
+Declaring the list pitch alone retained 123 rows. Using it for initial
+sizing still retained 35 until the runtime narrowed the window to the
+measured viewport. Settled counts were eight rows or 20 grid cells as
+before. Repeat list switches took slightly longer in these samples.

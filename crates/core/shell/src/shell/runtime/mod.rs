@@ -5,6 +5,8 @@ use rustix::event::EventfdFlags;
 use std::os::unix::io::AsFd;
 
 mod debug;
+mod hover_bridge;
+pub(in crate::shell) use hover_bridge::HoverBridge;
 pub(crate) mod profiling;
 mod reload;
 mod render;
@@ -900,6 +902,7 @@ impl Shell {
         self.component_by_surface.clear();
         self.core.surfaces.clear();
         self.surfaces.clear();
+        self.hover_bridge = None;
         self.pending_popover_hides.clear();
         self.transfer_owned_keyboard_modes.clear();
         self.keyboard_focus_surface = None;

@@ -4686,6 +4686,12 @@ listing = { success = false, code = 1, stdout = "" }
 on_poll({})
 assert(not state.available and #state.wallpapers == 0, "a missing folder is unavailable")
 assert(interval == 60000)
+listing = { success = true, stdout = "/library\0r\t/library/a.png\0prism:r\t/theme/ribbon.jpg\0r\t/theme/ribbon.jpg\0" }
+on_poll({})
+assert(#state.wallpapers == 2)
+assert(state.wallpapers[1].name == "Prism Ribbon")
+assert(state.wallpapers[1].path == "/theme/ribbon.jpg")
+assert(state.wallpapers[2].name == "a")
 "##)
     .exec()
     .unwrap();

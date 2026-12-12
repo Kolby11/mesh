@@ -410,8 +410,10 @@ A list is built in full instead, as it always was, when:
 - it is nested inside another `{#for}`;
 - it wraps into lines but its items differ in size.
 
-Before its items are measured, a long list builds enough items to cover the
-surface at 16 px per item (at most 240). Once layout measures them, usually
+Before measurement, a long list estimates how many items cover the surface
+at 16 px per item. A nonwrapping list uses the declared item size when larger.
+The initial estimate is bounded to 24–240 items before overscan. Once layout
+measures the scroll viewport, usually
 within the same paint, it shrinks to the items the viewport shows plus
 overscan. A windowed list is not keyed-patched; when its
 window moves, the owning component rebuilds on the next frame.

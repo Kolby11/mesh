@@ -199,6 +199,18 @@ impl FrontendSurfaceComponent {
         Ok(None)
     }
 
+    fn focus_menu_entry(
+        &mut self,
+        tree: &WidgetNode,
+        key: String,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.primitives.typeahead.clear();
+        let requests = self.set_focus_target(tree, Some(key.clone()), true)?;
+        self.reveal_keyboard_focus(tree, &key);
+        self.invalidate_interaction_restyle();
+        Ok(requests)
+    }
+
     fn menu_key(
         &mut self,
         tree: &WidgetNode,
@@ -208,6 +220,13 @@ impl FrontendSurfaceComponent {
             return Ok(None);
         };
         let Some(menu) = menu_for_key(tree, &focused) else {
+            if key == "ArrowDown"
+                && is_input_key(tree, &focused)
+                && let Some(next) = self.disclosures.adjacent_tab_stop(tree, &focused, false)
+                && menu_for_key(tree, &next).is_some()
+            {
+                return self.focus_menu_entry(tree, next).map(Some);
+            }
             return Ok(None);
         };
         let items = menu_items(tree, menu);
@@ -217,21 +236,45 @@ impl FrontendSurfaceComponent {
         else {
             return Ok(None);
         };
-        if matches!(key, "ArrowDown" | "ArrowUp" | "Home" | "End") {
-            self.primitives.typeahead.clear();
+        let rtl =
+            menu.computed_style.text_direction == mesh_core_elements::style::TextDirection::Rtl;
+        let wraps = menu.computed_style.direction == mesh_core_elements::style::FlexDirection::Row
+            && menu.computed_style.flex_wrap != mesh_core_elements::style::FlexWrap::NoWrap;
+        if matches!(key, "ArrowDown" | "ArrowUp" | "Home" | "End")
+            || (wraps && matches!(key, "ArrowLeft" | "ArrowRight")
+                && nested_menu(items[index]).is_none())
+        {
+            // Uniform wrapping menus navigate by the laid-out row, including a
+            // possibly shorter final row. Single-column menus retain wraparound.
+            let columns = if wraps {
+                items
+                    .iter()
+                    .take_while(|item| item.layout.y == items[0].layout.y)
+                    .count()
+            } else {
+                1
+            };
+            if key == "ArrowUp"
+                && index < columns
+                && let Some(first) = items[0].mesh_key()
+                && let Some(prev) = self.disclosures.adjacent_tab_stop(tree, first, true)
+                && is_input_key(tree, &prev)
+            {
+                return self.focus_menu_entry(tree, prev).map(Some);
+            }
             let next = match key {
                 "Home" => 0,
                 "End" => items.len() - 1,
-                "ArrowUp" => (index + items.len() - 1) % items.len(),
+                "ArrowUp" => index.checked_sub(columns).unwrap_or(items.len() - 1),
+                "ArrowDown" if wraps => (index + columns).min(items.len() - 1),
+                "ArrowLeft" | "ArrowRight" if (key == "ArrowLeft") != rtl => index.saturating_sub(1),
+                "ArrowLeft" | "ArrowRight" => (index + 1).min(items.len() - 1),
                 _ => (index + 1) % items.len(),
             };
-            let requests =
-                self.set_focus_target(tree, items[next].mesh_key().map(str::to_owned), true)?;
-            self.invalidate_interaction_restyle();
-            return Ok(Some(requests));
+            if let Some(key) = items[next].mesh_key() {
+                return self.focus_menu_entry(tree, key.to_owned()).map(Some);
+            }
         }
-        let rtl =
-            menu.computed_style.text_direction == mesh_core_elements::style::TextDirection::Rtl;
         let enter = if rtl { "ArrowLeft" } else { "ArrowRight" };
         let leave = if rtl { "ArrowRight" } else { "ArrowLeft" };
         if key == enter || key == "Enter" || key == "Space" {

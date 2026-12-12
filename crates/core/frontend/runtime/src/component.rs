@@ -1023,6 +1023,7 @@ pub struct FrontendSurfaceComponent {
     /// paint captures the new theme into `active_theme`.
     active_theme_stale: Cell<bool>,
     measured_size: Option<(u32, u32)>,
+    bottom_paint_overflow: u32,
     /// Per axis: this paint has no size for the surface, only a stand-in, so
     /// the synthetic surface root is laid out `auto` on that axis and the
     /// content measures itself. Written by `paint`, read by `finalize_tree`.
@@ -1593,6 +1594,7 @@ impl FrontendSurfaceComponent {
             active_theme: RefCell::new(Arc::new(default_theme())),
             active_theme_stale: Cell::new(true),
             measured_size: None,
+            bottom_paint_overflow: 0,
             unmeasured_root_axes: (false, false),
             last_definite_root_size: (None, None),
             initial_style_container_size: None,

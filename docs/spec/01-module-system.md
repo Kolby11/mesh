@@ -278,7 +278,11 @@ Surface **sizing is CSS**: the laid-out box of the component root
 `min-*`/`max-*` clamp), measured by `measure_content_size()`. A top or bottom
 root whose width is `auto` or `100%` requests the protocol's spanning width;
 a fit or fixed width is requested as measured, and the compositor centres it
-along that edge. The show/hide
+along that edge. Top-anchored desktop surfaces on the `bottom` layer with a
+measured height reserve buffer space down to the lowest visible effect across
+all widgets, including transformed shadows. Core recomputes this space when
+widgets change, even if the layout height stays fixed. The reserve leaves
+layout, the exclusive zone and the input region unchanged. The show/hide
 transition is a CSS `transition` on the root. There are no manifest sizing
 fields and no compatibility aliases. See [03 — Components](03-components.md).
 
@@ -804,6 +808,13 @@ named channel.** There is no second messaging mechanism.
   interface proxy, not raw channel publishes
   (`raw_interface_domain_event_publish` diagnostic); unknown `shell.*`
   publishes report `unknown_shell_event_publish`.
+  For a layer drawer opened by `show_surface` during pointer motion, the shell
+  records the activation point. The trigger and drawer can request
+  `hide_popover(id, { defer = true })` on pointer leave. Moving inside the
+  polygon joining that point to the drawer's input rectangle renews the
+  400 ms grace period. Entering the drawer cancels dismissal. If coordinates
+  are unavailable across a Wayland surface gap, the deadline still applies.
+  Explicit `hide_surface` bypasses the grace period.
 
   The remaining `shell.*` channels carry **debug requests only**. Changing composition
   or configuration is not a shell channel: those are methods on core-provided
@@ -1159,7 +1170,9 @@ the authoritative settings engine or transaction machinery. See
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
 the installed profile IDs and `mesh.packages.active_profile` identifies the
 running profile. Shell pickers use these fields to display the available shells
-and mark the current selection.
+and mark the current selection. A newly mounted frontend can read the latest
+state of its declared services even if its first read occurs on a page opened
+after activation and the provider has published no changes.
 
 The fifth core interface, mesh.composition, publishes the active profile
 generation, roots, named slots, effective/default placements, and compatible

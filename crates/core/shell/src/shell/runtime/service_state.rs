@@ -1151,6 +1151,35 @@ impl Shell {
         );
     }
 
+    pub(in crate::shell) fn seed_frontend_services(
+        &self,
+        component: &mut dyn ShellComponent,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        let mut requests = Vec::new();
+        for state in self.latest_service_state.values() {
+            let event = ServiceEvent::Updated {
+                service: state.interface.clone(),
+                source_module: state.provider_id.clone(),
+                payload: state.state.as_ref().clone(),
+            };
+            let shared = mesh_core_frontend_shell_adapter::SharedServicePayload::from_shared(
+                std::sync::Arc::clone(&state.state),
+            );
+            if component.observes_service_event(&event) {
+                requests.extend(component.handle_shared_service_update(
+                    &event,
+                    state.generation,
+                    &shared,
+                )?);
+            } else {
+                // A page can mount after activation. Unchanged snapshots are
+                // deduplicated, so no later broadcast may reach its first read.
+                component.cache_shared_service_update(&event, state.generation, &shared);
+            }
+        }
+        Ok(requests)
+    }
+
     pub(in crate::shell) fn replay_cached_service_events(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {

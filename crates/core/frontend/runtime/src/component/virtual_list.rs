@@ -306,22 +306,21 @@ fn choose_for_list(
 
     let covered = (meta.first == 0 || visible_first >= meta.first)
         && (meta.last == meta.total || visible_last <= meta.last);
-    if covered && !measuring {
+    // A declared extent skips measurement, but the surface-sized initial
+    // window can still dwarf a nested scroll viewport.
+    let capacity = visible_last.saturating_sub(visible_first) + 2 * meta.overscan + 1;
+    if covered && !measuring && built <= capacity {
         return None;
     }
-    // The first build is sized before any measurement, so once the item size
-    // is known the window shrinks to what the viewport shows; that rebuild is
-    // due anyway to record the size.
-    let (first, last) = if covered && !measuring {
-        (meta.first, meta.last)
-    } else {
-        let first = visible_first.saturating_sub(meta.overscan);
-        let last = (visible_last + meta.overscan).min(meta.total).max(first);
-        keep_focused_item(
-            (first, last),
-            focused_item_ordinal(items, meta.first, focused_key),
-        )
-    };
+    let first = visible_first.saturating_sub(meta.overscan);
+    let last = (visible_last + meta.overscan).min(meta.total).max(first);
+    let (first, last) = keep_focused_item(
+        (first, last),
+        focused_item_ordinal(items, meta.first, focused_key),
+    );
+    if !measuring && (first, last) == (meta.first, meta.last) {
+        return None;
+    }
     Some((
         VirtualRange {
             first,
@@ -736,6 +735,12 @@ mod tests {
         let (choices, seen) = choose(&tree(0, 7, 100, 0.0));
         assert!(seen);
         assert!(choices.is_empty());
+    }
+
+    #[test]
+    fn oversized_declared_window_shrinks_to_the_scroll_viewport() {
+        let (choices, _) = choose(&tree(0, 35, 300, 0.0));
+        assert_eq!(choices, range(0, 7));
     }
 
     #[test]

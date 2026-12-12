@@ -681,7 +681,13 @@ fn append_for_children(
     composition: Option<&dyn FrontendCompositionResolver>,
 ) {
     let total = items.len();
-    let windowing = virtual_windowing(for_node, store, instance_key, total);
+    // In a wrapping row the window covers whole lines: each spacer is a line of
+    // its own, and its height comes from the host because only layout knows how
+    // many items share a line.
+    let grid = parent_style.is_some_and(|style| {
+        style.direction == FlexDirection::Row && style.flex_wrap != FlexWrap::NoWrap
+    });
+    let windowing = virtual_windowing(for_node, store, instance_key, total, grid);
     let (first, last) = windowing.map_or((0, total), |windowing| windowing.range);
     let spacers = usize::from(first > 0) + usize::from(last < total);
     let fixed = fixed_child_count(&for_node.children);
@@ -692,12 +698,6 @@ fn append_for_children(
         !store.in_loop() && windowing.is_none() && crate::patchable_keyed_loop(for_node);
     let list_id = windowing.map(|_| virtual_list_id(for_node, instance_key));
     let spacer_axis = parent_style.map_or(FlexDirection::Column, |style| style.direction);
-    // In a wrapping row the window covers whole lines: each spacer is a line of
-    // its own, and its height comes from the host because only layout knows how
-    // many items share a line.
-    let grid = parent_style.is_some_and(|style| {
-        style.direction == FlexDirection::Row && style.flex_wrap != FlexWrap::NoWrap
-    });
     let main_axis_gap = parent_style.map_or(0.0, ComputedStyle::main_axis_gap);
     let line_gap = parent_style.map_or(0.0, |style| style.row_gap.unwrap_or(style.gap));
     let spacer = |skipped: usize, leading: bool| {
@@ -884,13 +884,23 @@ const MAX_INITIAL_VIRTUAL_ITEMS: usize = 240;
 /// Smallest item assumed when sizing the first build to the surface, in px.
 const MIN_ASSUMED_ITEM_EXTENT: f32 = 16.0;
 
-/// Items to build before any measurement: enough to cover the surface if every
-/// item were the smallest assumed size, and never fewer than the default.
-fn initial_virtual_items(viewport_hint: Option<f32>) -> usize {
+/// Cover the surface using the declared size when known, with a minimum
+/// initial batch for hosts without a viewport hint.
+fn initial_virtual_items(viewport_hint: Option<f32>, item_extent: f32) -> usize {
     let covering = viewport_hint
         .filter(|hint| hint.is_finite() && *hint > 0.0)
-        .map_or(0, |hint| (hint / MIN_ASSUMED_ITEM_EXTENT).ceil() as usize);
+        .map_or(0, |hint| {
+            (hint / item_extent.max(MIN_ASSUMED_ITEM_EXTENT)).ceil() as usize
+        });
     covering.clamp(INITIAL_VIRTUAL_ITEMS, MAX_INITIAL_VIRTUAL_ITEMS)
+}
+
+#[test]
+fn initial_window_uses_declared_extent_and_bounds_unknown_sizes() {
+    assert_eq!(initial_virtual_items(Some(1920.0), 60.0), 32);
+    assert_eq!(initial_virtual_items(Some(1920.0), 0.0), 120);
+    assert_eq!(initial_virtual_items(None, 60.0), INITIAL_VIRTUAL_ITEMS);
+    assert_eq!(initial_virtual_items(Some(8192.0), 0.0), MAX_INITIAL_VIRTUAL_ITEMS);
 }
 
 /// Unannotated `{#for}` lists at least this long are windowed automatically
@@ -933,6 +943,7 @@ fn virtual_windowing(
     store: &dyn VariableStore,
     instance_key: &str,
     total: usize,
+    grid: bool,
 ) -> Option<Windowing> {
     if store.in_loop() {
         return None;
@@ -956,7 +967,9 @@ fn virtual_windowing(
         || chosen.map_or(0.0, |chosen| chosen.extent),
         |window| window.item_extent,
     );
-    let initial = initial_virtual_items(store.virtual_viewport_hint()) + overscan;
+    // A wrapping row's item width does not tell us how many fit on each line.
+    let estimate = if grid { 0.0 } else { extent };
+    let initial = initial_virtual_items(store.virtual_viewport_hint(), estimate) + overscan;
     let (first, last) = chosen.map_or((0, initial), |chosen| (chosen.first, chosen.last));
     let last = last.min(total);
     Some(Windowing {

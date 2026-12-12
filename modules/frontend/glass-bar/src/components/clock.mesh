@@ -11,8 +11,7 @@
         <button class="clock-compact" class:clock-rail={props.rail} class:clock-lcd={props.lcd}
             ref="glassCalendar" title={full_label} aria-label={full_label} aria-haspopup="true">
             {#if props.rail}
-                <text>{hours}</text>
-                <text>{minutes}</text>
+                <text font-features="tnum">{hours .. ":" .. minutes}</text>
             {:else}
                 <text>{compact_label}</text>
             {/if}
@@ -111,7 +110,7 @@ end)
     }
 
     .clock-compact:hover { background: var(--glass-hover); }
-    .clock-rail { flex-direction: column; height: 36px; padding: 0 8px; color: var(--color-inverse-on-surface); }
+    .clock-rail { width: 58px; height: 32px; padding: 0; color: var(--color-inverse-on-surface); }
     .clock-lcd {
         font-family: var(--typography-family-plain);
         background: var(--color-inverse-surface);

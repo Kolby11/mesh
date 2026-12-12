@@ -3169,6 +3169,10 @@ impl Shell {
         visible: bool,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         tracing::debug!("set_surface_visibility surface_id={surface_id} visible={visible}");
+        if !visible {
+            self.forget_hover_bridge(&surface_id);
+            self.pending_popover_hides.remove(&surface_id);
+        }
         let current_visible = self
             .core
             .surfaces
@@ -3318,7 +3322,29 @@ impl Shell {
             self.pending_popover_hides.remove(&surface_id);
             return Ok(VecDeque::new());
         }
-        if defer_for_hover_bridge && self.surface_is_promoted_popover(&surface_id) {
+        let surface_id = self.resolve_root_surface_id(surface_id);
+        if defer_for_hover_bridge && !self.surface_is_promoted_popover(&surface_id) {
+            // Input for the destination may already have arrived in this batch,
+            // before the source's deferred leave effect reaches the scheduler.
+            let inside = self
+                .hover_bridge
+                .as_ref()
+                .is_some_and(|bridge| bridge.target == surface_id && bridge.inside);
+            if !inside
+                && self
+                    .core
+                    .surfaces
+                    .get(&surface_id)
+                    .is_some_and(|state| state.visible && state.closing_until.is_none())
+            {
+                self.pending_popover_hides.insert(
+                    surface_id,
+                    std::time::Instant::now() + POPOVER_HOVER_BRIDGE_DELAY,
+                );
+            }
+            return Ok(VecDeque::new());
+        }
+        if defer_for_hover_bridge {
             self.pending_popover_hides.insert(
                 surface_id.clone(),
                 std::time::Instant::now() + POPOVER_HOVER_BRIDGE_DELAY,

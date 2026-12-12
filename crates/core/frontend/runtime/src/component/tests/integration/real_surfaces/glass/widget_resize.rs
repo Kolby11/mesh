@@ -292,3 +292,50 @@ fn editing_a_card_offers_presets_and_keeps_the_surface_height_while_dragging() {
     assert!(first_node_with_ref(component.last_tree.as_ref().unwrap(), "resizeHandle").is_none());
     assert!(root_height(&component) < editing && root_height(&component) >= resting);
 }
+
+#[test]
+fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
+    let mut component = widgets("spectrum-shadow");
+    let theme = themed("bubblegum", "Bubblegum");
+    let frame = |component: &mut FrontendSurfaceComponent| {
+        let size = component.measured_size.unwrap_or((1920, 1000));
+        let padded = (size.0, size.1 + component.bottom_paint_overflow);
+        let mut pixels = PixelBuffer::new(padded.0, padded.1);
+        component.request_paint();
+        component
+            .paint_raster(&theme, SurfaceExtent::padded(size, padded), &mut pixels, 1.0)
+            .unwrap();
+        pixels
+    };
+    frame(&mut component);
+    let key = component.root_instance_key().to_owned();
+    for (name, value) in [("Width", 640), ("Height", 360)] {
+        component
+            .call_namespaced_handler(
+                &format!("__mesh_embed__::{key}::onMedia{name}"),
+                &[serde_json::json!(value)],
+            )
+            .unwrap();
+    }
+    frame(&mut component);
+    frame(&mut component);
+    let size = component.measured_size.unwrap();
+    for active in [false, true, false] {
+        update(
+            &mut component,
+            "mesh.visualizer",
+            serde_json::json!({"available":true,"active":active,"bars":vec![0.5;24]}),
+        );
+        frame(&mut component);
+        assert_eq!(component.measured_size, Some(size));
+        assert_eq!(component.bottom_paint_overflow, if active { 6 } else { 0 });
+        let pixels = frame(&mut component);
+        if active {
+            let strip = card(&component, "spectrum-strip");
+            assert_eq!(strip.width, 640.0);
+            let x = (strip.x + strip.width / 2.0) as usize;
+            let y = size.1 as usize + 5;
+            assert_eq!(pixels.data()[4 * (y * size.0 as usize + x) + 3], 255);
+        }
+    }
+}

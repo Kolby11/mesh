@@ -76,3 +76,39 @@ fn shipped_controls_are_legible_on_the_theme_surface() {
         }
     }
 }
+
+#[test]
+fn bubblegum_accents_contrast_with_light_surfaces_and_filled_controls() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/themes/bubblegum");
+    let source = ThemeSourceHandle::new(&path, "theme.css").unwrap();
+    let theme = load_theme_from_source(&source, "bubblegum", "Bubblegum").unwrap();
+    let resolve = |role: &str| {
+        let value = theme
+            .resolve_token_references(&format!("var(--color-{role})"))
+            .unwrap();
+        parse_color_rgba(&value).unwrap()
+    };
+    let check = |ink: &str, fill: &str| {
+        let ratio = contrast(resolve(ink), composite(resolve(fill), [1.0; 3]));
+        assert!(ratio >= 4.5, "{ink} on {fill}: {ratio:.2}");
+    };
+    for accent in ["primary", "secondary", "tertiary", "link"] {
+        for surface in [
+            "surface-container-lowest",
+            "surface",
+            "surface-container",
+            "surface-container-high",
+            "surface-container-highest",
+            "primary-container",
+            "primary-fixed-dim",
+        ] {
+            check(accent, surface);
+        }
+        check(&format!("on-{accent}"), accent);
+    }
+    for accent in ["primary", "secondary"] {
+        let fill = format!("{accent}-fixed-dim");
+        check(&format!("on-{accent}-fixed"), &fill);
+        check(&fill, "inverse-surface");
+    }
+}

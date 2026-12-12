@@ -3,9 +3,19 @@
 local LIST = [=[d="$1"
 [ "$d" = "~" ] && d="$HOME"
 [ "${d#"~/"}" != "$d" ] && d="$HOME/${d#"~/"}"
-[ -d "$d" ] || exit 1
+root="$PWD"
+if [ -n "$MESH_MODULE_GRAPH_PATH" ]; then
+    root=$(dirname -- "$(dirname -- "$(realpath -- "$MESH_MODULE_GRAPH_PATH")")")
+fi
+ribbon="$root/modules/themes/prism/ribbon.jpg"
+[ -d "$d" ] || [ -f "$ribbon" ] || exit 1
 printf '%s\0' "$d"
-find -- "$d" -maxdepth 1 -type f -printf '%D:%i:%s:%T@:%C@\t%p\0']=]
+if [ -f "$ribbon" ]; then
+    find -- "$ribbon" -maxdepth 0 -type f -printf 'prism:%D:%i:%s:%T@:%C@\t%p\0'
+fi
+if [ -d "$d" ]; then
+    find -- "$d" -maxdepth 1 -type f -printf '%D:%i:%s:%T@:%C@\t%p\0'
+fi]=]
 local PREVIEW = [=[set -eu
 f="$1"
 case "$3" in
@@ -58,7 +68,7 @@ local function entry(path)
     local preview = previews[path]
     return {
         path = path,
-        name = (path:match("([^/]+)$") or path):gsub("%.[^.]+$", ""),
+        name = preview.bundled and "Prism Ribbon" or (path:match("([^/]+)$") or path):gsub("%.[^.]+$", ""),
         thumbnail = preview.thumbnail or path,
         panorama = preview.panorama or path,
         color = preview.color or "",
@@ -87,8 +97,9 @@ local function scan()
     for record in records do
         local revision, path = record:match("^([^\t]+)\t(.+)$")
         local extension = path and string.lower(path:match("%.([^./]+)$") or "")
-        if IMAGE_EXTENSIONS[extension] then
+        if IMAGE_EXTENSIONS[extension] and not active[path] then
             local preview = previews[path] or {}
+            preview.bundled = revision:sub(1, 6) == "prism:"
             preview.revision = revision
             active[path] = preview
             images[#images + 1] = path
@@ -96,6 +107,7 @@ local function scan()
     end
     previews = active
     table.sort(images, function(a, b)
+        if active[a].bundled ~= active[b].bundled then return active[a].bundled end
         return string.lower(a) < string.lower(b)
     end)
     local list = {}

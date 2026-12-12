@@ -1,7 +1,7 @@
 {
   "name": "@mesh/bubblegum-desktop",
   "version": "0.1.0",
-  "description": "Bubblegum desktop with a left workspace rail and a right application rail.",
+  "description": "Bubblegum desktop with workspaces, running apps and system controls in one left sidebar.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -24,13 +24,6 @@
             }
           }
         },
-        "@mesh/glass-dock": {
-          "props": {
-            "global": {
-              "desktop_layout": "rail"
-            }
-          }
-        },
         "@mesh/glass-widgets": {
           "props": {
             "global": {
@@ -43,12 +36,6 @@
             "anchor": "left"
           }
         },
-        "@mesh/glass-dock#default": {
-          "surface": {
-            "anchor": "right",
-            "center": true
-          }
-        },
         "@mesh/glass-notifications#default": {
           "surface": {
             "anchor": "right"
@@ -57,8 +44,7 @@
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true,
-              "right_inset": "108px"
+              "right_aligned": true
             }
           }
         }
@@ -66,6 +52,9 @@
       "roots": {
         "@mesh/level-osd#default": {
           "module": "@mesh/level-osd"
+        },
+        "@mesh/glass-dock#default": {
+          "active": false
         }
       }
     }

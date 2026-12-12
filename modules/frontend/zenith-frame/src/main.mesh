@@ -15,7 +15,7 @@
     {:else}
         <row class="strip" class:strip-top={props.edge == "top"} class:strip-right={props.edge == "right"} class:strip-bottom={props.edge == "bottom"} aria-hidden="true">
             {#if props.edge == "top"}
-                <box class="peek" onpointerenter={onPeek} />
+                <box class="peek" onpointerenter={onPeek} onpointerleave={onPeekLeave} />
             {/if}
         </row>
     {/if}
@@ -26,6 +26,10 @@ local DASHBOARD = "@mesh/zenith-dashboard"
 
 function onPeek()
     pcall(mesh.shell.show_surface, DASHBOARD)
+end
+
+function onPeekLeave()
+    pcall(mesh.shell.hide_popover, DASHBOARD, { defer = true })
 end
 </script>
 

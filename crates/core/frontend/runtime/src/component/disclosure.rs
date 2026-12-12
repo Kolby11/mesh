@@ -139,6 +139,44 @@ impl DisclosureRegistry {
             .filter(|(_, disclosure)| disclosure.open_on.is_managed())
     }
 
+    pub(super) fn open_popup_for<'a>(
+        &self,
+        tree: &'a WidgetNode,
+        current: &str,
+    ) -> Option<&'a WidgetNode> {
+        self
+            .managed()
+            .filter(|(_, entry)| entry.open)
+            .filter_map(|(key, _)| find_node_by_key(tree, key))
+            .filter(|node| {
+                source_element_tag(node) == "popover" && subtree_contains_key(node, current)
+            })
+            .reduce(|a, b| {
+                if b.mesh_key().is_some_and(|key| subtree_contains_key(a, key)) {
+                    b
+                } else {
+                    a
+                }
+            })
+    }
+
+    pub(super) fn adjacent_tab_stop(
+        &self,
+        tree: &WidgetNode,
+        current: &str,
+        backward: bool,
+    ) -> Option<String> {
+        let popup = self.open_popup_for(tree, current)?;
+        let stops = mesh_core_interaction::collect_focus_traversal_from(popup, Some(current));
+        let index = stops.iter().position(|key| key == current)?;
+        let next = if backward {
+            index.checked_sub(1)?
+        } else {
+            index + 1
+        };
+        stops.get(next).cloned()
+    }
+
     pub(super) fn has_entries(&self) -> bool {
         !self.entries.is_empty()
     }

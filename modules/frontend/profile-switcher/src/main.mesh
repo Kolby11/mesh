@@ -54,7 +54,7 @@ end)
         border-style: solid;
         border-color: transparent;
         background: transparent;
-        color: prop(trigger_color);
+        color: var(--profile-switcher-foreground, prop(trigger_color));
         transform: scale(1);
         transition-property: transform, background-color, border-color;
         transition-duration: var(--animation-duration-short);

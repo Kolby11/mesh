@@ -198,3 +198,76 @@ fn theme_preview_osd() {
         write_ppm(&dir, &format!("{label}-osd"), &pixels);
     }
 }
+
+#[test]
+fn desktop_shadows_paint_into_surface_padding() {
+    let mut widgets = GlassCatalog::new().mount("glass-widgets");
+    set_layout(&mut widgets, "@mesh/glass-widgets", "rail");
+    let theme = themed("bubblegum", "Bubblegum");
+    let extent = SurfaceExtent::padded((1600, 248), (1600, 254));
+    let pixels = render(&mut widgets, &theme, extent);
+    let tree = widgets.last_tree.as_ref().unwrap();
+    let bounds = mesh_core_render::display_list::widget_subtree_visual_bounds(tree).unwrap();
+    assert_eq!(bounds.y + bounds.height, 254.0);
+    assert_eq!(widgets.last_surface_size, Some((1600, 248)));
+    let alpha = |x: usize, y: usize| pixels.data()[4 * (1600 * y + x) + 3];
+    assert_eq!(alpha(150, 253), 255);
+    assert_eq!(alpha(0, 0), 0);
+    assert_eq!(alpha(394, 100), 0);
+    assert_eq!(alpha(600, 220), 0);
+}
+
+#[test]
+fn bubblegum_sidebar_lists_running_apps_between_workspaces_and_status() {
+    let catalog = GlassCatalog::new();
+    let theme = themed("bubblegum", "Bubblegum");
+    for (height, count) in [(1768, 12), (640, 45)] {
+        let mut bar = catalog.mount("glass-bar");
+        set_layout(&mut bar, "@mesh/glass-bar", "rail");
+        bar.surface_layout.edge = mesh_core_wayland::Edge::Left;
+        update(&mut bar, "mesh.apps", glass_apps_payload(count, count));
+        let pixels = render(&mut bar, &theme, SurfaceExtent::unpadded(74, height));
+        if let Some(dir) = out_dir() {
+            write_ppm(&dir, &format!("sidebar-{height}"), &pixels);
+        }
+        let tree = bar.last_tree.as_ref().unwrap();
+        let rect = |class| first_node_by_class(tree, class).unwrap().layout;
+        let glyph = first_node_by_class(tree, "trigger-glyph").unwrap();
+        assert_eq!(glyph.computed_style.color.a, 255);
+        for class in [
+            "desktop-bar", "rail-menu", "switcher-slot", "trigger-glyph", "ws-rail",
+            "rail-app", "status", "clock-rail",
+        ] {
+            let item = rect(class);
+            assert!((item.x + item.width / 2.0 - 37.0).abs() <= 0.5, "{class} {item:?}");
+        }
+        let list = rect("rail-apps");
+        assert!(list.y > rect("ws-rail").y);
+        assert!(list.y + list.height <= rect("status").y);
+        assert!(rect("clock-rail").y + rect("clock-rail").height <= height as f32);
+        assert!(first_node_with_ref(tree, "app-1").is_none());
+        let first = first_node_with_ref(tree, "app-0").unwrap();
+        let last = first_node_with_ref(tree, &format!("app-{}", count - 3)).unwrap();
+        assert_eq!(rect("rail-focused"), first.layout);
+        assert!(last.layout.y > first.layout.y);
+        assert_eq!(last.layout.y + last.layout.height > list.y + list.height, height == 640);
+        bar.focused_key = Some(reference(&bar, "app-3"));
+        let requests = bar
+            .handle_input(
+                &theme,
+                74,
+                height,
+                ComponentInput::KeyPressed {
+                    key: "Enter".into(),
+                    modifiers: Default::default(),
+                },
+            )
+            .unwrap();
+        assert!(requests.iter().any(|request| matches!(
+            request,
+            CoreRequest::ServiceCall { interface, command, payload, .. }
+                if interface == "mesh.apps" && command == "activate"
+                    && payload.to_string().contains("app-3")
+        )), "{requests:?}");
+    }
+}

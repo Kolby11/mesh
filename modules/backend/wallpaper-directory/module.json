@@ -1,14 +1,14 @@
 {
   "name": "@mesh/wallpaper-directory",
   "version": "0.1.0",
-  "description": "Wallpaper library from one directory, with cached thumbnails, panoramas and average colours made by ImageMagick.",
+  "description": "Wallpaper library from the Prism theme and one directory, with cached thumbnails, panoramas and average colours made by ImageMagick.",
   "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
     "uses": {
       "capabilities": [
-        "exec.argv:sh:[\"-c\",\"d=\\\"$1\\\"\\n[ \\\"$d\\\" = \\\"~\\\" ] && d=\\\"$HOME\\\"\\n[ \\\"${d#\\\"~/\\\"}\\\" != \\\"$d\\\" ] && d=\\\"$HOME/${d#\\\"~/\\\"}\\\"\\n[ -d \\\"$d\\\" ] || exit 1\\nprintf '%s\\\\0' \\\"$d\\\"\\nfind -- \\\"$d\\\" -maxdepth 1 -type f -printf '%D:%i:%s:%T@:%C@\\\\t%p\\\\0'\",\"sh\",\"*\"]"
+        "exec.argv:sh:[\"-c\",\"d=\\\"$1\\\"\\n[ \\\"$d\\\" = \\\"~\\\" ] && d=\\\"$HOME\\\"\\n[ \\\"${d#\\\"~/\\\"}\\\" != \\\"$d\\\" ] && d=\\\"$HOME/${d#\\\"~/\\\"}\\\"\\nroot=\\\"$PWD\\\"\\nif [ -n \\\"$MESH_MODULE_GRAPH_PATH\\\" ]; then\\n    root=$(dirname -- \\\"$(dirname -- \\\"$(realpath -- \\\"$MESH_MODULE_GRAPH_PATH\\\")\\\")\\\")\\nfi\\nribbon=\\\"$root/modules/themes/prism/ribbon.jpg\\\"\\n[ -d \\\"$d\\\" ] || [ -f \\\"$ribbon\\\" ] || exit 1\\nprintf '%s\\\\0' \\\"$d\\\"\\nif [ -f \\\"$ribbon\\\" ]; then\\n    find -- \\\"$ribbon\\\" -maxdepth 0 -type f -printf 'prism:%D:%i:%s:%T@:%C@\\\\t%p\\\\0'\\nfi\\nif [ -d \\\"$d\\\" ]; then\\n    find -- \\\"$d\\\" -maxdepth 1 -type f -printf '%D:%i:%s:%T@:%C@\\\\t%p\\\\0'\\nfi\",\"sh\",\"*\"]"
       ],
       "optionalCapabilities": [
         "exec.argv:sh:[\"-c\",\"set -eu\\nf=\\\"$1\\\"\\ncase \\\"$3\\\" in\\n    thumbnail) dir=wallpaper-thumbs; size=640x400; quality=82 ;;\\n    panorama) dir=wallpaper-panoramas; size=1600x900; quality=84 ;;\\nesac\\nt=\\\"${XDG_CACHE_HOME:-$HOME/.cache}/mesh/$dir\\\"\\nmkdir -p -- \\\"$t\\\"\\nhash=$(printf '%s\\\\0%s' \\\"$f\\\" \\\"$2\\\" | sha256sum)\\nk=$(printf '%s' \\\"$hash\\\" | cut -d' ' -f1)\\njpg=\\\"$t/$k.jpg\\\"\\nif [ ! -s \\\"$jpg\\\" ]; then\\n    tmp=$(mktemp -- \\\"$t/.preview-XXXXXXXX\\\")\\n    trap 'rm -f -- \\\"$tmp\\\"' EXIT\\n    magick \\\"$f[0]\\\" -thumbnail \\\"$size^\\\" -gravity center -extent \\\"$size\\\" -quality \\\"$quality\\\" \\\"jpg:$tmp\\\"\\n    mv -f -- \\\"$tmp\\\" \\\"$jpg\\\"\\nfi\\nif [ \\\"$3\\\" = panorama ]; then\\n    printf '%s' \\\"$jpg\\\"\\n    exit 0\\nfi\\nc=\\\"$t/$k.color\\\"\\nif [ ! -s \\\"$c\\\" ]; then\\n    rgb=$(magick \\\"$jpg\\\" -resize 1x1! -format '%[hex:p{0,0}]' info:)\\n    tmp=$(mktemp -- \\\"$t/.color-XXXXXXXX\\\")\\n    trap 'rm -f -- \\\"$tmp\\\"' EXIT\\n    printf '%.6s' \\\"$rgb\\\" > \\\"$tmp\\\"\\n    mv -f -- \\\"$tmp\\\" \\\"$c\\\"\\nfi\\nprintf '%s\\\\0%s' \\\"$jpg\\\" \\\"$(cat -- \\\"$c\\\")\\\"\",\"sh\",\"*\",\"*\",\"thumbnail\"]",

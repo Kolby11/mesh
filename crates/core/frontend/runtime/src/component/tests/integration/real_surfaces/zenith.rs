@@ -481,3 +481,27 @@ fn zenith_dashboard_tabs_switch_pages() {
         assert!(text.iter().any(|label| label == expected), "{tab}: {text:?}");
     }
 }
+
+#[test]
+fn zenith_launcher_shift_tab_from_search_reaches_grid_control() {
+    let catalog = GlassCatalog::with_extra_modules(&MODULES);
+    let theme = zenith_theme("dark");
+    let mut bar = mount(&catalog, "zenith-bar", "@mesh/zenith-bar#default", serde_json::Value::Null);
+    render(&mut bar, &theme, RAIL, 1080);
+    bar.focused_key = Some(crate::component::testing::glass::reference(&bar, "glassLauncher"));
+    for (key, shift) in [("Enter", false), ("Tab", true)] {
+        bar.handle_input(
+            &theme,
+            RAIL,
+            1080,
+            ComponentInput::KeyPressed {
+                key: key.into(),
+                modifiers: KeyModifiers { shift, ..Default::default() },
+            },
+        ).unwrap();
+        render(&mut bar, &theme, RAIL, 1080);
+    }
+    let mut views = Vec::new();
+    collect_class_token_nodes(bar.last_tree.as_ref().unwrap(), "view", &mut views);
+    assert_eq!(bar.focus_visible_key.as_deref(), views[1].mesh_key());
+}

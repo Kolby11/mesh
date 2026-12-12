@@ -833,6 +833,7 @@ pub struct Shell {
     bound_service_state_transactions: HashMap<mesh_core_backend::CallId, PendingBoundServiceState>,
     command_throttle: HashMap<(String, String, String), CommandThrottleState>,
     pending_service_call_routes: HashMap<u64, ServiceCallRoute>,
+    hover_bridge: Option<runtime::HoverBridge>,
     pending_popover_hides: HashMap<SurfaceId, std::time::Instant>,
     profiling: runtime::profiling::ProfilingRuntimeState,
     #[cfg(test)]

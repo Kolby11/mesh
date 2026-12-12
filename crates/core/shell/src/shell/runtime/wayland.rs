@@ -579,6 +579,13 @@ impl Shell {
                 "[hover] dispatch_wayland: routing event to surface_id={}",
                 target_surface_id
             );
+            let motion = match &input {
+                ComponentInput::PointerMove { x, y } => Some((*x, *y)),
+                _ => None,
+            };
+            if matches!(input, ComponentInput::PointerLeave) {
+                self.leave_hover_target(target_surface_id);
+            }
             let emitted = {
                 let runtime = &mut self.components[index];
                 // A child xdg_popup has its own surface dimensions. Feeding
@@ -631,6 +638,9 @@ impl Shell {
                 }
             };
 
+            if let Some(point) = motion {
+                self.track_hover_bridge(target_surface_id, point, &emitted);
+            }
             self.sync_text_input_state()?;
 
             if let Some(started) = input_started {

@@ -351,3 +351,48 @@ box {
         root.layout.height
     );
 }
+
+#[test]
+fn desktop_reserve_follows_the_furthest_painted_widget() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+row { width: 300px; height: 100px; align-items: flex-start; overflow: visible; }
+box { width: 80px; height: 100px; box-shadow: 0 4px 0 #111111; }
+.short { height: 90px; box-shadow: 0 2px 0 #222222, 0 23px 0 #333333; }
+.clipped { overflow: hidden; box-shadow: none; }
+.big { box-shadow: 0 50px 0 #444444; }
+</style>
+<template>
+  <row>
+    <box />
+    <box class="short" />
+    <box class="clipped"><box class="big" /></box>
+  </row>
+</template>
+"#,
+    );
+    component.surface_layout.layer = mesh_core_wayland::Layer::Bottom;
+    component.surface_layout.edge = mesh_core_wayland::Edge::Top;
+    let mut pixels = PixelBuffer::new(300, 180);
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(300, 180),
+            &mut pixels,
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(component.measured_size, Some((300, 100)));
+    assert_eq!(component.bottom_paint_overflow, 13);
+    component.request_paint();
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(300, 100),
+            &mut PixelBuffer::new(300, 100),
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(component.bottom_paint_overflow, 13);
+}

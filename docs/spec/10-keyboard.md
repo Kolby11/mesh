@@ -27,7 +27,15 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
 - Menus and menu items support roving `ArrowUp`/`ArrowDown` between
   siblings, Tab transfer, `Escape`, and return focus to the trigger — the
   same traversal works across promoted popover surfaces
-  ([03 §1.1](03-components.md)).
+  ([03 §1.1](03-components.md)). Tab and Shift+Tab follow the open popup's
+  own visual order even when its host clips the popup's layout rectangle.
+  Managed popups with `grab="click"` wrap keyboard traversal at either end
+  until dismissed. Other managed popups resume normal surface traversal.
+- In a managed popup, Down from a search field followed by a menu focuses
+  the first command. Up from the first row returns to the field. In a wrapping
+  row of uniform commands, Left and Right move between items and Up and Down
+  move by the number of columns in the laid-out grid. Focused commands scroll
+  into view.
 - Menus own their command rows across grouping wrappers. `Home`/`End` select
   the first/last enabled row. Committed text searches accessible labels or
   rendered text with a 700 ms prefix timeout; repeating one character cycles

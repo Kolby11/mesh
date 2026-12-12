@@ -239,7 +239,12 @@ Space opens and enters it; Left (Right in RTL) or Escape closes that level and
 returns to the parent item. The same `openchange` binding contract applies.
 A nested menu with `open-on="hover"` opens as the pointer enters its item. Moving diagonally toward the open submenu briefly delays switching to a sibling. This works for submenus placed on either side. Reversing direction selects the sibling immediately.
 
-Popovers retain the shell cross-surface focus system.
+In a managed popover, place a search input immediately before the menu in
+Tab order. Down enters the results and Up from the first row returns to the
+input. Use a wrapping row of equal-sized menu items for grid navigation with
+all four arrows. In a managed popup with `grab="click"`, Tab and Shift+Tab
+wrap within the popup until dismissal. Other managed popups resume host
+traversal at the ends.
 
 Inline `<popover>` nodes, including roots of local `require("./panel.mesh")` components, are promoted to compositor popups when open, which lets a short parent surface such as a panel host content that paints outside its own buffer. Author placement with `anchor-ref`, `anchor`, `gravity`, `offset-x`, `offset-y`, and `constrain`; avoid manifest surface geometry for embeddable popovers.
 

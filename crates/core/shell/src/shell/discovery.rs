@@ -1936,6 +1936,7 @@ impl Shell {
             bound_service_state_transactions: HashMap::new(),
             command_throttle: HashMap::new(),
             pending_service_call_routes: HashMap::new(),
+            hover_bridge: None,
             pending_popover_hides: HashMap::new(),
             profiling: runtime::profiling::ProfilingRuntimeState::default(),
         }
@@ -1961,6 +1962,7 @@ impl Shell {
             self.diagnostics.unregister(&module_id, &surface_id);
             self.core.surfaces.remove(&surface_id);
             self.surfaces.remove(&surface_id);
+            self.forget_hover_bridge(&surface_id);
             self.pending_popover_hides.remove(&surface_id);
             self.transfer_owned_keyboard_modes.remove(&surface_id);
             if self.keyboard_focus_surface.as_deref() == Some(surface_id.as_str()) {
@@ -2513,20 +2515,7 @@ impl Shell {
                 component
                     .locale_changed(&locale)
                     .map_err(ShellRunError::Component)?;
-                for state in self.latest_service_state.values() {
-                    let event = ServiceEvent::Updated {
-                        service: state.interface.clone(),
-                        source_module: state.provider_id.clone(),
-                        payload: state.state.as_ref().clone(),
-                    };
-                    if component.observes_service_event(&event) {
-                        requests.extend(
-                            component
-                                .handle_service_event_with_generation(&event, state.generation)
-                                .map_err(ShellRunError::Component)?,
-                        );
-                    }
-                }
+                requests.extend(self.seed_frontend_services(&mut component)?);
                 mounted.push((component, requests));
             }
             Ok::<_, ShellRunError>(mounted)
@@ -2689,6 +2678,7 @@ impl Shell {
         self.diagnostics.unregister(&module_id, &surface_id);
         self.core.surfaces.remove(&surface_id);
         self.surfaces.remove(&surface_id);
+        self.forget_hover_bridge(&surface_id);
         self.pending_popover_hides.remove(&surface_id);
         if self
             .pending_popup_grab

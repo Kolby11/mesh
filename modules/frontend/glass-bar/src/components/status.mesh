@@ -11,11 +11,11 @@
             <icon class="status-glyph" name="input-keyboard" size="13" />
             <text class="status-label">{language}</text>
         </row>
-        <row class="status-pill status-round" class:compact-pill={props.compact} title={network_label} aria-label={network_label}>
+        <row class="status-pill status-round" class:compact-pill={props.compact} class:rail-pill={props.rail} title={network_label} aria-label={network_label}>
             <icon class="status-glyph" name={network_glyph} size="14" />
         </row>
         <button
-            class="status-pill status-chip status-chip-btn" class:compact-pill={props.compact}
+            class="status-pill status-chip status-chip-btn" class:compact-pill={props.compact} class:rail-pill={props.rail}
             onclick={onToggleMute}
             onscroll={onVolumeScroll}
             ontwofingerscroll={onVolumeScroll}
@@ -26,11 +26,11 @@
             <icon class="status-glyph" name={volume_glyph} size="14" />
             <text class="status-label" hidden={props.rail}>{volume_text}</text>
         </button>
-        <row class="status-pill status-chip status-battery" class:rail-battery={props.rail} class:compact-pill={props.compact} class:status-battery-low={battery_low} title={battery_label} aria-label={battery_label}>
+        <row class="status-pill status-chip status-battery" class:rail-battery={props.rail} class:compact-pill={props.compact} class:rail-pill={props.rail} class:status-battery-low={battery_low} title={battery_label} aria-label={battery_label}>
             <icon class="status-glyph status-glyph-dark" class:compact-battery-text={props.compact} name={battery_glyph} size="13" />
             <text class="status-label status-label-dark" class:compact-battery-text={props.compact} class:compact-low-text={props.compact and battery_low} hidden={not battery_show}>{battery_text}</text>
         </row>
-        <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
+        <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} class:rail-pill={props.rail} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
             <icon class="status-glyph" name="settings" size="16" />
             <ControlCenter rail={props.rail} />
         </button>
@@ -268,6 +268,15 @@ end
     .compact-low-text { color: var(--color-error); }
     button.compact-pill:hover { background: var(--glass-hover); }
 
-    .rail { flex-direction: column; --status-foreground: var(--color-inverse-on-surface); }
-    .compact-pill.rail-battery { flex-direction: column; height: fit; }
+    .status.rail { width: 58px; flex-direction: column; align-items: center; gap: 4px; --status-foreground: var(--color-inverse-on-surface); }
+    .compact-pill.rail-pill {
+        width: 40px;
+        height: 34px;
+        justify-content: center;
+        padding: 0;
+        background: transparent;
+        color: var(--status-foreground);
+    }
+    .compact-pill.rail-battery { flex-direction: column; height: fit; gap: 0; width: 58px; }
+    button.rail-pill:hover { background: var(--glass-hover); }
 </style>

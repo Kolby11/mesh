@@ -101,6 +101,7 @@
                     </button>
                 {/for}
             </row>
+            <GlassButton label={t('appearance.show_more')} onclick={onShowMoreWallpapers} hidden={wallpaper_more_hidden} />
         </column>
 
         <PrefsPage page="appearance_motion" />
@@ -194,6 +195,9 @@ icon_theme_name = ""
 accent_value = ""
 available_modes = {}
 wallpaper_rows = {}
+wallpaper_limit = 6
+wallpaper_more_hidden = true
+function onShowMoreWallpapers() wallpaper_limit += 6 end
 has_wallpapers = false
 accents = {
     { name = "violet", color = "#a78bfa", foreground = "#181127" },
@@ -228,12 +232,14 @@ end
 effect(function()
     local rows = {}
     local current = theme.backdrop_image
+    local more = false
     for _, item in ipairs(wallpapers and wallpapers.wallpapers or {}) do
         if item.thumbnail ~= "" then
+            if #rows >= wallpaper_limit then more = true break end
             rows[#rows + 1] = { path = item.path, name = item.name, thumbnail = item.thumbnail, active = item.path == current }
-            if #rows == 6 then break end
         end
     end
+    wallpaper_more_hidden = not more
     wallpaper_rows = rows
     has_wallpapers = #rows > 0
 end)
@@ -854,12 +860,12 @@ end
         background: var(--color-primary);
     }
 
-    .row-tile-cyan { background: var(--color-info); }
+    .row-tile-cyan { background: var(--color-info); --row-icon-color: var(--color-on-info); }
     .row-tile-blue { background: var(--color-primary); }
-    .row-tile-purple { background: var(--color-tertiary-container); }
+    .row-tile-purple { background: var(--color-tertiary-container); --row-icon-color: var(--color-on-tertiary-container); }
 
     .row-icon {
-        color: var(--color-on-primary);
+        color: var(--row-icon-color, var(--color-on-primary));
     }
 
     .glass-style-options {

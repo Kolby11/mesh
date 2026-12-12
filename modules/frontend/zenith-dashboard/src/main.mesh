@@ -1,5 +1,5 @@
 <template>
-    <row class="drawer" onpointerenter={onEnter} onpointerleave={onLeave}>
+    <row class="drawer" onpointerleave={onLeave}>
         <box class="fillet">
             <box class="fillet-cut fillet-cut-left" />
         </box>
@@ -188,8 +188,6 @@ progress = 0
 elapsed_label = "0:00"
 length_label = "0:00"
 
-local hovered = false
-
 function onTab(id)
     page = id
 end
@@ -355,21 +353,11 @@ function onPlayPause() media.play_pause() end
 function onNext() media.next() end
 
 function onClose()
-    hovered = false
     mesh.shell.hide_surface(SURFACE)
 end
 
-function onEnter()
-    hovered = true
-end
-
--- The drawer closes when the pointer leaves it, as long as the pointer has
--- been inside since it opened; opening from the bar clock leaves it up until
--- the pointer passes through it or the user closes it.
-function onLeave()
-    if not hovered then return end
-    hovered = false
-    mesh.shell.hide_surface(SURFACE)
+function onLeave(event)
+    mesh.shell.hide_popover(event.surface.id, { defer = true })
 end
 </script>
 
