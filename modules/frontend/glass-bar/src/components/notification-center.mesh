@@ -17,7 +17,7 @@
                                     <text hidden={item.body == ""}>{item.body}</text>
                                 </column>
                                 <button class="notice-dismiss notice-button" onclick={dismiss(item.id)} aria-label={t("notifications.dismiss")}>
-                                    <icon name="window-close" size="16" />
+                                    <icon name="window-close-symbolic" size="16" />
                                 </button>
                             </row>
                             <row class="notice-actions" hidden={item.actions[1] == nil}>
@@ -33,7 +33,7 @@
             </scroll>
         {:else}
             <column class="notice-empty">
-                <icon class="notice-bell" name="notifications" size="110" />
+                <icon class="notice-bell" name="notifications-symbolic" size="110" />
                 <text class="notice-empty-label">{available and t("notifications.empty") or t("controls.unavailable")}</text>
             </column>
         {/if}

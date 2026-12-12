@@ -13,13 +13,13 @@
                 onregionleave={onWedgeLeave}
             />
                 <shape class="wedge media-wedge" type="sector" start="197" end="231" inner="0.52" role="button" tabindex="0" onclick={previous} aria-label={t("launcher.previous")} title={t("launcher.previous")}>
-                    <icon class="media-art" style="left: 116px; top: 347px;" name="media-skip-backward" size="22" />
+                    <icon class="media-art" style="left: 116px; top: 347px;" name="media-skip-backward-symbolic" size="22" />
                 </shape>
                 <shape class="wedge media-wedge" type="sector" start="163" end="197" inner="0.52" role="button" tabindex="0" onclick={toggle} aria-label={playing and t("launcher.pause") or t("launcher.play")} title={playing and t("launcher.pause") or t("launcher.play")}>
-                    <icon class="media-art" style="left: 209px; top: 376px;" name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
+                    <icon class="media-art" style="left: 209px; top: 376px;" name={playing and "media-playback-pause-symbolic" or "media-playback-start-symbolic"} size="22" />
                 </shape>
                 <shape class="wedge media-wedge" type="sector" start="129" end="163" inner="0.52" role="button" tabindex="0" onclick={nextTrack} aria-label={t("launcher.next")} title={t("launcher.next")}>
-                    <icon class="media-art" style="left: 302px; top: 347px;" name="media-skip-forward" size="22" />
+                    <icon class="media-art" style="left: 302px; top: 347px;" name="media-skip-forward-symbolic" size="22" />
                 </shape>
             <shape class="hub" type="sector">
                 <text class="hub-time">{clock_time}</text>

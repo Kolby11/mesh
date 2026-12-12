@@ -1,7 +1,7 @@
 <template>
     <box class="size-tools" style:width={editing and tostring(actual_width) .. "px" or nil} style:height={editing and tostring(actual_height) .. "px" or nil}>
         <button class="size-toggle" class:size-toggle-on={editing} ref="resizeToggle" onclick={onToggle} aria-label={label} aria-pressed={editing}>
-            <icon class="size-glyph" class:size-glyph-on={editing} name={editing and "object-select" or "settings"} size="14" />
+            <icon class="size-glyph" class:size-glyph-on={editing} name={editing and "object-select" or "preferences-system-symbolic"} size="14" />
         </button>
         {#if editing}
             <row class="size-bar" style:top={tostring(math.max(0, tonumber(actual_height) - 20)) .. "px"} aria-label={label}>

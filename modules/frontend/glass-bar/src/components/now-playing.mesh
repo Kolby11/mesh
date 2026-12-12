@@ -2,12 +2,12 @@
     <row class="pill media" hidden={not has_track}>
         <button class="island-trigger" ref="musicIsland" aria-haspopup="true" aria-label={t("music.open")}>
             <icon class="art" src={art} size="28" hidden={art == ""} />
-            <icon class="art-glyph" name="audio-x-generic" size="16" hidden={art ~= ""} />
+            <icon class="art-glyph" name="audio-x-generic-symbolic" size="16" hidden={art ~= ""} />
             <text class="title">{title}</text>
             <MusicPanel />
         </button>
         <button class="ctl" onclick={onToggle} aria-label={t(playing and "media.pause" or "media.play")}>
-            <icon class="ctl-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="13" />
+            <icon class="ctl-glyph" name={playing and "media-playback-pause-symbolic" or "media-playback-start-symbolic"} size="13" />
         </button>
     </row>
 </template>

@@ -9,7 +9,7 @@
     <row style:width={props.card_width ~= "auto" and props.card_width or nil} style:height={props.card_height ~= "auto" and props.card_height or nil} class="media-card" class:media-card-idle={not has_track} class:media-stacked={layout(props.card_width, props.card_height).stacked}>
         <box class="media-art-frame" style:width={layout(props.card_width, props.card_height).art} style:height={layout(props.card_width, props.card_height).art} style:max-height={layout(props.card_width, props.card_height).art} class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
             <image class="media-art" style:width={layout(props.card_width, props.card_height).art} style:height={layout(props.card_width, props.card_height).art} src={art} alt={t("media.artwork")} hidden={art == ""} />
-            <icon class="media-art-glyph" name="audio-x-generic" size="44" hidden={art ~= ""} />
+            <icon class="media-art-glyph" name="audio-x-generic-symbolic" size="44" hidden={art ~= ""} />
         </box>
         <column class="media-body" class:media-body-stacked={layout(props.card_width, props.card_height).stacked} class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
             <text class="media-title" class:media-title-large={layout(props.card_width, props.card_height).large}>{title}</text>
@@ -31,13 +31,13 @@
             </row>
             <row class="media-controls">
                 <button class="media-ctl" ref="previousTrack" onclick={onPrevious} disabled={not has_track} aria-label={t("media.previous")}>
-                    <icon class="media-ctl-glyph" name="media-skip-backward" size="16" />
+                    <icon class="media-ctl-glyph" name="media-skip-backward-symbolic" size="16" />
                 </button>
                 <button class="media-ctl media-ctl-main" onclick={onToggle} disabled={not has_track} aria-label={t(playing and "media.pause" or "media.play")}>
-                    <icon class="media-ctl-glyph media-ctl-glyph-main" name={playing and "media-playback-pause" or "media-playback-start"} size="16" />
+                    <icon class="media-ctl-glyph media-ctl-glyph-main" name={playing and "media-playback-pause-symbolic" or "media-playback-start-symbolic"} size="16" />
                 </button>
                 <button class="media-ctl" ref="nextTrack" onclick={onNext} disabled={not has_track} aria-label={t("media.next")}>
-                    <icon class="media-ctl-glyph" name="media-skip-forward" size="16" />
+                    <icon class="media-ctl-glyph" name="media-skip-forward-symbolic" size="16" />
                 </button>
             </row>
         </column>
@@ -338,6 +338,11 @@ end
         padding: 0;
         color: var(--glass-text-control);
     }
+
+    /* A round thumb reads as a handle; the theme's wide pill thumb covered the
+    elapsed time near the start of a track. */
+    .media-seek::thumb { width: 18px; height: 18px; border-radius: 9px; }
+    .media-seek::track { background-color: var(--glass-fill-subtle); }
 
     .media-controls {
         height: 45px;

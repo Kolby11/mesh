@@ -32,14 +32,14 @@
             <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
             <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                 <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
-                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
+                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search-symbolic" size="30" />
                     <Launcher side={props.desktop_layout == "rail" and "left" or "top"} />
                 </button>
                 <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
             </column>
             <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                 <button class="tile glyph-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.radial")} title={t("launcher.radial")} onclick={onRadial} keybind="radial" onkeybind={onRadial}>
-                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid" size="30" />
+                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid-symbolic" size="30" />
                 </button>
                 <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
             </column>

@@ -1,6 +1,6 @@
 <template>
     <column class="inbox">
-        <column class="notifications" aria-label={t("inbox.title")}>
+        <column class="notifications-symbolic" aria-label={t("inbox.title")}>
             <row class="inbox-head">
                 <text class="inbox-title">{t("inbox.title")}</text>
                 <row class="inbox-count" hidden={count == 0}>
@@ -8,23 +8,23 @@
                 </row>
                 <box class="inbox-spacer" />
                 <button class="chip" class:chip-on={dnd} onclick={onDnd} disabled={not available} aria-pressed={dnd} aria-label={t("inbox.dnd")} title={t("inbox.dnd")}>
-                    <icon class="chip-glyph" class:chip-glyph-on={dnd} name={dnd and "notifications-disabled" or "notifications"} size="16" />
+                    <icon class="chip-glyph" class:chip-glyph-on={dnd} name={dnd and "notifications-disabled-symbolic" or "notifications-symbolic"} size="16" />
                 </button>
                 <button class="chip" onclick={onClear} disabled={not available or count == 0} aria-label={t("inbox.clear")} title={t("inbox.clear")}>
-                    <icon class="chip-glyph" name="edit-clear-all" size="16" />
+                    <icon class="chip-glyph" name="edit-clear-all-symbolic" size="16" />
                 </button>
             </row>
             <scroll class="list">
                 <column class="items">
                     <column class="empty" class:empty-compact={count > 0} hidden={available and count > 0}>
-                        <icon class="empty-glyph" name="notifications" size="28" />
+                        <icon class="empty-glyph" name="notifications-symbolic" size="28" />
                         <text class="empty-text">{available and t("inbox.empty") or t("inbox.unavailable")}</text>
                     </column>
                     {#for item in items key={item.id}}
                         <row class="item">
                             <box class="item-art">
                                 <image class="item-image" src={item.picture} alt="" hidden={item.picture == ""} />
-                                <icon class="item-glyph" name="notifications" size="16" hidden={item.picture ~= ""} />
+                                <icon class="item-glyph" name="notifications-symbolic" size="16" hidden={item.picture ~= ""} />
                             </box>
                             <button class="item-copy" onclick={onOpen(item.id, item.default_action)} disabled={not available} aria-label={item.summary}>
                                 <text class="item-app">{item.app}</text>
@@ -32,7 +32,7 @@
                                 <text class="item-body" hidden={item.body == ""}>{item.body}</text>
                             </button>
                             <button class="item-dismiss" onclick={onDismiss(item.id)} disabled={not available} aria-label={t("inbox.dismiss")} title={t("inbox.dismiss")}>
-                                <icon class="item-dismiss-glyph" name="window-close" size="14" />
+                                <icon class="item-dismiss-glyph" name="window-close-symbolic" size="14" />
                             </button>
                         </row>
                     {/for}

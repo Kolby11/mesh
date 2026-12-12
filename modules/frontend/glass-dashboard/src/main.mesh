@@ -13,7 +13,7 @@
                         <text class="uptime-text">{uptime_label}</text>
                     </row>
                     <button class="close" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("dashboard.close")} title={t("dashboard.close")}>
-                        <icon class="close-glyph" name="window-close" size="18" />
+                        <icon class="close-glyph" name="window-close-symbolic" size="18" />
                     </button>
                 </row>
                 <row class="columns">

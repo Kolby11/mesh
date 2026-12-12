@@ -481,12 +481,12 @@ tooltip {
     --glass-fill-artwork: #ffffff1f;
     --glass-fill-lens: #ffffff03;
     --glass-rim-focused: #ffffff73;
-    --glass-surface-pill: linear-gradient(to bottom, #ffffff24, #ffffff12);
+    --glass-surface-pill: linear-gradient(to bottom, #1c222e4d, #0e121a5c);
     --glass-surface-recording: linear-gradient(to bottom, #ff6b6180, #d6352c52);
-    --glass-surface-weather: linear-gradient(to bottom, #ffffff1f, #ffffff0f);
-    --glass-surface-media: linear-gradient(to bottom, #ffffff26, #ffffff12);
+    --glass-surface-weather: linear-gradient(to bottom, #1c222e47, #0e121a57);
+    --glass-surface-media: linear-gradient(to bottom, #1c222e47, #0e121a57);
     --glass-surface-active: linear-gradient(to bottom, #ffffffee, #ffffffcc);
-    --glass-surface-dock: linear-gradient(to bottom, #ffffff14, #00000012);
+    --glass-surface-dock: linear-gradient(to bottom, #1c222e33, #0e121a47);
     --glass-surface-flare: linear-gradient(to bottom, #00000009, #0000001a);
     --glass-surface-lens: linear-gradient(to bottom, #ffffff1a, #ffffff05);
     --glass-surface-focused: linear-gradient(to bottom, #ffffff3d, #ffffff1a);
@@ -499,8 +499,8 @@ tooltip {
     --glass-shadow-lens: 0 4px 12px #00081f08;
     --glass-shadow-artwork: 0 8px 22px #00081f66;
     --glass-text-on-error: #ffffff;
-    --glass-surface-panel: linear-gradient(to bottom, #2a2e37a6, #15181eb8);
-    --glass-settings-surface: linear-gradient(to bottom, #2a2e37c2, #15181ed1);
+    --glass-surface-panel: linear-gradient(to bottom, #2a2e37e0, #15181eeb);
+    --glass-settings-surface: linear-gradient(to bottom, #262a33ed, #15181ef2);
     --glass-settings-backdrop: var(--glass-backdrop-panel);
     --glass-settings-solid: #141a28;
     --glass-settings-sidebar: #ffffff08;
@@ -537,13 +537,13 @@ tooltip {
 
 @module "@mesh/glass-bar" {
   :root {
-    --island-surface: linear-gradient(to bottom, #2a2e37a6, #15181eb8);
+    --island-surface: linear-gradient(to bottom, #2a2e37e0, #15181eeb);
   }
 }
 
 @module "@mesh/glass-dashboard" {
   :root {
-    --dashboard-surface: linear-gradient(to bottom, #2a2e37a6, #15181eb8);
+    --dashboard-surface: linear-gradient(to bottom, #2a2e37e0, #15181eeb);
     --dashboard-tile: #ffffff12;
   }
 }

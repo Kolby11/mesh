@@ -3,7 +3,7 @@
         <box class="art-ring">
             <box class="art-frame">
                 <image class="art" src={art} alt="" hidden={art == ""} />
-                <icon class="art-glyph" name="audio-x-generic" size="54" hidden={art ~= ""} />
+                <icon class="art-glyph" name="audio-x-generic-symbolic" size="54" hidden={art ~= ""} />
             </box>
         </box>
         <text class="title">{title}</text>
@@ -18,13 +18,13 @@
         </row>
         <row class="controls">
             <button class="control" onclick={onPrevious} disabled={not has_track} aria-label={t("player.previous")}>
-                <icon class="control-glyph" name="media-skip-backward" size="18" />
+                <icon class="control-glyph" name="media-skip-backward-symbolic" size="18" />
             </button>
             <button class="control control-main" onclick={onToggle} disabled={not has_track} aria-label={playing and t("player.pause") or t("player.play")}>
-                <icon class="control-glyph control-glyph-main" name={playing and "media-playback-pause" or "media-playback-start"} size="20" />
+                <icon class="control-glyph control-glyph-main" name={playing and "media-playback-pause-symbolic" or "media-playback-start-symbolic"} size="20" />
             </button>
             <button class="control" onclick={onNext} disabled={not has_track} aria-label={t("player.next")}>
-                <icon class="control-glyph" name="media-skip-forward" size="18" />
+                <icon class="control-glyph" name="media-skip-forward-symbolic" size="18" />
             </button>
         </row>
     </column>
@@ -205,6 +205,8 @@ function onNext() media.next() end
         padding: 0;
         color: var(--glass-text-control);
     }
+    .seek::thumb { width: 18px; height: 18px; border-radius: 9px; }
+    .seek::track { background-color: var(--glass-fill-subtle); }
 
     .controls {
         align-items: center;
