@@ -25,7 +25,7 @@
                 <text class="hub-time">{clock_time}</text>
                 <text class="hub-date">{clock_date}</text>
                 <input class="hub-search" ref="search" value={query} oninput={onQuery} onkeydown={onSearchKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} hidden={not searching} />
-                <text class="hub-hint" hidden={searching}>{hint}</text>
+                <text class="hub-hint" hidden={searching}>{hint ~= "" and hint or t("launcher.idle_hint")}</text>
             </shape>
         </box>
     </box>

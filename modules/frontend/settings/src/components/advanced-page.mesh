@@ -77,9 +77,9 @@
         </column>
 
         <column class="settings-section">
-            <text class="settings-section-title">Layout customization</text>
-            <text class="settings-section-copy">Arrange components inside regions exposed by shell modules.</text>
-            <GlassButton label="Open layout editor" onclick={openCompositionEditor} />
+            <text class="settings-section-title">{t('advanced.layout')}</text>
+            <text class="settings-section-copy">{t('advanced.layout.copy')}</text>
+            <GlassButton label={t('advanced.layout.open')} onclick={openCompositionEditor} />
         </column>
 
         <column class="settings-section">

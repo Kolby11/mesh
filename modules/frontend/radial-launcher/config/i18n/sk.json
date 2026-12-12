@@ -1,0 +1,16 @@
+{
+  "launcher.title": "Aplikácie",
+  "launcher.close": "Zavrieť spúšťač",
+  "launcher.previous": "Predchádzajúca skladba",
+  "launcher.next": "Nasledujúca skladba",
+  "launcher.play": "Prehrať",
+  "launcher.pause": "Pozastaviť",
+  "keybind.close.label": "Zavrieť spúšťač",
+  "keybind.close.description": "Skryje kruhový spúšťač",
+  "keybind.category": "Kruhový spúšťač",
+  "launcher.search": "Hľadať aplikácie",
+  "launcher.placeholder": "Nájsť aplikáciu",
+  "keybind.search.label": "Hľadať aplikácie",
+  "keybind.search.description": "Filtruje kruh podľa názvu aplikácie",
+  "launcher.idle_hint": "Stlačte F a hľadajte aplikácie"
+}

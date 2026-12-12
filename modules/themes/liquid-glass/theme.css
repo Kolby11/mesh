@@ -486,7 +486,7 @@ tooltip {
     --glass-surface-weather: linear-gradient(to bottom, #1c222e47, #0e121a57);
     --glass-surface-media: linear-gradient(to bottom, #1c222e47, #0e121a57);
     --glass-surface-active: linear-gradient(to bottom, #ffffffee, #ffffffcc);
-    --glass-surface-dock: linear-gradient(to bottom, #1c222e33, #0e121a47);
+    --glass-surface-dock: linear-gradient(to bottom, #1c222e52, #0e121a66);
     --glass-surface-flare: linear-gradient(to bottom, #00000009, #0000001a);
     --glass-surface-lens: linear-gradient(to bottom, #ffffff1a, #ffffff05);
     --glass-surface-focused: linear-gradient(to bottom, #ffffff3d, #ffffff1a);

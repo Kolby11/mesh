@@ -339,6 +339,16 @@ local function info(id, get)
     return { id = id, kind = "info", label = "pref." .. id, copy = "", get = get }
 end
 
+-- Profiles publish only their ids; "gruvbox-folio" reads as "Gruvbox Folio".
+local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
+local function profile_name(id)
+    local words = {}
+    for word in string.gmatch(tostring(id), "[^-_%s]+") do
+        words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
+    end
+    return #words > 0 and table.concat(words, " ") or tostring(id)
+end
+
 local function action(id, action_label, run, extra)
     local row = { id = id, kind = "action", label = "pref." .. id, copy = copy_key(id), action_label = action_label, run = run }
     if extra then for k, v in pairs(extra) do row[k] = v end end
@@ -1390,7 +1400,7 @@ local function dynamic_sections(page)
             local id = tostring(app.id or app.name or i)
             list[#list + 1] = nav("app:" .. id, tostring(app.name or id), app.running and t("pref.running") or "")
         end
-        if #list == 0 then list[1] = info("apps_empty", function() return t("pref.apps_empty") end) end
+        if #list == 0 then list[1] = info("apps_empty", function() return "" end) end
         return { { id = "installed", title = "pref.section.installed", copy = "pref.section.installed.copy", rows = list } }
     elseif page == "privacy" then
         local rows = capability_rows()
@@ -1404,7 +1414,7 @@ local function dynamic_sections(page)
             local is_active = id == active
             list[#list + 1] = action("profile:" .. id, is_active and "common.active" or "pref.switch", function()
                 if packages and not is_active then packages.switch_profile(id) end
-            end, { label_text = tostring(id), copy = "", disabled = is_active })
+            end, { label_text = profile_name(id), copy = "", disabled = is_active })
         end
         if #list == 0 then list[1] = info("profiles_empty", function() return t("pref.unavailable") end) end
         return { { id = "profiles", title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list } }
