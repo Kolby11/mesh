@@ -185,14 +185,9 @@ fn app_wedges_highlight_under_the_pointer() {
     let theme = default_theme();
     let mut component = mount_launcher();
     set_apps(&mut component, &[("a", "Alpha"), ("b", "Beta"), ("c", "Gamma")], &[]);
-    let paint_pixels = |component: &mut FrontendSurfaceComponent| {
-        let mut pixels = PixelBuffer::new(width, height);
-        component
-            .paint_raster(&theme, SurfaceExtent::unpadded(width, height), &mut pixels, 1.0)
-            .unwrap();
-        pixels
-    };
-    let before = paint_pixels(&mut component);
+    let mut pixels = PixelBuffer::new(width, height);
+    let extent = SurfaceExtent::unpadded(width, height);
+    component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
     let wedges = app_wedges(&component);
     assert_eq!(wedges.len(), 3);
     let key = wedges[0].mesh_key().unwrap().to_owned();
@@ -203,14 +198,29 @@ fn app_wedges_highlight_under_the_pointer() {
     // Off the icon, inside the first wedge: 237 + 246/8/2 degrees clockwise from the top.
     let radians = (237.0f32 + 15.375).to_radians();
     let (x, y) = (cx + 140.0 * radians.sin(), cy - 140.0 * radians.cos());
-    let rest = before.get_pixel(x as u32, y as u32);
-    component
-        .handle_input(&theme, width, height, ComponentInput::PointerMove { x, y })
-        .unwrap();
-    let after = paint_pixels(&mut component);
-    let hovered = find_node_by_key(component.last_tree.as_ref().unwrap(), &key).unwrap();
-    assert!(hovered.state.contains(mesh_core_elements::NodeState::HOVERED));
-    assert_ne!(after.get_pixel(x as u32, y as u32), rest, "the hovered wedge changes fill");
+    let rest = pixels.get_pixel(x as u32, y as u32);
+    let mut settled_fill = |input, expected_hover| {
+        component.handle_input(&theme, width, height, input).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        // A transition's first paint still displays the previous fill.
+        while component.wants_render() {
+            assert!(std::time::Instant::now() < deadline, "wedge never settled");
+            component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let tree = component.last_tree.as_ref().unwrap();
+        let wedge = find_node_by_key(tree, &key).unwrap();
+        assert_eq!(wedge.state.contains(mesh_core_elements::NodeState::HOVERED), expected_hover);
+        let mut hint = Vec::new();
+        collect_text_content(first_node_by_class(tree, "hub-hint").unwrap(), &mut hint);
+        assert_eq!(hint.concat(), if expected_hover { "Alpha" } else { "" });
+        pixels.get_pixel(x as u32, y as u32)
+    };
+    let highlight = settled_fill(ComponentInput::PointerMove { x, y }, true);
+    let variant = theme.resolve_token_references("var(--color-surface-variant)").unwrap();
+    assert_eq!(highlight, mesh_core_elements::style::Color::from_css(&variant).unwrap());
+    assert_ne!(highlight, rest, "the hovered wedge changes fill");
+    assert_eq!(settled_fill(ComponentInput::PointerLeave, false), rest);
 }
 
 #[test]

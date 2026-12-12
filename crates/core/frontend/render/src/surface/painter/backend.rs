@@ -61,7 +61,7 @@ const MAX_GRADIENT_DIMENSION: i32 = 4096;
 const MAX_SKIA_IMAGE_DIMENSION: u32 = 8192;
 const EFFECT_RASTER_CACHE_ENTRIES: usize = 128;
 const EFFECT_RASTER_CACHE_BYTES: usize = 32 * 1024 * 1024;
-type ShadowRasterKey = (i32, i32, [u32; 4], u32, u32);
+type ShadowRasterKey = (i32, i32, [u32; 4], u32, u32, Option<[u32; 3]>);
 type GradientShaderCacheKey = (u32, u32, Vec<u32>, i32, i32);
 type RoundedGradientKey = (GradientShaderCacheKey, [u32; 4]);
 
@@ -1682,7 +1682,11 @@ impl SkiaPaintBackend {
         shadow_rect: ClipRect,
         blur_pad: i32,
     ) -> Option<skia_safe::Image> {
-        let shadow_radii = add_corner_radius(radii, shadow.spread_radius);
+        let shadow_radii = if shadow.inset {
+            radii
+        } else {
+            add_corner_radius(radii, shadow.spread_radius)
+        };
         let key = (
             shadow_rect.width,
             shadow_rect.height,
@@ -1698,6 +1702,11 @@ impl SkiaPaintBackend {
                 shadow.color.g,
                 shadow.color.b,
                 shadow.color.a,
+            ]),
+            shadow.inset.then_some([
+                shadow.offset_x.to_bits(),
+                shadow.offset_y.to_bits(),
+                shadow.spread_radius.to_bits(),
             ]),
         );
         SHADOW_RASTER_CACHE.with(|cache| {
@@ -1730,9 +1739,13 @@ impl SkiaPaintBackend {
                 shadow_rect.width as f32,
                 shadow_rect.height as f32,
             );
-            surface
-                .canvas()
-                .draw_rrect(rrect_from_corners(rect, shadow_radii), &paint);
+            if shadow.inset {
+                draw_inset_mask(surface.canvas(), rect, shadow_radii, shadow, &paint);
+            } else {
+                surface
+                    .canvas()
+                    .draw_rrect(rrect_from_corners(rect, shadow_radii), &paint);
+            }
             let image = surface.image_snapshot();
             cache.insert(key, image.clone(), bytes);
             Some(image)
@@ -1747,21 +1760,28 @@ impl SkiaPaintBackend {
         shadow: BoxShadow,
         clip: ClipRect,
     ) {
-        if shadow.is_none() || shadow.inset {
+        if shadow.is_none() {
             return;
         }
-
-        let shadow_rect = ClipRect {
-            x: (rect.x as f32 + shadow.offset_x - shadow.spread_radius).round() as i32,
-            y: (rect.y as f32 + shadow.offset_y - shadow.spread_radius).round() as i32,
-            width: (rect.width as f32 + shadow.spread_radius * 2.0)
-                .round()
-                .max(0.0) as i32,
-            height: (rect.height as f32 + shadow.spread_radius * 2.0)
-                .round()
-                .max(0.0) as i32,
+        let shadow_rect = if shadow.inset {
+            rect
+        } else {
+            ClipRect {
+                x: (rect.x as f32 + shadow.offset_x - shadow.spread_radius).round() as i32,
+                y: (rect.y as f32 + shadow.offset_y - shadow.spread_radius).round() as i32,
+                width: (rect.width as f32 + shadow.spread_radius * 2.0)
+                    .round()
+                    .max(0.0) as i32,
+                height: (rect.height as f32 + shadow.spread_radius * 2.0)
+                    .round()
+                    .max(0.0) as i32,
+            }
         };
-        let blur_pad = (shadow.blur_radius * 3.0).ceil() as i32;
+        let blur_pad = if shadow.inset {
+            0
+        } else {
+            (shadow.blur_radius * 3.0).ceil() as i32
+        };
         let clipped = shadow_rect.outset_intersect(blur_pad, clip);
         if clipped.width <= 0
             || clipped.height <= 0
@@ -1771,7 +1791,7 @@ impl SkiaPaintBackend {
             return;
         }
 
-        if shadow.blur_radius <= 0.0 && !corners_have_radius(radii) {
+        if !shadow.inset && shadow.blur_radius <= 0.0 && !corners_have_radius(radii) {
             let save_count = canvas.save();
             canvas.clip_rect(
                 Rect::from_xywh(
@@ -1798,7 +1818,12 @@ impl SkiaPaintBackend {
 
         // GPU scenes blur the shape natively. The image cache exists for CPU
         // raster, where a mask blur per paint would dominate the frame.
-        let image = if crate::prepared_scene::recording_images() {
+        let native = crate::prepared_scene::recording_images();
+        // Direct GPU paints must use the same inset clip and mask coverage
+        // as recorded scenes, especially around the padding box's corners.
+        #[cfg(feature = "renderer-gpu")]
+        let native = native || (shadow.inset && canvas.recording_context().is_some());
+        let image = if native {
             None
         } else {
             self.cached_shadow_image(radii, shadow, shadow_rect, blur_pad)
@@ -1849,11 +1874,15 @@ impl SkiaPaintBackend {
                 Some(false),
             ));
         }
-        let radii = add_corner_radius(radii, shadow.spread_radius);
-        if corners_have_radius(radii) {
-            canvas.draw_rrect(rrect_from_corners(rect, radii), &paint);
+        if shadow.inset {
+            draw_inset_mask(canvas, rect, radii, shadow, &paint);
         } else {
-            canvas.draw_rect(rect, &paint);
+            let radii = add_corner_radius(radii, shadow.spread_radius);
+            if corners_have_radius(radii) {
+                canvas.draw_rrect(rrect_from_corners(rect, radii), &paint);
+            } else {
+                canvas.draw_rect(rect, &paint);
+            }
         }
         canvas.restore_to_count(save_count);
     }
@@ -2634,7 +2663,11 @@ impl SkiaPaintBackend {
 
 /// The rounded border ring of `rect`, with the inner radii the direct border
 /// draw uses; a ring with no hollow is the filled outer shape.
-fn ring_shape(rect: ClipRect, radii: Corners, widths: Edges) -> Option<rounded::RoundedShape> {
+pub(super) fn ring_shape(
+    rect: ClipRect,
+    radii: Corners,
+    widths: Edges,
+) -> Option<rounded::RoundedShape> {
     if rect.width <= 0 || rect.height <= 0 {
         return None;
     }
@@ -2666,6 +2699,36 @@ fn corners_have_radius(corners: Corners) -> bool {
         || corners.top_right > 0.5
         || corners.bottom_right > 0.5
         || corners.bottom_left > 0.5
+}
+
+fn draw_inset_mask(
+    canvas: &Canvas,
+    bounds: Rect,
+    radii: Corners,
+    shadow: BoxShadow,
+    paint: &skia_safe::Paint,
+) {
+    // Blur the exterior of the displaced hole before clipping to the padding
+    // box. The finite exterior must extend past the blur kernel on every side.
+    let pad = (3.0 * blur_radius_to_sigma(shadow.blur_radius)).ceil() + 1.0;
+    let spread = shadow.spread_radius;
+    let hole = bounds
+        .with_inset((spread, spread))
+        .with_offset((shadow.offset_x, shadow.offset_y));
+    let mut path = PathBuilder::new();
+    path.set_fill_type(skia_safe::PathFillType::EvenOdd);
+    path.add_rect(bounds.with_outset((pad, pad)), None, None);
+    if !hole.is_empty() {
+        path.add_rrect(
+            rrect_from_corners(hole, inset_corners(radii, spread)),
+            None,
+            None,
+        );
+    }
+    canvas.save();
+    canvas.clip_rrect(rrect_from_corners(bounds, radii), None, true);
+    canvas.draw_path(&path.detach(), paint);
+    canvas.restore();
 }
 
 fn add_corner_radius(corners: Corners, amount: f32) -> Corners {

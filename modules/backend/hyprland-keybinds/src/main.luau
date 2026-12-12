@@ -96,7 +96,7 @@ local function scan()
 end
 
 function start(self)
-    scan()
+    if mesh.service.has_consumers() then scan() end
     mesh.service.set_poll_interval(SAFETY_POLL_MS)
 end
 

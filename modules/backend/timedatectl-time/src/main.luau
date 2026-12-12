@@ -9,10 +9,7 @@ local POLL_MS = 10000
 -- timedated announces time zone and NTP changes on the system bus; the slow
 -- poll only keeps the synchronization flag current.
 local IDLE_POLL_MS = 60000
-local monitor = nil
 local subscription = nil
--- Subscriptions closed for lack of consumers whose close is still to come.
-local closing = 0
 local zones = {}
 
 local function log_warn(message)
@@ -48,8 +45,7 @@ local function subscribe()
         sender = "org.freedesktop.timedate1",
         path_namespace = "/org/freedesktop/timedate1",
     }) or nil
-    monitor = subscription and subscription.program or nil
-    mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or POLL_MS)
+    mesh.service.set_poll_interval(subscription and IDLE_POLL_MS or POLL_MS)
 end
 
 function start(self)
@@ -63,32 +59,24 @@ end
 -- subscription closes; core polls right after a consumer arrives.
 function on_demand(self, active)
     if not active then
-        if subscription and mesh.close_stream(subscription) then
-            closing += 1
-        end
+        if subscription then mesh.close_stream(subscription) end
         subscription = nil
-        monitor = nil
         return
     end
     if #zones == 0 then list_zones() end
-    if subscription == nil then subscribe() end
+    if mesh.service.has_consumers() and subscription == nil then subscribe() end
 end
 
 function on_poll(self)
     refresh()
 end
 
-function on_stream_batch(self, program, _lines)
-    if monitor ~= nil and program == monitor then refresh() end
+function on_stream_batch(self, program, _lines, id)
+    if subscription and id == subscription.id then refresh() end
 end
 
-function on_stream_closed(self, program, _success)
-    if closing > 0 then
-        closing -= 1
-        return
-    end
-    if monitor ~= nil and program == monitor then
-        monitor = nil
+function on_stream_closed(self, program, _success, id)
+    if subscription and id == subscription.id then
         subscription = nil
         mesh.service.set_poll_interval(POLL_MS)
     end

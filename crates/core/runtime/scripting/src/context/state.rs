@@ -175,6 +175,7 @@ impl ServiceContextState {
         };
         if !set.contains(service) {
             set.insert(service.to_string());
+            super::observations_changed();
             origins.fingerprint = origins
                 .fingerprint
                 .wrapping_add(crate::observation_item_hash(kind, service, ""));
@@ -294,6 +295,41 @@ impl ScriptState {
     fn insert_changed(&mut self, name: String, value: Value) {
         self.host_value_fingerprints.remove(&name);
         self.variables.insert(name, Arc::new(value));
+        self.invalidate_snapshot();
+    }
+
+    pub(super) fn replace_records(
+        &mut self,
+        name: &str,
+        mut rows: Vec<Value>,
+        moves: Vec<(usize, usize)>,
+    ) {
+        let value = self.variables.get_mut(name).expect("validated list");
+        let previous = Arc::make_mut(value).as_array_mut().expect("validated array");
+        for (old, new) in moves {
+            rows[new] = previous[old].take();
+        }
+        *previous = rows;
+        self.host_value_fingerprints.remove(name);
+        self.invalidate_snapshot();
+    }
+
+    pub(super) fn patch_records(&mut self, name: &str, patches: Vec<(usize, Value)>) {
+        if patches.is_empty() {
+            return;
+        }
+        let value = self.variables.get_mut(name).expect("validated list");
+        let rows = Arc::make_mut(value)
+            .as_array_mut()
+            .expect("validated array");
+        for (index, row) in patches {
+            rows[index] = row;
+        }
+        self.host_value_fingerprints.remove(name);
+        self.invalidate_snapshot();
+    }
+
+    fn invalidate_snapshot(&mut self) {
         self.dirty = true;
         self.snapshot_generation = self.snapshot_generation.wrapping_add(1);
         self.mutation_generation = self.mutation_generation.wrapping_add(1);

@@ -244,6 +244,26 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
     }
 
 
+    fn evaluate_template_iterable(
+        &self,
+        instance_key: &str,
+        expression: &mesh_core_expression::CompiledExpression,
+        locals: Option<&std::sync::Arc<mesh_core_elements::TemplateLocals>>,
+    ) -> Option<mesh_core_frontend::TemplateExpressionResult<std::sync::Arc<serde_json::Value>>> {
+        let runtimes = self.runtimes.lock().ok()?;
+        let runtime = runtimes.get(instance_key)?;
+        match runtime.script_ctx.evaluate_template_iterable(expression, locals) {
+            Ok((value, service_reads)) => Some(mesh_core_frontend::TemplateExpressionResult {
+                value,
+                service_reads,
+            }),
+            Err(error) => {
+                self.record_template_expression_failure(instance_key, expression.source(), error);
+                None
+            }
+        }
+    }
+
     fn render_import(
         &self,
         host: &mesh_core_module::Manifest,

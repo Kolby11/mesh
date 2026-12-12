@@ -187,7 +187,7 @@ fn tooltip_chrome_is_drawn_inside_painter_layer() {
             == [
                 "push_layer",
                 "draw_rounded_rect",
-                "draw_rounded_rect",
+                "draw_border",
                 "pop_layer",
             ]),
         "{classes:?}"
@@ -216,11 +216,10 @@ fn tooltip_geometry_uses_the_configured_font_family() {
     let painted_width = recorded
         .recorded_commands()
         .into_iter()
-        .filter_map(|command| match command {
+        .find_map(|command| match command {
             PainterCommand::DrawRoundedRect { rect, .. } => Some(rect.width),
             _ => None,
         })
-        .nth(1)
         .expect("tooltip background command");
 
     assert_eq!(painted_width, expected_width);

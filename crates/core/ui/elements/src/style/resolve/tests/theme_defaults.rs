@@ -43,7 +43,7 @@ fn shared_theme_defaults_beat_hashed_deep_clone() {
         let shared = resolver.cached_theme_component_defaults_no_diagnostics(tag, Some(MODULE));
         owned.entry(MODULE.to_string()).or_default().insert(
             (*tag).to_string(),
-            (shared.style.clone(), shared.variables.clone()),
+            (shared.style.clone(), (*shared.variables).clone()),
         );
     }
 
@@ -314,6 +314,45 @@ fn borrowed_props_match_owned_resolver_semantics() {
 }
 
 #[test]
+fn diagnostic_custom_properties_stay_local_to_the_node() {
+    let mut theme = mesh_core_theme::Theme::new("local", "Local");
+    theme.defaults_mut().components.insert(
+        "card".into(),
+        [("--accent".into(), "#112233".into())].into_iter().collect(),
+    );
+    let resolver = StyleResolver::new(&theme);
+    let rules = [StyleRule {
+        selector: Selector::Class("selected".into()),
+        declarations: vec![Declaration {
+            property: "--accent".into(),
+            value: StyleValue::Literal("#abcdef".into()),
+        }],
+        container_query: None,
+    }];
+    let (defaults, _) = resolver.cached_theme_component_defaults_with_diagnostics("card", None);
+    for (classes, color) in [
+        (vec![], "#112233"),
+        (vec!["selected".to_owned()], "#abcdef"),
+        (vec![], "#112233"),
+    ] {
+        let (style, messages) = resolver.resolve_node_style_with_diagnostics(
+            &rules,
+            "card",
+            &classes,
+            None,
+            Default::default(),
+            NodeState::default(),
+        );
+        assert!(messages.is_empty(), "{messages:?}");
+        assert_eq!(style.custom_properties.ptr_eq(&defaults.variables), classes.is_empty());
+        assert_eq!(
+            style.custom_properties.get("--accent"),
+            Some(&StyleValue::Literal(color.into()))
+        );
+    }
+}
+
+#[test]
 fn cached_diagnostic_theme_defaults_match_replayed_defaults() {
     let mut theme = mesh_core_theme::default_theme();
     theme.defaults_mut().components.insert(
@@ -341,8 +380,14 @@ fn cached_diagnostic_theme_defaults_match_replayed_defaults() {
         &mut replayed_variables,
     );
 
-    let (cached_style, cached_variables, cached_diagnostics) =
+    let (cached, cached_diagnostics) =
         resolver.cached_theme_component_defaults_with_diagnostics("benchmark-card", None);
+    let (again, repeated_diagnostics) =
+        resolver.cached_theme_component_defaults_with_diagnostics("benchmark-card", None);
+    assert!(Rc::ptr_eq(&cached, &again));
+    assert_eq!(cached_diagnostics, repeated_diagnostics);
+    let cached_style = &cached.style;
+    let cached_variables = &cached.variables;
 
     assert_eq!(
         cached_style.background_color,

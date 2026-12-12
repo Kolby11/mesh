@@ -276,6 +276,80 @@ avoid double counting. `stage_cpu_raster_mean_ms` isolates deferred CPU replay;
 `stage_paint_record_or_immediate_mean_ms` is recording, or immediate raster on
 frames without deferred replay. Both are included in `stage_paint_mean_ms`.
 
+To measure retired loop rows, run
+`cargo test --release -p mesh-core-scripting --lib template_locals_churn_profile -- --ignored --nocapture --test-threads=1`.
+Each fresh process replaces 200 windows of 20 six-field application rows,
+performs five lookups per row, then counts retained rows and reports the Lua
+heap delta after two collections. Run separate processes for repeated samples.
+
+For launcher typing, run
+`MESH_TYPING_ROUNDS=6 MESH_TYPING_QUERY="n 2" MESH_TYPING_STAGES=1 cargo test --release -p mesh-core-frontend-runtime --features allocation-profiling --lib launcher_typing_profile -- --ignored --nocapture --test-threads=1`.
+The last round reports individual key timings and requested allocation bytes
+from input through painting a 1920 × 180 CPU buffer. The last character
+narrows 300 applications to 111 matches. Check the visible cell count and
+compare alternating builds to account for machine load.
+
+To measure repeated JavaScript and TypeScript work, run
+`cargo test --release -p mesh-core-scripting --lib javascript_component_profile -- --ignored --nocapture --test-threads=1`.
+The profile uses the shipped Phosphor URL and codepoint scripts. After one
+initial mount per script it times 48 fresh mounts and drops, then 2,000
+synchronous dispatches on the original instance with alternating text and
+emoji input. It measures the scripting bridge and model publication.
+Template layout, paint and the initial cold mount are outside the timed loops.
+
+To measure JavaScript service delivery, run
+`cargo test --release -p mesh-core-scripting --lib javascript_service_snapshot_profile -- --ignored --nocapture --test-threads=1`.
+Each sample applies 200 alternating audio updates to a mounted component,
+runs its reactive effects and verifies the final model. The fixture reports
+five samples each for one device and 128 devices. Payload creation, mounting
+and template rendering are outside the timed loop.
+
+To isolate Settings first paint from catalog compilation and Wayland presentation, run
+`cargo test --release -p mesh-core-frontend-runtime --features allocation-profiling --lib settings_first_paint_profile -- --ignored --nocapture --test-threads=1`.
+The fixture mounts 12 fresh Settings surfaces against a single loaded catalog
+and paints each once on a 1100×900 CPU buffer. Compare run 0 separately with
+the median of runs 1–11, which reuse process caches. The allocation counter
+sums bytes allocated by the painting thread, including temporary objects.
+Set `MESH_PROFILE_PREPARE_IMPORT=1` to time Luau import preparation separately
+before run 0. The fixture runs preparation synchronously to isolate its cost.
+Compare fresh processes with and without this flag.
+Use `settings_page_switch_profile` to check the cost of opening subsequent pages.
+
+To measure memory across profile switches, run
+`cargo test --release -p mesh-core-shell --features gpu --lib live_profile_switch_memory -- --ignored --nocapture --test-threads=1`
+in the development shell with a reachable compositor. The replay uses a
+temporary copy of the configuration and switches visible profiles. It starts
+on Glass and alternates with `desk` for six round trips by default. Override
+the other profile with `MESH_SWITCH_PROFILE` and the count with
+`MESH_SWITCH_CYCLES`. Each step waits at least four seconds and checks the
+active profile and completion of the handoff. A switch still pending 30 seconds
+after its scheduled check fails the replay. Check the step sequence and final
+samples in the output, since the test skips when Wayland is unavailable.
+Compare live allocator bytes, free arena space and RSS separately. The shared
+Skia resource cache can overlap allocator totals and excludes GPU device memory.
+Wallpaper source and prepared sizes estimate the active wallpaper's RGBA
+storage. Older scenes may hold images outside these figures.
+
+To isolate opaque RGB wallpaper conversion, run
+`cargo test --release -p mesh-core-render --lib rgb_wallpaper_conversion_cost -- --ignored --nocapture --test-threads=1`.
+The test alternates the intermediate RGBA copy and direct bitmap conversion
+for twelve samples of a 3840 × 2400 RGB image. Timing includes releasing the
+input raster and excludes compressed image decoding and GPU upload.
+
+To measure hidden layer preparation, run
+`cargo test --release -p mesh-core-shell --features gpu --lib live_layer_first_open -- --ignored --nocapture --test-threads=1`
+in the development shell with a reachable compositor. It briefly opens each
+hidden Glass layer, including keyboard-exclusive panels. It reports heap and
+RSS after startup, which layers were prepared, and elapsed time from each show
+request to the first commit alongside the first render cost. Repeat in fresh
+processes with `MESH_COLD_LAYERS=1` to skip all idle preparation. Normally
+the shell paints never-shown non-promotable layers during idle turns. A hidden
+promotable layer can instead queue bytecode compilation for its largest local
+Luau import in the 32–256 KiB range. This leaves script execution, layout and
+painting for first use. For the offline
+software case, use `software_layer_prewarm_profile` with
+`--features gpu,allocation-profiling` to include shell-thread allocation bytes.
+
 The command builds a CPU-only binary by default. Set `MESH_LIVE_FEATURES=gpu`
 to match the CLI's default feature; the report prints the presentation engine's
 render-path reason. Set `MESH_RENDER_GPU=0` with that same GPU-enabled binary
@@ -291,8 +365,10 @@ Both use the same absolute-time schedule: 20 tile crossings, a 100 ms dwell,
 six pointer positions per tile and the same out-and-back route. Slow raster
 paints skip overdue sampling ticks instead of extending the dwell. Both run an
 unmeasured warm-up sweep, leave the dock and settle its transitions before the
-measured sweep. Tile bounds come from the settled shelf. The fixture samples
-at 16 ms deadlines; live animation paints follow compositor callbacks.
+measured sweep. Tile bounds come from the settled shelf. The CPU fixture includes
+the embedded launcher. It samples two settled sweeps, one at the 16 ms pointer
+interval and one at 120 Hz to include animation frames between input events.
+Live animation paints follow compositor callbacks.
 Replay surfaces appear on the compositor for about a minute under the shipped
 module ids with a `.mesh-replay` suffix as layer namespaces (before any `:blur`
 marker), so they can be told apart from a running desktop shell's surfaces; the
@@ -430,6 +506,11 @@ slowest sample mean and individual-frame p90 must meet the ceilings in the test:
 | --- | --- |
 | Full Settings, full text, full images/icons | 16.67 ms |
 | Frosted panel, small widget, one text line | 12 ms |
+
+The GPU worker retains image identities for the current resource revision.
+The first scene from a newer revision releases the previous cache entries.
+Older queued scenes retain their own inputs and can still render without
+repopulating the cache.
 
 Test-only GLES hooks observe bitmap transfer calls. Warm frames must retain
 resource identities and issue zero additional `glTexImage2D` data uploads or

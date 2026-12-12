@@ -1,7 +1,7 @@
 # mesh-tools-lsp
 
 Language server for the MESH authoring formats. It speaks LSP over stdio and
-serves two kinds of files:
+supports these authoring formats.
 
 ## `.mesh` single-file components
 
@@ -22,6 +22,13 @@ not service API declarations.
 
 Imported component tags offer declared public `<props>` and callback attributes.
 Live references created with `bind:this` offer the child's public script members.
+
+## Luau backend scripts
+
+Standalone `.luau` provider scripts sent to the server receive host API
+completion and hover help, including `mesh.service.has_consumers()` and
+the `on_demand(self, active)` hook after `function`. The client can leave
+Luau diagnostics and formatting to its Luau language tools.
 
 ## `module.json` manifests
 

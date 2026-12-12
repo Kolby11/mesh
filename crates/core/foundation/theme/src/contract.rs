@@ -75,7 +75,7 @@ pub fn semantic_token_defaults() -> impl Iterator<Item = (String, &'static str)>
     semantic_token_contract()
         .tokens
         .iter()
-        .filter_map(|token| Some((token.name(), token.default.as_deref()?)))
+        .filter_map(|token| token.default.as_deref().map(|value| (token.name(), value)))
 }
 
 pub fn semantic_token_contract() -> &'static SemanticTokenContract {
@@ -84,6 +84,26 @@ pub fn semantic_token_contract() -> &'static SemanticTokenContract {
         serde_json::from_str(include_str!("semantic-tokens-v1.json"))
             .expect("bundled semantic token contract")
     })
+}
+
+/// Whether the first segment of a canonical module token is reserved by the platform.
+pub fn is_standard_token_namespace(namespace: &str) -> bool {
+    static GROUPS: OnceLock<BTreeSet<String>> = OnceLock::new();
+    GROUPS
+        .get_or_init(|| {
+            semantic_token_contract()
+                .tokens
+                .iter()
+                .map(|token| {
+                    let mut name = token.name();
+                    if let Some(end) = name.find('.') {
+                        name.truncate(end);
+                    }
+                    name
+                })
+                .collect()
+        })
+        .contains(namespace)
 }
 
 pub fn is_standard_token(name: &str) -> bool {

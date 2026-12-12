@@ -17,6 +17,7 @@
     "entry": "src/main.luau",
     "implements": [
       {
+        "demand": "consumers",
         "interface": "mesh.wm-keybinds",
         "version": "1.0",
         "provider": "hyprland",

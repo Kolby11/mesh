@@ -5,57 +5,6 @@ use super::*;
 const BAR: (u32, u32) = (1600, 46);
 const BAR_PADDED: (u32, u32) = (1600, 246);
 
-fn themed(name: &str, title: &str) -> Theme {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes").join(name), "theme.css").unwrap(),
-        name,
-        title,
-    )
-    .unwrap();
-    let material: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root().join("modules/libraries/glass-material/module.json"))
-            .unwrap(),
-    )
-    .unwrap();
-    let material: ThemeModule = serde_json::from_value(material["mesh"]["theme"].clone()).unwrap();
-    let mut layers = vec![ThemeModuleLayer {
-        module_id: "@mesh/glass-material".into(),
-        module: material,
-        families: Vec::new(),
-    }];
-    for module in [
-        "app-launcher",
-        "glass-bar",
-        "glass-widgets",
-        "glass-dock",
-        "glass-dashboard",
-        "glass-notifications",
-        "glass-wallpapers",
-        "level-osd",
-    ] {
-        let manifest: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(root().join("modules/frontend").join(module).join("module.json"))
-                .unwrap(),
-        )
-        .unwrap();
-        let module_theme = serde_json::from_value(manifest["mesh"]["theme"].clone()).unwrap_or_default();
-        layers.push(ThemeModuleLayer {
-            module_id: format!("@mesh/{module}"),
-            module: module_theme,
-            families: vec!["@mesh/glass-material".into()],
-        });
-    }
-    Theme::compose_layers(
-        &default_theme(),
-        &pack,
-        &format!("@mesh/{name}"),
-        "dark",
-        layers,
-        &HashMap::new(),
-    )
-    .unwrap()
-}
-
 fn themes() -> Vec<(&'static str, Theme, &'static str)> {
     vec![
         ("tapedeck", themed("tapedeck", "Tapedeck"), "tapedeck"),

@@ -3,6 +3,7 @@ use super::*;
 
 #[test]
 fn theme_font_catalog_is_paged_and_read_authorized() {
+    let _lock = settings_env_lock();
     let mut shell = Shell::new();
     shell.discover_modules();
     let catalog = Arc::make_mut(&mut Arc::make_mut(&mut shell.resource_snapshot).host_catalog);
@@ -1480,6 +1481,7 @@ fn theme_detail_cache_revalidates_settings_without_a_theme_revision_change() {
 
 #[test]
 fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
+    let _lock = settings_env_lock();
     let mut shell = Shell::new();
     shell.discover_modules();
     let large = "\"\\\n🦀".repeat(20000);
@@ -1567,19 +1569,34 @@ fn oversized_theme_changes_keep_inspectable_deltas_and_individual_events() {
         }
     }
     assert_eq!(count, 2);
-    let change = shell.last_theme_change_details.as_ref().unwrap();
+    let read_change = |shell: &Shell| {
+        let descriptor = shell.last_theme_change_details.as_ref().unwrap().descriptor();
+        let mut text = String::new();
+        loop {
+            let page = shell.read_theme_details(&serde_json::json!({
+                "revision": descriptor["revision"], "offset": text.len()
+            }));
+            assert_eq!(page["ok"], true);
+            text.push_str(page["data"].as_str().unwrap());
+            if page["next_offset"].is_null() {
+                break;
+            }
+        }
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    let change = read_change(&shell);
     assert_eq!(change["changed_tokens"][0]["name"], "test.large");
     assert_eq!(
         change["changed_tokens"][0]["value"].as_str().unwrap().len(),
         100000
     );
-    let old_details = mesh_core_theme::transport::detail_descriptor(change);
+    let old_details = mesh_core_theme::transport::detail_descriptor(&change);
     drop(events);
     shell.theme.update_active(|theme| {
         theme.remove_tokens_with_prefix("test.");
     });
     shell.sync_theme_service_state().unwrap();
-    let removed = shell.last_theme_change_details.as_ref().unwrap();
+    let removed = read_change(&shell);
     assert_eq!(removed["changed_tokens"][0]["name"], "test.large");
     assert!(removed["changed_tokens"][0]["value"].is_null());
     assert_eq!(
@@ -1980,7 +1997,7 @@ fn unobserved_theme_change_details_remain_readable() {
     });
     shell.sync_theme_service_state().unwrap();
     let change = shell.last_theme_change_details.as_ref().unwrap();
-    let descriptor = mesh_core_theme::transport::detail_descriptor(change);
+    let descriptor = change.descriptor();
     let page = shell.read_theme_details(&serde_json::json!({"revision": descriptor["revision"]}));
     assert_eq!(page["ok"], true);
     let text = page["data"].as_str().unwrap();

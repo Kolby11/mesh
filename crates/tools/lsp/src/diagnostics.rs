@@ -70,7 +70,7 @@ fn diagnostics_from_error(err: &ParseError, source: &str) -> Vec<Diagnostic> {
             DiagnosticSeverity::ERROR,
         ),
         ParseError::UnsupportedScriptLanguage { language, .. } => (
-            format!("Unsupported script language `{language}`; expected `luau`"),
+            format!("Unsupported script language `{language}`; expected `luau`, `js`, or `ts`"),
             DiagnosticSeverity::ERROR,
         ),
         ParseError::UnexpectedTopLevelContent { message, .. }
@@ -305,6 +305,16 @@ mod tests {
             ))
         );
         assert!(from_document_with_theme_context(&doc, &[], true).is_empty());
+    }
+
+    #[test]
+    fn unsupported_script_language_lists_frontend_runtimes() {
+        let doc = Document::new(
+            Url::parse("file:///main.mesh").unwrap(),
+            r#"<template><box/></template><script lang="python"></script>"#.into(),
+        );
+        let diagnostics = from_document(&doc);
+        assert!(diagnostics.iter().any(|d| d.message.contains("`luau`, `js`, or `ts`")));
     }
 
     #[test]

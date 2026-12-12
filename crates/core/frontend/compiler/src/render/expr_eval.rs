@@ -34,6 +34,19 @@ pub(super) fn evaluate_template_expression(
     result.value
 }
 
+pub(super) fn evaluate_template_iterable(
+    expression: &str,
+    store: &dyn VariableStore,
+    instance_key: &str,
+    composition: &dyn FrontendCompositionResolver,
+) -> Option<Arc<serde_json::Value>> {
+    let compiled = compile_expression(expression).ok()?;
+    let result =
+        composition.evaluate_template_iterable(instance_key, &compiled, store.template_locals())?;
+    store.record_template_service_reads(&result.service_reads);
+    Some(result.value)
+}
+
 pub(super) fn template_value_to_string(value: serde_json::Value) -> String {
     match value {
         serde_json::Value::Null => String::new(),

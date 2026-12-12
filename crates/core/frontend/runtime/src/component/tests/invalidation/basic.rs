@@ -2548,9 +2548,12 @@ fn animated_ancestor_scoped_update_leaves_nothing_for_a_full_update() {
 "#
         ));
         let theme = default_theme();
+        // Keep the viewport fixed while the target grows. A surface resize
+        // deliberately snaps painted geometry instead of starting a transition.
+        let extent = SurfaceExtent::unpadded(160, 80).bound_by_compositor(true);
         let mut buffer = PixelBuffer::new(160, 80);
         component
-            .paint_raster(&theme, SurfaceExtent::unpadded(160, 80), &mut buffer, 1.0)
+            .paint_raster(&theme, extent, &mut buffer, 1.0)
             .unwrap();
         component.hovered_path = ["root", "root/0", "root/0/0"]
             .map(runtime_node_id_for_key)
@@ -2560,7 +2563,7 @@ fn animated_ancestor_scoped_update_leaves_nothing_for_a_full_update() {
         for frame in 0..4 {
             std::thread::sleep(Duration::from_millis(15));
             component
-                .paint_raster(&theme, SurfaceExtent::unpadded(160, 80), &mut buffer, 1.0)
+                .paint_raster(&theme, extent, &mut buffer, 1.0)
                 .unwrap();
             if frame == 0 {
                 continue;

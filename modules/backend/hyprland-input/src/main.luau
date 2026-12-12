@@ -22,6 +22,7 @@ local WATCHED_EVENTS = { configreloaded = true }
 local IDLE_POLL_MS = 60000
 local EVENT_DELAY_MS = 300
 local event_stream = nil
+local reopen = false
 -- Hyprland's request socket beside the event socket; option reads go there
 -- instead of starting `hyprctl` once per option.
 local request_socket = nil
@@ -45,7 +46,7 @@ local function subscribe_events()
         local started = mesh.socket_stream(socket)
         if started then
             request_socket = dir .. "/.socket.sock"
-            return type(started) == "table" and started.program or ("socket:" .. socket)
+            return started
         end
     end
     return nil
@@ -55,8 +56,8 @@ local function settled_poll_ms()
     return event_stream and IDLE_POLL_MS or POLL_MS
 end
 
-function on_stream_batch(self, program, lines)
-    if event_stream == nil or program ~= event_stream or dirty then return end
+function on_stream_batch(self, program, lines, id)
+    if event_stream == nil or id ~= event_stream.id or dirty then return end
     for _, line in lines do
         if WATCHED_EVENTS[line:match("^(%w+)>>") or ""] then
             dirty = true
@@ -66,8 +67,8 @@ function on_stream_batch(self, program, lines)
     end
 end
 
-function on_stream_closed(self, program, _success)
-    if event_stream ~= nil and program == event_stream then
+function on_stream_closed(self, program, _success, id)
+    if event_stream ~= nil and id == event_stream.id then
         event_stream = nil
         dirty = false
         mesh.service.set_poll_interval(POLL_MS)
@@ -161,9 +162,27 @@ local function clamp(value, lo, hi)
     return math.max(lo, math.min(hi, value))
 end
 
-function start(self)
-    event_stream = subscribe_events()
+local function subscribe()
+    local stream = subscribe_events()
+    -- Looking up the socket yields. Demand can disappear during the lookup.
+    if stream and (reopen or not mesh.service.has_consumers()) then
+        mesh.close_stream(stream)
+        return
+    end
+    event_stream = stream
     mesh.service.set_poll_interval(settled_poll_ms())
+end
+
+function on_demand(self, active)
+    reopen = active
+    if active then return end
+    if event_stream then mesh.close_stream(event_stream) end
+    event_stream = nil
+    dirty = false
+end
+
+function start(self)
+    if mesh.service.has_consumers() then subscribe() end
     local saved = self.storage
     if saved.cursor_size ~= nil then cursor_size = clamp(math.floor(tonumber(saved.cursor_size) or 24), 16, 96) end
     if saved.pointer_speed ~= nil then apply_speed(clamp(math.floor(tonumber(saved.pointer_speed) or 0), -10, 10)) end
@@ -172,10 +191,15 @@ function start(self)
     if saved.disable_while_typing ~= nil then apply_dwt(saved.disable_while_typing == true) end
     if saved.left_handed ~= nil then apply_left(saved.left_handed == true) end
     if saved.cursor_size ~= nil then apply_cursor(cursor_size) end
-    refresh()
+    if mesh.service.has_consumers() then refresh() end
 end
 
 function on_poll(self)
+    if reopen then
+        reopen = false
+        subscribe()
+    end
+    if not mesh.service.has_consumers() then return end
     refresh()
     if dirty then
         dirty = false

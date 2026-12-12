@@ -850,7 +850,7 @@ fn live_reload_keeps_a_module_whose_manifest_is_mid_edit() {
 fn filesystem_graph_changes_are_retried_after_candidate_commit_or_abort() {
     for commit in [true, false] {
         let root = tempfile::tempdir().unwrap();
-        let (_settings, _graph, _lock) = isolated_settings_file(root.path());
+        let _settings = isolated_settings_file(root.path());
         let modules = root.path().join("modules");
         fs::create_dir_all(&modules).unwrap();
         fs::write(root.path().join("module.json"),
@@ -1000,7 +1000,7 @@ fn composition_switch_fixture(dir: &Path) {
 #[test]
 fn profile_scoped_settings_write_does_not_reactivate_the_graph() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
     let mut shell = Shell::new();
     shell.presentation_engine =
@@ -1022,7 +1022,7 @@ fn profile_scoped_settings_write_does_not_reactivate_the_graph() {
 fn idle_profile_authoring_edits_reconcile_without_graph_changes() {
     for change in ["pointer", "remove", "profile"] {
         let dir = tempfile::tempdir().unwrap();
-        let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+        let _settings = isolated_settings_file(dir.path());
         composition_switch_fixture(dir.path());
         let mut shell = Shell::new();
         shell.presentation_engine =
@@ -1118,7 +1118,7 @@ fn show_first_root(shell: &mut Shell) -> String {
 #[test]
 fn a_profile_switch_initializes_candidates_with_their_declared_libraries() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
     let library = dir.path().join("modules/lib");
     fs::create_dir_all(library.join("lib")).unwrap();
@@ -1189,7 +1189,7 @@ fn a_profile_switch_initializes_candidates_with_their_declared_libraries() {
 #[test]
 fn a_module_json_placement_edit_reaches_the_running_surface() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let mut shell = mounted_composition_shell(dir.path());
     let surface_id = show_first_root(&mut shell);
     assert_eq!(
@@ -1227,7 +1227,7 @@ fn a_module_json_placement_edit_reaches_the_running_surface() {
 #[test]
 fn a_quarantined_component_recovers_its_root_surface_styles_on_reload() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
     let source = |marker: &str| {
         format!(
@@ -1276,7 +1276,7 @@ fn a_quarantined_component_recovers_its_root_surface_styles_on_reload() {
 #[test]
 fn a_multi_slot_edit_with_one_invalid_slot_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let mut shell = mounted_composition_shell(dir.path());
     let profile_path = dir.path().join("profiles/first.json");
     let before = fs::read(&profile_path).unwrap();
@@ -1311,7 +1311,7 @@ fn a_multi_slot_edit_with_one_invalid_slot_writes_nothing() {
 #[test]
 fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let mut shell = mounted_composition_shell(dir.path());
     let packages = &shell.latest_service_state["mesh.packages"].state;
     assert_eq!(packages["profiles"], serde_json::json!(["first", "second"]));
@@ -1349,7 +1349,7 @@ fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
 #[test]
 fn reconcile_requests_during_a_graph_read_coalesce_into_one_rerun() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let mut shell = mounted_composition_shell(dir.path());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     shell.file_watcher_tx = Some(tx);
@@ -1380,7 +1380,7 @@ fn reconcile_requests_during_a_graph_read_coalesce_into_one_rerun() {
 #[test]
 fn a_graph_read_that_raced_a_commit_is_discarded() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let mut shell = mounted_composition_shell(dir.path());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     shell.file_watcher_tx = Some(tx);
@@ -1398,7 +1398,7 @@ fn a_graph_read_that_raced_a_commit_is_discarded() {
 #[test]
 fn retired_watcher_event_reconciles_current_profile() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
     let mut shell = Shell::new();
     shell.presentation_engine =
@@ -1439,7 +1439,7 @@ fn deferred_profile_changes_survive_candidate_commit_and_abort() {
     for commit in [true, false] {
         for change in ["pointer", "remove", "profile"] {
             let dir = tempfile::tempdir().unwrap();
-            let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+            let _settings = isolated_settings_file(dir.path());
             composition_switch_fixture(dir.path());
             let mut shell = Shell::new();
             shell.presentation_engine =
@@ -1514,7 +1514,7 @@ fn deferred_profile_changes_survive_candidate_commit_and_abort() {
 #[test]
 fn the_previous_profile_stays_on_screen_until_the_new_one_paints() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
     let mut shell = Shell::new();
     shell.presentation_engine =
@@ -1587,7 +1587,7 @@ fn a_profile_switch_does_not_replay_its_own_pointer_write() {
     // that while the switch is still pending. Replaying the deferred event as
     // a forced reconciliation re-activated the profile just committed.
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
     let mut shell = Shell::new();
     shell.presentation_engine =
@@ -1621,7 +1621,7 @@ fn a_profile_switch_does_not_replay_its_own_pointer_write() {
 #[test]
 fn composition_startup_and_live_switch_have_identical_roots_and_settings() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
     let mut shell = Shell::new();
     shell.presentation_engine =

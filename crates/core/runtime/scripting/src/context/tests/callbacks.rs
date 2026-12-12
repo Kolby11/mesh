@@ -400,3 +400,96 @@ effect(function() observed = volume * 2 end)
         json!(37.5)
     );
 }
+
+#[test]
+#[ignore = "release profile for deferred event bindings"]
+fn deferred_list_binding_profile() {
+    let (owner, component) = context(
+        r#"
+<template><button onclick={pick(item.id)} /></template>
+<script lang="luau">
+local function pick(id) end
+</script>"#,
+    );
+    let expression = &component.template_expressions[0];
+    let locals: Vec<_> = (0..40)
+        .map(|id| {
+            Map::from_iter([(
+                "item".into(),
+                json!({"id": id, "name": format!("Item {id}")}),
+            )])
+        })
+        .collect();
+    let bind = |offset: usize| {
+        locals[offset..offset + 20]
+            .iter()
+            .map(|row| {
+                owner
+                    .bind_event_expression(expression, row, "pick(item.id)", true)
+                    .unwrap()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut previous = bind(0);
+    for mode in ["retained", "rotating"] {
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            for frame in 0..100 {
+                let offset = if mode == "retained" {
+                    0
+                } else {
+                    (frame + 1) % 2 * 20
+                };
+                let next = bind(offset);
+                std::hint::black_box(&previous);
+                previous = next;
+            }
+            eprintln!("bind {mode} {:.3}", start.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+}
+
+#[test]
+fn deferred_calls_reuse_only_live_handles_with_matching_loop_locals() {
+    let (mut owner, component) = context(
+        r#"
+<template><button onclick={pick(item.id)} /></template>
+<script lang="luau">
+picked = 0
+local function pick(id) picked = id end
+</script>"#,
+    );
+    let expression = &component.template_expressions[0];
+    let bind_row = |owner: &ScriptContext, id: u32| {
+        let locals = Map::from_iter([("item".into(), json!({"id": id}))]);
+        handle(
+            owner
+                .bind_event_expression(expression, &locals, "pick(item.id)", true)
+                .unwrap()
+                .unwrap(),
+        )
+    };
+    let first = bind_row(&owner, 7);
+    let same = bind_row(&owner, 7);
+    let other = bind_row(&owner, 8);
+    assert_eq!(first, same);
+    assert_ne!(same, other);
+    owner.call_callback(&other, &[]).unwrap();
+    assert_eq!(owner.state.get("picked"), Some(json!(8)));
+    owner.call_callback(&same, &[]).unwrap();
+    assert_eq!(owner.state.get("picked"), Some(json!(7)));
+
+    owner
+        .compile_and_execute_component_with_compiled(
+            "picked = 0\nlocal function pick(id) picked = id + 10 end",
+            &[],
+            &component.template_expressions,
+        )
+        .unwrap();
+    let reloaded = bind_row(&owner, 7);
+    assert_ne!(first, reloaded);
+    assert!(owner.call_callback(&first, &[]).is_err());
+    owner.call_callback(&reloaded, &[]).unwrap();
+    assert_eq!(owner.state.get("picked"), Some(json!(17)));
+}

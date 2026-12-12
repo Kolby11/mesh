@@ -168,7 +168,7 @@ fn service(interface: &str, payload: serde_json::Value) -> ServiceEvent {
 
 #[test]
 fn replay_apps_injection_before_first_dock_paint_populates_tiles() {
-    let component = host("glass-dock");
+    let component = GlassCatalog::with_extra_modules(&["app-launcher"]).mount("glass-dock");
     let id = component.surface_id().to_owned();
     assert!(component.last_widget_tree().is_none());
     let mut shell = Shell::new();
@@ -181,6 +181,7 @@ fn replay_apps_injection_before_first_dock_paint_populates_tiles() {
     shell.enqueue_effects(requests);
     shell.render_components().unwrap();
     let tree = shell.components[0].component.last_widget_tree().unwrap();
+    assert!(first_node_with_class_token(tree, "launcher-shell").is_some());
     for index in 0..10 {
         assert!(
             first_node_with_ref(tree, &format!("app-{index}")).is_some(),
@@ -617,7 +618,15 @@ impl Replay {
                         .tree(shell, "settings")
                         .and_then(load::appearance_nav_center);
                     let Some((x, y)) = center else {
-                        return self.fail(shell, "Settings has no Appearance nav item".into());
+                        let tree = self.tree(shell, "settings");
+                        let titles = tree.map(load::nav_titles).unwrap_or_default();
+                        let nodes = tree.map(count_nodes).unwrap_or_default();
+                        return self.fail(
+                            shell,
+                            format!(
+                                "Settings has no Appearance nav item in {nodes} nodes, found {titles:?}"
+                            ),
+                        );
                     };
                     let surface_id = self.surface("settings");
                     let events = &mut shell.pending_wayland_events;
@@ -791,10 +800,14 @@ fn report_window(records: &[CapturedRecord], workload: &str, from: Instant, to: 
                 let stages: Vec<String> = records
                     .iter()
                     .filter_map(|record| match record {
-                        CapturedRecord::Stage { at, surface_id, stage, micros, .. }
+                        CapturedRecord::Stage { at, surface_id, stage, micros, trigger, .. }
                             if surface_id == surface && (from..=first_end).contains(at) && *micros >= 200 =>
                         {
-                            Some(format!("{}={:.1}", stage.label(), *micros as f64 / 1000.0))
+                            let label = trigger
+                                .as_deref()
+                                .and_then(|kind| kind.strip_prefix("attribution:"))
+                                .unwrap_or_else(|| stage.label());
+                            Some(format!("{label}={:.1}", *micros as f64 / 1000.0))
                         }
                         _ => None,
                     })
@@ -966,13 +979,19 @@ fn cpu_dock_fixture_visits() -> Vec<BTreeMap<String, u64>> {
     const WIDTH: u32 = 2880;
     const HEIGHT: u32 = 180;
     let theme = theme();
-    let mut component = host("glass-dock");
+    let mut component = GlassCatalog::with_extra_modules(&["app-launcher"]).mount("glass-dock");
     update(&mut component, "mesh.apps", glass_apps_payload(10, 150));
     let extent = SurfaceExtent::unpadded(WIDTH, HEIGHT);
     let mut pixels = PixelBuffer::new(WIDTH, HEIGHT);
     let tiles = settled_dock_tiles(&mut component, &theme, extent, &mut pixels);
     let mut steady = Vec::new();
-    for run in 0..2 {
+    // Input and presentation clocks are independent. Sample both an input-paced
+    // sweep and a high-refresh sweep where ticks can land between pointer moves.
+    let high_refresh = Duration::from_nanos(1_000_000_000 / 120);
+    for (run, interval) in [MOVE_INTERVAL, MOVE_INTERVAL, high_refresh]
+        .into_iter()
+        .enumerate()
+    {
         leave_dock(&mut component, &theme, extent, &mut pixels);
         component.set_profiling_enabled(true);
         let _ = component.take_profiling_records();
@@ -1000,14 +1019,13 @@ fn cpu_dock_fixture_visits() -> Vec<BTreeMap<String, u64>> {
                     .unwrap();
                 if let Some(snapshot) = component.take_invalidation_snapshot()
                     && !snapshot.node_visits.is_empty()
-                    && run == 1
+                    && run > 0
                 {
                     steady.push(snapshot.node_visits);
                 }
             }
             let elapsed = started.elapsed();
-            let next_tick =
-                MOVE_INTERVAL * ((elapsed.as_nanos() / MOVE_INTERVAL.as_nanos()) as u32 + 1);
+            let next_tick = interval * ((elapsed.as_nanos() / interval.as_nanos()) as u32 + 1);
             std::thread::sleep(
                 (started + next_tick.min(DOCK_SWEEP_DURATION))
                     .saturating_duration_since(Instant::now()),

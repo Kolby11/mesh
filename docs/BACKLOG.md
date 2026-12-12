@@ -31,7 +31,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Isolate hyprglass/compositor GPU cost during widget resize; native-namespace replay confirms plugin draws and removes parent rebuilds, but plugin stage timers remain disabled and display latency is unmeasured.
 - [ ] Continue the whole-codebase audit: sections 01–09 have review reports; sections 10–16 plus cross-section review and final inventory reconciliation remain.
       Resume the three review layers and file coverage in [the current inventory](../.planning/codebase/audits/2026-11-06-whole-codebase/00-coverage.md); [section 10](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md) remains partial.
-- [ ] Frames still compute the service-observation token by walking every embedded runtime; the summary and diagnostics they publish are cached on it (2026-12-11 performance log). [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md).
 - [ ] Measure per-module signature verification cost during graph loading; signed modules currently launch serial verifier processes. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 - [ ] Build an author-facing component test harness after SH-08, with deterministic services, time and input plus semantic, request and render assertions; current reusable fixtures are shell-private Rust tests. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 - [ ] Add repeatable component profiling scenarios and run metadata; report failed CPU decoding as unavailable and index activity windows instead of rescanning every sample. [Earlier audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md), [tooling evidence](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/16-developer-and-authoring-tools.md).
@@ -49,6 +48,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Connect Orbit's market, activity and usage cards to real data sources and complete their reference visuals; those sources and graph/grid views are not implemented yet.
 - [ ] Verify Orbit's desktop-card appearance and component interactions on a clear Wayland desktop, including narrow outputs; live activation and profile switching work, but the cards were obscured by windows.
 
+
 - [ ] Investigate intermittent fractional retained-layout parity: the full shell matrix can disagree
       with full layout at `fractional/1024/1024/0`, while an isolated rerun passes.
       Also diagnose forced-reference collapse at `grow/1024/1024/0` in debug; release passes.
@@ -65,6 +65,7 @@ Scope and source evidence: [capability assessment](../.planning/todos/pending/20
 - [ ] Design bounded widow avoidance/balanced UI wrapping; ordinary wrapping does not establish last-line quality or locale-safe balancing.
 - [ ] Define layout-shift prevention for delayed resources and font replacement, with intrinsic-size reservation and stable counter/placeholder examples; verify existing sizing mechanisms before adding APIs.
 - [ ] Define touch-target sizing/hit expansion and theme affordance checks; cover overlaps, transforms, clipping, semantic bounds and actual touch delivery rather than relying on scrollbar hit slop.
+- [ ] Investigate an intermittent default-parallel renderer test hang. Four GPU scene workers stalled together in a futex wait and pass in isolation.
 - [ ] Expose authoritative safe-area/usable-content insets to components, distinguishing output work areas, surface-local constraints and occlusion; define unsupported-compositor fallback and multi-output/scale updates.
 - [ ] Implement accessible editable combobox behavior using input/listbox/popup primitives where possible; existing `select`/menu behavior does not establish IME, active-option and async filtering semantics.
 - [ ] Verify progressive-disclosure focus, semantics and lazy-child lifetime; publish nested/advanced-settings patterns using existing details/popovers rather than a new element.
@@ -282,6 +283,7 @@ evidence and test workloads are in the linked reports.
       provider identities, ready hidden replacements, atomic commit, and
       post-commit retirement. [Audit](../.planning/log/sections/15-shell-core-and-orchestration/improvements.md).
 
+
 ## Performance
 
 Full history, baselines, and the **rejected-experiments table** are in
@@ -296,20 +298,19 @@ The items below are local fixes. The large wins are the
 [change-proportional frame pipeline](#change-proportional-frame-pipeline--next-implementation-priority)
 at the top of this file; prefer it over further single-pass scoping.
 
+- [ ] Diagnose the intermittent launcher scroll pixel change outside the viewport. Capture header resources and animation state when the comparison fails.
 - [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
-- [ ] A profile round trip still retains about 1 MiB of live allocations (`live_profile_switch_memory`, glibc `mallinfo2`); attribute it with a symbolized heap profile.
-- [ ] `live_glass_replay`'s dock visit envelope compares the live dock (187 nodes, launcher embedded) with a 64-node CPU fixture and fails; mount the fixture with the launcher, and scope hover-frame disclosure refresh and per-frame child-surface request visits, which still walk the whole dock.
-- [ ] A keyed `{#for}` whose items are added or removed rebuilds every item (`launcher_typing_profile` with `MESH_TYPING_QUERY=z`: 14 ms per 300 ↔ 0 toggle, row rebuild and restyle ~50% of samples); reuse the subtrees of keys that survive. Each expression in an iteration also converts the loop item to a fresh Lua table (~14%); convert an iteration's locals once.
+- [ ] Investigate profile switch RSS variance and retained graph data after the first round trip. Compare matching prepared wallpaper states and separate allocator slack from live memory.
+- [ ] Diagnose intermittent missing Appearance navigation in Settings on battery during the GPU replay. The translated tab was present with zero layout bounds after presentation.
+- [ ] A keyed `{#for}` whose items are added or removed rebuilds every item (`launcher_typing_profile` with `MESH_TYPING_QUERY=z`: 14 ms per 300 ↔ 0 toggle, row rebuild and restyle ~50% of samples); reuse the subtrees of keys that survive.
 - [ ] The backdrop keeps one output-sized prepared wallpaper copy per small blur radius on the CPU (20.7 MiB each at 2880×1800; radii below 4 px round to half pixels). Derive blurred copies at reduced size and keep GPU-uploaded copies GPU-only.
-- [ ] The startup prewarm of hidden layer surfaces keeps ~22 MiB RSS that a profile switch does not re-create (`live_profile_switch_memory`, `live_idle_load` with prewarm toggled; 2026-12-10 performance log). Decide whether first-open latency is worth it per surface.
 - [ ] A launcher keystroke that narrows 300 results to 111 costs ~8 ms (`launcher_typing_profile`, `MESH_TYPING_QUERY="n 2"`, `MESH_TYPING_STAGES=1`): the 20 windowed cells take 2.3 ms to build (~110 µs each), and the narrow rebuild also rebuilds the rest of the dock (1.4 ms); find the per-cell build cost and keep unchanged siblings of a rebuilt child component (2026-12-11 performance log).
 - [ ] Decide whether `mesh-shell` should use mimalloc: glibc malloc/free is ~27% of a Settings page switch, and mimalloc cut `settings_page_switch_profile` from 214–226 to 172–196 ms over 17 pages in the runtime test binary (2026-12-11 performance log). Adopt only after `live_profile_switch_memory` and `live_idle_load` show no memory regression against the two-arena glibc setup.
 - [ ] A theme switch rebuilds every surface's tree: `theme_changed` drops all retained caches and invalidates script state, so `theme_switch_frame_cost_profile` spends 12.8 ms of a 25.9 ms first paint in `tree_build`. Restyling the retained tree instead was tried and paints stale colors: the flat restyle pass resolves `prop()` only from the surface root's props, so it first needs per-instance restyle of embedded components and their module theme layers (2026-12-11 performance log).
 - [ ] Reuse built rows of keyed `{#for}` lists across structural changes. Filtering rebuilds every surviving row (the launcher's 20 windowed cells cost 2.3 ms, ~110 µs each); a row memo keyed by list identity and item key, invalidated by the item's value and the members its expressions read, would build only new rows. Rows with handlers (the launcher's `onclick={onLaunch(app.id)}`) register them with the runtime through `bind_handler_expression` while building, so reuse must re-bind them first.
 - [ ] Demand-driven providers idle only when nothing reads them, but hidden Glass surfaces read `mesh.system` (glass-dashboard), `mesh.wallpapers` (glass-wallpapers) and `mesh.time` plus visited pages' services (Settings `prefs-page`) inside effects, which count as demand, and recorded reads never expire. Decide how display-only effects of hidden surfaces stop holding demand without breaking OSD-style surfaces, and let recorded reads expire. [Design](../.planning/todos/pending/2026-12-10-demand-driven-providers.md).
-- [ ] Opt the remaining polling providers into demand (wpctl-audio-devices, hyprland-display, hyprland-input, bluetoothctl-bluetooth, power-profiles-daemon, hyprland-keybinds, cava-visualizer); add demand holders to `DebugSnapshot` and `has_consumers`/`on_demand` to the LSP Luau API knowledge.
 - [ ] A wheel notch scrolls `dy * 28` px, and Wayland's continuous axis value for one notch is usually 15, so one notch may move ~420 px. Check against a real mouse and use `value120`/discrete steps if so.
 - [ ] Capture the reported shell memory peak in its original workload. The release Glass replay covers startup and short surface-visibility cycles.
 - [ ] Sibling `{#if}` branches that each produce a node sit at the same child position and so share node identity

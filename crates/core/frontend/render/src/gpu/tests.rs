@@ -526,6 +526,36 @@ mod painter_parity {
     }
 
     #[test]
+    fn inset_card_highlight_and_soft_shadow_paint_alike_on_gpu() {
+        let mut card = node(1, "box", rect(12.0, 12.0, 136.0, 96.0), rgb("#303030"));
+        card.computed_style.border_radius = Corners::all(14.0);
+        card.computed_style.box_shadow = BoxShadow {
+            inset: true,
+            offset_y: 1.0,
+            color: rgb("#ffffff24"),
+            ..BoxShadow::NONE
+        };
+        card.computed_style.additional_box_shadows.push(BoxShadow {
+            inset: true,
+            offset_y: -3.0,
+            blur_radius: 5.0,
+            color: rgb("#00000080"),
+            ..BoxShadow::NONE
+        });
+        let cpu = assert_full_paint_parity(
+            "inset card",
+            &card,
+            Budget {
+                differing_per_mille: 5,
+                worst: 16,
+            },
+        );
+        let middle = cpu.get_pixel(80, 60).r;
+        assert!(cpu.get_pixel(80, 12).r > middle);
+        assert!(cpu.get_pixel(80, 107).r < middle);
+    }
+
+    #[test]
     fn icon_grid_paints_alike_on_gpu() {
         let _ = assert_full_paint_parity(
             "icon grid",

@@ -4,7 +4,7 @@
 //! Document-specific rules a schema tree cannot express, including canonical
 //! runtime validation for manifests, are layered on by the caller.
 
-use json_syntax::{CodeMap, Parse, Value as JsonValue, array::JsonArray};
+use jsonc_parser::{ast::Value as JValue, common::Ranged, parse_to_ast};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, Range};
 
 use super::schema::{Kind, Node};
@@ -29,38 +29,44 @@ pub fn check(schema: &Node, source: &str, origin: &str) -> Vec<Diagnostic> {
     }
 
     let mut out = Vec::new();
-    if let Some(ast) = JNode::parse(source) {
+    if let Some(ast) = parse_spanned(source) {
         check_node(source, &ast, schema, origin, &mut out);
     }
     out
 }
 
 /// Recursively validate `node` (a JSON AST node) against `schema`.
-fn check_node(source: &str, node: &JNode, schema: &Node, origin: &str, out: &mut Vec<Diagnostic>) {
-    match (&node.value, &schema.kind) {
+fn check_node(
+    source: &str,
+    node: &JValue<'_>,
+    schema: &Node,
+    origin: &str,
+    out: &mut Vec<Diagnostic>,
+) {
+    match (node, &schema.kind) {
         (JValue::Object(members), Kind::Object(fields)) => {
             // Unknown keys.
-            for m in members {
-                match fields.iter().find(|f| f.name == m.key) {
+            for m in &members.properties {
+                match fields.iter().find(|f| f.name == m.name.as_str()) {
                     Some(field) => {
                         check_node(source, &m.value, &field.node, origin, out);
                     }
                     None => out.push(warn(
                         source,
-                        m.key_span.0,
-                        m.key_span.1,
-                        format!("unknown property `{}`", m.key),
+                        m.name.start(),
+                        m.name.end(),
+                        format!("unknown property `{}`", m.name.as_str()),
                         origin,
                     )),
                 }
             }
             // Missing required keys.
             for f in fields.iter().filter(|f| f.required) {
-                if !members.iter().any(|m| m.key == f.name) {
+                if !members.properties.iter().any(|m| m.name.as_str() == f.name) {
                     out.push(error_at(
                         source,
-                        node.span.0,
-                        node.span.0 + 1,
+                        node.start(),
+                        node.start() + 1,
                         format!("missing required property `{}`", f.name),
                         origin,
                     ));
@@ -70,34 +76,34 @@ fn check_node(source: &str, node: &JNode, schema: &Node, origin: &str, out: &mut
         // An open object's unlisted keys are the user's own vocabulary (module
         // ids, interface ids), so they are described by `other`, not flagged.
         (JValue::Object(members), Kind::OpenObject { fields, other }) => {
-            for m in members {
+            for m in &members.properties {
                 let target = fields
                     .iter()
-                    .find(|f| f.name == m.key)
+                    .find(|f| f.name == m.name.as_str())
                     .map(|f| &f.node)
                     .unwrap_or(other.as_ref());
                 check_node(source, &m.value, target, origin, out);
             }
         }
         (JValue::Object(members), Kind::Map(value)) => {
-            for m in members {
+            for m in &members.properties {
                 check_node(source, &m.value, value, origin, out);
             }
         }
         (JValue::Array(elements), Kind::Array(element)) => {
-            for e in elements {
+            for e in &elements.elements {
                 check_node(source, e, element, origin, out);
             }
         }
-        (JValue::String(s), Kind::Enum(values)) => {
-            if !values.contains(&s.as_str()) {
+        (JValue::StringLit(s), Kind::Enum(values)) => {
+            if !values.contains(&s.value.as_ref()) {
                 out.push(error_at(
                     source,
-                    node.span.0,
-                    node.span.1,
+                    node.start(),
+                    node.end(),
                     format!(
                         "`{}` is not a valid value here (expected one of: {})",
-                        s,
+                        s.value,
                         values.join(", ")
                     ),
                     origin,
@@ -106,19 +112,19 @@ fn check_node(source: &str, node: &JNode, schema: &Node, origin: &str, out: &mut
         }
         // Suggested-value strings are never validated (extensible vocabulary,
         // or a discovery that cannot see everything the runtime can).
-        (JValue::String(_), Kind::Suggest(_) | Kind::SuggestDiscovered(_)) => {}
+        (JValue::StringLit(_), Kind::Suggest(_) | Kind::SuggestDiscovered(_)) => {}
         // Contract text is checked by the contract compiler, which knows the
         // whole contract; the object form is checked like an object.
-        (JValue::String(_), Kind::ContractText { .. }) => {}
+        (JValue::StringLit(_), Kind::ContractText { .. }) => {}
         (JValue::Object(members), Kind::ContractText { fields, .. }) if !fields.is_empty() => {
-            for m in members {
-                match fields.iter().find(|f| f.name == m.key) {
+            for m in &members.properties {
+                match fields.iter().find(|f| f.name == m.name.as_str()) {
                     Some(field) => check_node(source, &m.value, &field.node, origin, out),
                     None => out.push(warn(
                         source,
-                        m.key_span.0,
-                        m.key_span.1,
-                        format!("unknown property `{}`", m.key),
+                        m.name.start(),
+                        m.name.end(),
+                        format!("unknown property `{}`", m.name.as_str()),
                         origin,
                     )),
                 }
@@ -128,13 +134,13 @@ fn check_node(source: &str, node: &JNode, schema: &Node, origin: &str, out: &mut
         // (or vice versa). Scalar schema nodes accept any JSON value.
         (actual, expected) => {
             if let Some(msg) = type_mismatch(actual, expected) {
-                out.push(error_at(source, node.span.0, node.span.1, msg, origin));
+                out.push(error_at(source, node.start(), node.end(), msg, origin));
             }
         }
     }
 }
 
-fn type_mismatch(actual: &JValue, expected: &Kind) -> Option<String> {
+fn type_mismatch(actual: &JValue<'_>, expected: &Kind) -> Option<String> {
     let want = match expected {
         Kind::Object(_) | Kind::OpenObject { .. } | Kind::Map(_) => "object",
         Kind::Array(_) => "array",
@@ -146,8 +152,8 @@ fn type_mismatch(actual: &JValue, expected: &Kind) -> Option<String> {
     let got = match actual {
         JValue::Object(_) => "object",
         JValue::Array(_) => "array",
-        JValue::String(_) => "string",
-        JValue::Other => return None,
+        JValue::StringLit(_) => "string",
+        JValue::NumberLit(_) | JValue::BooleanLit(_) | JValue::NullKeyword(_) => return None,
     };
     if want != got {
         Some(format!("expected {want} here, found {got}"))
@@ -192,103 +198,79 @@ pub fn range_at(source: &str, start: usize, end: usize) -> Range {
 /// The range of the first object key whose decoded value is `key`, for
 /// diagnostics that belong to a section rather than to one value.
 pub fn find_key_range(source: &str, key: &str) -> Option<Range> {
-    let (value, code_map) = JsonValue::parse_str(source).ok()?;
-    let span = find_key_span(&value, &code_map, 0, key)?;
-    Some(range_at(source, span.0, span.1))
+    serde_json::from_str::<serde_json::Value>(source).ok()?;
+    let value = parse_spanned(source)?;
+    let span = find_key_span(&value, key)?;
+    Some(range_at(source, span.start, span.end))
 }
 
-// ---------------------------------------------------------------------------
-// The strict parser is used only for diagnostics on input that serde_json
-// already accepted. Its code map records byte spans for every value and key,
-// so decoded strings and source ranges stay separate.
-// ---------------------------------------------------------------------------
-
-type Span = (usize, usize);
-
-struct JNode {
-    span: Span,
-    value: JValue,
+// Callers check strict JSON and nesting depth with serde_json before walking
+// this tree. Ranges stay attached to their own nodes through nested arrays.
+fn parse_spanned(source: &str) -> Option<JValue<'_>> {
+    parse_to_ast(source, &Default::default(), &Default::default())
+        .ok()?
+        .value
 }
 
-enum JValue {
-    Object(Vec<Member>),
-    Array(Vec<JNode>),
-    String(String),
-    /// Numbers, booleans, null — diagnostics don't distinguish these.
-    Other,
-}
-
-struct Member {
-    key: String,
-    key_span: Span,
-    value: JNode,
-}
-
-impl JNode {
-    fn parse(source: &str) -> Option<JNode> {
-        let (value, code_map) = JsonValue::parse_str(source).ok()?;
-        Some(from_json_value(&value, &code_map, 0))
+fn find_key_span(value: &JValue<'_>, key: &str) -> Option<jsonc_parser::common::Range> {
+    match value {
+        JValue::Object(object) => object.properties.iter().find_map(|property| {
+            if property.name.as_str() == key {
+                Some(property.name.range())
+            } else {
+                find_key_span(&property.value, key)
+            }
+        }),
+        JValue::Array(array) => array
+            .elements
+            .iter()
+            .find_map(|value| find_key_span(value, key)),
+        _ => None,
     }
 }
 
-fn source_span(code_map: &CodeMap, offset: usize) -> Span {
-    let span = code_map[offset].span;
-    (span.start(), span.end())
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn from_json_value(value: &JsonValue, code_map: &CodeMap, offset: usize) -> JNode {
-    let span = source_span(code_map, offset);
-    let value = match value {
-        JsonValue::Object(object) => JValue::Object(
-            object
-                .iter_mapped(code_map, offset)
-                .map(|mapped| Member {
-                    key: mapped.value.key.value.to_string(),
-                    key_span: source_span(code_map, mapped.value.key.offset),
-                    value: from_json_value(
-                        mapped.value.value.value,
-                        code_map,
-                        mapped.value.value.offset,
-                    ),
-                })
-                .collect(),
-        ),
-        JsonValue::Array(array) => JValue::Array(
-            array
-                .iter_mapped(code_map, offset)
-                .map(|mapped| from_json_value(mapped.value, code_map, mapped.offset))
-                .collect(),
-        ),
-        JsonValue::String(string) => JValue::String(string.to_string()),
-        JsonValue::Null | JsonValue::Boolean(_) | JsonValue::Number(_) => JValue::Other,
-    };
-
-    JNode { span, value }
-}
-
-fn find_key_span(value: &JsonValue, code_map: &CodeMap, offset: usize, key: &str) -> Option<Span> {
-    match value {
-        JsonValue::Object(object) => {
-            for mapped in object.iter_mapped(code_map, offset) {
-                if mapped.value.key.value.as_str() == key {
-                    return Some(source_span(code_map, mapped.value.key.offset));
-                }
-                if let Some(span) = find_key_span(
-                    mapped.value.value.value,
-                    code_map,
-                    mapped.value.value.offset,
-                    key,
-                ) {
-                    return Some(span);
-                }
-            }
-            None
+    #[test]
+    fn malformed_manifests_report_only_the_strict_syntax_error() {
+        let schema = Node {
+            doc: String::new(),
+            type_hint: String::new(),
+            kind: Kind::Object(vec![]),
+        };
+        for source in [r#"{"mesh": [],}"#, r#"{"mesh": /* value */ {}}"#, r#"{"mesh": [}"#] {
+            let error = serde_json::from_str::<serde_json::Value>(source).unwrap_err();
+            let diagnostics = check(&schema, source, "mesh-manifest");
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].message, format!("JSON syntax error: {error}"));
+            assert_eq!(find_key_range(source, "mesh"), None);
         }
-        JsonValue::Array(array) => array
-            .iter_mapped(code_map, offset)
-            .find_map(|mapped| find_key_span(mapped.value, code_map, mapped.offset, key)),
-        JsonValue::Null | JsonValue::Boolean(_) | JsonValue::Number(_) | JsonValue::String(_) => {
-            None
-        }
+    }
+
+    #[test]
+    fn nested_arrays_keep_key_ranges_after_empty_containers() {
+        let source = r#"{"items":[[],[{},{"x":[]}],[{"\u006bey":"🦊"}]]}"#;
+        let key = r#""\u006bey""#;
+        let start = source.find(key).unwrap();
+        assert_eq!(
+            find_key_range(source, "key"),
+            Some(range_at(source, start, start + key.len()))
+        );
+        let node = |kind| Node {
+            doc: String::new(),
+            type_hint: String::new(),
+            kind,
+        };
+        let row = node(Kind::Object(vec![]));
+        let table = node(Kind::Array(Box::new(node(Kind::Array(Box::new(row))))));
+        let schema = node(Kind::Map(Box::new(table)));
+        let diagnostics = check(&schema, source, "mesh-manifest");
+        assert_eq!(diagnostics.len(), 2);
+        assert_eq!(
+            diagnostics[1].range,
+            range_at(source, start, start + key.len())
+        );
     }
 }

@@ -21,10 +21,14 @@ fn root() -> PathBuf {
 }
 
 fn theme() -> Theme {
+    themed("liquid-glass", "Liquid Glass")
+}
+
+fn themed(name: &str, title: &str) -> Theme {
     let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes/liquid-glass"), "theme.css").unwrap(),
-        "liquid-glass",
-        "Liquid Glass",
+        &ThemeSourceHandle::new(root().join("modules/themes").join(name), "theme.css").unwrap(),
+        name,
+        title,
     )
     .unwrap();
     let material: serde_json::Value = serde_json::from_str(
@@ -48,16 +52,31 @@ fn theme() -> Theme {
         "glass-wallpapers",
         "level-osd",
     ] {
+        let manifest: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root().join("modules/frontend").join(module).join("module.json"))
+                .unwrap(),
+        )
+        .unwrap();
+        let mut module_theme: ThemeModule = serde_json::from_value::<Option<_>>(
+            manifest["mesh"]["theme"].clone(),
+        )
+        .unwrap()
+        .unwrap_or_default();
+        module_theme.tokens = module_theme
+            .tokens
+            .into_iter()
+            .map(|(key, value)| (mesh_core_theme::module_token_name(&key), value))
+            .collect();
         layers.push(ThemeModuleLayer {
             module_id: format!("@mesh/{module}"),
-            module: ThemeModule::default(),
+            module: module_theme,
             families: vec!["@mesh/glass-material".into()],
         });
     }
     Theme::compose_layers(
         &default_theme(),
         &pack,
-        "@mesh/liquid-glass",
+        &format!("@mesh/{name}"),
         "dark",
         layers,
         &HashMap::new(),
@@ -606,6 +625,7 @@ fn launcher_typing_profile() {
             times.clear();
         }
     for character in query.chars() {
+        let allocation_start = mesh_core_debug::allocation::snapshot();
         let started = std::time::Instant::now();
         let tree = component.last_tree.as_ref().unwrap();
         let search = first_node_by_class(tree, "search").unwrap().mesh_key().unwrap().to_owned();
@@ -624,8 +644,15 @@ fn launcher_typing_profile() {
         component.set_profiling_enabled(true);
         let _ = component.take_profiling_records();
         frame(&mut component);
+        let allocations = mesh_core_debug::allocation::snapshot().saturating_delta(allocation_start);
         // MESH_TYPING_STAGES prints each keystroke's paint stages.
         if std::env::var_os("MESH_TYPING_STAGES").is_some() && round + 1 == rounds {
+            if mesh_core_debug::allocation::profiling_available() {
+                eprintln!(
+                    "launcher {character:?}: {} allocations, {} bytes",
+                    allocations.allocation_count, allocations.allocated_bytes
+                );
+            }
             super::navigation_profile::dump_stages(
                 &format!("keystroke {character:?}"),
                 component.take_profiling_records(),

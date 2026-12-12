@@ -83,35 +83,9 @@ fn thread_vm_reclaims_dropped_context_environments() {
         lua.gc_collect().unwrap();
         let baseline = lua.used_memory();
 
-        let contexts: Vec<_> = (0..64)
-            .map(|index| {
-                let mut context = ScriptContext::new(
-                    format!("@mesh/gc-{index}"),
-                    CapabilitySet::default(),
-                )
-                .unwrap();
-                context
-                    .load_script(&format!(
-                        "payload = {{ name = 'context-{index}', values = table.create(128, {index}) }}"
-                    ))
-                    .unwrap();
-                context
-            })
-            .collect();
-        let live = lua.used_memory();
-        assert!(live > baseline);
-
-        drop(contexts);
-        lua.gc_collect().unwrap();
-        lua.gc_collect().unwrap();
-        let reclaimed = lua.used_memory();
-        assert!(
-            reclaimed < live,
-            "dropping contexts must make their _ENV graphs collectible"
-        );
-        // A leak grows with every wave. The first waves can still grow the
-        // realm's own tables (strings, registry), so compare later waves with
-        // the second one instead of the first.
+        let weak = lua.create_table().unwrap();
+        let meta = lua.create_table_from([("__mode", "v")]).unwrap();
+        weak.set_metatable(Some(meta)).unwrap();
         let wave = |lua: &mlua::Lua| {
             let contexts: Vec<_> = (0..64)
                 .map(|index| {
@@ -123,14 +97,40 @@ fn thread_vm_reclaims_dropped_context_environments() {
                             "payload = {{ name = 'context-{index}', values = table.create(128, {index}) }}"
                         ))
                         .unwrap();
+                    let env = context.environment_for_test();
+                    weak.raw_set(index + 1, env).unwrap();
+                    weak.raw_set(index + 65, env.raw_get::<mlua::Table>("payload").unwrap()).unwrap();
                     context
                 })
                 .collect();
+            let live = lua.used_memory();
+            assert!(live > baseline);
+            assert_eq!(weak.raw_len(), 128);
             drop(contexts);
             lua.gc_collect().unwrap();
+            for index in 65..=128 {
+                assert!(weak.raw_get::<mlua::Value>(index).unwrap().is_nil(), "retained payload");
+            }
             lua.gc_collect().unwrap();
-            lua.used_memory()
+            assert!(lua.used_memory() < live, "allocator retained the entire wave");
+
+            // The allocator can keep partially occupied pages. Measure live
+            // Luau objects separately so page occupancy cannot mask a leak.
+            let mut bytes = 0;
+            // SAFETY: lua_totalbytes only reads counters on this active VM.
+            // A negative category selects all categories. The stack is unchanged.
+            unsafe {
+                lua.exec_raw::<()>((), |state| {
+                    bytes = mlua::ffi::lua_totalbytes(state, -1);
+                }).unwrap();
+            }
+            // Host callbacks can release their last environment handles
+            // during collection, after the weak table has been visited.
+            lua.gc_collect().unwrap();
+            assert!(weak.is_empty(), "a dropped environment is still reachable");
+            bytes
         };
+        wave(&lua);
         let settled = wave(&lua);
         for _ in 0..3 {
             let retained = wave(&lua);

@@ -64,24 +64,33 @@ end
 
 function start(self)
     state = { available = false, active = false, bars = silent_bars() }
-    mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
+    if mesh.service.has_consumers() then
+        mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
+    end
 end
 
-function on_stream_batch(self, program, lines)
-    if program == "sh" and source and #lines > 0 then
+function on_demand(self, active)
+    if active then return end
+    if source then mesh.close_stream(source) end
+    source = nil
+    state = { available = false, active = false, bars = silent_bars() }
+end
+
+function on_stream_batch(self, program, lines, id)
+    if source and id == source.id and #lines > 0 then
         publish(lines[#lines])
     end
 end
 
-function on_stream_closed(self, program, _success)
-    if program ~= "sh" then return end
+function on_stream_closed(self, program, _success, id)
+    if not source or id ~= source.id then return end
     source = nil
     state = { available = false, active = false, bars = silent_bars() }
     mesh.service.set_poll_interval(RESTART_MS)
 end
 
 function on_poll(self)
-    if not source and launch() then
-        mesh.service.set_poll_interval(0)
+    if not source then
+        mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
     end
 end

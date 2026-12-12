@@ -1079,6 +1079,7 @@ fn apply_declaration_with_context(
         "animation" => {
             style.animations =
                 parse_animation_shorthand(&resolver.resolve_value_with_variables(value, variables))
+                    .into()
         }
         "transform-origin" => {
             style.transform_origin = resolver

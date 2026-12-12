@@ -242,6 +242,9 @@ impl ScriptContext {
                     continue;
                 }
                 ran = true;
+                // The input comparison is complete. Release old table snapshots
+                // before cleanup and the callback synchronize their writes.
+                effect.inputs = None;
                 let previous = effect.cleanup.lock().unwrap().take();
                 if let Some(key) = previous {
                     let _budget = self.realm_policy.begin_callback();
@@ -275,19 +278,7 @@ impl ScriptContext {
                     .unwrap()
                     .take()
                     .unwrap_or_default();
-                let reads = std::mem::take(&mut *self.tracked_service_fields.lock().unwrap());
-                {
-                    let mut tracked = self.tracked_service_fields.lock().unwrap();
-                    for (service, fields) in previous_reads {
-                        tracked.entry(service).or_default().extend(fields);
-                    }
-                    for (service, fields) in &reads {
-                        tracked
-                            .entry(service.clone())
-                            .or_default()
-                            .extend(fields.iter().cloned());
-                    }
-                }
+                let reads = self.finish_service_reads(previous_reads);
                 self.sync_state_from_lua();
                 self.sync_side_channels();
                 self.tracking_effect_members.store(false, Ordering::Release);

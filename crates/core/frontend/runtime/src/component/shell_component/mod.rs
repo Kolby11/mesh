@@ -197,6 +197,34 @@ fn css_edge_to_i32(value: f32) -> i32 {
     value.round().clamp(i32::MIN as f32, i32::MAX as f32) as i32
 }
 
+impl FrontendSurfaceComponent {
+    pub(super) fn large_luau_import(&self) -> Option<String> {
+        // Limit speculative compilation to one substantial import per surface.
+        self.compiled
+            .local_components
+            .iter()
+            .filter_map(|(key, component)| {
+                let script = component.script.as_ref()?;
+                let size = script.source.len();
+                (script.lang == mesh_core_component::ScriptLang::Luau
+                    && (32 * 1024..=256 * 1024).contains(&size))
+                .then_some((size, key))
+            })
+            .max()
+            .map(|(_, key)| key.clone())
+    }
+
+    pub(super) fn prepare_luau_import(compiled: &CompiledFrontendModule, key: &str) {
+        let component = &compiled.local_components[key];
+        if let Some(script) = &component.script {
+            ScriptContext::prepare_component_bytecode(
+                &script.source,
+                &mesh_core_frontend::collect_template_expressions(component),
+            );
+        }
+    }
+}
+
 impl ShellComponent for FrontendSurfaceComponent {
     fn set_paint_context(&mut self, context: mesh_core_render::PaintContext) {
         self.paint_context = context;
@@ -681,6 +709,13 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn service_observation_token(&self) -> Option<u64> {
+        let revision = mesh_core_scripting::service_observation_revision();
+        if let Some((cached, token)) = self.observation_token_cache.get()
+            && cached == revision
+            && !self.runtimes.is_poisoned()
+        {
+            return Some(token);
+        }
         let runtimes = self.runtimes.lock().ok()?;
         let mut token = runtimes.values().fold(0u64, |token, runtime| {
             token
@@ -690,6 +725,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         for service in &self.declared_service_names {
             token = token.wrapping_add(mesh_core_scripting::observation_item_hash(2, service, ""));
         }
+        self.observation_token_cache.set(Some((revision, token)));
         Some(token)
     }
 
@@ -1079,6 +1115,15 @@ impl ShellComponent for FrontendSurfaceComponent {
 
     fn surface_promotable(&self) -> bool {
         self.surface_layout.promotable
+    }
+
+    fn prepare_hidden_scripts(&self) -> bool {
+        let Some(key) = self.large_luau_import() else {
+            return false;
+        };
+        let compiled = self.compiled.clone();
+        rayon::spawn(move || Self::prepare_luau_import(&compiled, &key));
+        true
     }
 
     fn surface_policy_revision(&self) -> u64 {
@@ -2517,7 +2562,8 @@ impl FrontendSurfaceComponent {
         if !stable_interaction_inputs {
             self.prune_stale_interaction_targets(&tree);
         }
-        if structure_rebuilt || (bindings_patched && !stable_interaction_inputs) {
+        let disclosure_change = std::mem::take(&mut self.disclosures.bindings_changed);
+        if structure_rebuilt || disclosure_change {
             self.refresh_disclosures(&tree);
         }
         #[cfg(test)]

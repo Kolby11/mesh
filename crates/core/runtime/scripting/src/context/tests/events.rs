@@ -191,11 +191,15 @@ end
     )
     .unwrap();
 
+    let revision = crate::service_observation_revision();
     ctx.call_init().unwrap();
+    assert_ne!(revision, crate::service_observation_revision());
     assert!(ctx.is_subscribed_to_interface_event("audio", "VolumeChanged"));
     assert!(ctx.has_interface_event_subscription_for_service("audio"));
 
+    let revision = crate::service_observation_revision();
     ctx.call_handler("unsubscribe", &[]).unwrap();
+    assert_ne!(revision, crate::service_observation_revision());
     assert!(!ctx.is_subscribed_to_interface_event("audio", "VolumeChanged"));
     assert!(!ctx.has_interface_event_subscription_for_service("audio"));
 }

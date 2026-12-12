@@ -1648,13 +1648,26 @@ fn push_box_commands(
             ..PainterClip::shape(bounds, radii, style.corner_shape)
         }));
     }
-    for shadow in style
+    let shadows = style
         .additional_box_shadows
         .iter()
         .rev()
         .chain(std::iter::once(&style.box_shadow))
-    {
-        push_box_shadow_command(commands, bounds, paint_radii, *shadow, clip);
+        .copied()
+        .filter(|shadow| !shadow.is_none())
+        .map(|shadow| scaled_shadow(shadow, scale));
+    let mut has_inset = false;
+    for shadow in shadows.clone() {
+        if shadow.inset {
+            has_inset = true;
+        } else {
+            commands.push(PainterCommand::DrawShadow {
+                rect: bounds,
+                radii: paint_radii,
+                shadow,
+                clip,
+            });
+        }
     }
     close_scoop_clip(commands, scooped, mark);
 
@@ -1683,6 +1696,34 @@ fn push_box_commands(
         paint_radii,
         node_clip,
     );
+    if has_inset {
+        let widths = style.border_width;
+        let edge = |value: f32| (value * scale).round().max(0.0);
+        let widths = Edges {
+            left: edge(widths.left),
+            right: edge(widths.right),
+            top: edge(widths.top),
+            bottom: edge(widths.bottom),
+        };
+        if let Some(ring) =
+            backend::ring_shape(bounds, paint_radii, widths).and_then(|shape| shape.ring)
+        {
+            let rect = ClipRect::new(
+                bounds.x.saturating_add(widths.left as i32),
+                bounds.y.saturating_add(widths.top as i32),
+                bounds.width - widths.left as i32 - widths.right as i32,
+                bounds.height - widths.top as i32 - widths.bottom as i32,
+            );
+            for shadow in shadows.filter(|shadow| shadow.inset) {
+                commands.push(PainterCommand::DrawShadow {
+                    rect,
+                    radii: ring.inner,
+                    shadow,
+                    clip: node_clip,
+                });
+            }
+        }
+    }
     push_border_commands(
         commands,
         bounds,
@@ -1870,24 +1911,6 @@ fn scooped_backdrop_commands(
     commands.push(command(shapes.round_radii(radii)));
     commands.push(PainterCommand::PopClip);
     commands
-}
-
-fn push_box_shadow_command(
-    commands: &mut Vec<PainterCommand>,
-    rect: ClipRect,
-    radii: Corners,
-    shadow: BoxShadow,
-    clip: ClipRect,
-) {
-    if shadow.is_none() || shadow.inset {
-        return;
-    }
-    commands.push(PainterCommand::DrawShadow {
-        rect,
-        radii,
-        shadow,
-        clip,
-    });
 }
 
 fn shape_commands(

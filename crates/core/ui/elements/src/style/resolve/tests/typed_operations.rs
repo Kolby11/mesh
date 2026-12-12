@@ -223,9 +223,10 @@ fn shared_indexes_keep_theme_assignments_separate_from_node_overrides() {
         for override_value in [None, Some(24.0)] {
             let theme = &theme;
             let index = &index;
+            let rules = &rules;
             scope.spawn(move || {
                 let resolver = StyleResolver::new(theme);
-                let declaration = &index.no_diagnostics_declarations(0)[0];
+                let declaration = &index.declarations(0, &rules[0])[0];
                 let mut variables = HashMap::new();
                 if let Some(value) = override_value {
                     variables.insert(

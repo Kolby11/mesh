@@ -180,10 +180,10 @@ pub fn for_each_node_at_paths_mut(
 /// this traversal is the single shared guard before layout, input, and
 /// semantic projections build identity-indexed state.
 pub fn validate_widget_tree(root: &WidgetNode) -> Result<(), WidgetTreeValidationError> {
-    fn visit(
-        node: &WidgetNode,
+    fn visit<'a>(
+        node: &'a WidgetNode,
         node_ids: &mut HashSet<NodeId>,
-        mesh_keys: &mut HashSet<String>,
+        mesh_keys: &mut HashSet<&'a str>,
     ) -> Result<(), WidgetTreeValidationError> {
         crate::frame_work::visit(crate::frame_work::Pass::Validation);
         if !node_ids.insert(node.id) {
@@ -191,7 +191,7 @@ pub fn validate_widget_tree(root: &WidgetNode) -> Result<(), WidgetTreeValidatio
         }
 
         if let Some(key) = node.mesh_key().filter(|key| !key.is_empty())
-            && !mesh_keys.insert(key.to_owned())
+            && !mesh_keys.insert(key)
         {
             return Err(WidgetTreeValidationError::DuplicateMeshKey {
                 key: key.to_owned(),
@@ -1121,20 +1121,18 @@ mod tests {
             finalized_style_pristine: node.finalized_style_pristine,
             finalized_accessibility_valid: node.finalized_accessibility_valid,
             memo_instance: node.memo_instance.clone(),
-            authored: Arc::new((*node.authored).clone()),
+            authored: Arc::new(WidgetNodeAuthored {
+                attributes: node.attributes.deep_clone(),
+                ..(*node.authored).clone()
+            }),
         }
     }
 
     fn dynamic_heap_bytes(node: &WidgetNode) -> usize {
-        node.computed_style.transitions.capacity()
-            * std::mem::size_of::<crate::style::TransitionStyle>()
-            + node.computed_style.animations.capacity()
-                * std::mem::size_of::<crate::style::AnimationStyle>()
-            + node
-                .accessibility
-                .label
-                .as_ref()
-                .map_or(0, String::capacity)
+        node.accessibility
+            .label
+            .as_ref()
+            .map_or(0, String::capacity)
             + node
                 .accessibility
                 .description
@@ -1190,6 +1188,12 @@ mod tests {
     /// allocations are omitted, so the reported reduction is a lower bound.
     fn exclusive_heap_bytes(node: &WidgetNode) -> usize {
         let mut bytes = dynamic_heap_bytes(node);
+        if Arc::strong_count(&node.computed_style.animations) == 1 {
+            bytes += std::mem::size_of_val(node.computed_style.animations.as_ref());
+        }
+        if Arc::strong_count(&node.computed_style.transitions) == 1 {
+            bytes += std::mem::size_of_val(node.computed_style.transitions.as_ref());
+        }
         if Arc::strong_count(&node.authored) == 1 {
             bytes += std::mem::size_of::<WidgetNodeAuthored>() + authored_heap_bytes(node);
         }

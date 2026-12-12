@@ -38,6 +38,7 @@
     "entry": "src/main.luau",
     "implements": [
       {
+        "demand": "consumers",
         "interface": "mesh.input",
         "version": "1.0",
         "provider": "hyprland-input",

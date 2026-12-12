@@ -72,14 +72,24 @@ local function refresh()
 end
 
 local function subscribe()
-    local started = mesh.pipewire_subscribe()
-    monitor = started and started.program or nil
+    monitor = mesh.pipewire_subscribe() or nil
     mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or POLL_MS)
 end
 
 function start(self)
+    if not mesh.service.has_consumers() then return end
     subscribe()
     refresh()
+end
+
+function on_demand(self, active)
+    if active then
+        if not monitor then subscribe() end
+        return
+    end
+    if monitor then mesh.close_stream(monitor) end
+    monitor = nil
+    dirty = false
 end
 
 function on_poll(self)
@@ -93,14 +103,14 @@ function on_poll(self)
     end
 end
 
-function on_stream_batch(self, program, _lines)
-    if monitor == nil or program ~= monitor or dirty then return end
+function on_stream_batch(self, program, _lines, id)
+    if monitor == nil or id ~= monitor.id or dirty then return end
     dirty = true
     mesh.service.set_poll_interval(DIRTY_POLL_MS)
 end
 
-function on_stream_closed(self, program, _success)
-    if monitor ~= nil and program == monitor then
+function on_stream_closed(self, program, _success, id)
+    if monitor ~= nil and id == monitor.id then
         monitor = nil
         dirty = false
         mesh.service.set_poll_interval(POLL_MS)

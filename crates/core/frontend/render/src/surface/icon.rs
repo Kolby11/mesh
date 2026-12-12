@@ -137,11 +137,7 @@ impl RasterCacheKey {
 
 #[derive(Debug, Clone)]
 struct RasterVariant {
-    width: u32,
-    height: u32,
-    alpha_type: AlphaType,
-    /// BGRA pixels matching `PixelBuffer` memory order.
-    pixels: Arc<[u8]>,
+    image: skia_safe::Image,
     fully_opaque: bool,
     linked_resources: Option<Arc<[LinkedResourceFingerprint]>>,
 }
@@ -270,13 +266,13 @@ fn missing_icon_resolution(name: &str) -> IconResolution {
     }
 }
 
-fn drain_icon_resolution_jobs() -> bool {
+fn drain_icon_resolution_jobs() {
     let results = {
         let Some(queue) = ICON_RESOLUTION_QUEUE.get() else {
-            return false;
+            return;
         };
         let Ok(mut queue) = queue.lock() else {
-            return false;
+            return;
         };
         let current_generation = resource_revision();
         queue
@@ -335,7 +331,6 @@ fn drain_icon_resolution_jobs() -> bool {
     if completed {
         ICON_RESOLUTION_RESULTS_READY.store(true, Ordering::Release);
     }
-    completed
 }
 
 #[cfg(not(test))]
@@ -350,7 +345,8 @@ fn take_ready_icon_resolution(key: &IconResolutionKey) -> Option<IconResolution>
 }
 
 pub fn poll_icon_resolution_jobs() -> bool {
-    drain_icon_resolution_jobs() || ICON_RESOLUTION_RESULTS_READY.swap(false, Ordering::AcqRel)
+    drain_icon_resolution_jobs();
+    ICON_RESOLUTION_RESULTS_READY.swap(false, Ordering::AcqRel)
 }
 
 pub fn icon_resolution_jobs_pending() -> bool {
@@ -442,13 +438,13 @@ fn icon_raster_bytes(width: u32, height: u32) -> Option<usize> {
 
 const IMAGE_DECODE_WORK_BYTES: usize = MAX_SOURCE_IMAGE_BYTES;
 
-fn drain_image_decode_jobs() -> bool {
+fn drain_image_decode_jobs() {
     let results = {
         let Some(queue) = IMAGE_DECODE_QUEUE.get() else {
-            return false;
+            return;
         };
         let Ok(mut queue) = queue.lock() else {
-            return false;
+            return;
         };
         let mut results = Vec::new();
         while let Ok(result) = queue.receiver.try_recv() {
@@ -480,7 +476,6 @@ fn drain_image_decode_jobs() -> bool {
     if completed {
         IMAGE_DECODE_RESULTS_READY.store(true, Ordering::Release);
     }
-    completed
 }
 
 fn take_ready_image(key: &ImageDecodeKey) -> Option<skia_safe::Image> {
@@ -551,7 +546,8 @@ fn schedule_image_decode_job(key: ImageDecodeKey) -> Option<bool> {
 }
 
 pub fn poll_image_decode_jobs() -> bool {
-    drain_image_decode_jobs() || IMAGE_DECODE_RESULTS_READY.swap(false, Ordering::AcqRel)
+    drain_image_decode_jobs();
+    IMAGE_DECODE_RESULTS_READY.swap(false, Ordering::AcqRel)
 }
 
 pub fn image_decode_jobs_pending() -> bool {
@@ -575,13 +571,13 @@ fn icon_dimensions(dest_w: i32, dest_h: i32) -> Option<(u32, u32)> {
     icon_raster_bytes(width, height).map(|_| (width, height))
 }
 
-fn drain_icon_raster_jobs() -> bool {
+fn drain_icon_raster_jobs() {
     let results = {
         let Some(queue) = ICON_RASTER_QUEUE.get() else {
-            return false;
+            return;
         };
         let Ok(mut queue) = queue.lock() else {
-            return false;
+            return;
         };
         let current_generation = mesh_core_resources::resource_revision();
         queue.ready.retain(|key, (variant, _)| {
@@ -623,7 +619,6 @@ fn drain_icon_raster_jobs() -> bool {
     if completed {
         ICON_RASTER_RESULTS_READY.store(true, Ordering::Release);
     }
-    completed
 }
 
 fn take_ready_variant(key: &RasterCacheKey) -> Option<RasterVariant> {
@@ -635,7 +630,8 @@ fn take_ready_variant(key: &RasterCacheKey) -> Option<RasterVariant> {
 }
 
 pub fn poll_icon_raster_jobs() -> bool {
-    drain_icon_raster_jobs() || ICON_RASTER_RESULTS_READY.swap(false, Ordering::AcqRel)
+    drain_icon_raster_jobs();
+    ICON_RASTER_RESULTS_READY.swap(false, Ordering::AcqRel)
 }
 
 pub fn icon_raster_jobs_pending() -> bool {
@@ -770,10 +766,11 @@ fn decode_raster_image(path: &Path) -> Option<skia_safe::Image> {
         return None;
     }
     file.rewind().ok()?;
-    let rgba = image::io::Reader::with_format(file, format)
-        .decode()
-        .ok()?
-        .into_rgba8();
+    let decoded = image::io::Reader::with_format(file, format).decode().ok()?;
+    if let image::DynamicImage::ImageRgb8(rgb) = decoded {
+        return super::buffer::rgb_raster(&rgb, skia_safe::AlphaType::Unpremul).ok();
+    }
+    let rgba = decoded.into_rgba8();
     let info = skia_safe::ImageInfo::new(
         (rgba.width() as i32, rgba.height() as i32),
         skia_safe::ColorType::RGBA8888,
@@ -1017,7 +1014,7 @@ pub(crate) fn cached_file_resource_opacity(
 fn store_variant(key: RasterCacheKey, variant: RasterVariant) -> bool {
     if let Ok(mut cache) = raster_cache().lock() {
         let links = variant.linked_resources.as_deref().unwrap_or_default();
-        let weight = variant.pixels.len()
+        let weight = super::rgba_residency_bytes(&variant.image)
             + std::mem::size_of_val(links)
             + links
                 .iter()
@@ -1034,74 +1031,23 @@ fn metadata_cache_weight(path: &Path) -> usize {
         .saturating_add(path.as_os_str().len())
 }
 
-const ICON_SKIA_CACHE_CAPACITY: usize = 256;
-const ICON_SKIA_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
-
-struct CachedIconImage {
-    _keep_alive: Arc<[u8]>,
-    image: skia_safe::Image,
-}
-
 struct CachedFrameImage {
     // Keep the allocation identity reserved without pinning an obsolete source frame.
-    _identity: Weak<LiveFrame>,
+    identity: Weak<LiveFrame>,
     image: skia_safe::Image,
 }
 
 thread_local! {
-    /// Skia images derived from cached `RasterVariant::pixels`. Keyed by
-    /// the raw pointer of the `Arc<[u8]>` so distinct cache misses on the
-    /// same logical icon (same variant Arc) share one Skia upload. Hits
-    /// reuse the Image; the cache holds a strong `Arc` reference so the
-    /// underlying allocation cannot be freed while the Image is live.
-    static ICON_SKIA_CACHE: RefCell<ByteLruCache<usize, CachedIconImage>> =
-        RefCell::new(ByteLruCache::new(ICON_SKIA_CACHE_CAPACITY, ICON_SKIA_CACHE_MAX_BYTES));
-    static FRAME_SKIA_CACHE: RefCell<ByteLruCache<usize, CachedFrameImage>> =
+    static FRAME_SKIA_CACHE: RefCell<ByteLruCache<Arc<str>, CachedFrameImage>> =
         RefCell::new(ByteLruCache::new(32, 32 * 1024 * 1024));
-}
-
-fn cached_skia_image_for_variant(variant: &RasterVariant) -> Option<skia_safe::Image> {
-    if variant.width == 0 || variant.height == 0 || variant.pixels.is_empty() {
-        return None;
-    }
-    let key = variant.pixels.as_ptr() as usize;
-    ICON_SKIA_CACHE.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        if let Some(entry) = cache.get(&key) {
-            return Some(entry.image.clone());
-        }
-        let info = ImageInfo::new(
-            (variant.width as i32, variant.height as i32),
-            ColorType::BGRA8888,
-            variant.alpha_type,
-            None,
-        );
-        let row_bytes = (variant.width as usize) * 4;
-        // SAFETY of the Arc keep-alive: skia-safe's `images::raster_from_data`
-        // takes an owned `Data`. Below we build it from the Arc's bytes
-        // via `Data::new_copy`, so Skia owns its own copy and the Arc
-        // strong reference in the cache is just for cache identity
-        // (pointer key stability).
-        let data = Data::new_copy(variant.pixels.as_ref());
-        let image = images::raster_from_data(&info, data, row_bytes)?;
-        cache.insert(
-            key,
-            CachedIconImage {
-                _keep_alive: Arc::clone(&variant.pixels),
-                image: image.clone(),
-            },
-            variant.pixels.len().saturating_mul(2),
-        );
-        Some(image)
-    })
 }
 
 fn blit_variant_on_canvas(canvas: &Canvas, variant: &RasterVariant, dest_x: i32, dest_y: i32) {
     let dest = Rect::from_xywh(
         dest_x as f32,
         dest_y as f32,
-        variant.width as f32,
-        variant.height as f32,
+        variant.image.width() as f32,
+        variant.image.height() as f32,
     );
     blit_variant_into_rect(canvas, variant, dest, SamplingOptions::default(), None);
 }
@@ -1115,9 +1061,6 @@ fn blit_variant_into_rect(
     sampling: SamplingOptions,
     tint: Option<Color>,
 ) {
-    let Some(image) = cached_skia_image_for_variant(variant) else {
-        return;
-    };
     let mut paint = Paint::default();
     paint.set_anti_alias(false);
     if let Some(tint) = tint {
@@ -1126,7 +1069,7 @@ fn blit_variant_into_rect(
             skia_safe::BlendMode::SrcIn,
         ));
     }
-    let (image, source) = crate::surface::image_pages::resolve(&image);
+    let (image, source) = crate::surface::image_pages::resolve(&variant.image);
     crate::prepared_scene::retain_image(&image);
     canvas.draw_image_rect_with_sampling_options(
         &image,
@@ -1166,16 +1109,62 @@ fn blit_variant(buffer: &mut PixelBuffer, variant: &RasterVariant, dest_x: i32, 
     });
 }
 
-fn variant_from_bgra(width: u32, height: u32, pixels: Vec<u8>) -> RasterVariant {
-    let fully_opaque = pixels.chunks_exact(4).all(|pixel| pixel[3] == 255);
-    RasterVariant {
-        width,
-        height,
-        pixels: Arc::from(pixels.into_boxed_slice()),
-        alpha_type: AlphaType::Unpremul,
+fn variant_from_rgba(
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+    tint: Color,
+    multicolor: bool,
+    source_alpha: AlphaType,
+) -> Option<RasterVariant> {
+    let len = icon_raster_bytes(width, height)?;
+    let pixels = pixels.get(..len)?;
+    // A tint replaces the source colours without multiplying them by coverage.
+    let alpha = if multicolor {
+        source_alpha
+    } else {
+        AlphaType::Unpremul
+    };
+    let info = ImageInfo::new(
+        (width as i32, height as i32),
+        ColorType::BGRA8888,
+        alpha,
+        None,
+    );
+    let mut bitmap = skia_safe::Bitmap::new();
+    if !bitmap.try_alloc_pixels_flags(&info) {
+        return None;
+    }
+    let mut fully_opaque = true;
+    {
+        let mut dest = bitmap.peek_pixels()?;
+        let stride = dest.row_bytes();
+        for (src, dst) in pixels
+            .chunks_exact(info.min_row_bytes())
+            .zip(dest.bytes_mut()?.chunks_mut(stride))
+        {
+            for (&[r, g, b, a], out) in src
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(dst.as_chunks_mut::<4>().0)
+            {
+                fully_opaque &= a == 255;
+                *out = if multicolor {
+                    [b, g, r, a]
+                } else {
+                    [tint.b, tint.g, tint.r, a]
+                };
+            }
+        }
+    }
+    bitmap.set_immutable();
+    let image = images::raster_from_bitmap(&bitmap)?;
+    Some(RasterVariant {
+        image,
         fully_opaque,
         linked_resources: None,
-    }
+    })
 }
 
 fn raster_bitmap_variant(
@@ -1197,13 +1186,23 @@ fn raster_bitmap_variant(
 }
 
 fn scaled_rgba_variant(
-    img: &impl image::GenericImageView<Pixel = image::Rgba<u8>>,
+    img: &image::ImageBuffer<image::Rgba<u8>, impl std::ops::Deref<Target = [u8]>>,
     width: u32,
     height: u32,
     tint: Color,
     multicolor: bool,
 ) -> Option<RasterVariant> {
-    let pixel_bytes = icon_raster_bytes(width, height)?;
+    icon_raster_bytes(width, height)?;
+    if img.dimensions() == (width, height) {
+        return variant_from_rgba(
+            width,
+            height,
+            img.as_raw(),
+            tint,
+            multicolor,
+            AlphaType::Unpremul,
+        );
+    }
     // For reductions of 2x and more (wallpaper thumbnails), area averaging is
     // within ~1/255 per channel of Lanczos3 at about a seventh of the cost.
     let scaled = if img.width() >= width * 2 && img.height() >= height * 2 {
@@ -1211,15 +1210,14 @@ fn scaled_rgba_variant(
     } else {
         image::imageops::resize(img, width, height, FilterType::Lanczos3)
     };
-    let mut pixels = Vec::with_capacity(pixel_bytes);
-    for p in scaled.as_raw().chunks_exact(4) {
-        if multicolor {
-            pixels.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
-        } else {
-            pixels.extend_from_slice(&[tint.b, tint.g, tint.r, p[3]]);
-        }
-    }
-    Some(variant_from_bgra(width, height, pixels))
+    variant_from_rgba(
+        width,
+        height,
+        scaled.as_raw(),
+        tint,
+        multicolor,
+        AlphaType::Unpremul,
+    )
 }
 
 fn raster_blob_variant(
@@ -1394,7 +1392,14 @@ fn raster_svg_variant_from_data(
     let scale_y = height as f32 / tree.size().height();
     let transform = resvg::tiny_skia::Transform::from_scale(scale_x, scale_y);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    let mut variant = variant_from_pixmap(width, height, pixmap.data(), tint, multicolor);
+    let mut variant = variant_from_rgba(
+        width,
+        height,
+        pixmap.data(),
+        tint,
+        multicolor,
+        AlphaType::Premul,
+    )?;
     let links = links.into_inner().unwrap();
     if !links.is_empty() {
         variant.linked_resources = Some(links.into());
@@ -1412,39 +1417,7 @@ fn raster_missing_icon_variant(width: u32, height: u32, tint: Color) -> Option<R
     let scale_y = height as f32 / tree.size().height();
     let transform = resvg::tiny_skia::Transform::from_scale(scale_x, scale_y);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    Some(variant_from_pixmap(
-        width,
-        height,
-        pixmap.data(),
-        tint,
-        false,
-    ))
-}
-
-fn variant_from_pixmap(
-    width: u32,
-    height: u32,
-    data: &[u8],
-    tint: Color,
-    multicolor: bool,
-) -> RasterVariant {
-    let mut pixels = Vec::with_capacity(checked_pixel_bytes(width, height, 4).unwrap_or_default());
-    for py in 0..height {
-        for px in 0..width {
-            let idx = (py * width + px) as usize * 4;
-            if multicolor {
-                pixels.extend_from_slice(&[data[idx + 2], data[idx + 1], data[idx], data[idx + 3]]);
-            } else {
-                pixels.extend_from_slice(&[tint.b, tint.g, tint.r, data[idx + 3]]);
-            }
-        }
-    }
-    let mut variant = variant_from_bgra(width, height, pixels);
-    if multicolor {
-        // tiny-skia already applied coverage to the source colors.
-        variant.alpha_type = AlphaType::Premul;
-    }
-    variant
+    variant_from_rgba(width, height, pixmap.data(), tint, false, AlphaType::Premul)
 }
 
 #[cfg(test)]
@@ -1513,25 +1486,38 @@ const PAINTED_RASTER_CAPACITY: usize = 1024;
 
 /// The last raster of each file that painted, at whatever size. A file whose
 /// box changes size paints this stretched until the exact raster is ready.
-fn painted_rasters() -> &'static Mutex<HashMap<PathBuf, RasterVariant>> {
-    static PAINTED: OnceLock<Mutex<HashMap<PathBuf, RasterVariant>>> = OnceLock::new();
-    PAINTED.get_or_init(|| Mutex::new(HashMap::new()))
+fn painted_rasters() -> &'static Mutex<ByteLruCache<Arc<Path>, RasterVariant>> {
+    static PAINTED: OnceLock<Mutex<ByteLruCache<Arc<Path>, RasterVariant>>> = OnceLock::new();
+    PAINTED.get_or_init(|| {
+        Mutex::new(ByteLruCache::new(
+            PAINTED_RASTER_CAPACITY,
+            RASTER_CACHE_MAX_BYTES,
+        ))
+    })
 }
 
 fn remember_painted_raster(path: &Path, variant: &RasterVariant) {
-    let Ok(mut painted) = painted_rasters().lock() else {
-        return;
-    };
+    if let Ok(mut painted) = painted_rasters().lock() {
+        cache_painted_raster(&mut painted, path, variant);
+    }
+}
+
+fn cache_painted_raster(
+    painted: &mut ByteLruCache<Arc<Path>, RasterVariant>,
+    path: &Path,
+    variant: &RasterVariant,
+) {
     if painted
         .get(path)
-        .is_some_and(|previous| Arc::ptr_eq(&previous.pixels, &variant.pixels))
+        .is_some_and(|previous| previous.image.unique_id() == variant.image.unique_id())
     {
         return;
     }
-    if painted.len() >= PAINTED_RASTER_CAPACITY {
-        painted.clear();
-    }
-    painted.insert(path.to_path_buf(), variant.clone());
+    // A fallback only paints pixels while the main cache checks dependencies.
+    let mut fallback = variant.clone();
+    fallback.linked_resources = None;
+    let bytes = super::rgba_residency_bytes(&fallback.image);
+    painted.insert(Arc::from(path), fallback, bytes);
 }
 
 fn last_painted_raster(path: &Path) -> Option<RasterVariant> {
@@ -1586,8 +1572,8 @@ fn draw_file_icon_on_canvas(
     let dest = Rect::from_xywh(dest_x as f32, dest_y as f32, dest_w as f32, dest_h as f32);
     let one_to_one = exact
         && raster_scale == 1.0
-        && variant.width as i32 == dest_w
-        && variant.height as i32 == dest_h;
+        && variant.image.width() == dest_w
+        && variant.image.height() == dest_h;
     let sampling = if one_to_one {
         SamplingOptions::default()
     } else {
@@ -1602,10 +1588,11 @@ fn draw_live_frame(canvas: &Canvas, handle: &str, x: i32, y: i32, w: i32, h: i32
         return false;
     }
     let Some(frame) = frame_for_paint(handle) else {
+        FRAME_SKIA_CACHE.with(|cache| cache.borrow_mut().remove(handle));
         return false;
     };
     let (width, height) = frame.size();
-    let Some(image) = frame_image(&frame) else {
+    let Some(image) = frame_image(handle, &frame) else {
         return false;
     };
     let scale = (w as f32 / width as f32).min(h as f32 / height as f32);
@@ -1628,11 +1615,12 @@ fn draw_live_frame(canvas: &Canvas, handle: &str, x: i32, y: i32, w: i32, h: i32
     true
 }
 
-fn frame_image(frame: &Arc<LiveFrame>) -> Option<skia_safe::Image> {
-    let key = Arc::as_ptr(frame) as usize;
+fn frame_image(handle: &str, frame: &Arc<LiveFrame>) -> Option<skia_safe::Image> {
     FRAME_SKIA_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if let Some(entry) = cache.get(&key) {
+        if let Some(entry) = cache.get(handle)
+            && entry.identity.as_ptr() == Arc::as_ptr(frame)
+        {
             return Some(entry.image.clone());
         }
         let (width, height) = frame.size();
@@ -1645,9 +1633,9 @@ fn frame_image(frame: &Arc<LiveFrame>) -> Option<skia_safe::Image> {
         let image =
             images::raster_from_data(&info, Data::new_copy(frame.rgba()), width as usize * 4)?;
         cache.insert(
-            key,
+            Arc::from(handle),
             CachedFrameImage {
-                _identity: Arc::downgrade(frame),
+                identity: Arc::downgrade(frame),
                 image: image.clone(),
             },
             frame.rgba().len(),
@@ -2326,17 +2314,15 @@ mod tests {
         );
 
         let deadline = Instant::now() + WORKER_WAIT;
-        while {
-            drain_icon_raster_jobs();
-            cached_variant(&key).is_none()
-        } {
+        while !poll_icon_raster_jobs() {
             assert!(
                 Instant::now() < deadline,
                 "worker did not publish the SVG variant"
             );
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(poll_icon_raster_jobs());
+        assert!(cached_variant(&key).is_some());
+        assert!(!poll_icon_raster_jobs(), "duplicate raster completion");
         assert!(!icon_raster_jobs_pending());
     }
 
@@ -2528,7 +2514,10 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(1));
         };
-        assert_eq!(variant.pixels[0..4], [255, 0, 0, 255]);
+        assert_eq!(
+            variant.image.peek_pixels().unwrap().bytes().unwrap()[0..4],
+            [255, 0, 0, 255]
+        );
         assert!(poll_icon_raster_jobs());
         assert!(!icon_raster_jobs_pending());
     }
@@ -2696,10 +2685,11 @@ mod tests {
     fn a_painted_raster_is_kept_for_other_sizes_of_the_same_file() {
         let path = Path::new("/nonexistent/painted-raster-test.svg");
         assert!(last_painted_raster(path).is_none());
-        let variant = variant_from_bgra(2, 2, vec![255; 16]);
+        let variant =
+            variant_from_rgba(2, 2, &[255; 16], tint(), true, AlphaType::Unpremul).unwrap();
         remember_painted_raster(path, &variant);
         let kept = last_painted_raster(path).expect("a painted raster is remembered");
-        assert!(Arc::ptr_eq(&kept.pixels, &variant.pixels));
+        assert_eq!(kept.image.unique_id(), variant.image.unique_id());
     }
 
     #[test]
@@ -2793,6 +2783,51 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release live frame residency profile"]
+    fn live_frame_residency_cost() {
+        let owner = mesh_core_resources::frame::FrameOwner::default();
+        let mut surface = skia_safe::surfaces::raster_n32_premul((640, 360)).unwrap();
+        FRAME_SKIA_CACHE.with(|cache| cache.borrow_mut().clear());
+        let start = std::time::Instant::now();
+        for index in 0..64 {
+            let frame = owner
+                .publish("preview", 640, 360, vec![index; 640 * 360 * 4])
+                .unwrap();
+            assert!(draw_live_frame(surface.canvas(), &frame, 0, 0, 640, 360));
+        }
+        let elapsed = start.elapsed();
+        FRAME_SKIA_CACHE.with(|cache| {
+            eprintln!(
+                "stream {} {:.3}",
+                cache.borrow().bytes(),
+                elapsed.as_secs_f64() * 1000.0
+            );
+        });
+    }
+
+    #[test]
+    fn live_frame_cache_replaces_one_stream_without_retiring_another() {
+        use mesh_core_resources::frame::{FrameOwner, latest_frame};
+        let owner = FrameOwner::default();
+        let a = owner.publish("a", 1, 1, vec![255; 4]).unwrap();
+        let b = owner.publish("b", 1, 1, vec![0; 4]).unwrap();
+        let image =
+            |handle: &str| frame_image(handle, &latest_frame(handle, None).unwrap()).unwrap();
+        let first = image(&a);
+        let other = image(&b);
+        assert_eq!(image(&a).unique_id(), first.unique_id());
+        owner.publish("a", 2, 1, vec![128; 8]).unwrap();
+        assert_ne!(image(&a).unique_id(), first.unique_id());
+        assert_eq!(first.peek_pixels().unwrap().bytes().unwrap(), &[255; 4]);
+        assert_eq!(image(&b).unique_id(), other.unique_id());
+        FRAME_SKIA_CACHE.with(|cache| assert_eq!(cache.borrow().bytes(), 12));
+        assert!(owner.close("a"));
+        let mut surface = skia_safe::surfaces::raster_n32_premul((2, 1)).unwrap();
+        assert!(!draw_live_frame(surface.canvas(), &a, 0, 0, 2, 1));
+        FRAME_SKIA_CACHE.with(|cache| assert_eq!(cache.borrow().bytes(), 4));
+    }
+
+    #[test]
     fn live_frame_paint_uses_latest_pixels_and_invalidates_only_its_consumer() {
         use crate::ResourcePaintConsumer;
         use mesh_core_resources::frame::FrameOwner;
@@ -2813,11 +2848,17 @@ mod tests {
         };
         assert_eq!(paint().r, 255);
         assert_eq!(subscriber.pending_requests(), Some(0));
-        assert_eq!(owner.publish("demo", 1, 1, vec![0, 255, 0, 255]).unwrap(), handle);
+        assert_eq!(
+            owner.publish("demo", 1, 1, vec![0, 255, 0, 255]).unwrap(),
+            handle
+        );
         assert!(subscriber.take_ready());
         assert!(!unrelated.is_ready());
         owner.publish("demo", 1, 1, vec![0, 0, 255, 255]).unwrap();
-        assert!(!subscriber.is_ready(), "updates coalesce until the next paint");
+        assert!(
+            !subscriber.is_ready(),
+            "updates coalesce until the next paint"
+        );
         assert_eq!(paint().b, 255);
         assert!(owner.close("demo"));
         assert!(subscriber.take_ready());
@@ -3051,6 +3092,166 @@ mod tests {
                 .all(|(x, y, _)| *x >= 4 && *x < 34 && *y >= 3 && *y < 31)
         );
         assert!(pixels.iter().any(|(x, _, _)| *x >= 22));
+    }
+
+    #[test]
+    fn fallback_budget_keeps_recent_rasters_and_replaces_old_sizes() {
+        let mut cache = ByteLruCache::new(8, 32);
+        let small = variant_from_rgba(2, 2, &[255; 16], tint(), true, AlphaType::Unpremul).unwrap();
+        let large = variant_from_rgba(4, 2, &[255; 32], tint(), true, AlphaType::Unpremul).unwrap();
+        let (a, b, c) = (Path::new("a"), Path::new("b"), Path::new("c"));
+        for path in [a, b, a, c] {
+            cache_painted_raster(&mut cache, path, &small);
+        }
+        assert!(cache.contains_key(a) && cache.contains_key(c));
+        assert!(!cache.contains_key(b));
+        cache_painted_raster(&mut cache, c, &large);
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.bytes(), 32);
+        assert_eq!(
+            cache.get(c).unwrap().image.unique_id(),
+            large.image.unique_id()
+        );
+    }
+
+    #[test]
+    #[ignore = "release fallback cache memory profile"]
+    fn painted_raster_churn_cost() {
+        let _guard = icon_test_lock();
+        painted_rasters().lock().unwrap().clear();
+        let pixels = vec![255; 1024 * 1024 * 4];
+        let start = std::time::Instant::now();
+        for index in 0..24 {
+            let path = PathBuf::from(format!("fixture-{index}.png"));
+            let variant =
+                variant_from_rgba(1024, 1024, &pixels, tint(), true, AlphaType::Unpremul).unwrap();
+            remember_painted_raster(&path, &variant);
+            assert!(last_painted_raster(&path).is_some());
+        }
+        let elapsed = start.elapsed();
+        let mut bytes = 0;
+        for index in 0..24 {
+            let path = PathBuf::from(format!("fixture-{index}.png"));
+            if let Some(variant) = last_painted_raster(&path) {
+                bytes += super::super::rgba_residency_bytes(&variant.image);
+            }
+        }
+        eprintln!("churn {bytes} {:.3}", elapsed.as_secs_f64() * 1000.0);
+        painted_rasters().lock().unwrap().clear();
+    }
+
+    #[test]
+    fn raster_variant_keeps_coverage_and_shares_one_image_across_threads() {
+        for (multicolor, source_alpha, alpha) in [
+            (true, AlphaType::Premul, AlphaType::Premul),
+            (true, AlphaType::Unpremul, AlphaType::Unpremul),
+            (false, AlphaType::Premul, AlphaType::Unpremul),
+        ] {
+            let color = tint();
+            let mut input = [12, 35, 70, 90, 1, 2, 3, 255];
+            let variant = variant_from_rgba(2, 1, &input, color, multicolor, source_alpha).unwrap();
+            let id = variant.image.unique_id();
+            input.fill(0);
+            let worker = variant.clone();
+            std::thread::spawn(move || {
+                assert_eq!(worker.image.unique_id(), id);
+                assert_eq!(worker.image.alpha_type(), alpha);
+                assert!(!worker.fully_opaque);
+                let pixels = worker.image.peek_pixels().unwrap();
+                let expected = if multicolor {
+                    [70, 35, 12, 90]
+                } else {
+                    [color.b, color.g, color.r, 90]
+                };
+                assert_eq!(&pixels.bytes().unwrap()[..4], &expected);
+            })
+            .join()
+            .unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore = "release icon raster memory and paint profile"]
+    fn raster_variant_paint_cost() {
+        let input = image::RgbaImage::from_fn(192, 192, |x, y| {
+            image::Rgba([x as u8, y as u8, (x ^ y) as u8, (x + y) as u8])
+        });
+        let mut surface = skia_safe::surfaces::raster_n32_premul((192, 192)).unwrap();
+        let start = std::time::Instant::now();
+        let variants: Vec<_> = (0..48)
+            .map(|index| scaled_rgba_variant(&input, 192, 192, tint(), index % 2 == 0).unwrap())
+            .collect();
+        let built = start.elapsed();
+        let mut paint = || {
+            for variant in &variants {
+                blit_variant_on_canvas(surface.canvas(), variant, 0, 0);
+            }
+        };
+        paint();
+        let cold = start.elapsed();
+        for _ in 0..10 {
+            paint();
+        }
+        let warm = start.elapsed() - cold;
+        eprintln!(
+            "icons {:.3} {:.3} {:.3}",
+            built.as_secs_f64() * 1000.0,
+            cold.as_secs_f64() * 1000.0,
+            warm.as_secs_f64() * 100.0,
+        );
+        std::hint::black_box(variants);
+    }
+
+    #[test]
+    fn raster_asset_preserves_rgb_and_translucent_channels() {
+        let temp = tempfile::tempdir().unwrap();
+        for name in ["rgb.jpg", "rgb.png", "alpha.png"] {
+            let path = temp.path().join(name);
+            let image = image::RgbaImage::from_fn(37, 13, |x, y| {
+                image::Rgba([(x * 7) as u8, (y * 19) as u8, (x ^ y) as u8, (x * 5) as u8])
+            });
+            if name == "alpha.png" {
+                image.save(&path).unwrap();
+            } else {
+                image::DynamicImage::ImageRgba8(image)
+                    .into_rgb8()
+                    .save(&path)
+                    .unwrap();
+            }
+            let expected = image::open(&path).unwrap().into_rgba8();
+            let actual = decode_raster_image(&path).unwrap();
+            assert_eq!(actual.alpha_type(), skia_safe::AlphaType::Unpremul);
+            assert_eq!(actual.color_type(), skia_safe::ColorType::RGBA8888);
+            assert_eq!(actual.dimensions(), (37, 13).into());
+            let pixels = actual.peek_pixels().unwrap();
+            for (row, reference) in pixels
+                .bytes()
+                .unwrap()
+                .chunks(pixels.row_bytes())
+                .zip(expected.as_raw().chunks_exact(37 * 4))
+            {
+                assert_eq!(&row[..37 * 4], reference);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "release raster decode profile"]
+    fn rgb_asset_decode_cost() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("asset.jpg");
+        image::RgbImage::from_fn(3840, 2160, |x, y| {
+            image::Rgb([(x / 16) as u8, (y / 9) as u8, ((x ^ y) / 16) as u8])
+        })
+        .save(&path)
+        .unwrap();
+        for _ in 0..6 {
+            let start = std::time::Instant::now();
+            let image = decode_raster_image(&path).unwrap();
+            let elapsed = start.elapsed();
+            assert_eq!(image.dimensions(), (3840, 2160).into());
+            eprintln!("asset {:.3}", elapsed.as_secs_f64() * 1000.0);
+        }
     }
 
     #[test]

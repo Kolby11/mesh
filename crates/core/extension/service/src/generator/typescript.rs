@@ -26,6 +26,8 @@ interface MeshCallResult<R = unknown> {
 }
 
 declare const mesh: {
+    /** Current immutable snapshot of the component's effective value props. */
+    readonly props: Readonly<Record<string, unknown>>;
     /** A live, read-only view of a service: state fields as properties,
      *  methods that queue a call and return its request id, and `on`.
      *  Pass a string literal; only literal specs are imported. */
@@ -39,7 +41,7 @@ declare const mesh: {
 };
 
 // Optional hooks a component may declare at top level:
-//   function onUpdate(): void                                   -- a used service's state changed
+//   function onUpdate(): void                                   -- props or a used service changed
 //   function onResult(id: number, result: MeshCallResult): void -- a queued call finished
 //   function saveState(): unknown / function restoreState(saved: unknown): void
 ";

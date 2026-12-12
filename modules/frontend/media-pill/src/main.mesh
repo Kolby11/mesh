@@ -33,7 +33,10 @@ function clock(seconds: number): string {
 // The provider publishes the position when it changes, with the time it
 // sampled it, so a playing track's elapsed time is extrapolated locally.
 function elapsed(): number {
-    const running = media.state === "playing" ? Date.now() / 1000 - media.updated_at : 0;
+    // Date.now() drops sub-millisecond fractions. Subtract on the same
+    // millisecond grid or a one-second tick can appear just short of a second.
+    const sampledMs = Math.floor(media.updated_at * 1000);
+    const running = media.state === "playing" ? (Date.now() - sampledMs) / 1000 : 0;
     const position = media.position + Math.max(0, running);
     return media.length > 0 ? Math.min(media.length, position) : position;
 }

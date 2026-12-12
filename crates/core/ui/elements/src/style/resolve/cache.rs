@@ -136,7 +136,7 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
 #[derive(Debug, Default)]
 pub(super) struct ThemeComponentDefaults {
     pub(super) style: ComputedStyle,
-    pub(super) variables: HashMap<String, StyleValue>,
+    pub(super) variables: CustomProperties,
     /// The last inherited map found to hold every entry of `variables`
     /// unchanged. Descendants of one module share their parent's map, so most
     /// nodes skip re-checking each default variable. Held strongly, so the
@@ -148,7 +148,11 @@ impl ThemeComponentDefaults {
     pub(super) fn new(style: ComputedStyle, variables: HashMap<String, StyleValue>) -> Self {
         Self {
             style,
-            variables,
+            variables: if variables.is_empty() {
+                CustomProperties::default()
+            } else {
+                CustomProperties::new(variables)
+            },
             satisfied_by: RefCell::new(None),
         }
     }
@@ -162,6 +166,7 @@ impl ThemeComponentDefaults {
 }
 
 pub(super) struct SharedThemeDefaultCache {
+    lifetime: mesh_core_theme::ThemeRevisionLifetime,
     pub(super) entries: LruCache<SharedThemeDefaultKey, Vec<SharedThemePropDefaults>>,
 }
 
@@ -177,14 +182,6 @@ pub(super) struct SharedThemePropDefaults {
     pub(super) module_id: Option<String>,
     pub(super) tag: String,
     pub(super) defaults: Rc<ThemeComponentDefaults>,
-}
-
-impl Default for SharedThemeDefaultCache {
-    fn default() -> Self {
-        Self {
-            entries: LruCache::new(MAX_SHARED_THEME_DEFAULTS_PER_REVISION),
-        }
-    }
 }
 
 pub(super) fn style_props_fingerprint(props: &HashMap<String, StyleValue>) -> u64 {
@@ -238,7 +235,7 @@ pub(super) fn shared_theme_defaults(
 }
 
 pub(super) fn remember_shared_theme_defaults(
-    revision: u64,
+    theme: &mesh_core_theme::Theme,
     props_fingerprint: u64,
     props: &HashMap<String, StyleValue>,
     tag: &str,
@@ -247,8 +244,16 @@ pub(super) fn remember_shared_theme_defaults(
 ) {
     SHARED_THEME_DEFAULT_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
+        let revision = theme.revision();
         if !cache.contains_key(&revision) {
-            cache.insert(revision, SharedThemeDefaultCache::default());
+            cache.retain_values(|entry| entry.lifetime.is_live());
+            cache.insert(
+                revision,
+                SharedThemeDefaultCache {
+                    lifetime: theme.revision_lifetime(),
+                    entries: LruCache::new(MAX_SHARED_THEME_DEFAULTS_PER_REVISION),
+                },
+            );
         }
         let revision_cache = cache
             .get_mut(&revision)
@@ -292,11 +297,7 @@ pub(super) struct RecentThemeDefaults {
 /// handful of tags a surface actually repeats.
 pub(super) const THEME_DEFAULT_RECENT_CAPACITY: usize = 8;
 
-pub(super) type ThemeDefaultDiagnosticPrototype = (
-    ComputedStyle,
-    HashMap<String, StyleValue>,
-    Vec<StyleDiagnostic>,
-);
+pub(super) type ThemeDefaultDiagnosticPrototype = (Rc<ThemeComponentDefaults>, Vec<StyleDiagnostic>);
 
 #[derive(Debug, Clone)]
 pub(super) struct CachedThemeString {

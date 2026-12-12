@@ -24,6 +24,7 @@
     "entry": "src/main.luau",
     "implements": [
       {
+        "demand": "consumers",
         "interface": "mesh.power-profile",
         "version": "1.0",
         "provider": "power-profiles-daemon",

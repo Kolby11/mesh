@@ -1,3 +1,17 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static OBSERVATION_REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// A process-wide invalidation hint for cached service fingerprints. A new
+/// revision can belong to another context or a temporary expression scope.
+pub fn service_observation_revision() -> u64 {
+    OBSERVATION_REVISION.load(Ordering::Acquire)
+}
+
+fn observations_changed() {
+    OBSERVATION_REVISION.fetch_add(1, Ordering::Release);
+}
+
 mod element_ref;
 mod errors;
 mod lookup;

@@ -146,6 +146,16 @@ pub fn has_backdrop_image() -> bool {
         .unwrap_or(false)
 }
 
+/// Estimated RGBA bytes held by the current wallpaper's decoded source and
+/// prepared output images. Excludes GPU textures and references in old scenes.
+pub fn backdrop_pixel_bytes() -> Option<(usize, usize)> {
+    let source = SOURCE.lock().ok()?.clone()?;
+    let bytes = |image: &skia_safe::Image| image.width() as usize * image.height() as usize * 4;
+    let decoded = source.pixels.decoded.lock().ok()?.as_ref().map_or(0, bytes);
+    let prepared = source.prepared.lock().ok()?.iter().map(|(_, image)| bytes(image)).sum();
+    Some((decoded, prepared))
+}
+
 /// Drop the configured wallpaper's decoded pixels unless a frame draws them
 /// directly. Prepared copies stay cached; one not yet built decodes the
 /// encoded file again. The shell calls this once startup and idle prewarm
@@ -218,6 +228,9 @@ impl SourcePixels {
 fn decode(encoded: &[u8], format: image::ImageFormat) -> Result<skia_safe::Image, String> {
     let decoded =
         image::load_from_memory_with_format(encoded, format).map_err(|error| error.to_string())?;
+    if let image::DynamicImage::ImageRgb8(rgb) = decoded {
+        return super::buffer::rgb_raster(&rgb, AlphaType::Opaque);
+    }
     let alpha = if decoded.color().has_alpha() {
         AlphaType::Unpremul
     } else {
@@ -351,9 +364,9 @@ impl BackdropSource {
         // not shift the image.
         canvas.scale((copy_w as f32 / width as f32, copy_h as f32 / height as f32));
         let dst = self.cover_fit(width, height);
-        // Mipmaps exist only while a reduced copy is drawn from the source.
+        // Attaching mipmaps eagerly also copies the entire source. Let the
+        // raster sampler request levels only when the cover fit shrinks it.
         let source = self.pixels.image()?;
-        let source = source.with_default_mipmaps().unwrap_or(source);
         let mut paint = Paint::default();
         if blur > 0.0 {
             // Image-filter sigma is local; the canvas scale maps it into the copy.

@@ -29,6 +29,7 @@
     "entry": "src/main.luau",
     "implements": [
       {
+        "demand": "consumers",
         "interface": "mesh.visualizer",
         "version": "1.0",
         "provider": "cava",

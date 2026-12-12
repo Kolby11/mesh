@@ -3,7 +3,7 @@ use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Posi
 use crate::{
     analyzer::script::{element_field_markdown, element_ref_markdown, service_member_markdown},
     document::Document,
-    knowledge::{css::CSS_PROPERTIES, mesh_api::MESH_API_ENTRIES, tags::TAG_DEFS},
+    knowledge::{css::CSS_PROPERTIES, mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES}, tags::TAG_DEFS},
     module_registry::ModuleRegistry,
     util::{Block, block_at_offset, position_to_offset},
 };
@@ -139,6 +139,10 @@ fn hover_script(
 
     let token = format!("{}{}", prefix, suffix);
 
+    if doc.is_provider() && token == "on_demand" {
+        return Some(format!("```luau\n{DEMAND_HOOK}\n```\n\n{DEMAND_DESCRIPTION}"));
+    }
+
     if let Some(rest) = token.strip_prefix("refs.") {
         let mut parts = rest.split('.');
         let ref_name = parts.next().unwrap_or("");
@@ -173,7 +177,7 @@ fn hover_script(
 
     if token.starts_with("mesh.") {
         let api_path = token.trim_start_matches("mesh.");
-        if let Some(entry) = MESH_API_ENTRIES.iter().find(|e| e.path == api_path) {
+        if let Some(entry) = MESH_API_ENTRIES.iter().find(|e| e.path == api_path && e.available_in(doc.is_provider())) {
             return Some(format!(
                 "```lua\n{}\n```\n\n{}{}",
                 entry.signature,
@@ -214,6 +218,17 @@ mod tests {
             assert!(markdown.contains(handler));
             assert!(markdown.contains("InteractiveElement"));
         }
+    }
+
+    #[test]
+    fn provider_hovers_explain_initial_demand_and_changes() {
+        let source = "function on_demand(self, active)\nend\nlocal active = mesh.service.has_consumers()";
+        let doc = Document::new(Url::parse("file:///main.luau").unwrap(), source.into());
+        let registry = ModuleRegistry::empty();
+        let hook = hover_at(&doc, source.find("on_demand").unwrap(), &registry);
+        let query = hover_at(&doc, source.find("has_consumers").unwrap(), &registry);
+        assert!(hook.contains("mesh.service.has_consumers()"));
+        assert!(query.contains("on_demand(self, active)"));
     }
 
     #[test]

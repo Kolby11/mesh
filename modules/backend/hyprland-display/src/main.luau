@@ -24,6 +24,7 @@ local WATCHED_EVENTS = { monitoradded = true, monitoraddedv2 = true, monitorremo
 local IDLE_POLL_MS = 60000
 local EVENT_DELAY_MS = 300
 local event_stream = nil
+local reopen = false
 -- Hyprland's request socket beside the event socket; the monitor list is read
 -- there instead of starting `hyprctl`.
 local request_socket = nil
@@ -47,7 +48,7 @@ local function subscribe_events()
         local started = mesh.socket_stream(socket)
         if started then
             request_socket = dir .. "/.socket.sock"
-            return type(started) == "table" and started.program or ("socket:" .. socket)
+            return started
         end
     end
     return nil
@@ -57,8 +58,8 @@ local function settled_poll_ms()
     return event_stream and IDLE_POLL_MS or POLL_MS
 end
 
-function on_stream_batch(self, program, lines)
-    if event_stream == nil or program ~= event_stream or dirty then return end
+function on_stream_batch(self, program, lines, id)
+    if event_stream == nil or id ~= event_stream.id or dirty then return end
     for _, line in lines do
         if WATCHED_EVENTS[line:match("^(%w+)>>") or ""] then
             dirty = true
@@ -68,8 +69,8 @@ function on_stream_batch(self, program, lines)
     end
 end
 
-function on_stream_closed(self, program, _success)
-    if event_stream ~= nil and program == event_stream then
+function on_stream_closed(self, program, _success, id)
+    if event_stream ~= nil and id == event_stream.id then
         event_stream = nil
         dirty = false
         mesh.service.set_poll_interval(POLL_MS)
@@ -180,15 +181,34 @@ local function apply_night(enabled, kelvin)
     return result.success
 end
 
-function start(self)
-    event_stream = subscribe_events()
+local function subscribe()
+    local stream = subscribe_events()
+    -- Looking up the socket yields. Demand can disappear during the lookup.
+    if stream and (reopen or not mesh.service.has_consumers()) then
+        mesh.close_stream(stream)
+        return
+    end
+    event_stream = stream
     mesh.service.set_poll_interval(settled_poll_ms())
-    refresh()
+end
+
+function on_demand(self, active)
+    reopen = active
+    if active then return end
+    if event_stream then mesh.close_stream(event_stream) end
+    event_stream = nil
+    dirty = false
+end
+
+function start(self)
+    if mesh.service.has_consumers() then subscribe() end
     local saved = self.storage
     local session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
     if session ~= nil and saved.restored_session == session then
+        if mesh.service.has_consumers() then refresh() end
         return
     end
+    refresh()
     if session ~= nil then saved.restored_session = session end
     if saved.adaptive_sync ~= nil and saved.adaptive_sync ~= state.adaptive_sync then
         apply_vrr(saved.adaptive_sync == true)
@@ -204,10 +224,15 @@ function start(self)
             eval_ok(monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode))
         end
     end
-    refresh()
+    if mesh.service.has_consumers() then refresh() end
 end
 
 function on_poll(self)
+    if reopen then
+        reopen = false
+        subscribe()
+    end
+    if not mesh.service.has_consumers() then return end
     refresh()
     if dirty then
         dirty = false

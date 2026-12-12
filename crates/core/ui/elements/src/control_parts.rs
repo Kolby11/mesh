@@ -191,18 +191,18 @@ pub(crate) fn initial_part_style(
 ) -> ComputedStyle {
     let mut style = ComputedStyle::default();
     if matches!(part, ControlPart::SliderFill | ControlPart::SliderLead) {
-        style.transitions = vec![TransitionStyle {
+        style.transitions = [TransitionStyle {
             duration_ms: 150,
             properties: TransitionProperties { width: true, ..TransitionProperties::none() },
             ..TransitionStyle::default()
-        }];
+        }].into();
     }
     if part == ControlPart::SliderThumb {
-        style.transitions = vec![TransitionStyle {
+        style.transitions = [TransitionStyle {
             duration_ms: 150,
             properties: TransitionProperties { margin: true, ..TransitionProperties::none() },
             ..TransitionStyle::default()
-        }];
+        }].into();
     }
     let checked = geometry.checked;
     match part {
@@ -283,7 +283,7 @@ pub(crate) fn initial_part_style(
 
 /// The glide of a switch's spacers: each of the thumb's transitions that
 /// covers `margin` (or `all`) applies to their widths.
-pub(crate) fn glide_transitions(thumb: &[TransitionStyle]) -> Vec<TransitionStyle> {
+pub(crate) fn glide_transitions(thumb: &[TransitionStyle]) -> std::sync::Arc<[TransitionStyle]> {
     thumb
         .iter()
         .filter(|transition| transition.properties.all || transition.properties.margin)
@@ -311,7 +311,7 @@ pub(crate) fn transpose_for_vertical(style: &mut ComputedStyle) {
     };
     style.margin = rotate(style.margin);
     style.padding = rotate(style.padding);
-    for transition in &mut style.transitions {
+    for transition in std::sync::Arc::make_mut(&mut style.transitions) {
         std::mem::swap(&mut transition.properties.width, &mut transition.properties.height);
         std::mem::swap(&mut transition.properties.min_width, &mut transition.properties.min_height);
         std::mem::swap(&mut transition.properties.max_width, &mut transition.properties.max_height);

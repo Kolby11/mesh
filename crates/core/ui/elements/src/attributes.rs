@@ -186,22 +186,43 @@ fn value_ref_to_string(value: &serde_json::Value) -> String {
 /// attributes, a set that fits in one cache-friendly run rather than a tree of
 /// separately allocated node blocks. Iteration order is unchanged. Non-string
 /// bindings keep their JSON type and materialize text only on demand.
-#[derive(Clone, Default, PartialEq, Eq)]
+/// Clones share an immutable sorted buffer until the first write.
+#[derive(Clone, PartialEq, Eq)]
 pub struct AttributeMap {
-    entries: Vec<(AttrKey, StoredAttributeValue)>,
+    entries: Arc<Vec<(AttrKey, StoredAttributeValue)>>,
+}
+
+impl Default for AttributeMap {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AttributeMap {
     pub fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        static EMPTY: std::sync::LazyLock<AttributeMap> =
+            std::sync::LazyLock::new(|| AttributeMap { entries: Arc::default() });
+        EMPTY.clone()
     }
 
     pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            entries: Vec::with_capacity(capacity),
+        if capacity == 0 {
+            return Self::new();
         }
+        Self {
+            entries: Arc::new(Vec::with_capacity(capacity)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn deep_clone(&self) -> Self {
+        Self {
+            entries: Arc::new((*self.entries).clone()),
+        }
+    }
+
+    fn entries_mut(&mut self) -> &mut Vec<(AttrKey, StoredAttributeValue)> {
+        Arc::make_mut(&mut self.entries)
     }
 
     #[inline]
@@ -271,7 +292,7 @@ impl AttributeMap {
         let key = key.into();
         match self.find(key.as_str()) {
             Ok(index) => {
-                self.entries.remove(index);
+                self.entries_mut().remove(index);
                 key.change_class()
             }
             Err(_) => ChangeClass::empty(),
@@ -287,12 +308,12 @@ impl AttributeMap {
         match slot {
             Ok(index) if self.entries[index].1 == value => ChangeClass::empty(),
             Ok(index) => {
-                self.entries[index].1 = value;
+                self.entries_mut()[index].1 = value;
                 key.change_class()
             }
             Err(index) => {
                 let class = key.change_class();
-                self.entries.insert(index, (key, value));
+                self.entries_mut().insert(index, (key, value));
                 class
             }
         }
@@ -304,13 +325,13 @@ impl AttributeMap {
         if let Some((last_key, _)) = self.entries.last() {
             match last_key.as_str().cmp(key.as_str()) {
                 Ordering::Less => {
-                    self.entries.push((key, value));
+                    self.entries_mut().push((key, value));
                     return None;
                 }
                 Ordering::Equal => {
                     return Some(
                         std::mem::replace(
-                            &mut self.entries.last_mut().expect("last entry").1,
+                            &mut self.entries_mut().last_mut().expect("last entry").1,
                             value,
                         )
                         .into_string(),
@@ -319,14 +340,14 @@ impl AttributeMap {
                 Ordering::Greater => {}
             }
         } else {
-            self.entries.push((key, value));
+            self.entries_mut().push((key, value));
             return None;
         }
 
         match self.find(key.as_str()) {
-            Ok(index) => Some(std::mem::replace(&mut self.entries[index].1, value).into_string()),
+            Ok(index) => Some(std::mem::replace(&mut self.entries_mut()[index].1, value).into_string()),
             Err(index) => {
-                self.entries.insert(index, (key, value));
+                self.entries_mut().insert(index, (key, value));
                 None
             }
         }
@@ -344,7 +365,7 @@ impl AttributeMap {
 
     pub fn get_mut(&mut self, prop: Prop) -> Option<&mut String> {
         self.find_prop(prop)
-            .map(|index| self.entries[index].1.as_string_mut())
+            .map(|index| self.entries_mut()[index].1.as_string_mut())
     }
 
     pub fn contains_key(&self, prop: Prop) -> bool {
@@ -353,7 +374,7 @@ impl AttributeMap {
 
     pub fn remove(&mut self, prop: Prop) -> Option<String> {
         self.find_prop(prop)
-            .map(|index| self.entries.remove(index).1.into_string())
+            .map(|index| self.entries_mut().remove(index).1.into_string())
     }
 
     /// The value as text, without allocating for string-backed values.
@@ -399,7 +420,7 @@ impl AttributeMap {
 
     pub fn remove_by_name(&mut self, name: &str) -> Option<String> {
         match self.find(name) {
-            Ok(index) => Some(self.entries.remove(index).1.into_string()),
+            Ok(index) => Some(self.entries_mut().remove(index).1.into_string()),
             Err(_) => None,
         }
     }
@@ -427,7 +448,11 @@ impl AttributeMap {
     }
 
     pub fn clear(&mut self) {
-        self.entries.clear();
+        if let Some(entries) = Arc::get_mut(&mut self.entries) {
+            entries.clear();
+        } else {
+            *self = Self::new();
+        }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&AttrKey, &String)> {
@@ -451,13 +476,13 @@ impl AttributeMap {
     }
 
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut String> {
-        self.entries
+        self.entries_mut()
             .iter_mut()
             .map(|(_, value)| value.as_string_mut())
     }
 
     pub fn retain<F: FnMut(&AttrKey, &mut String) -> bool>(&mut self, mut keep: F) {
-        self.entries
+        self.entries_mut()
             .retain_mut(|(key, value)| keep(key, value.as_string_mut()));
     }
 }
@@ -479,13 +504,14 @@ impl<'a> Entry<'a> {
     }
 
     pub fn or_insert_with<F: FnOnce() -> String>(self, default: F) -> &'a mut String {
+        let entries = self.map.entries_mut();
         if !self.occupied {
-            self.map.entries.insert(
+            entries.insert(
                 self.slot,
                 (self.key, StoredAttributeValue::String(default())),
             );
         }
-        self.map.entries[self.slot].1.as_string_mut()
+        entries[self.slot].1.as_string_mut()
     }
 }
 
@@ -512,7 +538,7 @@ impl IntoIterator for AttributeMap {
 
     fn into_iter(self) -> Self::IntoIter {
         AttributeIntoIter {
-            inner: self.entries.into_iter(),
+            inner: Arc::unwrap_or_clone(self.entries).into_iter(),
         }
     }
 }
@@ -859,6 +885,47 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn frame_snapshots_share_attributes_until_the_live_node_changes() {
+        let mut node = crate::WidgetNode::new("text");
+        node.attributes.insert(Prop::Content, "old".into());
+        let first = crate::FrameSnapshot::complete(&node, 1, None).unwrap();
+        let saved = first.root().attributes();
+        assert!(Arc::ptr_eq(&saved.entries, &node.attributes.entries));
+        node.attributes.set(Prop::Content, "new".into());
+        let second = crate::FrameSnapshot::complete(&node, 2, Some(&first)).unwrap();
+        assert!(Arc::ptr_eq(
+            &second.root().attributes().entries,
+            &node.attributes.entries
+        ));
+        assert_eq!(saved.text(Prop::Content), Some("old"));
+        assert_eq!(second.root().attributes().text(Prop::Content), Some("new"));
+    }
+
+    #[test]
+    fn retained_attributes_detach_only_on_writes() {
+        let mut live = AttributeMap::new();
+        live.insert(Prop::Content, "before".into());
+        live.insert_value(Prop::Disabled, true.into());
+        let snapshot = live.clone();
+        assert!(live.set(Prop::Content, "before".into()).is_empty());
+        assert_eq!(live.remove(Prop::Label), None);
+        assert!(Arc::ptr_eq(&live.entries, &snapshot.entries));
+
+        live.entry(Prop::Content).or_default().push('!');
+        assert!(!Arc::ptr_eq(&live.entries, &snapshot.entries));
+        assert_eq!(snapshot.text(Prop::Content), Some("before"));
+        let mut edited = snapshot.clone();
+        edited.get_mut(Prop::Disabled).unwrap().clear();
+        assert!(!snapshot.get_value(Prop::Disabled).unwrap().is_string());
+        assert!(snapshot.flag(Prop::Disabled));
+        let mut cleared = snapshot.clone();
+        cleared.clear();
+        assert!(cleared.is_empty());
+        assert_eq!(snapshot.clone().into_iter().count(), 2);
+        assert_eq!(snapshot.len(), 2);
+    }
+
+    #[test]
     fn unknown_names_share_one_allocation() {
         let first = AttrKey::new("data-not-in-the-vocabulary");
         let second = AttrKey::new("data-not-in-the-vocabulary");
@@ -1034,7 +1101,7 @@ mod tests {
             "[1,2]"
         );
 
-        for (_, value) in &map.entries {
+        for (_, value) in map.entries.iter() {
             let StoredAttributeValue::Typed(value) = value else {
                 panic!("non-string expression values should retain their type");
             };

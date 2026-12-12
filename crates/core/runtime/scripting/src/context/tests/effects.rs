@@ -366,3 +366,42 @@ end
     ctx.call_handler("inspect_pending", &[]).unwrap();
     assert_eq!(ctx.state().get("notice"), Some(json!("")));
 }
+
+#[test]
+fn rerunning_filter_releases_its_previous_record_snapshot() {
+    let mut ctx = ScriptContext::new("@test/filter-effect", CapabilitySet::default()).unwrap();
+    ctx.compile_and_execute_component(
+        r#"
+        local catalog = {}
+        for i = 1, 40 do catalog[i] = { title = "Item " .. i } end
+        narrowed = false
+        rows = {}
+        effect(function()
+            local visible = {}
+            for i, row in catalog do
+                if not narrowed or i % 2 == 0 then table.insert(visible, row) end
+            end
+            rows = visible
+        end)
+        function narrow() narrowed = true end
+        "#,
+        &[],
+        &["rows".into()],
+    )
+    .unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    let expression = mesh_core_expression::compile_expression("rows").unwrap();
+    let (rendered, _) = ctx.evaluate_template_iterable(&expression, None).unwrap();
+    assert_eq!(rendered[39]["title"], "Item 40");
+    assert!(ctx.template_expression_cache_contains("rows"));
+    drop(rendered);
+    let last = ctx.state().get_ref("rows").unwrap()[39]["title"]
+        .as_str()
+        .unwrap()
+        .as_ptr();
+    ctx.call_handler("narrow", &[]).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    let rows = ctx.state().get_ref("rows").unwrap().as_array().unwrap();
+    assert_eq!(rows.len(), 20);
+    assert_eq!(rows[19]["title"].as_str().unwrap().as_ptr(), last);
+}

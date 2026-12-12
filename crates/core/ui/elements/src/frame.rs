@@ -19,7 +19,7 @@ use crate::tree::{
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// The ordered phases that make a frame safe to publish.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -261,8 +261,8 @@ pub struct FrameNode {
     parent: Option<StableNodeIdentity>,
     children: Box<[StableNodeIdentity]>,
     tag: Arc<str>,
-    runtime_tag: Option<Arc<str>>,
-    attributes: Arc<AttributeMap>,
+    runtime_tag: Option<&'static str>,
+    attributes: AttributeMap,
     bind_this: Option<Arc<str>>,
     style: Arc<ComputedStyle>,
     layout: LayoutRect,
@@ -295,7 +295,7 @@ impl FrameNode {
     }
 
     pub fn runtime_tag(&self) -> Option<&str> {
-        self.runtime_tag.as_deref()
+        self.runtime_tag
     }
 
     pub fn attributes(&self) -> &AttributeMap {
@@ -601,41 +601,28 @@ impl FrameSnapshot {
         if validate_structure {
             validate_widget_tree(root).map_err(FrameSnapshotError::from)?;
         }
-        let mut nodes = Vec::with_capacity(root.node_count());
-        let mut node_ids = HashSet::with_capacity(root.node_count());
-        let mut identities = HashSet::with_capacity(root.node_count());
-        append_node(
-            root,
-            None,
-            NodeEligibility::ROOT,
-            &mut nodes,
-            &mut node_ids,
-            &mut identities,
-        )?;
+        let count = root.node_count();
+        let mut capture = FrameCapture {
+            nodes: Vec::with_capacity(count),
+            index: HashMap::with_capacity(count),
+            node_index: HashMap::with_capacity(count),
+            paths: Vec::with_capacity(count),
+        };
+        capture.append(root, None, NodeEligibility::ROOT, &mut Vec::new())?;
+        let FrameCapture { mut nodes, index, node_index, paths } = capture;
         let (accessibility, popover_anchors) = AccessibilityTree::from_validated_widget_tree(root);
 
-        let mut index = HashMap::with_capacity(nodes.len());
-        let mut node_index = HashMap::with_capacity(nodes.len());
-        let mut identity_by_id = HashMap::with_capacity(nodes.len());
-        for (node_index_value, node) in nodes.iter().enumerate() {
-            index.insert(node.identity.clone(), node_index_value);
-            node_index.insert(node.id, node_index_value);
-            identity_by_id.insert(node.id, node.identity.clone());
-        }
-
         for semantic in &accessibility.nodes {
-            let Some(&node_index) = node_index.get(&semantic.id) else {
+            let Some(&position) = node_index.get(&semantic.id) else {
                 return Err(FrameSnapshotError::DanglingSemanticReference {
                     node_id: semantic.id,
                     referenced_id: semantic.id,
                 });
             };
-            nodes[node_index].semantic =
-                Some(Arc::new(frame_semantic_node(semantic, &identity_by_id)?));
+            let projected = frame_semantic_node(semantic, &node_index, &nodes)?;
+            nodes[position].semantic = Some(Arc::new(projected));
         }
 
-        let mut paths = Vec::with_capacity(nodes.len());
-        collect_paths(root, &mut Vec::new(), &mut paths);
         let mut dependents: HashMap<usize, Vec<usize>> = HashMap::new();
         for (dependent, node) in nodes.iter().enumerate() {
             if let Some(semantic) = node.semantic() {
@@ -786,7 +773,7 @@ impl FrameSnapshot {
             let (info, text) = crate::accessibility::frame_local_info(live, &child_text, policy);
             let node = Arc::make_mut(&mut nodes).get_mut(index);
             if changed.contains(&index) {
-                node.attributes = Arc::new(live.attributes.clone());
+                node.attributes = live.attributes.clone();
                 node.style = Arc::new(live.computed_style.clone());
                 node.layout = live.layout;
                 node.state = live.state;
@@ -1184,78 +1171,79 @@ fn validate_frame_semantic(
     Ok(())
 }
 
-fn append_node(
-    node: &WidgetNode,
-    parent: Option<StableNodeIdentity>,
-    parent_policy: NodeEligibility,
-    nodes: &mut Vec<FrameNode>,
-    node_ids: &mut HashSet<NodeId>,
-    identities: &mut HashSet<StableNodeIdentity>,
-) -> Result<(), FrameSnapshotError> {
-    if !node_ids.insert(node.id) {
-        return Err(FrameSnapshotError::DuplicateNodeId { id: node.id });
-    }
-    let identity = StableNodeIdentity::from_node(node);
-    if !identities.insert(identity.clone()) {
-        return Err(FrameSnapshotError::DuplicateIdentity { identity });
-    }
-    validate_layout(node)?;
-
-    let children = node
-        .children
-        .iter()
-        .map(StableNodeIdentity::from_node)
-        .collect::<Vec<_>>()
-        .into_boxed_slice();
-    let policy = parent_policy.child(node);
-    let position = nodes.len();
-    nodes.push(FrameNode {
-        identity: identity.clone(),
-        id: node.id,
-        parent,
-        children,
-        tag: Arc::from(node.tag.as_str()),
-        runtime_tag: element_runtime_tag_for_tag(&node.tag).map(Arc::from),
-        attributes: Arc::new(node.attributes.clone()),
-        bind_this: node.bind_this().map(Arc::from),
-        style: Arc::new(node.computed_style.clone()),
-        layout: node.layout,
-        state: node.state,
-        semantic: None,
-        local_info: Arc::new(node.accessibility.clone()),
-        semantic_text: Arc::from(""),
-        policy,
-    });
-
-    for child in &node.children {
-        append_node(
-            child,
-            Some(identity.clone()),
-            policy,
-            nodes,
-            node_ids,
-            identities,
-        )?;
-    }
-    let child_text = nodes[position + 1..]
-        .iter()
-        .filter(|child| child.parent.as_ref() == Some(&identity))
-        .map(|child| child.semantic_text.as_ref())
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let (info, text) = crate::accessibility::frame_local_info(node, &child_text, policy);
-    nodes[position].local_info = Arc::new(info);
-    nodes[position].semantic_text = Arc::from(text);
-    Ok(())
+struct FrameCapture {
+    nodes: Vec<FrameNode>,
+    index: HashMap<StableNodeIdentity, usize>,
+    node_index: HashMap<NodeId, usize>,
+    paths: Vec<Box<[usize]>>,
 }
 
-fn collect_paths(node: &WidgetNode, path: &mut Vec<usize>, paths: &mut Vec<Box<[usize]>>) {
-    paths.push(path.clone().into_boxed_slice());
-    for (index, child) in node.children.iter().enumerate() {
-        path.push(index);
-        collect_paths(child, path, paths);
-        path.pop();
+impl FrameCapture {
+    fn append(
+        &mut self,
+        node: &WidgetNode,
+        parent: Option<StableNodeIdentity>,
+        parent_policy: NodeEligibility,
+        path: &mut Vec<usize>,
+    ) -> Result<(), FrameSnapshotError> {
+        let position = self.nodes.len();
+        if self.node_index.insert(node.id, position).is_some() {
+            return Err(FrameSnapshotError::DuplicateNodeId { id: node.id });
+        }
+        let identity = StableNodeIdentity::from_node(node);
+        if self.index.insert(identity.clone(), position).is_some() {
+            return Err(FrameSnapshotError::DuplicateIdentity { identity });
+        }
+        validate_layout(node)?;
+        self.paths.push(path.as_slice().into());
+        let policy = parent_policy.child(node);
+
+        // Reserve preorder positions before descending. Accessibility labels
+        // need completed children, so fill those fields on the way back up.
+        static EMPTY_INFO: LazyLock<Arc<AccessibilityInfo>> = LazyLock::new(Arc::default);
+        static EMPTY_TEXT: LazyLock<Arc<str>> = LazyLock::new(Arc::default);
+        self.nodes.push(FrameNode {
+            identity: identity.clone(),
+            id: node.id,
+            parent,
+            children: Box::default(),
+            tag: Arc::from(node.tag.as_str()),
+            runtime_tag: element_runtime_tag_for_tag(&node.tag),
+            attributes: node.attributes.clone(),
+            bind_this: node.bind_this().map(Arc::from),
+            style: Arc::new(node.computed_style.clone()),
+            layout: node.layout,
+            state: node.state,
+            semantic: None,
+            local_info: Arc::clone(&EMPTY_INFO),
+            semantic_text: Arc::clone(&EMPTY_TEXT),
+            policy,
+        });
+
+        let mut children = Vec::with_capacity(node.children.len());
+        let mut child_text = String::new();
+        for (index, child) in node.children.iter().enumerate() {
+            let child_position = self.nodes.len();
+            path.push(index);
+            self.append(child, Some(identity.clone()), policy, path)?;
+            path.pop();
+            let child = &self.nodes[child_position];
+            children.push(child.identity.clone());
+            if !child.semantic_text.is_empty() {
+                if !child_text.is_empty() {
+                    child_text.push(' ');
+                }
+                child_text.push_str(&child.semantic_text);
+            }
+        }
+        let (info, text) = crate::accessibility::frame_local_info(node, &child_text, policy);
+        let record = &mut self.nodes[position];
+        record.children = children.into_boxed_slice();
+        record.local_info = Arc::new(info);
+        if !text.is_empty() {
+            record.semantic_text = Arc::from(text);
+        }
+        Ok(())
     }
 }
 
@@ -1278,13 +1266,14 @@ fn validate_layout(node: &WidgetNode) -> Result<(), FrameSnapshotError> {
 
 fn frame_semantic_node(
     semantic: &crate::accessibility::AccessibilityTreeNode,
-    identity_by_id: &HashMap<NodeId, StableNodeIdentity>,
+    node_index: &HashMap<NodeId, usize>,
+    nodes: &[FrameNode],
 ) -> Result<FrameSemanticNode, FrameSnapshotError> {
     validate_accessibility(semantic)?;
     let identity_for = |id: NodeId| {
-        identity_by_id
+        node_index
             .get(&id)
-            .cloned()
+            .map(|&index| nodes[index].identity.clone())
             .ok_or(FrameSnapshotError::DanglingSemanticReference {
                 node_id: semantic.id,
                 referenced_id: id,
@@ -1440,6 +1429,27 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             self.0
         }
+    }
+
+    #[test]
+    fn capture_keeps_nested_labels_in_direct_child_order() {
+        let mut root = WidgetNode::new("column");
+        root.id = 1;
+        for (index, label) in ["First", "", "Last"].into_iter().enumerate() {
+            let mut row = WidgetNode::new("row");
+            row.id = 2 + index as u64 * 2;
+            let mut text = WidgetNode::new("text");
+            text.id = row.id + 1;
+            text.attributes.insert(Prop::Content, label.into());
+            row.children.push(text);
+            root.children.push(row);
+        }
+        let snapshot =
+            FrameSnapshot::capture(&root, 1, FramePhaseStamps::complete(1), None).unwrap();
+        let parent = snapshot.0.nodes.get(0);
+        assert_eq!(&*parent.semantic_text, "First Last");
+        assert_eq!(parent.local_info.label.as_deref(), Some("First Last"));
+        assert_eq!(snapshot.node_path(7), Some([2, 0].as_slice()));
     }
 
     /// Targets in one branch share their walk from the root; the mutable
@@ -1946,6 +1956,34 @@ mod tests {
                     },
                 );
                 compare(&root, &full);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "release profile for computed styles in full frame snapshots"]
+    fn transition_snapshot_profile() {
+        for count in [1, 15] {
+            let mut tree = WidgetNode::new("column");
+            for index in 0..512 {
+                let mut node = WidgetNode::new("box");
+                if count > 1 {
+                    node.computed_style.transitions = (0..count)
+                        .map(|entry| crate::style::TransitionStyle {
+                            duration_ms: index + entry,
+                            ..Default::default()
+                        })
+                        .collect();
+                }
+                tree.children.push(node);
+            }
+            crate::normalize_accessibility(&mut tree);
+            for _ in 0..5 {
+                let start = std::time::Instant::now();
+                for revision in 1..=100 {
+                    std::hint::black_box(FrameSnapshot::complete(&tree, revision, None).unwrap());
+                }
+                eprintln!("capture {count} {:.3}", start.elapsed().as_secs_f64() * 1000.0);
             }
         }
     }

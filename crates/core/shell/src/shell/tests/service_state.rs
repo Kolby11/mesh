@@ -477,6 +477,7 @@ fn default_identity_does_not_match_a_live_provider_incarnation() {
 
 #[test]
 fn compositor_geometry_matches_the_live_provider_output_process_and_layer_namespace() {
+    let _lock = settings_env_lock();
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();
     shell.presentation_engine =
@@ -627,6 +628,7 @@ impl super::types::ShellComponent for SourceSheet {
 
 #[test]
 fn a_reserved_layer_samples_the_wallpaper_only_when_geometry_proves_it_is_beneath() {
+    let _lock = settings_env_lock();
     use mesh_core_wayland::{Edge, Layer, StubSurface};
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

@@ -857,6 +857,7 @@ pub struct FrontendSurfaceComponent {
     /// while no live runtime reads them, so lazily created child runtimes are
     /// seeded with real state instead of an empty service proxy.
     declared_service_names: HashSet<String>,
+    observation_token_cache: Cell<Option<(u64, u64)>>,
     /// Readable key cache used only at event/ref navigation boundaries.
     focused_key: Option<String>,
     focus_visible_key: Option<String>,
@@ -1515,6 +1516,7 @@ impl FrontendSurfaceComponent {
             cached_service_capabilities: HashMap::with_capacity(service_payload_capacity),
             cached_service_payloads: HashMap::with_capacity(service_payload_capacity),
             declared_service_names,
+            observation_token_cache: Cell::new(None),
             focused_key: None,
             focus_visible_key: None,
             focused_id: None,

@@ -926,12 +926,13 @@ pub struct ComputedStyle {
     pub filter: VisualFilter,
     pub backdrop_filter: VisualFilter,
     pub mix_blend_mode: BlendMode,
-    pub transitions: Vec<TransitionStyle>,
+    pub transitions: Arc<[TransitionStyle]>,
     /// The independently authored transition longhand lists used to rebuild
     /// `transitions` while declarations are being applied. Keeping the source
     /// lists preserves their values when a later property list changes length.
-    pub transition_longhands: TransitionLonghands,
-    pub animations: Vec<AnimationStyle>,
+    pub transition_longhands: Option<Arc<TransitionLonghands>>,
+    /// Resolved keyframe list. Use `Arc::make_mut` before editing a shared style.
+    pub animations: Arc<[AnimationStyle]>,
     pub overflow_x: Overflow,
     pub overflow_y: Overflow,
     pub font_family: Arc<str>,
@@ -1045,8 +1046,16 @@ impl ComputedStyle {
 
 impl Default for ComputedStyle {
     fn default() -> Self {
+        static DEFAULT_ANIMATIONS: std::sync::LazyLock<Arc<[AnimationStyle]>> =
+            std::sync::LazyLock::new(|| Arc::from([AnimationStyle::default()]));
+        static EMPTY_PARTS: std::sync::LazyLock<Arc<std::collections::BTreeMap<String, ComputedStyle>>> =
+            std::sync::LazyLock::new(Arc::default);
+        static DEFAULT_FONT_FAMILY: std::sync::LazyLock<Arc<str>> =
+            std::sync::LazyLock::new(|| Arc::from("Inter"));
+        static DEFAULT_TRANSITIONS: std::sync::LazyLock<Arc<[TransitionStyle]>> =
+            std::sync::LazyLock::new(|| Arc::from([TransitionStyle::default()]));
         Self {
-            paint_parts: Arc::default(),
+            paint_parts: Arc::clone(&EMPTY_PARTS),
             ui_scale: 1.0,
             text_scale: 1.0,
             custom_properties: CustomProperties::default(),
@@ -1076,12 +1085,12 @@ impl Default for ComputedStyle {
             filter: VisualFilter::NONE,
             backdrop_filter: VisualFilter::NONE,
             mix_blend_mode: BlendMode::Normal,
-            transitions: vec![TransitionStyle::default()],
-            transition_longhands: TransitionLonghands::default(),
-            animations: vec![AnimationStyle::default()],
+            transitions: Arc::clone(&DEFAULT_TRANSITIONS),
+            transition_longhands: None,
+            animations: Arc::clone(&DEFAULT_ANIMATIONS),
             overflow_x: Overflow::Visible,
             overflow_y: Overflow::Visible,
-            font_family: Arc::from("Inter"),
+            font_family: Arc::clone(&DEFAULT_FONT_FAMILY),
             font_size: 14.0,
             font_weight: 400,
             color: Color::WHITE,

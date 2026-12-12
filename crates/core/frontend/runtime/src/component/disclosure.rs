@@ -89,6 +89,7 @@ fn heads_into_submenu(
 /// while they are open.
 #[derive(Debug, Default)]
 pub(super) struct DisclosureRegistry {
+    pub(super) bindings_changed: bool,
     entries: HashMap<String, Disclosure>,
     /// Popover whose subtree took the current pointer press. A drag that starts
     /// inside the popup (a slider) holds it open until release.
@@ -99,6 +100,18 @@ pub(super) struct DisclosureRegistry {
 }
 
 impl DisclosureRegistry {
+    /// Class and style patches leave trigger resolution intact. Any popover
+    /// or menu patch can change its open state or activation policy.
+    pub(super) fn observe_patch(&mut self, before: &WidgetNode, after: &WidgetNode) {
+        self.bindings_changed |= matches!(source_element_tag(after), "popover" | "menu")
+            || source_element_tag(before) != source_element_tag(after)
+            || before.mesh_key() != after.mesh_key()
+            || before.bind_this() != after.bind_this()
+            || [Prop::Ref, Prop::Id, Prop::Role]
+                .iter()
+                .any(|&name| before.attributes.get(name) != after.attributes.get(name));
+    }
+
     pub(super) fn pending_menu_open(&self) -> bool {
         self.entries.values().any(|entry| entry.open_at.is_some())
     }

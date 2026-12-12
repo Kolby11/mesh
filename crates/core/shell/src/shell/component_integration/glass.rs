@@ -400,3 +400,24 @@ fn prewarmed_glass_surface_first_show_paints_once() {
     );
     assert_eq!(harness.show(), RETAINED_SHOW);
 }
+
+#[test]
+#[ignore = "release profile of hidden layer preparation on the software backend"]
+fn software_layer_prewarm_profile() {
+    let mut samples = Vec::new();
+    let mut allocated = Vec::new();
+    for _ in 0..15 {
+        let mut harness = ShownSurfaceHarness::wallpapers();
+        let before = mesh_core_debug::allocation::snapshot();
+        let start = std::time::Instant::now();
+        assert!(harness.shell.prewarm_hidden_surface().unwrap());
+        samples.push(start.elapsed());
+        allocated.push(mesh_core_debug::allocation::snapshot().allocated_bytes - before.allocated_bytes);
+    }
+    samples.sort();
+    allocated.sort();
+    if mesh_core_debug::allocation::profiling_available() {
+        eprintln!("software prewarm median allocated bytes {}", allocated[7]);
+    }
+    eprintln!("software prewarm median {:?}, p90 {:?}", samples[7], samples[13]);
+}

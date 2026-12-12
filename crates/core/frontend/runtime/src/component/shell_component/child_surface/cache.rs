@@ -29,23 +29,6 @@ fn is_fixed(node: &WidgetNode) -> bool {
     node.computed_style.position == mesh_core_elements::style::Position::Fixed
 }
 
-/// The node at `path`, calling `each` on it and every ancestor.
-fn descend<'a>(
-    root: &'a WidgetNode,
-    path: &[usize],
-    mut each: impl FnMut(&WidgetNode),
-) -> Option<&'a WidgetNode> {
-    let mut node = root;
-    visit();
-    each(node);
-    for &index in path {
-        visit();
-        node = node.children.get(index)?;
-        each(node);
-    }
-    Some(node)
-}
-
 fn nodes_at_path<'a>(root: &'a WidgetNode, path: &[usize]) -> Option<Vec<&'a WidgetNode>> {
     let mut nodes = vec![root];
     visit();
@@ -121,22 +104,46 @@ impl ChildSurfaceCache {
         let mut rebuild = structural || self.root != Some(tree.id) || self.revision.is_none();
         let mut affected = HashSet::new();
         let mut inserted = Vec::new();
-        if !rebuild {
+        if !rebuild && !dirty.is_empty() {
+            // Visit a shared ancestor only once. An affected subtree stays
+            // affected for the whole batch, even when later paths reuse it.
+            let mut paths = smallvec::SmallVec::<[(&[usize], NodeId); 8]>::new();
             for &id in dirty {
                 let Some(path) = snapshot.and_then(|snapshot| snapshot.node_path(id)) else {
                     rebuild = true;
                     break;
                 };
-                let node = descend(tree, path, |node| {
-                    if self.subtree_candidates.contains(&node.id) {
-                        affected.insert(node.id);
+                paths.push((path, id));
+            }
+            paths.sort_unstable_by_key(|&(path, _)| path);
+            let mut stack = smallvec::SmallVec::<[&WidgetNode; 8]>::new();
+            let mut previous: &[usize] = &[];
+            'paths: for (path, id) in paths {
+                let shared = previous.iter().zip(path).take_while(|(a, b)| a == b).count();
+                stack.truncate(shared + 1);
+                if stack.is_empty() {
+                    visit();
+                    stack.push(tree);
+                    if self.subtree_candidates.contains(&tree.id) {
+                        affected.insert(tree.id);
                     }
-                });
-                let Some(node) = node.filter(|node| node.id == id) else {
-                    rebuild = true;
-                    break;
-                };
-                if !self.known.contains(&id)
+                }
+                let mut node = *stack.last().unwrap();
+                for &index in &path[shared..] {
+                    visit();
+                    let Some(child) = node.children.get(index) else {
+                        rebuild = true;
+                        break 'paths;
+                    };
+                    if self.subtree_candidates.contains(&child.id) {
+                        affected.insert(child.id);
+                    }
+                    node = child;
+                    stack.push(node);
+                }
+                previous = path;
+                if node.id != id
+                    || !self.known.contains(&id)
                     || !self.references_unchanged(node, path)
                     || is_fixed(node) != self.fixed.contains(&id)
                 {
@@ -301,6 +308,18 @@ impl ChildSurfaceCache {
     ) {
         let node = *nodes.last().unwrap();
         let ancestors = &nodes[..nodes.len() - 1];
+        // A closed popup and every candidate beneath it map nothing. Only
+        // reopening that boundary can make outer geometry relevant again.
+        if let Some(closed) = nodes.iter().rev().find(|ancestor| {
+            ancestor.id != tree.id
+                && source_element_tag(ancestor) == "popover"
+                && !ancestor.is_promoted_window()
+                && !ancestor.is_popover_open()
+        }) {
+            candidate.dependencies.insert(closed.id);
+            candidate.dependencies.insert(node.id);
+            return;
+        }
         candidate
             .dependencies
             .extend(nodes.iter().map(|node| node.id));

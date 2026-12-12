@@ -657,3 +657,31 @@ fn integer_and_double_forms_of_a_number_are_not_a_mutation() {
     state.set("config", serde_json::json!({ "size": 65.0, "items": [1.0, 2.5], "name": "dock" }));
     assert_ne!(state.mutation_generation(), generation);
 }
+
+#[test]
+fn template_loop_shares_cached_rows_until_the_source_changes() {
+    use std::sync::Arc;
+    let mut ctx = ScriptContext::new("@test/loop-cache", CapabilitySet::default()).unwrap();
+    ctx.compile_and_execute_component(
+        r#"
+        rows = {{id = "original"}}
+        label = "old"
+        function relabel() label = "new" end
+        function replace() rows = {{id = "replacement"}} end
+        "#,
+        &[],
+        &["rows".into(), "label".into()],
+    )
+    .unwrap();
+    let expr = compile_expression("rows").unwrap();
+    let (initial, _) = ctx.evaluate_template_iterable(&expr, None).unwrap();
+    ctx.mark_template_dependencies_ready();
+    ctx.state_mut().clear_dirty();
+    ctx.call_handler("relabel", &[]).unwrap();
+    let (cached, _) = ctx.evaluate_template_iterable(&expr, None).unwrap();
+    assert!(Arc::ptr_eq(&initial, &cached));
+    ctx.call_handler("replace", &[]).unwrap();
+    let (replacement, _) = ctx.evaluate_template_iterable(&expr, None).unwrap();
+    assert_eq!(initial[0]["id"], "original");
+    assert_eq!(replacement[0]["id"], "replacement");
+}

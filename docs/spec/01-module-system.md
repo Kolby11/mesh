@@ -874,9 +874,15 @@ and kind); the root file holds only what is genuinely the user's choice:
   `on_demand` failure is reported as a callback failure and counts toward no
   failure streak. The debug inspector's backend runtime message names the
   current demand and its holders. Bundled opt-ins: `nmcli-network-details`,
-  `timedatectl-time`, `proc-system`, `sysfs-hardware`, `device-info` and
-  `wallpaper-directory`. **Target:** starting and stopping a provider's
-  runtime on demand.
+  `timedatectl-time`, `proc-system`, `sysfs-hardware`, `device-info`,
+  `wallpaper-directory`, `wpctl-audio-devices`, `hyprland-display`,
+  `hyprland-input`, `bluetoothctl-bluetooth`, `power-profiles-daemon`,
+  `hyprland-keybinds` and `cava-visualizer`. Display and input still restore
+  stored preferences at startup without a consumer. The spectrum clears
+  when its helper stops on falling demand. The language server provides
+  completion and hover help for `mesh.service.has_consumers()` and
+  `on_demand(self, active)` in standalone Luau provider files.
+  **Target:** starting and stopping a provider's runtime on demand.
 - When exactly one enabled backend implements an interface, it is
   **auto-selected**; `providers` entries are needed only where several
   implement one interface (a genuine user choice).

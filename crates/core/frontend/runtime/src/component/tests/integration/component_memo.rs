@@ -86,10 +86,16 @@ split = "50%"
             tree, button.id, target,
         ));
     }
-    let left = pixels.get_pixel(2, 8);
-    assert_eq!((left.r, left.g, left.b, left.a), (255, 255, 255, 255));
-    let right = pixels.get_pixel(12, 8);
-    assert_eq!((right.r, right.g, right.b, right.a), (255, 0, 0, 255));
+    // The sample spans the producer's full width. Check the stretched
+    // center and both sides of the rounded button away from its corners.
+    let assert_sample = |pixels: &PixelBuffer, split: u32, fill| {
+        for x in 0..16 {
+            let p = pixels.get_pixel(x, 8);
+            let expected = if x < split { (255, 255, 255, 255) } else { fill };
+            assert_eq!((p.r, p.g, p.b, p.a), expected, "sample at x={x}");
+        }
+    };
+    assert_sample(&pixels, 8, (255, 0, 0, 255));
     assert_eq!(pixels.get_pixel(24, 8).g, 255);
     assert_eq!(pixels.get_pixel(38, 8).a, 0);
 
@@ -97,15 +103,13 @@ split = "50%"
     component
         .paint_raster(&theme, extent, &mut pixels, 1.0)
         .unwrap();
-    let right = pixels.get_pixel(12, 8);
-    assert_eq!((right.r, right.g, right.b, right.a), (0, 0, 255, 255));
+    assert_sample(&pixels, 8, (0, 0, 255, 255));
 
     component.call_namespaced_handler("widen", &[]).unwrap();
     component
         .paint_raster(&theme, extent, &mut pixels, 1.0)
         .unwrap();
-    let middle = pixels.get_pixel(6, 8);
-    assert_eq!((middle.r, middle.g, middle.b, middle.a), (0, 0, 255, 255));
+    assert_sample(&pixels, 4, (0, 0, 255, 255));
 
     component.call_namespaced_handler("remove", &[]).unwrap();
     component
@@ -1976,4 +1980,40 @@ fn memo_reuse_confirms_equal_fingerprints_by_value() {
         lookup(&colliding).is_none(),
         "an equal fingerprint over different props must not reuse the subtree"
     );
+}
+
+#[test]
+fn javascript_child_renders_updated_props_in_the_same_frame() {
+    let mut component = memo_surface(
+        r#"<template><box><Child count={value} /></box></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+value = 1
+function change() value += 1 end
+</script>"#,
+        &[(
+            "Child",
+            r#"<props>{ count = { type = "number", default = 0 } }</props>
+<template><text>{model.label}</text></template>
+<script lang="ts">
+const label = () => "doubled:" + 2 * Number(mesh.props.count);
+const model = { label: label() };
+function onUpdate(): void { model.label = label(); }
+</script>"#,
+        )],
+    );
+    rebuild(&mut component, 160, 80);
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "doubled:2").is_some());
+    component
+        .call_namespaced_handler(&format!("__mesh_embed__::{PARENT_ID}::change"), &[])
+        .unwrap();
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(160, 80),
+            &mut PixelBuffer::new(160, 80),
+            1.0,
+        )
+        .unwrap();
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "doubled:4").is_some());
 }

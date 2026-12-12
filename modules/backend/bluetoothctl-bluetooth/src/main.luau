@@ -103,13 +103,27 @@ local function refresh()
     }
 end
 
-function start(self)
-    mesh.service.set_poll_interval(IDLE_POLL_MS)
+local function subscribe()
     -- ObjectManager announces devices from the root path, so the namespace
     -- cannot be narrowed to /org/bluez.
-    monitor = mesh.dbus_subscribe("system", { sender = "org.bluez", path_namespace = "/" })
-    if not monitor then mesh.service.set_poll_interval(UNMONITORED_POLL_MS) end
+    monitor = mesh.dbus_subscribe("system", { sender = "org.bluez", path_namespace = "/" }) or nil
+    mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or UNMONITORED_POLL_MS)
+end
+
+function start(self)
+    if not mesh.service.has_consumers() then return end
+    subscribe()
     refresh()
+end
+
+function on_demand(self, active)
+    if active then
+        if not monitor then subscribe() end
+        return
+    end
+    if monitor then mesh.close_stream(monitor) end
+    monitor = nil
+    dirty = false
 end
 
 function on_poll(self)
@@ -120,16 +134,16 @@ function on_poll(self)
     end
 end
 
-function on_stream_line(self, program, _line)
-    if monitor == nil or program ~= monitor.program or dirty then
+function on_stream_line(self, program, _line, id)
+    if monitor == nil or id ~= monitor.id or dirty then
         return
     end
     dirty = true
     mesh.service.set_poll_interval(DIRTY_POLL_MS)
 end
 
-function on_stream_closed(self, program, _success)
-    if monitor ~= nil and program == monitor.program then
+function on_stream_closed(self, program, _success, id)
+    if monitor ~= nil and id == monitor.id then
         monitor = nil
         dirty = false
         mesh.service.set_poll_interval(UNMONITORED_POLL_MS)

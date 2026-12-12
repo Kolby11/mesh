@@ -19,7 +19,7 @@ pub(super) struct SharedInterfaceBindings {
 pub(super) struct TemplateExpressionCache {
     pub(super) template_member_reads: HashSet<String>,
     pub(super) member_reads: HashMap<String, Vec<String>>,
-    pub(super) values: HashMap<String, Value>,
+    pub(super) values: HashMap<String, super::template::ExpressionValue>,
     pub(super) service_reads: HashMap<String, HashSet<(String, String)>>,
     /// Function calls can capture lexical dependencies that the expression
     /// environment cannot observe, so any public change may affect them.

@@ -729,6 +729,15 @@ fn backdrop_regions_require_painted_content_beneath() {
         "backdrop with empty in-surface backdrop must contribute no region"
     );
 
+    root.computed_style.box_shadow = mesh_core_elements::BoxShadow {
+        inset: true,
+        offset_x: 30.0,
+        color: Color::BLACK,
+        ..Default::default()
+    };
+    list.update(&root, 100, 100, true, true);
+    assert!(!list.backdrop_filter_regions().is_empty());
+
     // Opaque content painted beneath the frosted node activates it. The
     // region is the node rect inflated by the 3x blur-kernel pad.
     let mut root = node(1, "box", 0.0, 0.0, 100.0, 100.0);

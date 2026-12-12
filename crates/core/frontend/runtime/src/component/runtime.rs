@@ -1546,6 +1546,13 @@ impl FrontendSurfaceComponent {
         }
         Self::normalize_script_props(&self.diagnostics, runtime);
         Self::drain_script_diagnostics(&self.diagnostics, runtime);
+        // A superseded cache keeps every old list shared while effects filter
+        // it. Snapshots still held by readers retain their own references.
+        if let Some((generation, _)) = &runtime.cached_state_clone
+            && *generation != runtime.script_ctx.state().mutation_generation()
+        {
+            runtime.cached_state_clone = None;
+        }
         for error in runtime.script_ctx.run_reactive_effects() {
             Self::record_script_call_error(&self.diagnostics, runtime, "effect", &error);
         }

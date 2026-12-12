@@ -212,3 +212,53 @@ fn font_registry_publishes_role_and_qualified_theme_tokens() {
         Some(&mesh_core_theme::TokenValue::String("Inter".into()))
     );
 }
+
+#[test]
+fn replacement_icon_pack_shares_only_identical_validated_font_bytes() {
+    use std::sync::{Arc, Mutex};
+
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../modules/icon-packs/material-symbols");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(source.join("module.json")).unwrap()).unwrap();
+    let section = serde_json::from_value(manifest["mesh"]["contributes"]["icons"][0].clone())
+        .unwrap();
+    let module = tempfile::tempdir().unwrap();
+    std::fs::create_dir(module.path().join("assets")).unwrap();
+    let font = module.path().join("assets/MaterialSymbolsRounded.ttf");
+    std::fs::copy(source.join("assets/MaterialSymbolsRounded.ttf"), &font).unwrap();
+    std::fs::copy(source.join("codepoints.json"), module.path().join("codepoints.json")).unwrap();
+    let catalog = Arc::new(mesh_core_resources::SystemResourceCatalog::empty());
+    let registry = Arc::new(Mutex::new(
+        mesh_core_icon::IconRegistry::from_catalog(catalog.clone()).unwrap(),
+    ));
+    let prepare = || {
+        super::super::prepare_icon_pack_bindings_with_catalog(
+            "@mesh/icons-material-symbols",
+            module.path(),
+            &section,
+            &catalog,
+            Some(&registry),
+            &mesh_core_resources::ResourcePreparationToken::new(),
+        )
+    };
+    let initial = prepare().unwrap();
+    let original = initial.font_aliases["ms"].prepared_font.clone().unwrap();
+    registry.lock().unwrap().set_icon_pack(initial);
+    let next = prepare().unwrap();
+    assert!(Arc::ptr_eq(
+        &original,
+        next.font_aliases["ms"].prepared_font.as_ref().unwrap()
+    ));
+
+    let mut changed = original.to_vec();
+    changed.extend_from_slice(&[0; 4]);
+    std::fs::write(&font, &changed).unwrap();
+    let updated = prepare().unwrap();
+    assert_eq!(
+        updated.font_aliases["ms"].prepared_font.as_deref().unwrap(),
+        changed.as_slice()
+    );
+    std::fs::write(&font, b"broken replacement").unwrap();
+    assert!(prepare().unwrap_err().contains("invalid font"));
+}

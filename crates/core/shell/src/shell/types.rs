@@ -173,7 +173,7 @@ pub(super) struct ComponentRuntime {
     /// or explicit activation replacement succeeds.
     pub(super) failure_count: u32,
     pub(super) quarantined: bool,
-    /// Whether an idle prewarm has already painted this hidden surface.
+    /// Whether idle preparation has been attempted for this hidden surface.
     pub(super) prewarmed: bool,
     /// Whether the parent surface has painted at least once, shown or
     /// prewarmed, so its content measurement comes from a retained tree.

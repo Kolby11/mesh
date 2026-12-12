@@ -18,7 +18,7 @@ const ROOTS: [&str; 11] = [
 #[test]
 fn zenith_profile_resolves_its_composition_and_mounts_every_root() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()

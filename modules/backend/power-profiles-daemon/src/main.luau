@@ -57,30 +57,43 @@ local function refresh()
     }
 end
 
-function start(self)
-    mesh.service.set_poll_interval(IDLE_POLL_MS)
+local function subscribe()
     monitor = mesh.dbus_subscribe("system", {
         sender = DESTINATION,
         path_namespace = PATH,
         interface = "org.freedesktop.DBus.Properties",
         member = "PropertiesChanged",
-    })
-    if not monitor then mesh.service.set_poll_interval(UNMONITORED_POLL_MS) end
+    }) or nil
+    mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or UNMONITORED_POLL_MS)
+end
+
+function start(self)
+    if not mesh.service.has_consumers() then return end
+    subscribe()
     refresh()
+end
+
+function on_demand(self, active)
+    if active then
+        if not monitor then subscribe() end
+        return
+    end
+    if monitor then mesh.close_stream(monitor) end
+    monitor = nil
 end
 
 function on_poll(self)
     refresh()
 end
 
-function on_stream_batch(self, program, _lines)
-    if monitor ~= nil and program == monitor.program then
+function on_stream_batch(self, program, _lines, id)
+    if monitor ~= nil and id == monitor.id then
         refresh()
     end
 end
 
-function on_stream_closed(self, program, _success)
-    if monitor ~= nil and program == monitor.program then
+function on_stream_closed(self, program, _success, id)
+    if monitor ~= nil and id == monitor.id then
         monitor = nil
         mesh.service.set_poll_interval(UNMONITORED_POLL_MS)
     end

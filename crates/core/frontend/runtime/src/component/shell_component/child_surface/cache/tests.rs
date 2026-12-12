@@ -187,3 +187,67 @@ fn popover_triggers_follow_reference_changes_without_indexing_every_name() {
     }
     assert_eq!(cache.requests()[0].popover_trigger.as_ref().unwrap().reference, "row2");
 }
+
+#[test]
+fn dirty_siblings_share_their_ancestor_walk() {
+    let mut root = keyed("row", "root", (0.0, 0.0, 400.0, 40.0));
+    let mut group = keyed("row", "group", (0.0, 0.0, 400.0, 40.0));
+    let mut dirty = HashSet::from([root.id, group.id]);
+    for index in 0..10 {
+        let tile = keyed("button", &format!("tile{index}"), (0.0, 0.0, 40.0, 40.0));
+        dirty.insert(tile.id);
+        group.children.push(tile);
+    }
+    root.children.push(group);
+    let frame = FrameSnapshot::complete(&root, 1, None).unwrap();
+    let mut cache = ChildSurfaceCache::default();
+    cache.update(&root, Some(&frame), &HashSet::new(), true, 1, &|_| None);
+    let scope = mesh_core_elements::frame_work::Scope::new(true);
+    cache.update(&root, Some(&frame), &dirty, false, 2, &|_| None);
+    assert_eq!(scope.snapshot()["child_surface_requests"], 12);
+    drop(scope);
+    assert_matches_full_walk(&cache, &root, "shared ancestors");
+}
+
+#[test]
+fn batched_dirty_paths_include_subtree_and_anchor_changes() {
+    let mut root = launcher(12);
+    let frame = FrameSnapshot::complete(&root, 1, None).unwrap();
+    let mut cache = ChildSurfaceCache::default();
+    cache.update(&root, Some(&frame), &HashSet::new(), true, 1, &|_| None);
+    root.children[0].layout.x += 8.0;
+    let mut dirty = HashSet::from([root.children[0].id]);
+    for row in 0..12 {
+        let label = row_label(&mut root, row);
+        label.layout.width += 5.0;
+        dirty.insert(label.id);
+    }
+    let next = FrameSnapshot::complete(&root, 2, Some(&frame)).unwrap();
+    cache.update(&root, Some(&next), &dirty, false, 2, &|_| None);
+    assert_matches_full_walk(&cache, &root, "batch");
+}
+
+#[test]
+fn closed_popup_ignores_outer_geometry_until_it_reopens() {
+    let mut root = launcher(4);
+    root.children[1].attributes.insert(Prop::Open, "false".into());
+    let label = row_label(&mut root, 1);
+    label.computed_style.position = Position::Absolute;
+    let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+    let mut cache = ChildSurfaceCache::default();
+    cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1, &|_| None);
+    assert_matches_full_walk(&cache, &root, "closed");
+    root.layout.width += 20.0;
+    root.children[0].layout.x += 8.0;
+    let dirty = HashSet::from([root.id, root.children[0].id]);
+    let scope = mesh_core_elements::frame_work::Scope::new(true);
+    cache.update(&root, Some(&snapshot), &dirty, false, 2, &|_| None);
+    assert_eq!(scope.snapshot()["child_surface_requests"], 2);
+    drop(scope);
+    root.children[1].attributes.insert(Prop::Open, "true".into());
+    let next = FrameSnapshot::complete(&root, 3, Some(&snapshot)).unwrap();
+    let dirty = HashSet::from([root.children[1].id]);
+    cache.update(&root, Some(&next), &dirty, false, 3, &|_| None);
+    assert_matches_full_walk(&cache, &root, "reopened");
+    assert_eq!(cache.requests().len(), 1);
+}

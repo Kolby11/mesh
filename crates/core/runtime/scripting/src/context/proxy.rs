@@ -592,6 +592,7 @@ fn create_event_channel_with_policy(
                 (&subscribed_interface_events, &subscription_key)
             {
                 let mut registry = registry.lock().unwrap();
+                super::observations_changed();
                 *registry
                     .entry(service_name.clone())
                     .or_default()
@@ -613,6 +614,7 @@ fn create_event_channel_with_policy(
                                 *count = count.saturating_sub(1);
                                 if *count == 0 {
                                     events.remove(event_name);
+                                    super::observations_changed();
                                 }
                             }
                             if events.is_empty() {
@@ -715,6 +717,28 @@ fn create_service_state_proxy(
 /// effect that takes the snapshot reruns on any change.
 pub(crate) const SNAPSHOT_MEMBER: &str = "__mesh_snapshot";
 
+#[derive(serde::Serialize)]
+struct ServiceSnapshot<'a> {
+    events: &'a [String],
+    methods: &'a [String],
+    state: VisibleState<'a>,
+}
+
+struct VisibleState<'a> {
+    values: &'a serde_json::Map<String, Value>,
+    features: &'a FeatureGate,
+}
+
+impl serde::Serialize for VisibleState<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(
+            self.values
+                .iter()
+                .filter(|(name, _)| self.features.unsupported(name).is_none()),
+        )
+    }
+}
+
 fn service_snapshot_function(
     lua: &Lua,
     contract: Option<&InterfaceContract>,
@@ -752,26 +776,27 @@ fn service_snapshot_function(
             state.record_read(&service_name);
             state.payload(&service_name)
         };
-        let mut state = match payload.as_deref() {
-            Some(Value::Object(payload)) => payload.clone(),
-            Some(_) => serde_json::Map::new(),
-            None => (*absent_state).clone(),
+        let empty = serde_json::Map::new();
+        let values = match payload.as_deref() {
+            Some(Value::Object(payload)) => payload,
+            Some(_) => &empty,
+            None => absent_state.as_ref(),
         };
-        state.retain(|name, _| features.unsupported(name).is_none());
-        let tracked: Vec<&String> = if fields.is_empty() {
-            state.keys().collect()
+        if fields.is_empty() {
+            for field in values.keys().filter(|name| features.unsupported(name).is_none()) {
+                record_tracked_field_once(&tracked_service_fields, &service_name, field);
+            }
         } else {
-            fields.iter().collect()
-        };
-        for field in tracked {
-            record_tracked_field_once(&tracked_service_fields, &service_name, field);
+            for field in &fields {
+                record_tracked_field_once(&tracked_service_fields, &service_name, field);
+            }
         }
-        Ok(serde_json::json!({
-            "state": state,
-            "methods": methods,
-            "events": events,
+        serde_json::to_string(&ServiceSnapshot {
+            events: &events,
+            methods: &methods,
+            state: VisibleState { values, features: &features },
         })
-        .to_string())
+        .map_err(mlua::Error::external)
     })
 }
 
@@ -783,16 +808,14 @@ fn record_tracked_field_once(
     // Expression evaluation replaces the sink temporarily. Deduplicating on
     // a proxy's lifetime would hide the same field from later expressions.
     let mut tracked = tracked_service_fields.lock().unwrap();
-    if tracked
-        .get(service_name)
-        .is_some_and(|fields| fields.contains(key))
-    {
-        return;
+    if let Some(fields) = tracked.get_mut(service_name) {
+        if !fields.contains(key) {
+            fields.insert(key.to_string());
+        }
+    } else {
+        tracked.insert(service_name.to_string(), HashSet::from([key.to_string()]));
+        super::observations_changed();
     }
-    tracked
-        .entry(service_name.to_string())
-        .or_default()
-        .insert(key.to_string());
 }
 
 fn service_payload_field(

@@ -288,7 +288,7 @@ fn indexed_declarations_match_uncached_no_diagnostics_application() {
 
     let mut indexed = ComputedStyle::default();
     let mut indexed_variables = HashMap::new();
-    for declaration in index.no_diagnostics_declarations(0) {
+    for declaration in index.declarations(0, &rules[0]) {
         resolver.apply_indexed_declaration(&mut indexed, declaration, None, &mut indexed_variables);
     }
 
@@ -454,4 +454,38 @@ fn rule_index_rebuilds_after_in_place_declaration_and_selector_edits() {
     let selected = super::super::index::ensure_index(&rules, &mut cache).revision;
     assert_ne!(changed, selected);
     assert_eq!(selected, super::super::index::ensure_index(&rules, &mut cache).revision);
+}
+
+#[test]
+fn rule_index_prepares_only_matched_declarations_and_requested_labels() {
+    let rules = ["button", "row"].map(|tag| StyleRule {
+        selector: Selector::Tag(tag.into()),
+        declarations: vec![Declaration {
+            property: "opacity".into(),
+            value: StyleValue::Literal("0.6".into()),
+        }],
+        container_query: None,
+    });
+    let theme = mesh_core_theme::Theme::new("lazy", "Lazy");
+    let resolver = StyleResolver::new(&theme);
+    let index = StyleRuleIndex::for_owned_rules(&rules);
+    let mut button = crate::tree::WidgetNode::new("button");
+    resolver.restyle_subtree_with_index(&mut button, &rules, &index, StyleContext::default(), None);
+    assert_eq!(button.computed_style.opacity, 0.6);
+    assert!(index.declarations[0].get().is_some());
+    assert!(index.declarations[1].get().is_none());
+    assert!(index.selector_diagnostics.iter().all(|label| label.get().is_none()));
+
+    let mut row = crate::tree::WidgetNode::new("row");
+    let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics_for_node_indexed(
+        &rules,
+        &index,
+        &mut row,
+        StyleContext::default(),
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(style.opacity, 0.6);
+    assert!(index.declarations[1].get().is_some());
+    assert!(index.selector_diagnostics[0].get().is_none());
+    assert_eq!(index.selector_diagnostics[1].get().unwrap().as_ref(), "row");
 }

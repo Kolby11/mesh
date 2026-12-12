@@ -130,13 +130,13 @@ fn glyph_raster_queue() -> &'static Mutex<GlyphRasterQueue> {
     })
 }
 
-fn drain_glyph_raster_jobs() -> bool {
+fn drain_glyph_raster_jobs() {
     let results = {
         let Some(queue) = GLYPH_RASTER_QUEUE.get() else {
-            return false;
+            return;
         };
         let Ok(mut queue) = queue.lock() else {
-            return false;
+            return;
         };
         let mut results = Vec::new();
         while let Ok(result) = queue.receiver.try_recv() {
@@ -159,11 +159,11 @@ fn drain_glyph_raster_jobs() -> bool {
     if completed {
         GLYPH_RASTER_RESULTS_READY.store(true, Ordering::Release);
     }
-    completed
 }
 
 pub fn poll_glyph_raster_jobs() -> bool {
-    drain_glyph_raster_jobs() || GLYPH_RASTER_RESULTS_READY.swap(false, Ordering::AcqRel)
+    drain_glyph_raster_jobs();
+    GLYPH_RASTER_RESULTS_READY.swap(false, Ordering::AcqRel)
 }
 
 pub fn glyph_raster_jobs_pending() -> bool {

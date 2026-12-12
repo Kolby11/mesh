@@ -85,8 +85,8 @@ pub struct FontRegistry {
     chain: Vec<String>,
     host_families: BTreeSet<String>,
     bundled_families: BTreeSet<String>,
-    host_database: fontdb::Database,
-    database: fontdb::Database,
+    host_database: Arc<fontdb::Database>,
+    database: Arc<fontdb::Database>,
     revision: u64,
     reference_aliases: ReferenceAliasCache,
 }
@@ -104,7 +104,7 @@ impl Clone for ReferenceAliasCache {
 
 impl Default for FontRegistry {
     fn default() -> Self {
-        let database = fontdb::Database::new();
+        let database = Arc::new(fontdb::Database::new());
         Self {
             packs: BTreeMap::new(),
             frontends: BTreeMap::new(),
@@ -142,7 +142,7 @@ impl FontRegistry {
     }
 
     pub fn from_catalog(catalog: &SystemResourceCatalog) -> Self {
-        let database = catalog.font_database();
+        let database = Arc::clone(&catalog.font_database);
         Self {
             host_families: catalog
                 .font_families
@@ -193,7 +193,7 @@ impl FontRegistry {
     /// compared with rediscovering and parsing the font files on the render
     /// path, and keeps the renderer independent from module file handles.
     pub fn font_database(&self) -> fontdb::Database {
-        self.database.clone()
+        self.database.as_ref().clone()
     }
 
     /// Return soft requirements that are not present in the effective font
@@ -247,7 +247,7 @@ impl FontRegistry {
             }
         }
         let effective_chain = normalize_chain(&chain, &next)?;
-        let mut next_database = self.host_database.clone();
+        let mut next_database = Arc::clone(&self.host_database);
         for pack in next.values() {
             for face in &pack.faces {
                 if cancellation.is_cancelled() {
@@ -260,7 +260,7 @@ impl FontRegistry {
                         crate::ResourceAssetError::Cancelled { .. } => FontRegistryError::Cancelled,
                         error => FontRegistryError::Asset(error.to_string()),
                     })?;
-                let loaded_ids = next_database
+                let loaded_ids = Arc::make_mut(&mut next_database)
                     .load_font_source(fontdb::Source::Binary(std::sync::Arc::new(bytes)));
                 if !loaded_ids
                     .iter()
@@ -700,6 +700,23 @@ mod tests {
             ]),
             faces: Vec::new(),
         }
+    }
+
+    #[test]
+    fn mapping_only_snapshots_share_the_catalog_until_a_face_is_added() {
+        let catalog = SystemResourceCatalog::empty();
+        let mut registry = FontRegistry::from_catalog(&catalog);
+        registry
+            .replace(vec![default_pack()], vec!["default".into()])
+            .unwrap();
+        let snapshot = registry.clone();
+        assert!(Arc::ptr_eq(&registry.database, &catalog.font_database));
+        assert!(Arc::ptr_eq(&registry.database, &snapshot.database));
+        Arc::make_mut(&mut registry.database).set_sans_serif_family("Private");
+        assert!(!Arc::ptr_eq(&registry.database, &snapshot.database));
+        assert!(Arc::ptr_eq(&snapshot.database, &registry.host_database));
+        registry.replace(Vec::new(), Vec::new()).unwrap();
+        assert!(Arc::ptr_eq(&registry.database, &catalog.font_database));
     }
 
     #[test]

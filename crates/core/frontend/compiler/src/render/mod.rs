@@ -235,22 +235,21 @@ fn build_widget_tree_from_component_inner(
             None => BuildStyleContext::new(rules, &resolver),
         }
         .with_handler_namespacing(namespace_handlers);
-        let children: Vec<WidgetNode> = template
-            .root
-            .iter()
-            .flat_map(|node| {
-                build_widget_nodes(
-                    node,
-                    host_manifest,
-                    &build_style,
-                    None,
-                    child_context,
-                    state,
-                    instance_key,
-                    composition,
-                )
-            })
-            .collect();
+        let mut children = Vec::with_capacity(fixed_child_count(&template.root));
+        for node in &template.root {
+            append_widget_nodes(
+                &mut children,
+                node,
+                host_manifest,
+                &build_style,
+                None,
+                child_context,
+                state,
+                instance_key,
+                composition,
+                None,
+            );
+        }
         let mut container = WidgetNode::new("box");
         attach_module_id(&mut container, &host_manifest.package.id);
         container.children = children.into();
@@ -287,11 +286,36 @@ pub(crate) fn build_widget_node(
     )
 }
 
+// A conditional inside a loop can emit nothing for every item. Reserve
+// only guaranteed children so an empty result retains no per-item storage.
+pub(crate) fn fixed_child_count(nodes: &[TemplateNode]) -> usize {
+    fn unconditional(node: &TemplateNode) -> bool {
+        match node {
+            TemplateNode::If(_) | TemplateNode::For(_) => false,
+            TemplateNode::Slot(slot) => !slot.customizable,
+            _ => true,
+        }
+    }
+
+    // Only inspect direct children so nested conditions are never scanned recursively.
+    nodes
+        .iter()
+        .filter(|node| match node {
+            TemplateNode::If(branch) => {
+                branch.then_children.iter().any(unconditional)
+                    && branch.else_children.iter().any(unconditional)
+            }
+            _ => unconditional(node),
+        })
+        .count()
+}
+
 /// Build a template node as zero or more layout children. Control-flow nodes
 /// are fragments: their active children join the surrounding parent instead of
 /// introducing an author-invisible flex container.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_widget_nodes(
+pub(crate) fn append_widget_nodes(
+    output: &mut Vec<WidgetNode>,
     node: &TemplateNode,
     manifest: &Manifest,
     build_style: &BuildStyleContext<'_, '_>,
@@ -300,7 +324,8 @@ pub(crate) fn build_widget_nodes(
     state: Option<&dyn VariableStore>,
     instance_key: &str,
     composition: Option<&dyn FrontendCompositionResolver>,
-) -> Vec<WidgetNode> {
+    selective: Option<(&WidgetNode, &HashSet<NodeId>)>,
+) {
     match node {
         TemplateNode::If(if_node) => {
             let show_then = state.is_none_or(|store| {
@@ -319,79 +344,56 @@ pub(crate) fn build_widget_nodes(
             } else {
                 &if_node.else_children
             };
-            children
-                .iter()
-                .flat_map(|child| {
-                    build_widget_nodes(
-                        child,
-                        manifest,
-                        build_style,
-                        parent_style,
-                        container_context,
-                        state,
-                        instance_key,
-                        composition,
-                    )
-                })
-                .collect()
+            for child in children {
+                append_widget_nodes(
+                    output,
+                    child,
+                    manifest,
+                    build_style,
+                    parent_style,
+                    container_context,
+                    state,
+                    instance_key,
+                    composition,
+                    None,
+                );
+            }
         }
-        TemplateNode::For(for_node) => state
-            .map(|store| {
-                if let Some(composition) = composition {
-                    match evaluate_template_expression(
-                        &for_node.iterable,
-                        Some(store),
-                        instance_key,
-                        Some(composition),
-                    ) {
-                        serde_json::Value::Array(items) => build_for_children(
-                            &items,
-                            for_node,
-                            manifest,
-                            build_style,
-                            parent_style,
-                            container_context,
-                            store,
-                            instance_key,
-                            Some(composition),
-                        ),
-                        _ => Vec::new(),
-                    }
-                } else if let Some(serde_json::Value::Array(items)) =
-                    store.get_ref(&for_node.iterable)
-                {
-                    build_for_children(
-                        items,
-                        for_node,
-                        manifest,
-                        build_style,
-                        parent_style,
-                        container_context,
-                        store,
-                        instance_key,
-                        None,
-                    )
-                } else if let Some(serde_json::Value::Array(items)) = store.get(&for_node.iterable)
-                {
-                    build_for_children(
-                        &items,
-                        for_node,
-                        manifest,
-                        build_style,
-                        parent_style,
-                        container_context,
-                        store,
-                        instance_key,
-                        None,
-                    )
-                } else {
-                    Vec::new()
+        TemplateNode::For(for_node) => {
+            let Some(store) = state else { return };
+            let mut append = |items: &[serde_json::Value]| {
+                append_for_children(
+                    output,
+                    items,
+                    for_node,
+                    manifest,
+                    build_style,
+                    parent_style,
+                    container_context,
+                    store,
+                    instance_key,
+                    composition,
+                );
+            };
+            if let Some(composition) = composition {
+                let iterable = evaluate_template_iterable(
+                    &for_node.iterable,
+                    store,
+                    instance_key,
+                    composition,
+                );
+                if let Some(serde_json::Value::Array(items)) = iterable.as_deref() {
+                    append(items);
                 }
-            })
-            .unwrap_or_default(),
+            } else if let Some(serde_json::Value::Array(items)) = store.get_ref(&for_node.iterable) {
+                append(items);
+            } else if let Some(serde_json::Value::Array(items)) = store.get(&for_node.iterable) {
+                append(&items);
+            }
+        }
         TemplateNode::Slot(slot) if slot.customizable => {
             let Some(composition) = composition else {
-                return Vec::new();
+                return;
             };
             let mut children = composition.render_slot(
                 manifest,
@@ -410,9 +412,9 @@ pub(crate) fn build_widget_nodes(
             {
                 children.truncate(max as usize);
             }
-            children
+            output.extend(children);
         }
-        _ => vec![build_widget_node(
+        _ => output.push(build_widget_node_inner(
             node,
             manifest,
             build_style,
@@ -421,38 +423,13 @@ pub(crate) fn build_widget_nodes(
             state,
             instance_key,
             composition,
-        )],
+            selective,
+        )),
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_widget_node_selective(
-    node: &TemplateNode,
-    manifest: &Manifest,
-    build_style: &BuildStyleContext<'_, '_>,
-    parent_style: Option<&ComputedStyle>,
-    container_context: StyleContext,
-    state: Option<&dyn VariableStore>,
-    instance_key: &str,
-    composition: Option<&dyn FrontendCompositionResolver>,
-    previous: Option<&WidgetNode>,
-    rebuild_node_ids: &HashSet<NodeId>,
-) -> WidgetNode {
-    build_widget_node_inner(
-        node,
-        manifest,
-        build_style,
-        parent_style,
-        container_context,
-        state,
-        instance_key,
-        composition,
-        previous.map(|previous| (previous, rebuild_node_ids)),
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn build_widget_node_inner(
+pub(crate) fn build_widget_node_inner(
     node: &TemplateNode,
     manifest: &Manifest,
     build_style: &BuildStyleContext<'_, '_>,
@@ -612,73 +589,24 @@ fn build_widget_node_inner(
             }
             node
         }
-        TemplateNode::For(for_node) => {
+        fragment @ TemplateNode::For(_) => {
             let mut node = WidgetNode::new("column");
             attach_module_id(&mut node, &manifest.package.id);
             node.computed_style = synthetic_wrapper_style();
             let child_context = child_style_context(&node.computed_style, container_context);
 
-            if let Some(store) = state {
-                if let Some(composition) = composition {
-                    let iterable = evaluate_template_expression(
-                        &for_node.iterable,
-                        Some(store),
-                        instance_key,
-                        Some(composition),
-                    );
-                    if let serde_json::Value::Array(items) = iterable {
-                        node.children.extend(build_for_children(
-                            &items,
-                            for_node,
-                            manifest,
-                            build_style,
-                            Some(&node.computed_style),
-                            child_context,
-                            store,
-                            instance_key,
-                            Some(composition),
-                        ));
-                    }
-                } else {
-                    let borrowed_items = store.get_ref(&for_node.iterable).and_then(|value| {
-                        if let serde_json::Value::Array(items) = value {
-                            Some(items.as_slice())
-                        } else {
-                            None
-                        }
-                    });
-                    if let Some(items) = borrowed_items {
-                        node.children.extend(build_for_children(
-                            items,
-                            for_node,
-                            manifest,
-                            build_style,
-                            Some(&node.computed_style),
-                            child_context,
-                            store,
-                            instance_key,
-                            composition,
-                        ));
-                    } else {
-                        let iterable = store
-                            .get(&for_node.iterable)
-                            .unwrap_or(serde_json::Value::Null);
-                        if let serde_json::Value::Array(items) = iterable {
-                            node.children.extend(build_for_children(
-                                &items,
-                                for_node,
-                                manifest,
-                                build_style,
-                                Some(&node.computed_style),
-                                child_context,
-                                store,
-                                instance_key,
-                                composition,
-                            ));
-                        }
-                    }
-                }
-            }
+            append_widget_nodes(
+                &mut node.children,
+                fragment,
+                manifest,
+                build_style,
+                Some(&node.computed_style),
+                child_context,
+                state,
+                instance_key,
+                composition,
+                None,
+            );
 
             if let Some(parent_style) = parent_style {
                 inherit_text_style(
@@ -740,8 +668,9 @@ fn build_widget_node_inner(
     }
 }
 
-fn build_for_children<'items, I>(
-    items: I,
+fn append_for_children(
+    children: &mut Vec<WidgetNode>,
+    items: &[serde_json::Value],
     for_node: &ForNode,
     manifest: &Manifest,
     build_style: &BuildStyleContext<'_, '_>,
@@ -750,22 +679,14 @@ fn build_for_children<'items, I>(
     store: &dyn VariableStore,
     instance_key: &str,
     composition: Option<&dyn FrontendCompositionResolver>,
-) -> Vec<WidgetNode>
-where
-    I: IntoIterator<Item = &'items serde_json::Value>,
-    I::IntoIter: ExactSizeIterator,
-{
-    // `WidgetNode` is a large struct, so growing this vector re-copies every
-    // node built so far. The exact child count is known before the first push.
-    let items: Vec<_> = items.into_iter().collect();
+) {
     let total = items.len();
     let windowing = virtual_windowing(for_node, store, instance_key, total);
     let (first, last) = windowing.map_or((0, total), |windowing| windowing.range);
-    let mut children =
-        Vec::with_capacity((last - first).saturating_mul(for_node.children.len()));
+    let spacers = usize::from(first > 0) + usize::from(last < total);
+    let fixed = fixed_child_count(&for_node.children);
+    children.reserve((last - first).saturating_mul(fixed).saturating_add(spacers));
     let mut seen_keyed_identities = HashSet::new();
-    let mut keys = Vec::with_capacity(items.len());
-    let mut unique = HashSet::new();
     // Keyed patches assume a fixed item shape; a window moves with the scroll.
     let patchable =
         !store.in_loop() && windowing.is_none() && crate::patchable_keyed_loop(for_node);
@@ -829,9 +750,11 @@ where
     if first > 0 {
         children.push(spacer(first, true));
     }
-    let mut valid_keys = true;
-    if patchable {
-        for item in &items {
+    let keyed_list = patchable.then(|| {
+        let mut valid_keys = true;
+        let mut keys = Vec::with_capacity(total);
+        let mut unique = HashSet::with_capacity(total);
+        for item in items {
             let item_store = LayeredStore {
                 base: store,
                 item_name: &for_node.item_name,
@@ -852,13 +775,11 @@ where
             ) && unique.insert(value.to_string());
             keys.push(value);
         }
-    }
-    let keyed_list = patchable.then(|| {
         Arc::new(KeyedTemplateList {
             source: for_node.iterable.trim().to_owned(),
             item_name: for_node.item_name.clone(),
             key: for_node.key.clone().unwrap(),
-            keys: keys.clone().into(),
+            keys: keys.into(),
             valid_keys,
             key_path: mesh_core_expression::compile_expression(for_node.key.as_deref().unwrap())
                 .ok()
@@ -870,7 +791,7 @@ where
                 }),
         })
     });
-    for (item_ordinal, item_val) in items.into_iter().enumerate().skip(first).take(last - first) {
+    for (item_ordinal, item_val) in items.iter().enumerate().skip(first).take(last - first) {
         let mut item_store = LayeredStore {
             base: store,
             item_name: &for_node.item_name,
@@ -886,11 +807,20 @@ where
             .key
             .as_ref()
             .map(|key| {
-                let key_value = keys.get(item_ordinal).cloned().unwrap_or_else(|| {
-                    evaluate_template_expression(key, Some(&item_store), instance_key, composition)
-                });
+                let evaluated;
+                let key_value = if let Some(list) = &keyed_list {
+                    &list.keys[item_ordinal]
+                } else {
+                    evaluated = evaluate_template_expression(
+                        key,
+                        Some(&item_store),
+                        instance_key,
+                        composition,
+                    );
+                    &evaluated
+                };
                 let key =
-                    serde_json::to_string(&key_value).unwrap_or_else(|_| item_ordinal.to_string());
+                    serde_json::to_string(key_value).unwrap_or_else(|_| item_ordinal.to_string());
                 match store.loop_identity() {
                     Some(parent) => format!("{parent}/{key}"),
                     None => key,
@@ -901,7 +831,9 @@ where
             .or_else(|| windowing.map(|_| format!("@{item_ordinal}")))
             .or_else(|| store.loop_identity().map(str::to_owned));
         for (child_index, child) in for_node.children.iter().enumerate() {
-            let mut built = build_widget_nodes(
+            let start = children.len();
+            append_widget_nodes(
+                children,
                 child,
                 manifest,
                 build_style,
@@ -910,8 +842,9 @@ where
                 Some(&item_store as &dyn VariableStore),
                 instance_key,
                 composition,
+                None,
             );
-            for (fragment_index, child) in built.iter_mut().enumerate() {
+            for (fragment_index, child) in children[start..].iter_mut().enumerate() {
                 if windowing.is_some() {
                     // The set is larger than what is built; tell assistive
                     // technology where this item sits in all of it.
@@ -934,13 +867,11 @@ where
                     }
                 }
             }
-            children.extend(built);
         }
     }
     if last < total {
         children.push(spacer(total - last, false));
     }
-    children
 }
 
 /// Items built before any host measurement exists, so the first frame has
@@ -1290,63 +1221,27 @@ fn build_element_node(
     node.service_field_reads = tracking_store.map(|t| t.into_reads()).unwrap_or_default();
 
     let child_context = child_style_context(&node.computed_style, container_context);
-    let previous_children: Option<&[WidgetNode]> = selective
-        .map(|(previous, _)| -> &[WidgetNode] { &previous.children })
-        .filter(|children: &&[WidgetNode]| children.len() == element.children.len());
-    node.children = element
-        .children
-        .iter()
-        .enumerate()
-        .flat_map(|(index, child)| {
-            if matches!(
-                child,
-                TemplateNode::If(_)
-                    | TemplateNode::For(_)
-                    | TemplateNode::Slot(mesh_core_component::template::SlotNode {
-                        customizable: true,
-                        ..
-                    })
-            ) {
-                return build_widget_nodes(
-                    child,
-                    manifest,
-                    build_style,
-                    Some(&node.computed_style),
-                    child_context,
-                    state,
-                    instance_key,
-                    composition,
-                );
-            }
-            if let Some((_, rebuild_node_ids)) = selective {
-                vec![build_widget_node_inner(
-                    child,
-                    manifest,
-                    build_style,
-                    Some(&node.computed_style),
-                    child_context,
-                    state,
-                    instance_key,
-                    composition,
-                    previous_children
-                        .and_then(|children| children.get(index))
-                        .map(|previous| (previous, rebuild_node_ids)),
-                )]
-            } else {
-                vec![build_widget_node(
-                    child,
-                    manifest,
-                    build_style,
-                    Some(&node.computed_style),
-                    child_context,
-                    state,
-                    instance_key,
-                    composition,
-                )]
-            }
-        })
-        .chain(mesh_core_elements::control_part_nodes(tag))
-        .collect();
+    let selective = selective.filter(|(previous, _)| {
+        previous.children.len() == element.children.len()
+    });
+    let children = &mut *node.children;
+    children.reserve(fixed_child_count(&element.children));
+    for (index, child) in element.children.iter().enumerate() {
+        let previous = selective.map(|(parent, ids)| (&parent.children[index], ids));
+        append_widget_nodes(
+            children,
+            child,
+            manifest,
+            build_style,
+            Some(&node.computed_style),
+            child_context,
+            state,
+            instance_key,
+            composition,
+            previous,
+        );
+    }
+    children.extend(mesh_core_elements::control_part_nodes(tag));
 
     node
 }

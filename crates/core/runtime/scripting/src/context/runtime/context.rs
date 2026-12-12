@@ -94,7 +94,9 @@ pub struct ScriptContext {
     pub(super) user_global_keys: Vec<String>,
     /// Content fingerprints of compound globals as last synced, so an
     /// unchanged table skips the JSON conversion.
-    pub(super) compound_global_fingerprints: std::collections::HashMap<String, u64>,
+    pub(super) compound_global_fingerprints:
+        HashMap<String, (u64, std::sync::Weak<serde_json::Value>)>,
+    pub(super) pending_js_model: Option<super::javascript::PendingModel>,
     pub(super) user_global_key_set: HashSet<String>,
     pub(super) proxied_scalar_global_keys: HashSet<String>,
     /// Whether the one-time discovery walk ran. Separate from
@@ -113,14 +115,7 @@ pub struct ScriptContext {
     /// table means "unknown", not "expression-free", so writes stay conservative.
     pub(super) template_dependencies_ready: bool,
     pub(super) template_expression_cache: Mutex<TemplateExpressionCache>,
-    /// One read-only Lua table per `{#for}` binding layer, indexing its
-    /// enclosing layer's table. Holding the `Arc` keeps its address unique.
-    pub(super) template_locals_tables: Mutex<
-        std::collections::HashMap<
-            usize,
-            (std::sync::Arc<mesh_core_elements::TemplateLocals>, mlua::RegistryKey),
-        >,
-    >,
+    pub(super) template_locals_tables: Mutex<super::template::TemplateLocalsCache>,
     pub(super) tracked_service_fields: Arc<Mutex<HashMap<String, HashSet<String>>>>,
     pub(super) subscribed_interface_events: Arc<Mutex<HashMap<String, HashMap<String, usize>>>>,
     pub(super) published_events: Vec<PublishedEvent>,
@@ -364,6 +359,7 @@ impl ScriptContext {
             builtin_globals: HashSet::new(),
             user_global_keys: Vec::new(),
             compound_global_fingerprints: std::collections::HashMap::new(),
+            pending_js_model: None,
             user_global_key_set: HashSet::new(),
             proxied_scalar_global_keys: HashSet::new(),
             user_globals_discovered: false,
@@ -373,7 +369,7 @@ impl ScriptContext {
             changed_list_items: HashMap::new(),
             template_dependencies_ready: false,
             template_expression_cache: Mutex::new(TemplateExpressionCache::default()),
-            template_locals_tables: Mutex::new(std::collections::HashMap::new()),
+            template_locals_tables: Mutex::default(),
             tracked_service_fields: Arc::new(Mutex::new(HashMap::new())),
             subscribed_interface_events: Arc::new(Mutex::new(HashMap::new())),
             published_events: Vec::new(),
@@ -483,15 +479,19 @@ impl ScriptContext {
         let tracking_effect_members = Arc::clone(&self.tracking_effect_members);
         meta.set(
             "__index",
-            lua.create_function(move |_, (_table, key): (Table, String)| {
+            // The VM supplies the receiver, but we never inspect it. mlua's
+            // bool conversion reads truthiness directly without pinning a table.
+            lua.create_function(move |_, (_, key): (bool, mlua::String)| {
+                let name = key.to_str()?;
                 if tracking_effect_members.load(Ordering::Acquire)
                     && let Some(reads) = effect_member_reads.lock().unwrap().as_mut()
+                    && !reads.contains(&*name)
                 {
-                    reads.insert(key.clone());
+                    reads.insert(name.to_owned());
                 }
-                let value = reactive_scalar_reads.raw_get::<LuaValue>(key.as_str())?;
+                let value = reactive_scalar_reads.raw_get::<LuaValue>(&key)?;
                 if matches!(value, LuaValue::Nil) {
-                    fallback_globals.get::<LuaValue>(key.as_str())
+                    fallback_globals.get::<LuaValue>(&key)
                 } else {
                     Ok(value)
                 }
@@ -549,6 +549,7 @@ impl ScriptContext {
     /// called afterward without a subsequent `ensure_initialized()`.
     pub fn uninit(&mut self) {
         self.callback_scope = Arc::new(());
+        *self.template_locals_tables.get_mut().unwrap() = Default::default();
         *self.callbacks.get_mut().unwrap() = super::callbacks::CallbackCache::default();
         self.callback_props.clear();
         self.initial_callback_props.clear();
@@ -576,13 +577,14 @@ impl ScriptContext {
         self.proxied_scalar_global_keys.clear();
         self.user_globals_discovered = false;
         self.compound_global_fingerprints.clear();
+        self.pending_js_model = None;
         self.last_element_metrics_fingerprint = None;
         self.assigned_global_keys.lock().unwrap().clear();
         self.pending_assigned_global_keys
             .store(false, Ordering::Release);
         self.template_dependencies_ready = false;
         *self.template_expression_cache.lock().unwrap() = TemplateExpressionCache::default();
-        self.subscribed_interface_events.lock().unwrap().clear();
+        self.clear_subscribed_interface_events();
         self.vm = None;
     }
 
@@ -701,6 +703,7 @@ impl ScriptContext {
         self.user_global_key_set.clear();
         self.user_globals_discovered = false;
         self.compound_global_fingerprints.clear();
+        self.pending_js_model = None;
         self.assigned_global_keys.lock().unwrap().clear();
         self.pending_assigned_global_keys
             .store(false, Ordering::Release);
@@ -787,6 +790,17 @@ impl ScriptContext {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.compile_and_execute_component_with_compiled(source, imports, &compiled)
+    }
+
+    /// Populate the shared Luau bytecode cache without creating a VM or
+    /// executing module code. Syntax errors remain the mount's responsibility.
+    pub fn prepare_component_bytecode(
+        source: &str,
+        template_expressions: &[mesh_core_expression::SharedCompiledExpression],
+    ) {
+        let combined =
+            component_source_with_compiled_template_expressions(source, template_expressions);
+        let _ = crate::policy::cached_bytecode(&combined);
     }
 
     pub fn compile_and_execute_component_with_compiled(

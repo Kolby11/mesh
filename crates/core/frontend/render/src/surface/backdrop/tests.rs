@@ -78,6 +78,60 @@ fn pixels(surface: &mut skia_safe::Surface) -> Vec<u8> {
 }
 
 #[test]
+fn rgb_wallpaper_matches_decoded_pixels_at_odd_widths() {
+    let source = image::RgbImage::from_fn(37, 13, |x, y| {
+        image::Rgb([(x * 7) as u8, (y * 19) as u8, (x ^ y) as u8])
+    });
+    for format in [image::ImageFormat::Png, image::ImageFormat::Jpeg] {
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        source.write_to(&mut encoded, format).unwrap();
+        let data = encoded.into_inner();
+        let expected = image::load_from_memory_with_format(&data, format)
+            .unwrap()
+            .into_rgba8();
+        let actual = decode(&data, format).unwrap();
+        assert_eq!(actual.alpha_type(), AlphaType::Opaque);
+        assert_eq!(actual.color_type(), ColorType::RGBA8888);
+        assert_eq!(actual.dimensions(), (37, 13).into());
+        let pixels = actual.peek_pixels().unwrap();
+        for (row, reference) in pixels
+            .bytes()
+            .unwrap()
+            .chunks(pixels.row_bytes())
+            .zip(expected.rows())
+        {
+            let rgba = reference.flat_map(|p| p.0).collect::<Vec<_>>();
+            assert_eq!(&row[..rgba.len()], rgba);
+        }
+    }
+}
+
+#[test]
+#[ignore = "compares RGB wallpaper conversion with the full intermediate raster"]
+fn rgb_wallpaper_conversion_cost() {
+    let source = image::RgbImage::from_fn(3840, 2400, |x, y| {
+        image::Rgb([x as u8, y as u8, (x ^ y) as u8])
+    });
+    let info = ImageInfo::new((3840, 2400), ColorType::RGBA8888, AlphaType::Opaque, None);
+    for iteration in 0..12 {
+        let rgb = source.clone();
+        let direct = (iteration / 2 + iteration) % 2 == 0;
+        let start = Instant::now();
+        let image = if direct {
+            let image = super::super::buffer::rgb_raster(&rgb, AlphaType::Opaque).unwrap();
+            drop(rgb);
+            image
+        } else {
+            let rgba = image::DynamicImage::ImageRgb8(rgb).into_rgba8();
+            images::raster_from_data(&info, Data::new_copy(rgba.as_raw()), 3840 * 4).unwrap()
+        };
+        let elapsed = start.elapsed();
+        assert_eq!(image.dimensions(), (3840, 2400).into());
+        eprintln!("direct={direct} conversion={elapsed:?}");
+    }
+}
+
+#[test]
 fn replacing_a_wallpaper_refreshes_its_prepared_images() {
     let _guard = crate::resource_state_test_lock();
     let dir = tempfile::tempdir().unwrap();
@@ -2542,4 +2596,51 @@ fn released_source_pixels_decode_again_to_the_same_copies() {
 
     assert!(source.pixels.image_for_direct_draw().is_some());
     assert!(!source.pixels.release(), "pixels drawn directly stay decoded");
+}
+
+#[test]
+#[ignore = "release wallpaper preparation profile"]
+fn blurred_wallpaper_preparation_cost() {
+    let mut surface = surfaces::raster_n32_premul((2880, 1800)).unwrap();
+    surface.canvas().clear(skia_safe::Color::BLUE);
+    let mut source = source();
+    source.pixels = SourcePixels::resident(surface.image_snapshot());
+    drop(surface);
+    for (width, height) in [(2880, 1800), (3200, 2000), (1920, 1200)] {
+        for _ in 0..4 {
+            source.prepared.lock().unwrap().clear();
+            let start = Instant::now();
+            for blur in [1.0, 1.5] {
+                let image = source.prepared(width, height, blur).unwrap();
+                assert_eq!(image.dimensions(), (width, height).into());
+            }
+            eprintln!(
+                "wallpaper {width} {height} {:.3}",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+}
+
+#[test]
+fn blurred_wallpaper_matches_mipmapped_cover_fit() {
+    let mut reference = source();
+    let source = source();
+    let image = source
+        .pixels
+        .image()
+        .unwrap()
+        .with_default_mipmaps()
+        .unwrap();
+    reference.pixels = SourcePixels::resident(image);
+    for (width, height, radius) in [(128, 64, 1.0), (179, 81, 1.5), (79, 83, 1.0), (83, 41, 1.5)] {
+        let image = source.prepared(width, height, radius).unwrap();
+        let size = (width, height);
+        let mut actual = surfaces::raster_n32_premul(size).unwrap();
+        actual.canvas().draw_image(&image, (0, 0), None);
+        assert!(
+            pixels(&mut actual) == full_resolution_blur(&reference, size, radius),
+            "{width}×{height}, blur {radius}"
+        );
+    }
 }

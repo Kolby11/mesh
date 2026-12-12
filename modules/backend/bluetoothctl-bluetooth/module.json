@@ -50,6 +50,7 @@
     "entry": "src/main.luau",
     "implements": [
       {
+        "demand": "consumers",
         "interface": "mesh.bluetooth",
         "version": "1.0",
         "provider": "bluetoothctl-bluetooth",

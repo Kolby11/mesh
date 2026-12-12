@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn material_profile_switch_retires_its_roots_and_restores_them() {
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()

@@ -4,7 +4,7 @@ use tower_lsp::lsp_types::{
 
 use crate::{
     document::{Document, ElementRefAliasTarget, ElementRefSource},
-    knowledge::mesh_api::MESH_API_ENTRIES,
+    knowledge::mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES},
     module_registry::ModuleRegistry,
     util::ScriptContext,
 };
@@ -21,7 +21,22 @@ pub fn complete(
     registry: &ModuleRegistry,
 ) -> Vec<CompletionItem> {
     match ctx {
+        ScriptContext::FunctionName { prefix } => {
+            if !doc.is_provider() || !"on_demand".starts_with(&prefix) {
+                return vec![];
+            }
+            vec![CompletionItem {
+                label: "on_demand".into(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                detail: Some(DEMAND_HOOK.into()),
+                documentation: Some(Documentation::String(DEMAND_DESCRIPTION.into())),
+                insert_text: Some(format!("{DEMAND_HOOK}\n    $0\nend")),
+                insert_text_format: Some(Fmt::SNIPPET),
+                ..Default::default()
+            }]
+        }
         ScriptContext::MeshApi { prefix } => complete_mesh_api(&prefix, doc, registry),
+        _ if doc.is_provider() => vec![],
         ScriptContext::Refs { prefix } => complete_refs(&prefix, doc),
         ScriptContext::RefMember { ref_name, prefix } => {
             complete_ref_members(&ref_name, &prefix, doc)
@@ -48,21 +63,18 @@ pub fn complete(
 
 fn complete_mesh_api(
     prefix: &str,
-    _doc: &Document,
+    doc: &Document,
     _registry: &ModuleRegistry,
 ) -> Vec<CompletionItem> {
+    let provider = doc.is_provider();
+    // Editors replace the entire identifier, including the typed prefix.
+    let namespace = prefix.rsplit_once('.').map_or(0, |(path, _)| path.len() + 1);
     MESH_API_ENTRIES
         .iter()
-        .filter(|entry| entry.path.starts_with(prefix))
+        .filter(|entry| entry.available_in(provider) && entry.path.starts_with(prefix))
         .map(|entry| {
-            // Show only the member suffix once the namespace has been typed;
-            // direct mesh. completion still displays the full path.
-            let label = entry
-                .path
-                .strip_prefix(prefix)
-                .unwrap_or(entry.path)
-                .to_string();
-            let remaining = entry.path.strip_prefix(prefix).unwrap_or(entry.path);
+            let remaining = &entry.path[namespace..];
+            let label = remaining.to_string();
             let (insert_text, insert_text_format) = call_snippet(entry.path, remaining);
 
             CompletionItem {
@@ -105,6 +117,7 @@ static CALL_PARAMS: &[(&str, &str)] = &[
     ("service.set_poll_interval", "($1)"),
     ("blob.put", "($1, \"$2\")"),
     ("service.payload", "()"),
+    ("service.has_consumers", "()"),
     ("service.has_capability", "(\"$1\")"),
     ("interfaces.get", "(\"$1\")"),
     ("events.subscribe", "(\"$1\", \"$2\")"),
@@ -120,7 +133,6 @@ static CALL_PARAMS: &[(&str, &str)] = &[
     ("locale.set", "(\"$1\")"),
     ("ui.request_redraw", "()"),
     ("exec", "(\"$1\", {$2})"),
-    ("exec_shell", "(\"$1\")"),
     ("log.info", "($1)"),
     ("log.warn", "($1)"),
     ("log.error", "($1)"),

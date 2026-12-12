@@ -434,6 +434,27 @@ local redraw = import("mesh.ui", "$0")
     }
 
     #[test]
+    fn demand_api_is_available_to_standalone_providers() {
+        let (source, position) = fixture_with_cursor("local function on_d$0");
+        let doc = Document::new(Url::parse("file:///src/main.luau").unwrap(), source);
+        assert!(completion_labels(&doc, position).is_empty());
+        for (text, label, insert) in [
+            ("if mesh.service.has_c$0", "has_consumers", "has_consumers()"),
+            ("function on_d$0", "on_demand", "on_demand(self, active)\n    $0\nend"),
+        ] {
+            let (source, position) = fixture_with_cursor(text);
+            let provider = Document::new(Url::parse("file:///src/main.luau").unwrap(), source);
+            assert!(provider.parse_error.is_none());
+            let items = complete(&provider, position, &ModuleRegistry::empty());
+            let item = items.iter().find(|item| item.label == label).unwrap();
+            assert_eq!(item.insert_text.as_deref(), Some(insert));
+            let (source, position) = fixture_with_cursor(&format!("<template></template>\n<script lang=\"luau\">{text}</script>"));
+            let component = Document::new(Url::parse("file:///main.mesh").unwrap(), source);
+            assert!(!completion_labels(&component, position).contains(&label.to_owned()));
+        }
+    }
+
+    #[test]
     fn locale_completion_matches_the_runtime_host_api() {
         let (source, position) = fixture_with_cursor(
             r#"<template></template>

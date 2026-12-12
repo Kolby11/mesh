@@ -38,8 +38,10 @@ back to running after its terminal status.
 `on_stream_event(self, event)` receives `started`, `line`, `eof`, `failed`,
 `exited` and `overflow` records, with the owning handle in `event.stream`.
 The line payload is `event.line`. Alternatively, define
-`on_stream_batch(self, program, lines)` or `on_stream_line(self, program, line)`
-and `on_stream_closed(self, program, success)`.
+`on_stream_batch(self, program, lines, id)` or `on_stream_line(self, program, line, id)`
+and `on_stream_closed(self, program, success, id)`. The final argument is
+the source handle's `id`. Compare it with the current handle to ignore queued
+records from a source that closed before its replacement started.
 
 Stream callbacks run as coroutines. They may use `task.sleep`, `mesh.exec`,
 `mesh.read_file` and `mesh.socket_request`; commands and independent tasks can

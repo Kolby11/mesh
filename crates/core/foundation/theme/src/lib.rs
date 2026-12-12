@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 const LEGACY_DEFAULT_SHELL_ANIMATION_PREFIX: &str = "animation.default.";
 pub const DEFAULT_MAX_THEME_SOURCE_BYTES: usize = css::MAX_STYLESHEET_BYTES;
@@ -853,29 +853,49 @@ impl ThemeCatalog {
     }
 }
 
+/// Surfaces retain a theme snapshot for subsequent input and restyle passes.
+/// Editing one collection must preserve every previously captured snapshot.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+struct Shared<T>(Arc<T>);
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Theme {
     pub id: String,
     pub name: String,
     #[serde(default)]
-    tokens: HashMap<String, TokenValue>,
+    tokens: Shared<HashMap<String, TokenValue>>,
     #[serde(default)]
-    defaults: ThemeDefaults,
+    defaults: Shared<ThemeDefaults>,
     #[serde(default)]
     pub keyframes: HashMap<String, Vec<ThemeKeyframeStop>>,
     #[serde(default)]
     metadata: ThemeMetadata,
     #[serde(default)]
-    modules: HashMap<String, ThemeModule>,
+    modules: Shared<HashMap<String, ThemeModule>>,
     #[serde(default)]
-    rules: Vec<ThemeStyleRule>,
+    rules: Shared<Vec<ThemeStyleRule>>,
     #[serde(skip)]
-    user_stylesheet: Vec<parts::PartRule>,
+    user_stylesheet: Shared<Vec<parts::PartRule>>,
     /// Effective-value provenance for a composed snapshot. It is deliberately
     /// not serialized because it describes the current graph/settings inputs,
     /// not portable theme-file content.
     #[serde(skip, default)]
-    provenance: BTreeMap<String, ThemeProvenance>,
+    provenance: Shared<BTreeMap<String, ThemeProvenance>>,
     /// User token overrides that could not be applied. A bad override is
     /// skipped and reported here; it never fails composition.
     #[serde(skip, default)]
@@ -893,6 +913,18 @@ pub struct Theme {
     // share resolutions; mutation detaches the cache before exposing data.
     #[serde(skip)]
     resolved_tokens: Arc<RwLock<HashMap<String, Result<TokenValue, ThemeTokenError>>>>,
+}
+
+/// A non-owning handle to one style revision and all its snapshot clones.
+pub struct ThemeRevisionLifetime(
+    std::sync::Weak<RwLock<HashMap<String, Result<TokenValue, ThemeTokenError>>>>,
+);
+
+impl ThemeRevisionLifetime {
+    /// Returns false once no theme can request this revision again.
+    pub fn is_live(&self) -> bool {
+        self.0.strong_count() != 0
+    }
 }
 
 fn default_ui_scale() -> f32 {
@@ -940,14 +972,14 @@ impl Theme {
         Self {
             id: id.into(),
             name: name.into(),
-            tokens: HashMap::new(),
-            defaults: ThemeDefaults::default(),
+            tokens: Shared::default(),
+            defaults: Shared::default(),
             keyframes: HashMap::new(),
             metadata: ThemeMetadata::default(),
-            modules: HashMap::new(),
-            rules: Vec::new(),
-            user_stylesheet: Vec::new(),
-            provenance: BTreeMap::new(),
+            modules: Shared::default(),
+            rules: Shared::default(),
+            user_stylesheet: Shared::default(),
+            provenance: Shared::default(),
             user_override_diagnostics: Vec::new(),
             revision: next_theme_revision(),
             ui_scale: 1.0,
@@ -964,13 +996,19 @@ impl Theme {
     /// Replace user part rules atomically, preserving this snapshot on invalid CSS.
     pub fn set_user_stylesheet(&mut self, source: &str) -> Result<(), String> {
         let rules = parts::parse_user_stylesheet(source)?;
-        self.user_stylesheet = rules;
+        self.user_stylesheet = Shared(Arc::new(rules));
         self.invalidate_style_snapshot();
         Ok(())
     }
 
     pub fn user_stylesheet(&self) -> &[parts::PartRule] {
         &self.user_stylesheet
+    }
+
+    /// Track whether derived styles can still be reused without retaining the theme.
+    pub fn revision_lifetime(&self) -> ThemeRevisionLifetime {
+        // The token cache detaches on every revision change and only then.
+        ThemeRevisionLifetime(Arc::downgrade(&self.resolved_tokens))
     }
 
     pub fn revision(&self) -> u64 {
@@ -1002,8 +1040,8 @@ impl Theme {
             color_scheme: self.metadata.color_scheme.clone(),
             contrast: self.metadata.contrast.clone(),
             revision: self.revision,
-            tokens: self.tokens.clone(),
-            provenance: self.provenance.clone(),
+            tokens: (*self.tokens).clone(),
+            provenance: (*self.provenance).clone(),
         }
     }
 
@@ -1129,7 +1167,7 @@ impl Theme {
         composed.name = pack.name.clone();
         composed.metadata = pack.metadata.clone();
         composed.metadata.mode = mode.clone();
-        composed.provenance.clear();
+        composed.provenance = Shared::default();
         composed.user_override_diagnostics.clear();
 
         for token in composed.tokens.keys() {
@@ -1145,7 +1183,7 @@ impl Theme {
                 );
             }
         }
-        for (name, module) in &composed.modules {
+        for (name, module) in composed.modules.iter() {
             for token in module.tokens.keys() {
                 composed
                     .provenance
@@ -1184,19 +1222,14 @@ impl Theme {
             let provenance = ThemeProvenance::ModuleContribution {
                 module_id: module_id.to_string(),
             };
-            let mut target = composed
-                .modules
-                .entry(module_id.to_string())
-                .or_default()
-                .clone();
+            let target = composed.modules.entry(module_id.to_string()).or_default();
             merge_theme_module(
                 module_id,
-                &mut target,
+                target,
                 &layer.module,
                 &mut composed.provenance,
                 &provenance,
             );
-            composed.modules.insert(module_id.to_string(), target);
         }
         merge_theme_modules(&mut composed, pack, &pack_provenance);
         // Overrides land before families are shared, so overriding a family
@@ -1546,14 +1579,14 @@ impl From<RawTheme> for Theme {
         let mut theme = Self {
             id: raw.id,
             name: raw.name,
-            tokens: raw.tokens,
-            defaults: raw.defaults,
+            tokens: Shared(Arc::new(raw.tokens)),
+            defaults: Shared(Arc::new(raw.defaults)),
             keyframes: HashMap::new(),
             metadata: raw.metadata,
-            modules: raw.modules,
-            rules: raw.rules,
-            user_stylesheet: Vec::new(),
-            provenance: BTreeMap::new(),
+            modules: Shared(Arc::new(raw.modules)),
+            rules: Shared(Arc::new(raw.rules)),
+            user_stylesheet: Shared::default(),
+            provenance: Shared::default(),
             user_override_diagnostics: Vec::new(),
             revision: next_theme_revision(),
             ui_scale: 1.0,
@@ -1612,7 +1645,7 @@ fn normalize_legacy_default_shell_animations(
 }
 
 fn merge_theme_layer(composed: &mut Theme, layer: &Theme, provenance: &ThemeProvenance) {
-    for (token, value) in &layer.tokens {
+    for (token, value) in layer.tokens.iter() {
         composed.tokens.insert(token.clone(), value.clone());
         composed
             .provenance
@@ -1639,7 +1672,7 @@ fn merge_theme_layer(composed: &mut Theme, layer: &Theme, provenance: &ThemeProv
             .insert(format!("keyframes.{name}"), provenance.clone());
     }
     let rule_start = composed.rules.len();
-    composed.rules.extend(layer.rules.clone());
+    composed.rules.extend_from_slice(&layer.rules);
     for (index, rule) in layer.rules.iter().enumerate() {
         for property in rule.declarations.iter().map(|(property, _)| property) {
             composed.provenance.insert(
@@ -1651,16 +1684,15 @@ fn merge_theme_layer(composed: &mut Theme, layer: &Theme, provenance: &ThemeProv
 }
 
 fn merge_theme_modules(composed: &mut Theme, layer: &Theme, provenance: &ThemeProvenance) {
-    for (module_id, module) in &layer.modules {
-        let mut target = composed.modules.get(module_id).cloned().unwrap_or_default();
+    for (module_id, module) in layer.modules.iter() {
+        let target = composed.modules.entry(module_id.clone()).or_default();
         merge_theme_module(
             module_id,
-            &mut target,
+            target,
             module,
             &mut composed.provenance,
             provenance,
         );
-        composed.modules.insert(module_id.clone(), target);
     }
 }
 
@@ -1918,9 +1950,12 @@ pub fn default_theme() -> Theme {
     // configured or discovered path is not an activation authority, so the
     // shell starts from this embedded snapshot until a graph candidate is
     // prepared.
-    let mut theme = embedded_default_theme();
-    theme.set_render_metadata("default", "dark", "normal");
-    theme
+    static RECOVERY: LazyLock<Theme> = LazyLock::new(|| {
+        let mut theme = embedded_default_theme();
+        theme.set_render_metadata("default", "dark", "normal");
+        theme
+    });
+    Theme::clone(&RECOVERY)
 }
 
 /// Load CSS through a graph-provided source handle and graph-owned identity.
@@ -1958,7 +1993,7 @@ fn embedded_default_theme() -> Theme {
         include_str!("platform-defaults.css"),
     )
     .expect("platform default css must be valid");
-    theme.rules.splice(0..0, platform.rules);
+    theme.rules.splice(0..0, Arc::unwrap_or_clone(platform.rules.0));
     for (token, default) in semantic_token_defaults() {
         theme
             .tokens
@@ -2017,23 +2052,7 @@ fn parse_theme_css_with_asset_base(
     content: &str,
     asset_base: Option<&Path>,
 ) -> Result<Theme, String> {
-    let mut theme = Theme {
-        id: id.to_string(),
-        name: name.to_string(),
-        tokens: HashMap::new(),
-        defaults: ThemeDefaults::default(),
-        keyframes: HashMap::new(),
-        metadata: ThemeMetadata::default(),
-        modules: HashMap::new(),
-        rules: Vec::new(),
-        user_stylesheet: Vec::new(),
-        provenance: BTreeMap::new(),
-        user_override_diagnostics: Vec::new(),
-        revision: next_theme_revision(),
-        ui_scale: 1.0,
-        text_scale: 1.0,
-        resolved_tokens: Arc::default(),
-    };
+    let mut theme = Theme::new(id, name);
 
     let stylesheet = css::parse_stylesheet(content, 0)
         .map_err(|error| format!("{} at {:?}", error.message, error.span))?;
@@ -2950,7 +2969,7 @@ mod tests {
         )
         .unwrap();
         let module = &scoped.modules["@test/chip"];
-        assert_eq!(global.tokens, module.tokens);
+        assert_eq!(global.tokens(), &module.tokens);
         assert_eq!(
             global.tokens.get("chip.color.fill").map(ToString::to_string),
             Some("#222".into())
@@ -3154,6 +3173,48 @@ mod tests {
             theme.resolve_token_value("alias"),
             Ok(Some(TokenValue::Number(16.0)))
         );
+    }
+
+    #[test]
+    fn recovery_theme_edits_stay_local_to_the_surface() {
+        let mut surface = default_theme();
+        let other = default_theme();
+        assert!(std::ptr::eq(surface.tokens(), other.tokens()));
+        surface.tokens_mut().clear();
+        surface.keyframes.clear();
+        surface.set_render_metadata("custom", "light", "normal");
+        let fresh = default_theme();
+        assert!(!fresh.tokens().is_empty());
+        assert_eq!(fresh.revision(), other.revision());
+        assert_eq!(
+            serde_json::to_value(&fresh).unwrap(),
+            serde_json::to_value(&other).unwrap()
+        );
+    }
+
+    #[test]
+    fn captured_theme_shares_collections_until_each_is_edited() {
+        let mut theme = Theme::new("snapshot", "Snapshot");
+        theme.tokens_mut().insert("gap".into(), TokenValue::Number(8.0));
+        theme.modules_mut().insert("@mesh/card".into(), ThemeModule::default());
+        let captured = theme.clone();
+        let original = serde_json::to_value(&captured).unwrap();
+        assert!(original["tokens"].is_object());
+        assert!(original["rules"].is_array());
+        assert!(std::ptr::eq(theme.tokens(), captured.tokens()));
+        assert!(std::ptr::eq(theme.defaults(), captured.defaults()));
+        assert!(std::ptr::eq(theme.modules(), captured.modules()));
+
+        theme.tokens_mut().clear();
+        assert!(!std::ptr::eq(theme.tokens(), captured.tokens()));
+        assert!(std::ptr::eq(theme.modules(), captured.modules()));
+        theme.modules_mut().clear();
+        theme.defaults_mut().components.insert("row".into(), ComponentDefaults::new());
+        assert!(!std::ptr::eq(theme.defaults(), captured.defaults()));
+        assert_eq!(serde_json::to_value(&captured).unwrap(), original);
+        let restored: Theme = serde_json::from_value(original).unwrap();
+        assert_eq!(restored.tokens(), captured.tokens());
+        assert!(restored.modules().contains_key("@mesh/card"));
     }
 
     #[test]

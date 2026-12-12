@@ -18,7 +18,7 @@
 use super::{
     MODULE_SIGNATURE_FILE, ModuleId, ModuleKind, ModuleManifest, ModuleManifestError,
     SignedProvenance, TrustTier, atomic_write, dependency_spec_to_string, resolve_closure,
-    validate_module_tree, validate_regular_file,
+    validate_regular_file,
 };
 use mesh_core_service::{parse_contract_version, parse_version_req};
 use serde::{Deserialize, Serialize};
@@ -627,29 +627,76 @@ fn mtime_nanos(metadata: &fs::Metadata) -> i128 {
     }
 }
 
+fn hash_file_contents(
+    hasher: &mut Sha256,
+    mut reader: impl std::io::Read,
+    len: u64,
+    scratch: &mut [u8],
+) -> std::io::Result<()> {
+    // The digest frames each file with its length. A concurrent resize must
+    // never publish a digest whose framing disagrees with the bytes hashed.
+    hasher.update(len.to_le_bytes());
+    let mut remaining = len;
+    loop {
+        let count = match reader.read(scratch) {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if count == 0 && remaining == 0 {
+            return Ok(());
+        }
+        if count == 0 || count as u64 > remaining {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "module file changed size during hashing",
+            ));
+        }
+        hasher.update(&scratch[..count]);
+        remaining -= count as u64;
+    }
+}
+
 fn module_tree_digest_excluding(
     root: &Path,
     excluded: Option<&str>,
 ) -> Result<String, ModuleManifestError> {
-    validate_module_tree(root)?;
     let mut files = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    collect_files(root, root, &mut files, &mut visited)?;
-    if excluded.is_some() && root.join(MODULE_SIGNATURE_FILE).is_file() {
-        files.push(MODULE_SIGNATURE_FILE.to_string());
-    }
-    files.sort();
-    files.retain(|path| Some(path.as_str()) != excluded);
+    super::paths::visit_module_files(root, |path| {
+        let relative = path.strip_prefix(root).map_err(|_| {
+            ModuleManifestError::Validation(format!(
+                "module file {} escaped its module root",
+                path.display()
+            ))
+        })?;
+        // Exclusions affect hashing only. Validation still descends into
+        // generated directories and rejects links and special files there.
+        if relative.parent().is_some_and(|parent| {
+            parent.iter().any(|part| {
+                part.to_str()
+                    .is_some_and(|name| DIGEST_EXCLUDED_DIRS.contains(&name))
+            })
+        }) {
+            return Ok(());
+        }
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        if Some(relative.as_str()) != excluded
+            && (excluded.is_some() || relative != MODULE_SIGNATURE_FILE)
+        {
+            files.push(relative);
+        }
+        Ok(())
+    })?;
+    files.sort_unstable();
 
     let mut stamps = Vec::with_capacity(files.len());
-    for relative in &files {
-        let path = root.join(relative);
+    for relative in files {
+        let path = root.join(&relative);
         let metadata = fs::metadata(&path).map_err(|source| ModuleManifestError::Io {
             path: path.clone(),
             source,
         })?;
         stamps.push((
-            relative.clone(),
+            relative,
             metadata.len(),
             mtime_nanos(&metadata),
             is_executable(&metadata),
@@ -666,18 +713,16 @@ fn module_tree_digest_excluding(
     #[cfg(test)]
     DIGEST_FULL_COMPUTATIONS.with(|count| count.set(count.get() + 1));
     let mut hasher = Sha256::new();
-    for (relative, _, _, executable) in &stamps {
+    let largest = stamps.iter().map(|stamp| stamp.1).max().unwrap_or(0);
+    let mut scratch = vec![0; largest.clamp(1, 64 * 1024) as usize];
+    for (relative, len, _, executable) in &stamps {
         let path = root.join(relative);
-        let contents = fs::read(&path).map_err(|source| ModuleManifestError::Io {
-            path: path.clone(),
-            source,
-        })?;
-        // Path and length are framed so that concatenation cannot collide.
         hasher.update((relative.len() as u64).to_le_bytes());
         hasher.update(relative.as_bytes());
         hasher.update([u8::from(*executable)]);
-        hasher.update((contents.len() as u64).to_le_bytes());
-        hasher.update(&contents);
+        fs::File::open(&path)
+            .and_then(|file| hash_file_contents(&mut hasher, file, *len, &mut scratch))
+            .map_err(|source| ModuleManifestError::Io { path, source })?;
     }
     let digest = format!("sha256:{:x}", hasher.finalize());
 
@@ -713,66 +758,6 @@ fn is_executable(_metadata: &fs::Metadata) -> bool {
     false
 }
 
-fn collect_files(
-    root: &Path,
-    directory: &Path,
-    files: &mut Vec<String>,
-    visited: &mut std::collections::HashSet<PathBuf>,
-) -> Result<(), ModuleManifestError> {
-    let canonical = fs::canonicalize(directory).map_err(|source| ModuleManifestError::Io {
-        path: directory.to_path_buf(),
-        source,
-    })?;
-    if !visited.insert(canonical) {
-        return Ok(());
-    }
-    let entries = fs::read_dir(directory).map_err(|source| ModuleManifestError::Io {
-        path: directory.to_path_buf(),
-        source,
-    })?;
-    for entry in entries {
-        let entry = entry.map_err(|source| ModuleManifestError::Io {
-            path: directory.to_path_buf(),
-            source,
-        })?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let metadata = fs::symlink_metadata(&path).map_err(|source| ModuleManifestError::Io {
-            path: path.clone(),
-            source,
-        })?;
-        if metadata.file_type().is_symlink() {
-            return Err(ModuleManifestError::Validation(format!(
-                "module tree contains unsupported symlink {}",
-                path.display()
-            )));
-        }
-        if metadata.is_dir() {
-            if DIGEST_EXCLUDED_DIRS.contains(&name.as_ref()) {
-                continue;
-            }
-            collect_files(root, &path, files, visited)?;
-        } else if metadata.is_file() {
-            let relative = path
-                .strip_prefix(root)
-                .map_err(|_| {
-                    ModuleManifestError::Validation(format!(
-                        "module file {} escaped its module root",
-                        path.display()
-                    ))
-                })?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if relative == MODULE_SIGNATURE_FILE {
-                continue;
-            }
-            files.push(relative);
-        }
-    }
-    Ok(())
-}
-
 /// Whether the installed tree still matches what the lock recorded.
 pub fn has_local_edits(root: &Path, locked: &LockedModule) -> Result<bool, ModuleManifestError> {
     Ok(module_tree_digest(root)? != locked.digest)
@@ -793,6 +778,34 @@ mod tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
+    }
+
+    #[test]
+    fn streamed_digest_preserves_framing_across_chunks_and_empty_files() {
+        let root = temp_dir("streamed");
+        let mut expected = Sha256::new();
+        for (name, size) in [("a", 0), ("b", 65_536), ("c", 131_079)] {
+            let bytes = vec![42; size];
+            fs::write(root.join(name), &bytes).unwrap();
+            expected.update((name.len() as u64).to_le_bytes());
+            expected.update(name.as_bytes());
+            expected.update([0]);
+            expected.update((size as u64).to_le_bytes());
+            expected.update(bytes);
+        }
+        assert_eq!(
+            module_tree_digest(&root).unwrap(),
+            format!("sha256:{:x}", expected.finalize())
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn streamed_digest_rejects_growth_and_truncation() {
+        for len in [2, 4] {
+            let result = hash_file_contents(&mut Sha256::new(), &b"abc"[..], len, &mut [0; 2]);
+            assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        }
     }
 
     #[test]
@@ -881,6 +894,74 @@ mod tests {
 
         write(&b, "src/main.mesh", "<template><box /></template>");
         assert_ne!(first, module_tree_digest(&b).unwrap());
+    }
+
+    #[test]
+    fn digest_filters_only_directory_components_and_root_sidecars() {
+        let root = temp_dir("nested-digest");
+        write(&root, "module.json", "manifest");
+        write(&root, MODULE_SIGNATURE_FILE, "signature");
+        write(&root, "src/module.sig", "nested");
+        write(&root, "src/target", "ordinary file");
+        let tree = module_tree_digest(&root).unwrap();
+        let source = module_source_digest(&root).unwrap();
+        for excluded in DIGEST_EXCLUDED_DIRS {
+            write(&root, &format!("assets/{excluded}/file"), "ignored");
+        }
+        assert_eq!(module_tree_digest(&root).unwrap(), tree);
+        assert_eq!(module_source_digest(&root).unwrap(), source);
+        write(&root, "module.json", "changed");
+        assert_eq!(module_source_digest(&root).unwrap(), source);
+        assert_ne!(module_tree_digest(&root).unwrap(), tree);
+        write(&root, MODULE_SIGNATURE_FILE, "changed");
+        assert_ne!(module_source_digest(&root).unwrap(), source);
+        for file in ["src/module.sig", "src/target"] {
+            let before = module_tree_digest(&root).unwrap();
+            write(&root, file, "edited");
+            assert_ne!(module_tree_digest(&root).unwrap(), before);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn digest_validates_excluded_subtrees_even_on_memo_hits() {
+        let root = temp_dir("excluded-link");
+        write(&root, "module.json", "{}");
+        age(&root.join("module.json"));
+        module_tree_digest(&root).unwrap();
+        let ignored = root.join("src/target");
+        fs::create_dir_all(&ignored).unwrap();
+        std::os::unix::fs::symlink(&root, ignored.join("link")).unwrap();
+        assert!(
+            module_tree_digest(&root)
+                .unwrap_err()
+                .to_string()
+                .contains("symlink")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "release module digest walk comparison"]
+    fn settled_tree_digest_profile() {
+        let root = temp_dir("walk");
+        for i in 0..128 {
+            let name = format!("src/group{}/file{i}.mesh", i / 8);
+            write(&root, &name, "<template><box/></template>");
+            age(&root.join(name));
+        }
+        let expected = module_tree_digest(&root).unwrap();
+        let computed = full_computations();
+        for _ in 0..6 {
+            let start = std::time::Instant::now();
+            for _ in 0..40 {
+                assert_eq!(module_tree_digest(&root).unwrap(), expected);
+            }
+            eprintln!("walk {}", start.elapsed().as_nanos());
+        }
+        assert_eq!(full_computations(), computed);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

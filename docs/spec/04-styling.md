@@ -1100,14 +1100,17 @@ or percentage coordinates. Still outside this profile: repeating gradients,
 `conic-gradient`, length stop positions, explicit radial radii, and multiple
 background layers.
 
-`box-shadow` accepts comma-separated shadows, with the first painted on top.
-Each shadow has two offsets, optional blur and spread lengths (pixels or unitless
-pixel values), and an optional theme-compatible CSS color before or after the
-lengths. The existing omitted-color default is half-alpha black; negative blur
+`box-shadow` accepts comma-separated shadows in logical pixels.
+Each shadow has two offsets, optional blur and spread lengths (`px` or unitless),
+and an optional theme-compatible CSS color before or after the lengths.
+The existing omitted-color default is half-alpha black; negative blur
 is clamped to zero. `none` clears the entire list. Malformed lists clear the
-shadow value rather than painting a valid prefix. `inset` is parsed but inset
-painting remains unsupported. Additional shadow layers are not interpolated by
-the existing single-shadow animation contract.
+shadow value rather than painting a valid prefix. Outer shadows paint behind
+the box. On rectangular and rounded boxes, `inset` shadows paint above the
+background and below content, clipped to the inner border edge. A positive
+spread narrows the clear area. A positive horizontal offset shades the left
+edge. Within each group the first layer paints on top. Additional shadow layers
+are not interpolated by the existing single-shadow animation contract.
 
 ```css
 .panel {
@@ -1311,9 +1314,9 @@ active UI font family, at line height 1.3. The border is drawn outside the
 box, and `border-radius` rounds its outer edge, so a square tooltip keeps
 square corners at any border width.
 
-`box-shadow` takes up to four outer shadows around the bordered box (`inset`
-shadows are ignored). `backdrop-filter` takes the element syntax (§11): blur
-and grain apply to MESH content already painted beneath the tooltip, and a
+`box-shadow` takes up to four layers, with outer shadows around the bordered
+box and `inset` shadows inside the border. `backdrop-filter` takes the element
+syntax (§11). Blur and grain apply to MESH content already painted beneath the tooltip, and a
 `refract()` bezel paints the glass rim over it, except under compositor glass.
 When the filter blurs, the settled tooltip also exports a compositor blur
 region, in place or as a promoted popup, so the desktop beneath is frosted;

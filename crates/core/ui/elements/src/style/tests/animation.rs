@@ -4,6 +4,27 @@ use crate::tree::NodeState;
 use mesh_core_component::style::{Selector, StyleRule, StyleValue};
 
 #[test]
+fn shared_animation_defaults_detach_for_local_longhands() {
+    use super::super::parse::first_animation_mut;
+    use std::sync::Arc;
+
+    let first = ComputedStyle::default();
+    let mut second = ComputedStyle::default();
+    assert!(Arc::ptr_eq(&first.animations, &second.animations));
+    assert!(Arc::ptr_eq(&first.paint_parts, &second.paint_parts));
+    assert!(Arc::ptr_eq(&first.font_family, &second.font_family));
+    first_animation_mut(&mut second.animations).duration_ms = 80;
+    assert_eq!(first.animations[0], AnimationStyle::default());
+    assert_eq!(second.animations[0].duration_ms, 80);
+    let mut copy = second.clone();
+    assert!(Arc::ptr_eq(&copy.animations, &second.animations));
+    first_animation_mut(&mut copy.animations).name = Some("pulse".into());
+    assert_eq!(second.animations[0].name, None);
+    copy.animations = Arc::default();
+    assert_eq!(*first_animation_mut(&mut copy.animations), AnimationStyle::default());
+}
+
+#[test]
 fn transition_shorthand_parses_comma_separated_items() {
     let theme = mesh_core_theme::default_theme();
     let resolver = StyleResolver::new(&theme);
@@ -82,6 +103,59 @@ fn declaration(property: &str, value: &str) -> mesh_core_component::style::Decla
 }
 
 #[test]
+fn cached_shorthand_survives_local_longhand_and_axis_changes() {
+    use super::super::parse::{apply_transition_duration_longhand, apply_transition_shorthand};
+    use std::sync::Arc;
+
+    let value = "width 120ms, opacity 240ms";
+    let mut first = ComputedStyle::default();
+    let mut second = ComputedStyle::default();
+    apply_transition_shorthand(&mut first, value);
+    apply_transition_shorthand(&mut second, value);
+    assert!(Arc::ptr_eq(&first.transitions, &second.transitions));
+    assert!(Arc::ptr_eq(
+        first.transition_longhands.as_ref().unwrap(),
+        second.transition_longhands.as_ref().unwrap(),
+    ));
+
+    crate::control_parts::transpose_for_vertical(&mut first);
+    assert!(first.transitions[0].properties.height);
+    assert!(second.transitions[0].properties.width);
+    apply_transition_duration_longhand(&mut first, "10ms");
+    assert_eq!(first.transitions[1].duration_ms, 10);
+    assert_eq!(second.transitions[1].duration_ms, 240);
+    apply_transition_shorthand(&mut first, value);
+    assert!(Arc::ptr_eq(&first.transitions, &second.transitions));
+    assert_eq!(first.transitions[0].duration_ms, 120);
+}
+
+#[test]
+fn cloned_transition_sources_detach_only_on_override() {
+    use super::super::parse::{apply_transition_duration_longhand, apply_transition_property_longhand};
+
+    let original = resolve_transition_declarations(vec![
+        declaration("transition", "opacity 100ms, transform 200ms"),
+        declaration("transition-property", "opacity"),
+    ]);
+    let mut expanded = original.clone();
+    assert!(std::sync::Arc::ptr_eq(&original.transitions, &expanded.transitions));
+    assert!(std::sync::Arc::ptr_eq(
+        original.transition_longhands.as_ref().unwrap(),
+        expanded.transition_longhands.as_ref().unwrap(),
+    ));
+    apply_transition_property_longhand(&mut expanded, "width, height");
+    assert!(!std::sync::Arc::ptr_eq(&original.transitions, &expanded.transitions));
+    assert_eq!(expanded.transitions[1].duration_ms, 200);
+    apply_transition_duration_longhand(&mut expanded, "50ms");
+    assert_eq!(expanded.transitions[0].duration_ms, 50);
+    assert_eq!(original.transitions.len(), 1);
+    let mut restored = original;
+    apply_transition_property_longhand(&mut restored, "opacity, transform");
+    assert_eq!(restored.transitions[0].duration_ms, 100);
+    assert_eq!(restored.transitions[1].duration_ms, 200);
+}
+
+#[test]
 fn transition_longhands_build_independent_entries() {
     let style = resolve_transition_declarations(vec![
         declaration("transition-property", "opacity, transform"),
@@ -141,8 +215,11 @@ fn transition_shorthand_parses_steps_with_position() {
 
 #[test]
 fn transition_shorthand_parses_a_spring_among_other_items() {
-    let transitions =
-        parse::parse_transition_shorthand("transform 280ms spring(170, 20), opacity 120ms ease-in");
+    let transitions = resolve_single_decl(
+        "transition",
+        "transform 280ms spring(170, 20), opacity 120ms ease-in",
+    )
+    .transitions;
     assert_eq!(transitions.len(), 2);
     assert_eq!(transitions[0].duration_ms, 280);
     assert_eq!(transitions[0].easing, TransitionEasing::Spring(170.0, 20.0, 1.0));

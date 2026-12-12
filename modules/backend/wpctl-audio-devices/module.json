@@ -40,6 +40,7 @@
     "entry": "src/main.luau",
     "implements": [
       {
+        "demand": "consumers",
         "interface": "mesh.audio-devices",
         "version": "1.0",
         "provider": "wpctl-audio-devices",

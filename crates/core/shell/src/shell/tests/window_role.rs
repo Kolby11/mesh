@@ -97,6 +97,24 @@ fn window_close_request_hides_the_surface_and_keeps_the_component() {
     );
 }
 
+#[test]
+fn hidden_promotable_layers_wait_for_first_use() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let id = "@test/promotable";
+    shell.register_component(Box::new(FocusRecordingComponent::promotable(
+        id,
+        Arc::new(Mutex::new(FocusRecordingState::default())),
+    )));
+    let mut emitted = shell
+        .apply_request(CoreRequest::HideSurface { surface_id: id.into() })
+        .unwrap();
+    shell.drain_requests(&mut emitted).unwrap();
+    assert!(!shell.surface_is_effectively_visible(id));
+    assert!(!shell.prewarm_hidden_surface().unwrap());
+}
+
 /// Register a shown, promotable surface and give it one configured frame, so a
 /// role change afterwards is exercised against real cached shell state rather
 /// than against a surface that was never configured.

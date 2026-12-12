@@ -7,7 +7,7 @@ use super::state::*;
 use crate::style::*;
 use mesh_core_component::style::{Declaration, Selector, StyleRule, StyleValue};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Bucketed view of style rules for candidate filtering.
 ///
@@ -37,8 +37,9 @@ pub struct StyleRuleIndex {
     /// `host::part` rules by part name. Only part nodes consult these, and
     /// part nodes consult nothing else.
     pub(super) pseudo_element: HashMap<String, Vec<usize>>,
-    pub(super) no_diagnostics_declarations: Vec<Vec<IndexedDeclaration>>,
-    pub(super) selector_diagnostics: Vec<String>,
+    // The index covers every component in a module, including unopened pages.
+    pub(super) declarations: Vec<OnceLock<Box<[IndexedDeclaration]>>>,
+    pub(super) selector_diagnostics: Vec<OnceLock<Box<str>>>,
     /// Distinct container queries of the rule set, in first-use order.
     container_queries: Vec<mesh_core_component::style::ContainerQuery>,
 }
@@ -125,19 +126,8 @@ impl StyleRuleIndex {
             state_to_rules: HashMap::new(),
             fallback: Vec::new(),
             pseudo_element: HashMap::new(),
-            no_diagnostics_declarations: rules
-                .iter()
-                .map(|rule| {
-                    rule.declarations
-                        .iter()
-                        .map(IndexedDeclaration::from_declaration)
-                        .collect()
-                })
-                .collect(),
-            selector_diagnostics: rules
-                .iter()
-                .map(|rule| selector_to_diagnostic_string(&rule.selector))
-                .collect(),
+            declarations: vec![OnceLock::new(); rules.len()],
+            selector_diagnostics: vec![OnceLock::new(); rules.len()],
             container_queries: Vec::new(),
         };
         for query in rules.iter().filter_map(|rule| rule.container_query) {
@@ -344,18 +334,18 @@ impl StyleRuleIndex {
         });
     }
 
-    pub(super) fn no_diagnostics_declarations(&self, rule_idx: usize) -> &[IndexedDeclaration] {
-        self.no_diagnostics_declarations
-            .get(rule_idx)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
+    pub(super) fn declarations(&self, idx: usize, rule: &StyleRule) -> &[IndexedDeclaration] {
+        self.declarations[idx].get_or_init(|| {
+            rule.declarations
+                .iter()
+                .map(IndexedDeclaration::from_declaration)
+                .collect()
+        })
     }
 
-    pub(super) fn selector_diagnostic(&self, rule_idx: usize) -> &str {
-        self.selector_diagnostics
-            .get(rule_idx)
-            .map(String::as_str)
-            .unwrap_or("")
+    pub(super) fn selector_diagnostic(&self, idx: usize, rule: &StyleRule) -> &str {
+        self.selector_diagnostics[idx]
+            .get_or_init(|| selector_to_diagnostic_string(&rule.selector).into_boxed_str())
     }
 
     pub(super) fn index_selector(&mut self, idx: usize, selector: &Selector) {

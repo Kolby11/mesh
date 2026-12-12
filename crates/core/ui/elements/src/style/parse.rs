@@ -366,34 +366,43 @@ pub(super) fn parse_transition_easing_list(value: &str) -> Vec<TransitionEasing>
     }
 }
 
-fn rebuild_transitions(style: &mut ComputedStyle) {
-    style.transitions = style.transition_longhands.resolve();
+fn update_transition_longhands(
+    style: &mut ComputedStyle,
+    update: impl FnOnce(&mut TransitionLonghands),
+) {
+    let source = std::sync::Arc::make_mut(style.transition_longhands.get_or_insert_default());
+    update(source);
+    style.transitions = source.resolve().into();
 }
 
 pub(super) fn apply_transition_property_longhand(style: &mut ComputedStyle, value: &str) {
-    style.transition_longhands.properties = Some(parse_transition_property_list(value));
-    rebuild_transitions(style);
+    update_transition_longhands(style, |source| {
+        source.properties = Some(parse_transition_property_list(value));
+    });
 }
 
 pub(super) fn apply_transition_duration_longhand(style: &mut ComputedStyle, value: &str) {
-    style.transition_longhands.durations_ms = Some(parse_transition_time_list(value));
-    rebuild_transitions(style);
+    update_transition_longhands(style, |source| {
+        source.durations_ms = Some(parse_transition_time_list(value));
+    });
 }
 
 pub(super) fn apply_transition_delay_longhand(style: &mut ComputedStyle, value: &str) {
-    style.transition_longhands.delays_ms = Some(parse_transition_time_list(value));
-    rebuild_transitions(style);
+    update_transition_longhands(style, |source| {
+        source.delays_ms = Some(parse_transition_time_list(value));
+    });
 }
 
 pub(super) fn apply_transition_timing_function_longhand(style: &mut ComputedStyle, value: &str) {
-    style.transition_longhands.easings = Some(parse_transition_easing_list(value));
-    rebuild_transitions(style);
+    update_transition_longhands(style, |source| {
+        source.easings = Some(parse_transition_easing_list(value));
+    });
 }
 
 pub(super) fn apply_transition_shorthand(style: &mut ComputedStyle, value: &str) {
-    let entries = parse_transition_shorthand(value);
-    style.transition_longhands = TransitionLonghands::from_shorthand(&entries);
-    style.transitions = entries;
+    let parsed = parse_transition_shorthand(value);
+    style.transition_longhands = Some(parsed.source);
+    style.transitions = parsed.entries;
 }
 
 pub(super) fn split_paren_aware(value: &str, delim: char) -> Vec<String> {
@@ -447,31 +456,43 @@ pub(super) fn looks_like_time(token: &str) -> bool {
     }
 }
 
-/// Memoized front-end for `parse_transition_shorthand_uncached`. Transition
-/// shorthand strings come from a small static set of style declarations, but
-/// restyle re-applies them per node per frame; profiling showed the raw parse
-/// at ~14% of interaction-burst CPU.
-pub(super) fn parse_transition_shorthand(value: &str) -> Vec<TransitionStyle> {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
+#[derive(Clone)]
+struct TransitionShorthand {
+    entries: std::sync::Arc<[TransitionStyle]>,
+    source: std::sync::Arc<TransitionLonghands>,
+}
 
-    const CACHE_CAPACITY: usize = 256;
+fn parse_transition_shorthand(value: &str) -> TransitionShorthand {
+    use crate::lru::ByteLruCache;
+    use std::cell::RefCell;
+    use std::sync::Arc;
 
     thread_local! {
-        static CACHE: RefCell<HashMap<String, Vec<TransitionStyle>>> =
-            RefCell::new(HashMap::new());
+        static CACHE: RefCell<ByteLruCache<Arc<str>, TransitionShorthand>> =
+            RefCell::new(ByteLruCache::new(256, 256 * 1024));
     }
 
     CACHE.with(|cache| {
-        if let Some(parsed) = cache.borrow().get(value) {
+        let mut cache = cache.borrow_mut();
+        if let Some(parsed) = cache.get(value) {
             return parsed.clone();
         }
-        let parsed = parse_transition_shorthand_uncached(value);
-        let mut cache = cache.borrow_mut();
-        if cache.len() >= CACHE_CAPACITY {
-            cache.clear();
+        let entries = parse_transition_shorthand_uncached(value);
+        let source = TransitionLonghands::from_shorthand(&entries);
+        // Each entry is retained both as a resolved transition and as its
+        // four independent longhands for subsequent cascade overrides.
+        let per_entry = size_of::<TransitionStyle>()
+            + size_of::<TransitionProperties>()
+            + size_of::<TransitionEasing>()
+            + 2 * size_of::<u32>();
+        let weight = value.len() + size_of::<TransitionLonghands>() + entries.len() * per_entry;
+        let parsed = TransitionShorthand {
+            entries: entries.into(),
+            source: Arc::new(source),
+        };
+        if weight <= cache.max_bytes() {
+            cache.insert(Arc::from(value), parsed.clone(), weight);
         }
-        cache.insert(value.to_string(), parsed.clone());
         parsed
     })
 }
@@ -528,13 +549,13 @@ fn parse_transition_shorthand_uncached(value: &str) -> Vec<TransitionStyle> {
     }
 }
 
-/// Helper to get a mutable reference to the first animation entry,
-/// inserting a default entry if the vec is empty.
-pub(super) fn first_animation_mut(animations: &mut Vec<AnimationStyle>) -> &mut AnimationStyle {
+pub(super) fn first_animation_mut(
+    animations: &mut std::sync::Arc<[AnimationStyle]>,
+) -> &mut AnimationStyle {
     if animations.is_empty() {
-        animations.push(AnimationStyle::default());
+        *animations = std::sync::Arc::from([AnimationStyle::default()]);
     }
-    &mut animations[0]
+    &mut std::sync::Arc::make_mut(animations)[0]
 }
 
 pub(super) fn parse_animation_name(value: &str) -> Option<String> {

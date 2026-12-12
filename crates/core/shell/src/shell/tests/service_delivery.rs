@@ -640,7 +640,7 @@ fn glass_service_delivery_profile() {
     const APPS_UPDATES: usize = 200;
 
     let dir = tempfile::tempdir().unwrap();
-    let (_settings, _graph, _lock) = isolated_settings_file(dir.path());
+    let _settings = isolated_settings_file(dir.path());
     let mut shell = mounted_glass_profile(dir.path());
     let hidden: Vec<bool> = shell
         .components

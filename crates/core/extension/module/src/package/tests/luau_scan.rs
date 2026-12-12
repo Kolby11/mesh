@@ -156,6 +156,19 @@ end
 }
 
 #[test]
+fn backend_event_scan_requires_a_real_method_call_but_permits_trivia() {
+    assert!(extract_backend_event_names("self.VolumeChanged:emit()").is_empty());
+    let src = r#"
+        -- self.Commented:fire()
+        local example = "self.Quoted:fire()"
+        self.Other:firework()
+        self.Live: -- method on the next line
+            fire()
+    "#;
+    assert_eq!(extract_backend_event_names(src), ["Live"]);
+}
+
+#[test]
 fn extract_frontend_interface_event_subscriptions_finds_static_proxy_events() {
     let src = r#"
 <template><box /></template>
@@ -179,6 +192,29 @@ dynamic.Ignored:on(function(_event) end)
             ("mesh.power".into(), "BatteryChanged".into()),
         ]
     );
+}
+
+#[test]
+fn proxy_event_methods_allow_trivia_after_the_colon() {
+    for call in [
+        "audio.Changed: on()",
+        "audio.events.Changed:\n subscribe()",
+        "audio.Changed:--[[ note ]]on()",
+        "audio.events.Changed: -- note\n subscribe()",
+    ] {
+        let source = format!(
+            r#"<template><box /></template>
+            <script lang="luau">
+            local audio = require("mesh.audio")
+            {call}
+            </script>"#
+        );
+        assert_eq!(
+            extract_frontend_interface_event_subscriptions(&source),
+            [("mesh.audio".into(), "Changed".into())],
+            "{call}"
+        );
+    }
 }
 
 #[test]

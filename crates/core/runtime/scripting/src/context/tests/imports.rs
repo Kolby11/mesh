@@ -1131,6 +1131,39 @@ end
 }
 
 #[test]
+fn service_snapshots_gate_defaults_and_replacement_payloads() {
+    for enabled in [false, true] {
+        let caps = CapabilitySet::from_ids(["service.thermal.read", "service.thermal.control"]);
+        let mut ctx = ScriptContext::new("@alice/panel", caps).unwrap();
+        let features = if enabled { &["fan-control"][..] } else { &[] };
+        ctx.set_interface_catalog(thermal_catalog(features));
+        ctx.load_script(
+            r#"
+local thermal = require("mesh.thermal")
+function snapshot()
+    document = thermal.__mesh_snapshot()
+end
+"#,
+        )
+        .unwrap();
+        for fans in [4, 2] {
+            if fans == 2 {
+                ctx.apply_service_payload(
+                    "thermal",
+                    &serde_json::json!({"fans": fans, "temperature": 21}),
+                );
+            }
+            ctx.call_handler("snapshot", &[]).unwrap();
+            let document = ctx.state.get("document").unwrap();
+            let parsed: Value = serde_json::from_str(document.as_str().unwrap()).unwrap();
+            let state = &parsed["state"];
+            assert_eq!(state.get("fans"), enabled.then_some(Value::from(fans)).as_ref());
+            assert!(state.get("temperature").is_some());
+        }
+    }
+}
+
+#[test]
 fn unsupported_contract_features_are_absent_from_the_proxy() {
     let mut ctx = thermal_context(&[]);
     assert_eq!(ctx.state.get("supported"), Some(Value::Bool(false)));

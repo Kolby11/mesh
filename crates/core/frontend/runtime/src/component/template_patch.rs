@@ -593,7 +593,9 @@ impl FrontendSurfaceComponent {
         let paths: Vec<&[usize]> = owned_paths.iter().map(Vec::as_slice).collect();
         let mut nodes = nodes.into_iter();
         mesh_core_elements::for_each_node_at_paths_mut(&mut tree, &paths, |_, node| {
-            *node = nodes.next().expect("one staged node per path");
+            let next = nodes.next().expect("one staged node per path");
+            self.disclosures.observe_patch(node, &next);
+            *node = next;
         });
         for (list_index, changes) in refreshed_lists {
             let values = &mut self.template_binding_index.lists[list_index].values;

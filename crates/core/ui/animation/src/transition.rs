@@ -1203,7 +1203,7 @@ mod tests {
 
         let mut animator = TransitionAnimator::new();
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![transition];
+        node.computed_style.transitions = [transition].into();
         node.computed_style.opacity = 1.0;
 
         // Previously displayed at 0.0; target is 1.0 -> transition starts.
@@ -1242,7 +1242,7 @@ mod tests {
         let mut animator = TransitionAnimator::new();
         let mut icon = WidgetNode::new("icon");
         icon.set_mesh_key("icon");
-        icon.computed_style.transitions = vec![
+        icon.computed_style.transitions = [
             entry(100, TransitionProperties::of_property("--icon-fill")),
             entry(200, TransitionProperties::of_property("--icon-weight")),
             entry(100, TransitionProperties::of_property("--icon-grade")),
@@ -1250,8 +1250,8 @@ mod tests {
                 200,
                 TransitionProperties::of_property("--icon-optical-size"),
             ),
-        ];
-        for transition in &mut icon.computed_style.transitions {
+        ].into();
+        for transition in std::sync::Arc::make_mut(&mut icon.computed_style.transitions) {
             transition.easing = mesh_core_elements::TransitionEasing::Linear;
         }
         icon.computed_style.icon_fill = Some(0.0);
@@ -1300,10 +1300,10 @@ mod tests {
         // against and must not read 9999px as a new target.
         let mut node = WidgetNode::new("input");
         node.computed_style.border_radius = Corners::all(9999.0);
-        node.computed_style.transitions = vec![animating(mesh_core_elements::TransitionProperties {
+        node.computed_style.transitions = [animating(mesh_core_elements::TransitionProperties {
             border_radius: true,
             ..mesh_core_elements::TransitionProperties::none()
-        })];
+        })].into();
         let laid_out = mesh_core_elements::LayoutRect {
             x: 0.0,
             y: 0.0,
@@ -1323,11 +1323,11 @@ mod tests {
     #[test]
     fn a_rebuilt_node_before_layout_does_not_shrink_to_nothing() {
         let mut node = WidgetNode::new("text");
-        node.computed_style.transitions = vec![animating(mesh_core_elements::TransitionProperties {
+        node.computed_style.transitions = [animating(mesh_core_elements::TransitionProperties {
             width: true,
             height: true,
             ..mesh_core_elements::TransitionProperties::none()
-        })];
+        })].into();
         let laid_out = mesh_core_elements::LayoutRect {
             x: 0.0,
             y: 0.0,
@@ -1348,10 +1348,10 @@ mod tests {
     #[test]
     fn box_geometry_transitions_leave_size_changes_to_the_layout_animation() {
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![animating(mesh_core_elements::TransitionProperties {
+        node.computed_style.transitions = [animating(mesh_core_elements::TransitionProperties {
             width: true,
             ..mesh_core_elements::TransitionProperties::none()
-        })];
+        })].into();
         let layout = |width| mesh_core_elements::LayoutRect {
             x: 0.0,
             y: 0.0,
@@ -1388,7 +1388,7 @@ mod tests {
             ..TransitionStyle::default()
         };
         let mut style = ComputedStyle {
-            transitions: vec![transition],
+            transitions: [transition].into(),
             ..ComputedStyle::default()
         };
         style.transform.scale_x = 1.05;
@@ -1439,12 +1439,12 @@ mod tests {
     fn repeated_reversals_shorten_by_eased_distance() {
         let mut node = WidgetNode::new("box");
         node.computed_style.opacity = 1.0;
-        node.computed_style.transitions = vec![TransitionStyle {
+        node.computed_style.transitions = [TransitionStyle {
             duration_ms: 100,
             easing: mesh_core_elements::TransitionEasing::Linear,
             properties: TransitionProperties::of_property("opacity"),
             ..Default::default()
-        }];
+        }].into();
         let previous = AnimatableStyle {
             opacity: 0.0,
             ..AnimatableStyle::from_node(&node)
@@ -1484,7 +1484,7 @@ mod tests {
         };
         let mut animator = TransitionAnimator::new();
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![transition];
+        node.computed_style.transitions = [transition].into();
         node.computed_style.opacity = 1.0;
         let previous = AnimatableStyle {
             opacity: 0.0,
@@ -1536,7 +1536,7 @@ mod tests {
         };
         let mut animator = TransitionAnimator::new();
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![transition];
+        node.computed_style.transitions = [transition].into();
         node.computed_style.opacity = 1.0;
         let previous = AnimatableStyle {
             opacity: 0.0,
@@ -1572,7 +1572,7 @@ mod tests {
         assert_eq!(replaced.lifecycle, AnimationLifecycle::Replaced);
         assert!(replaced.active);
 
-        node.computed_style.transitions.clear();
+        node.computed_style.transitions = Default::default();
         let cancelled = animator.step_node_with_policy_state(
             key,
             &mut node,
@@ -1598,7 +1598,7 @@ mod tests {
 
     fn opacity_and_transform_node() -> WidgetNode {
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![
+        node.computed_style.transitions = [
             entry(
                 100,
                 mesh_core_elements::TransitionProperties {
@@ -1613,7 +1613,7 @@ mod tests {
                     ..mesh_core_elements::TransitionProperties::none()
                 },
             ),
-        ];
+        ].into();
         node.computed_style.opacity = 1.0;
         node.computed_style.transform = Transform2D {
             translate_x: 100.0,
@@ -1682,7 +1682,7 @@ mod tests {
         };
         let mut animator = TransitionAnimator::new();
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![entry(400, colour), entry(100, colour)];
+        node.computed_style.transitions = [entry(400, colour), entry(100, colour)].into();
         node.computed_style.color = Color::WHITE;
 
         let desired = AnimatableStyle::from_node(&node);
@@ -1756,7 +1756,7 @@ mod tests {
         };
         let mut animator = TransitionAnimator::new();
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![transition];
+        node.computed_style.transitions = [transition].into();
         node.computed_style.opacity = 1.0;
         node.computed_style.visibility = Visibility::Hidden;
 
@@ -1815,7 +1815,7 @@ mod tests {
 
         let mut animator = TransitionAnimator::new();
         let mut node = WidgetNode::new("box");
-        node.computed_style.transitions = vec![transition];
+        node.computed_style.transitions = [transition].into();
         node.computed_style.opacity = 1.0;
         let previous = AnimatableStyle {
             opacity: 0.0,

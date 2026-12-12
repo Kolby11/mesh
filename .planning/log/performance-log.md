@@ -11755,3 +11755,483 @@ Rejected: shortcuts in `rounded/large.rs` for very wide rings (skip 128 px tiles
 Every published `FrontendFrame` rebuilt its `ServiceObservationSummary` (walking every embedded runtime into hash sets and sorted string vectors) and cloned and sorted every diagnostic issue, including on scroll and animation ticks where neither changed. Both are now cached: the summary by `service_observation_token`, which the shell already uses to detect observation changes, and the issues by the new `Diagnostics::generation`, which every record or resolve advances. The token itself still walks the runtimes, without allocating.
 
 Release, three alternating runs: `glass_dock_hover_animation_profile` run 1 mean 1.754–1.812 → 1.690–1.737 ms (p50 1.472–1.559 → 1.399–1.488 ms); `navigation_hover_profile` step p50 0.484–0.522 → 0.461–0.501 ms; `keyframe_animation_frame_profile` at 100 nodes 1255–1390 → 1285–1356 µs per frame (noise). Runtime lib 817 passed with the 3 pre-existing failures; diagnostics lib 14 passed.
+
+## 2026-12-12 — Idle monitors and the spectrum helper follow provider demand
+
+The seven additional opt-ins are wpctl-audio-devices, hyprland-display, hyprland-input, bluetoothctl-bluetooth, power-profiles-daemon, hyprland-keybinds and cava-visualizer. Display and input still restore stored preferences at startup. Bluetooth scans requested by a command retain their own bounded lifetime. Stopping cava clears its bars. The host now supplies the stream id as the trailing argument to batch, line and close hooks. Those providers, nmcli-network-details and timedatectl-time ignore events from replaced handles, including a delayed close for a stream with the same program.
+
+Release (LTO off, 16 codegen units), temporary `provider_idle_fixture`, 3 runs per revision with the same scripting test binary, 82094cfd module sources versus the working tree. Each run started those nine scripts with consumers and dropped demand, then replayed one minute of scheduled ticks for providers not gated by their manifest. No unsolicited signals. Mock source registrations succeeded, shell lookups returned a fake path, other host reads failed. Open sources minus close requests went from 6–6 to 0–0. Calls to exec, socket_request and dbus_call after the drop went from 9–9 to 0–0. This counts provider operations in the absence of demand. It does not measure live Glass demand, CPU or memory.
+
+`bundled_demand_sources_close_and_reopen_without_accepting_stale_events` covers three cycles per provider including idle startup, late records and resumed reads. All 160 backend tests passed on two threads and all 466 scripting tests passed serially with TMPDIR=/dev/shm. A longer temporary path exceeded SUN_LEN in the socket test, and one two-thread scripting run failed the shared VM reclamation threshold.
+
+## 2026-12-12 — Unchanged observations and scoped service reads
+
+Release, LTO off, 16 codegen units, three samples each. In
+`service_observation_token_profile` (Settings Appearance, 14 embedded runtimes,
+10,000 checks without writes), token time went from 26.33–27.32 ms to
+0.033–0.052 ms. This measures the cache hit path only. A process-wide revision
+invalidates cached fingerprints on first tracked service, new read origin,
+subscription changes and clears. Runtime membership changes reset the local
+cache. Invalidations elsewhere can cause a redundant walk but leave a matching
+fingerprint unchanged, so the shell still uses its existing index.
+
+`template_read_scope_profile` evaluates a compiled Luau loop binding 10,000
+times with eight fields already tracked per service. At 0, 2, 16 and 64 services,
+time was 20.57–20.87, 27.13–27.50, 77.09–77.42 and 239.79–242.71 ms before,
+21.09–21.11, 20.91–21.03, 20.93–21.06 and 21.01–21.07 ms after. Template,
+callback and effect scopes now restore the original map and merge just their
+own reads, including partial reads on failure. Scripting suite passed 467
+tests serially. Both timings are isolated measurements, not frame speedups.
+
+## 2026-12-12 — Layer prewarm, allocation and first presentation
+
+Release, LTO off, 16 codegen units, gpu and allocation-profiling, three fresh
+processes per mode. `software_layer_prewarm_profile` (testing backend, Glass
+wallpaper picker, six entries, 15 preparations per process, 1920×1080 fallback)
+had median Rust allocations of 10,544,824–10,552,808 bytes before and
+2,196,473–2,199,529 after. Median elapsed time went from 7.68–8.06 to
+4.03–4.27 ms. A detached scene recorder skips allocating the never-presented
+software output and the GPU worker registration. The second build also
+includes the scoped-read optimization above.
+
+`live_layer_first_open` on Wayland GPU, fixed service data, seven hidden Glass
+layers, sampled four seconds into boot. Settings is now a promotable layer
+and was prepared despite the earlier window exclusion. All layers prepared
+used 217.36–220.38 MiB heap and 434.60–442.45 MiB RSS. No preparation used
+160.46–164.66 MiB heap and 346.04–355.15 MiB RSS, but dashboard first commit
+took 71.98–88.92 ms vs 22.99–42.46 ms and radial launcher 57.15–75.23 vs
+33.01–57.67 ms. Preparing only never-painted, non-promotable layers used
+176.26–207.11 MiB heap and 346.04–412.52 MiB RSS, dashboard 29.48–37.65 ms
+and radial launcher 37.07–42.43 ms. Accepted tradeoff: first Settings commit
+50.02–78.02 ms vs 26.18–55.69 ms. Build work ran concurrently. These are
+startup samples, not steady-state desktop memory or display latency.
+
+## 2026-12-12 — Glass dock hover invalidation
+
+Release, LTO off, 16 codegen units, GPU and allocation profiling in the combined build. The CPU `glass_dock_hover_animation_profile` used 10 pinned apps, 150 installed, 2880×180, 60 frames at 16 ms, second sweep in each of three fresh processes. Hover and neighbor classes now read the hovered index directly. Patches that preserve trigger identity and popup policy skip disclosure traversal. Sorted dirty paths share their ancestor walk and closed popup candidates stop tracking outer geometry until reopened.
+
+In the first series, baseline mean 2.462–2.666 ms and p90 4.561–5.187 ms, direct class bindings alone 2.010–2.304 and 3.349–3.995 ms, then shared paths and scoped disclosure 2.038–2.417 and 3.240–4.351 ms. Child request visits fell from 1,522 to 847 and disclosure visits from 1,590 to zero. Later unpinned runs including the closed popup shortcut spanned 2.320–4.401 ms mean and 3.967–7.521 ms p90 as power and load changed.
+
+Repeated on battery with taskset CPU 6, alternating original and final binaries and corresponding dock sources via read-only mounts, three processes per side. Child visits 1,440–1,460 → 769–793 and disclosure 1,590 → 0. Mean 3.661–4.360 → 3.386–4.690 ms, p90 6.484–8.069 → 5.967–7.618 ms. This establishes reduced traversal. Wall time ranges overlap.
+
+The `live_glass_replay` CPU fixture now mounts the same launcher and samples both 16 ms and 120 Hz after warmup. The input route remains 20 tiles × 100 ms, six positions per tile. Either cadence alone missed a frame class maximum on the GPU, with one outlier in 237–240 frames. The check still compares every pass against the same class and permits zero outliers.
+
+With both sampling cadences, the first GPU run stopped before reporting the gate when Settings lacked an Appearance navigation item. The next two fresh Wayland processes on battery completed the full replay with zero outliers in 126 and 151 live dock frames. Those runs do not establish throughput at 120 Hz.
+
+## 2026-12-12 — Theme snapshot sharing and Settings first paint
+
+Release with LTO off, 16 codegen units, GPU-enabled shell and allocation counters enabled on the frontend runtime itself. All comparisons below alternate three fresh processes per build pinned to CPU 6 on battery. Times vary with power management. Settings uses the Liquid Glass catalog with the Settings module added, 1100×900 CPU raster, 164 nodes and no injected live service payloads. `settings_first_paint_profile` mounts 12 fresh surfaces per process after compiling the catalog. Report the first paint separately from the median of the next 11. Allocation totals are cumulative Rust thread allocation bytes, excluding mount, and cannot be read as RSS.
+
+Heaptrack on the baseline attributed 92,388 allocations across 12 paints to capturing the active theme. Snapshots now share token, default, rule, module, part and provenance collections until mutation. The embedded fallback is parsed once. `default_theme()` after one warm-up, 128 black-boxed lookups and drops of the 253-token recovery theme in a release-linked Rust probe, with collection sharing in both builds: reparsing 35,466–37,180 µs, cached 36–49 µs. This excludes initial parsing. All 61 enabled theme tests passed, including snapshot isolation, editing, and serialization.
+
+`settings_first_paint_profile`, original → shared collections and fallback: first paint 54.802–58.689 → 52.133–59.893 ms and 13.819–13.869 → 13.281–13.315 MB. Subsequent fresh surface medians 20.586–25.198 → 18.419–19.238 ms and 8.884–8.939 → 8.366–8.429 MB. The cold process timing is inconclusive.
+
+## 2026-12-12 — Prepare matched style rules on demand
+
+Same release profile, CPU 6, three alternating processes per side, shared themes in both. The rule index covers unopened pages too. It now lowers declarations on the first match and formats a selector only when diagnostics are requested. The 367 enabled element tests passed, including concurrent use of one index with different variable overrides.
+
+`settings_first_paint_profile` as above: first paint 43.075–44.003 → 42.116–45.547 ms and 13.281–13.282 → 13.077 MB. Subsequent fresh surface medians 13.122–14.001 → 13.140–13.737 ms and 8.351–8.379 → 8.163–8.176 MB. `settings_page_switch_profile` 1100×900, default theme with audio/network catalog, sum of 17 handler-plus-paint times: first tour 307.5–373.2 → 290.2–302.3 ms, second tour 224.0–348.0 → 221.5–239.0 ms. No callback budget errors were reported. Allocation savings were more consistent than timing.
+
+## 2026-12-12 — Full frame snapshot construction
+
+Frame capture now builds the final identity and node indexes during the preorder walk. Child and semantic references reuse those identities. Parents accumulate text directly from their children in order, skipping empty labels. This removes a scan over descendants per ancestor, reference maps used just for validation and projection, and repeated allocations for runtime tags and placeholder accessibility values.
+
+Release, LTO off, 16 codegen units, standalone Rust probe linked against the same elements crate, CPU 6 on battery. Three alternating processes per side, one warm-up then 60 complete `FrameSnapshot::capture` calls and drops without a previous snapshot. Each fixture has one column and 512 keyed descendants. Each branch ends in a text node named cell-N inside the stated number of boxes. A counting system allocator recorded allocation calls and requested bytes per capture.
+
+- 128 branches × 3 boxes: 118.394–120.864 → 105.826–109.584 ms per 60, 21,329 → 16,841 allocations, 3,823,880 → 3,487,849 bytes.
+- 8 branches × 63 boxes: 120.979–125.262 → 110.676–116.649 ms per 60, 22,152 → 17,543 allocations, 4,048,918 → 3,706,743 bytes.
+- `settings_first_paint_profile`, same 164-node fixture and alternating runs as above with lazy style rules on both sides: 13.077 → 12.963–12.964 MB for the first paint, 8.147–8.175 → 8.050–8.113 MB medians for the next 11. Timing ranges overlapped (41.974–61.955 → 43.550–49.501 ms cold and 13.071–20.500 → 13.600–16.109 ms subsequent medians).
+
+All 368 enabled element tests passed, including frame validation, dirty/full equivalence and nested label order.
+
+## 2026-12-12 — Combined Settings and layer check
+
+Before the snapshot sharing, recovery theme, matched rules and frame construction changes above versus all four together. Release, LTO off, 16 codegen units, shell GPU and both allocation features, CPU 6 on battery. Three alternating processes per build. The 164-node 1100×900 CPU `settings_first_paint_profile` first paint used 13.818–13.819 → 12.932–12.963 MB and 57.868–60.874 → 55.081–59.426 ms. Medians of the next 11 fresh surfaces used 8.883–8.970 → 8.066–8.111 MB and 21.491–23.619 → 18.523–22.161 ms. For `software_layer_prewarm_profile` (15 fresh hidden Glass wallpaper surfaces per process) median allocation was 2.197–2.205 → 2.116–2.116 MB, median 4.150–12.449 → 4.553–5.333 ms and p90 8.170–15.224 → 7.518–9.928 ms. The timing ranges overlap, and these thread allocation counters do not measure retained memory or GPU resources.
+
+## 2026-12-12 — QuickJS preparation and synchronous actions
+
+A bounded process cache shares only source-derived JS, erased TS and Luau bridge source. The key compares language and full source. At most 32 entries of at most 32 KiB of counted text each are retained. The Luau bridge releases its initializer after mounting. Permissions, globals, models, handlers and execution budgets remain per instance. The prelude now looks up the current model and dispatch binding without evaluating source strings on each action. String, boolean and null inputs bypass JSON reparsing. An empty request queue avoids a splice and JSON round trip while retaining the two-byte output charge.
+
+`javascript_component_profile`, release LTO off, 16 codegen units, CPU 6 on battery, three alternating fresh processes per build. One warm-up mount for each Phosphor script, then 48 mounts and drops and 2,000 synchronous handler calls on the original instance with alternating text and emoji, no template expressions or rasterization. Baseline → combined change:
+
+- TypeScript URL tool: 33.291–77.373 → 28.583–31.360 ms for mounts, 33.854–54.304 → 24.502–25.916 ms for actions.
+- JavaScript codepoint reader: 33.985–44.282 → 31.065–34.099 ms for mounts, 43.092–43.979 → 32.030–35.164 ms for actions.
+
+One baseline run was particularly slow. The JS mount ranges overlap. The profile covers repeated mounts and synchronous publication only, excluding first process initialization.
+
+### 2026-12-12 — Keep fixed-weight glyph hinting independent of variable fonts
+
+The live replay now names paint commands in first-frame traces. A sampled Settings opening spent 18.2 ms on text in 20.8 ms of paint. A separate instrumented capture recorded 304 atlas misses across Google Sans Flex, DejaVu Sans Bold and FreeSans Bold at 11–26 px. Swash 0.2.7 retains variation coordinates when the next font has no weight axis. That makes static hint instances repeatedly fail the coordinate comparison. Two lazy scaler contexts selected by presence of the weight axis keep the bounded Skia atlas as the sole glyph image cache. Both reset on font database replacement.
+
+Isolated release probe (rustc opt-level 3, release dependencies with LTO off and 16 codegen units, CPU 6 on battery). Replay the 304 captured keys in order, fonts already loaded, fresh contexts for each of 15 passes per configuration. Single context 8.175–9.578 ms (median 8.459) → split by weight axis 2.342–3.349 ms (median 2.369). Compared all placements, content types and image bytes exactly on the first pass. An earlier diagnostic split by size above 14 px failed to help (15 passes, 22.227–24.937 → 21.879–25.444 ms). Clock speeds varied across runs. These are isolated raster timings, excluding layout, scripting and GPU submission.
+
+Release validation (GPU, allocation profiling, LTO off, 16 units): 491 renderer tests passed, 55 ignored. live_glass_replay passed with 154 dock frames and zero visit outliers. Single Settings observation: 11.3 ms text, 15.4 ms paint, 108.8 ms total including 49.4 ms tree build. The sampled earlier total was about 96 ms. Different instrumentation and load preclude a whole-frame speedup claim.
+
+### 2026-12-12 — Prepare large imported Luau bytecode during idle time
+
+A hidden promotable layer skips painting and queues at most one worker compilation for its largest local Luau script between 32 and 256 KiB. No script runs and no UI tree is retained. The immutable module snapshot supplies the same ordered template expressions as a mount. The shared bytecode cache matches the whole combined source and normal mount still handles misses and reports errors. Settings is the only shipped module with a qualifying script (PrefsPage). Preparation moves compilation earlier and can retain source and bytecode even for a window never opened.
+
+Release with LTO off, 16 codegen units, allocation profiling, CPU 6 on battery. Four pairs of fresh processes, alternating order, settings_first_paint_profile, 1100×900 CPU raster, loaded Glass catalog, first of 12 mounts, 164 nodes. Default → MESH_PROFILE_PREPARE_IMPORT=1 (synchronous preparation timed separately at 3.937–4.679 ms):
+
+- PrefsPage mount 9.313–11.264 → 4.754–7.156 ms. Tree build 13.633–18.259 → 7.797–11.389 ms.
+- First paint 49.280–61.584 → 44.117–57.544 ms. Ranges overlap. Painting-thread cumulative allocations 12,962,880–12,963,264 → 12,720,823–12,721,719 bytes. This excludes preparation and does not establish a reduction in resident memory.
+
+Validation: 472 scripting tests, 28 selected shell tests and 26 Settings tests passed. A live GPU replay passed with 150 dock frames and no visit outliers. Its first Settings frame measured 88.8 ms, including 19.2 ms in PrefsPage. The intermittent zero-sized navigation tab did not reproduce in this run.
+
+### 2026-12-12 — Share host font metadata across registry snapshots
+
+The system catalog, registry host database, and a mapping-only registry now share one immutable database. Loading the first bundled face detaches the candidate with Arc::make_mut. Registry clones can still share this effective database. The text engine dropped an unused database clone alongside the owned Cosmic Text FontSystem. The renderer still gets a private database so it can manage its own font resources and invalidate glyphs on replacement.
+
+Standalone release probe linked against the workspace resources and render libraries (rustc opt-level 3, release LTO off, 16 codegen units, CPU 6 on battery). Three alternating pairs of fresh processes, six iterations each, using discover_system_resources on 903 faces in 286 families. Count requested live Rust heap bytes with a System allocator wrapper, taking deltas after each operation with prior objects kept alive. Min and max were identical across 18 samples per version:
+
+- FontRegistry::from_catalog followed by replace with no packs or overrides, 657,466 → 13,262 bytes.
+- Clone of that registry, 657,466 → 13,262 bytes.
+- TextRenderer::set_font_database from the registry on a fresh renderer, 646,082 → 323,980 bytes.
+
+Combined saving with one registry snapshot was 1,610,510 bytes. This excludes the original catalog, native allocations and allocator overhead. The probe does not establish a process RSS reduction or quantify profiles loading bundled faces.
+
+Release validation passed 42 resource, 491 renderer and 471 shell tests, including mapping-only sharing, bundled family checks and glyph invalidation on database replacement. The three suites skipped 83 ignored tests.
+
+### 2026-12-12 — Glass memory churn and retired theme revisions
+
+Release GPU with allocation profiling, LTO off, 16 codegen units. A live_memory_churn check on battery after font sharing, fixed service data and no real providers, requested Settings, dashboard and radial launcher together for 700 ms then hid them for 500 ms over 20 cycles. One process, cycle 0/4/9/14/19/20 anonymous MiB 194.4/226.1/226.8/226.8/227.1/227.2. RSS 337.5/370.2/370.9/370.9/371.2/371.3 MiB. Most growth occurred by cycle four. The harness queues show/hide requests without checking that every surface presented.
+
+A symbolized heaptrack capture of live_profile_switch_memory (Glass ↔ desk, three round trips with four seconds between changes) compared outstanding requested bytes by allocation stack at 21 and 30 seconds. StyleValue hash table growth accounted for about 1.52 MB of the roughly 3.2 MB difference. A dominant path was apply_theme_component_defaults under restyle_subtree_with_index. These samples include transient work and the profiler changes timing. This does not attribute all process growth to styles.
+
+The thread-local defaults cache used to keep up to 16 revisions even after all owning themes were dropped. On insertion of a new revision it now discards defaults whose weak revision handle has expired. Live clones keep their shared entries and the LRU limit still applies to live themes.
+
+Standalone release probe linked to the elements and theme libraries, opt-level 3, CPU 6, three alternating fresh processes per build, System allocator wrapper tracking net Rust heap bytes. Create and drop 20 sequential themes with 10 modules each, 64 string tokens per module, resolving row, column, text, box, icon, button, switch and input per module and asserting 64 custom properties per result. Each version had identical min and max across runs. After dropping revision 1: 804,930 → 805,042 bytes, revision 5: 4,020,626 → 809,558, revision 16: 12,860,360 → 818,766, revision 20: 12,866,056 → 821,614. The prior curve flattened near its revision limit. These counts exclude native heap and allocator overhead.
+
+Live verification: live_profile_switch_memory, same GPU release build settings, two fresh processes per build, five Glass ↔ desk round trips at four-second intervals, suppressed backends and two glibc arenas. After round trip five, mallinfo2 uordblks was 261.0–262.3 → 241.3–246.2 MiB, RSS 434.2–449.6 → 416.5–422.4 MiB. From round trip one to five, uordblks grew 60.5–60.6 → 43.4–44.0 MiB. From trip three to five alone, growth was 10.1–10.2 → 1.3–1.5 MiB. Baseline processes overlapped compilation, the first revised run overlapped unit tests and the second ran independently. The final replay's sandbox active-profile file was observed alternating through all ten switches. Heap and resident totals include other work and do not isolate this cache. Theme (61), elements (369) and shell (471) release tests passed.
+
+### 2026-12-12 — Share identical prepared icon fonts on resource replacement
+
+Symbolized allocation stacks showed two simultaneous 15,073,288-byte Arc allocations in prepare_icon_pack_bindings_with_catalog for the 15,073,268-byte Material Symbols file. Both Glass and desk use it. The preparation worker now borrows a handle to the active registry, obtains a candidate by pack ID and alias under the lock, and compares the entire newly read, validated file outside the lock. Only equal contents reuse the allocation. Path, fingerprint and glyph-map preparation still run for each candidate. There is no global font pool. Temporary file reads still allocate.
+
+Release GPU, allocation profiling, 16 codegen units, LTO off. Four heaptrack processes running live_profile_switch_memory with two requested Glass ↔ desk round trips each, alternating before and after. Counted outstanding 15,073,288-byte allocations using heaptrack allocation IDs and their matching frees. Peak simultaneous copies 2–3 → 1–1. Total allocations of that size 3–4 → 1–1. Instrumentation affected timing and the original driver could queue a new switch before the last finished, so these captures are evidence of overlapping copies only. The replacement regression checks pointer sharing on identical bytes, reloading valid altered bytes and rejecting corruption at the same path.
+
+The revised live_profile_switch_memory waits for the expected active profile, no pending switch and no remaining handoff before sampling or issuing the next request. The five-round-trip release GPU run verified ten switches. Skia shared resource cache readings were 0.00 MiB at startup and after every round trip. The final mallinfo2 sample was 244.8 MiB allocated and 128.4 MiB free in arenas. In a separate heaptrack replay with two verified round trips, one Material Symbols Arc allocation served all five profile states. Two outstanding 20,736,000-byte raster allocations overlapped before teardown. The mapping between these buffers and earlier growth still needs investigation.
+
+### 2026-12-12 — Stream module source and lock digests
+
+A startup heaptrack stack from module_tree_digest_excluding read the entire 15,073,268-byte Material Symbols file into a Vec. The lock and source paths now reuse one scratch buffer per tree, capped at 64 KiB. File sizes frame the same SHA-256 input. Truncation or growth relative to the scanned length returns an error before publishing a memo entry.
+
+Release module library, LTO off, 16 codegen units, standalone rustc opt-level 3 probe pinned to CPU 6 on AC, seven alternating pairs of fresh processes calling module_tree_digest on modules/icon-packs/material-symbols once with a warm filesystem. Peak requested Rust heap above entry using a counting System allocator was 15,074,430–15,074,430 → 67,174–67,174 bytes. Elapsed 31.500–43.078 ms (median 35.127) → 18.899–25.196 ms (median 21.887). All 14 hashes matched sha256:7948523421b846608c6c1069064763202fac62e9504d5af5d0f9f3a7988fef46. Only one tree digest is measured here, excluding the rest of startup.
+
+### 2026-12-12 — Retire GPU image references across resource revisions
+
+ImageResidency held old profile images until its 96 MiB LRU filled. It now releases the working set on the first frame from a newer resource revision. Late snapshots can still draw from their immutable pictures but cannot evict or populate the new revision. Unchanged resources can need readmission after a resource change. Steady frames keep the existing policy.
+
+Symbolized heaptrack, GPU release with allocation profiling, 16 codegen units, LTO off, two verified Glass ↔ desk round trips per process. One capture each. Before, two 20,736,000-byte output rasters allocated at 6.32 and 48.86 seconds survived together to teardown at 73.63 seconds. After, the first two raster lifetimes were 6.87–21.53 and 34.23–51.11 seconds, with a third allocated at 59.90 seconds. No overlap. Separate non-instrumented revised replays showed 19.78 MiB of current prepared wallpaper and zero decoded source bytes at all twelve Glass samples. Active wallpaper bytes exclude old pictures and GPU textures.
+
+492 renderer tests passed, including out-of-order image admission. The first required-GPU test invocation outside the development shell failed device discovery. With MESH_REQUIRE_GPU=1 inside nix develop, gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate passed on the RTX 4060 Laptop GPU and Radeon 780M. Six workloads on 1840×1800 targets, four warm-up frames and three groups of 20 measured frames, no warm bitmap transfers. The full 60-card Settings workload averaged 2.230–2.389 ms/frame on NVIDIA and 3.631–4.156 on AMD against 16.67 ms. These are check results for the revised build only.
+
+Live comparison on AC, live_profile_switch_memory, same GPU release configuration, two arenas, fixed service input with providers suppressed, five Glass ↔ desk round trips with each transition checked and at least four seconds between requests. Two fresh processes per build from matching source except for the GPU retirement and wallpaper instrumentation. Round trip five mallinfo2 uordblks 241.4–248.8 → 179.8–186.1 MiB, free arena space 56.6–85.3 → 40.9–55.1 MiB, RSS 414.8–519.7 → 359.1–360.2 MiB. One baseline overlapped compilation and included a 35.2 MiB mmap at the last sample. The separate baseline after both revised runs had no compilation and ended at 414.8 MiB RSS. From trip one to five uordblks grew 43.2–45.0 → 3.2–3.8 MiB. A separate earlier baseline before digest streaming ended at 244.8 MiB allocated and 455.7 MiB RSS. The remaining warm-up cost and free arena space are distinct from the obsolete image references.
+
+The final shell release suite passed 472 tests, with 27 ignored. The renderer suite had 55 ignored tests, including the two GPU gates run separately.
+
+### 2026-12-12 — Settings snapshots share their validated schema registry
+
+In a release heaptrack trace of Glass → desk → Glass, the settings store clone in profile commit accounted for 4,080,909 additional live bytes between 9.2 and 36.7 seconds. Snapshots now share an immutable registry and replace it transactionally. The clone test checks pointer identity and independence after replacement. Release, 16 codegen units, LTO off, GPU + allocation profiling, two live_profile_switch_memory runs per version, five round trips each with backends suppressed and all handoffs verified. After one round trip malloc in use was 176.6–182.3 → 178.3–179.5 MiB, after five 179.8–186.1 → 182.2–182.9 MiB. RSS after five was 359.1–360.2 → 348.1–348.8 MiB. Heap ranges overlap, so the avoided clone does not establish a whole-process heap improvement. 67 config and 472 shell tests passed.
+
+### 2026-12-12 — Keep the last theme change as a prepared document
+
+The Glass → desk → Glass heaptrack trace showed a net 4,947,852 bytes attributed to theme publication between 9.2 s and 36.7 s. Other large stacks included graph construction (5,895,196 bytes) and schema registration (4,034,993 bytes). These are allocation sites in one instrumented run, not leak estimates. The latest change now uses the shared UTF-8 document as its sole retained representation. This replaces the change cache and source tree. Snapshot revalidation remains unchanged. Rollback shares the original document. The large-token regression reads the entire change through revisioned pages, verifies the 100,000-byte value and checks removal and stale revisions. All 472 non-ignored shell tests passed.
+
+Release GPU + allocation profiling, 16 codegen units, LTO off, live_profile_switch_memory, two fresh processes per build, five verified Glass ↔ desk round trips each with backends suppressed and schema sharing in both builds. Malloc in use after one round trip 178.3–179.5 → 174.1–175.8 MiB and after five 182.2–182.9 → 177.6–178.9 MiB. RSS after five increased from 348.1–348.8 to 360.2–399.3 MiB. Arena free space after five was 69.9–73.6 → 66.0–99.9 MiB. All post-switch samples held 19.78 MiB of prepared wallpaper. One new startup sample had no prepared wallpaper, so startup-relative deltas are not comparable. Retain for lower live heap and shared rollback, investigate residency separately.
+
+### 2026-12-12 — Share installed graph inventory across activation and rollback
+
+An installed graph now shares immutable inventory and uses copy-on-write discovery diagnostics. Revision changes stay local to the handle. The new isolation test confirms a failed discovery can change the candidate revision and diagnostics while the active module retains the same address. 386 module and 472 shell tests passed.
+
+Isolated release measurement, 16 codegen units, LTO off. A scratch rustc -O harness linked the release module library, loaded config/module.json with the Glass profile (180 modules), then cloned and dropped a black-boxed graph 100 times per sample, five samples per build. A counting System allocator recorded requested bytes after loading. 97.59–174.21 ms and 270,202,900 bytes per 100 copies → 2.374–3.562 µs and zero allocated bytes. This excludes graph construction, resolution and file I/O.
+
+GPU release plus allocation profiling, same compiler settings, live_profile_switch_memory, two runs per build of five verified Glass → desk → Glass round trips on AC with suppressed providers. Final malloc in use 177.6–178.9 → 168.2–171.4 MiB. Final RSS 360.2–399.3 → 337.8–406.6 MiB. One new process held an additional 35.2 MiB mmapped source image and the other had already released it. The prepared copy was 19.78 MiB throughout the post-switch comparisons. No consistent RSS reduction established.
+
+### 2026-12-12 — Opaque RGB wallpaper conversion and idle release
+
+Release, LTO off, 16 codegen units, renderer GPU build, rgb_wallpaper_conversion_cost, six alternating samples per path converting 3840 × 2400 RGB8 to an opaque RGBA8888 Skia image including input release. Intermediate RGBA and SkData copy 90.90–101.29 ms → direct writes to immutable bitmap storage 21.91–30.04 ms. Removes the 36,864,000-byte intermediate raster. File decode and GPU upload excluded. Exact 37 × 13 PNG and JPEG readback matched. 493 renderer tests and the required GPU visual and frame cost checks passed.
+
+Changing wallpaper paths now schedules delayed idle reclaim even without visibility changes or prewarm. Unrelated commits keep the existing deadline. 473 shell tests passed. Release GPU plus allocation profiling, same compiler settings, live_profile_switch_memory, two runs per version with five checked Glass → desk → Glass round trips each and providers suppressed. Before and after adding scheduling to the direct conversion build, final malloc in use 170.8–172.4 → 168.0–168.1 MiB and RSS 360.9–422.3 → 333.9–359.6 MiB. One after run crossed a short suspend. Both after runs ended with zero source and 19.78 MiB prepared. Three of ten intermediate or final samples still held 35.16 MiB decoded. Idle timing varies, so these samples do not establish an RSS improvement.
+
+### 2026-12-12 — Serialize borrowed service state for the QuickJS bridge
+
+The proxy now serializes filtered fields directly from the shared service payload or absent defaults, without a mutable state clone, temporary tracking vector or second tree for the envelope. Event handlers capture the event list independently of the initial state. The proxy still records each visible contract field and applies feature gating to default and replacement values. The new feature test covers providers with and without fan control.
+
+Release, LTO off, 16 codegen units, javascript_service_snapshot_profile. Five samples per configuration, 200 audio state applications and reactive turns per sample with alternating volume and a device list consumed by a mounted TypeScript component. One device 5.41–6.62 → 5.21–6.14 ms, overlapping. With 128 devices 70.50–72.82 → 55.52–56.51 ms. Excludes mount, input construction, rendering and presentation. All 473 non-ignored scripting tests passed.
+
+### 2026-12-12 — Release retired template rows and bound list scratch storage
+
+The template locals cache keeps weak identities and direct Lua table handles, sweeps dead entries after insertions proportional to the live set (minimum 64) and resets on uninitialization. A weak identity reserves the allocation address without keeping a row or outer binding alive. The cap remains 4096. Reuse, nested access and teardown are tested.
+
+Release, LTO off, 16 codegen units, template_locals_churn_profile, first sample in each of five fresh processes. 200 windows of 20 six-field application rows and five lookups per row, retaining weak probes, two full collections before reading final Lua usage. Rust rows still owned 4000 → 0, additional Lua heap 3,333,536–3,497,136 → 84,920–117,640 bytes. Build and lookup time excluding final collections 28.32–56.40 → 20.33–21.12 ms. Reusing the same VM between baseline samples confounded heap deltas with deferred registry cleanup, so use fresh processes. Integrated launcher_typing_profile with allocation profiling, 300 apps, six rounds of "n 2", last round, four alternating processes per build. Narrowing from 300 to 111 results with 20 visible cells took 11.71–20.45 → 10.32–16.07 ms. Overlapping ranges preclude a typing speed claim.
+
+List construction now borrows slices, reserves key storage only for patchable loops, moves keys into shared metadata and borrows them when serializing identities. Same release launcher workload, four alternating processes per build. Narrowing keystroke allocations 37,979–37,981 → 37,962–37,965, requested bytes 4,294,127–4,326,847 → 4,289,271–4,338,351 and latency 14.23–20.70 → 14.79–16.35 ms. The allocation count dropped slightly. Total bytes and latency overlap. 109 compiler, 826 frontend runtime and 474 shell tests passed on this build.
+
+### 2026-12-12 — Share cached loop results with the renderer
+
+A heaptrack run of 12 launcher typing rounds attributed 174,500 of 950,969 allocation events between 2.0 and 3.5 seconds to compiled expression evaluation as the first MESH caller outside the allocator. The compiler now requests an immutable array handle for iteration. Runtime evaluation retains normal Luau execution and dependency tracking, while the expression cache and renderer share the same returned array. Preview resolvers default to their regular evaluator. A test checks shared identity on an unrelated write and preservation of the old array on replacement.
+
+Release, LTO off, 16 codegen units, allocation profiling, launcher_typing_profile, four alternating fresh processes per build. Six rounds of "n 2" on a 1920 × 180 CPU buffer with 300 apps. For the final narrowing keystroke (111 matches, 20 cells), allocations dropped from 37,962 to 36,792 and requested bytes from 4,289,271 to 4,204,554 in all four comparisons. Elapsed time 10.14–19.44 → 15.16–17.40 ms. Power changed during this session. No reliable latency improvement established.
+
+The integrated release build passed 475 scripting, 826 frontend runtime, 474 shell and 109 frontend compiler tests. One live_glass_replay on battery with the GPU raster path and fixed service inputs passed during runtime verification. Settings opened in 68.90 ms from the show request and scrolling produced 147 Settings frames, render p90 3.57 ms. All 174 sampled dock frames stayed within the visit envelope. This single verification run did not reproduce the earlier missing Appearance target.
+
+### 2026-12-12 — Share CSS transition source lists on style copies
+
+The October 18 experiment with a shared resolved transition vector showed no measurable restyle improvement. The resolved vector stays unchanged. Instead, the four independently cascaded longhand lists now share one copy-on-write allocation when authored. Unstyled nodes reserve no space for list headers beyond the optional pointer. The clone test expands a truncated property list and checks subsequent overrides cannot change the original durations.
+
+Release, LTO off, 16 codegen units, allocation profiling, battery power, four paired processes with order reversed on alternating pairs. launcher_typing_profile, six rounds of "n 2" on a 1920 × 180 CPU buffer, last keystroke narrowing 300 to 111 results with 20 visible cells. Allocations 36,792–36,799 → 34,592, requested bytes 4,204,554–4,319,074 → 3,824,321 and elapsed time 10.01–24.35 → 12.13–18.73 ms. settings_first_paint_profile, 164 nodes, 1100 × 900 CPU buffer, 12 mounts per process. Initial requested bytes 12,950,667–12,985,419 → 12,388,606–12,419,806. Median requested bytes for mounts 1–11 were 8,054,280–8,154,392 → 7,553,483–7,704,403 and median times 13.83–20.61 → 14.63–18.25 ms. Timing ranges overlap. The release suites passed 370 element, 55 animation, 493 renderer, 109 compiler, 826 frontend runtime and 474 shell tests.
+
+### 2026-12-12 — Reuse synced Luau arrays during template evaluation
+
+A successful compound global sync keeps a weak reference to its state snapshot. The template still executes the Luau expression and checks its reads and nested table fingerprint before sharing an array. A scripting regression test mutates a nested row between syncs and checks both the updated result and the original snapshot.
+
+Release, LTO off, 16 codegen units, allocation profiling on battery, four alternating pairs of fresh processes. launcher_typing_profile, CPU 1920×180, six rounds of “n 2”, 300 apps narrowing to 111 with 20 visible cells. The final keystroke went from 34,592–34,592 to 30,588–30,588 allocations and 3,824,321–3,824,321 to 3,617,756–3,617,756 requested bytes. Elapsed ranges 9.65–17.26 vs 9.03–17.31 ms overlap. settings_first_paint_profile, CPU 1100×900, 164 nodes, first of 12 mounts, requested 12,419,550–12,420,318 vs 12,397,413–12,397,797 bytes. No latency claim. Release suites passed for scripting (476), frontend (109), frontend runtime (826) and shell (474).
+
+### 2026-12-12 — Borrow Luau keys in the environment lookup callback
+
+The environment lookup callback ignores its implicit receiver using mlua's stack truthiness conversion and passes the Lua string back into the scalar and fallback tables. Only a new effect dependency needs a Rust string copy. Release, LTO off, 16 codegen units, allocation profiling, battery, four alternating fresh process pairs. launcher_typing_profile, six rounds of “n 2”, 300 apps narrowing to 111 with 20 visible cells, CPU 1920×180. Final keystroke 30,588–30,590 → 29,336–29,336 allocations, 3,617,756–3,650,476 → 3,598,845–3,598,845 bytes requested, 9.73–18.13 → 10.60–14.17 ms. settings_first_paint_profile, first of 12 mounts at 1100×900 CPU, 164 nodes, requested 12,397,413–12,397,541 → 12,373,180–12,373,308 bytes. Timing inconclusive. The historically intermittent thread_vm_reclaims_dropped_context_environments failed once (81,800 bytes above settled). It passed 10 isolated runs per binary and the full scripting rerun (476). No threshold change.
+
+### 2026-12-12 — Convert flat Luau records during state sync
+
+Arrays of plain scalar records use direct mlua sequence and field iteration. Other shapes fall back to the original serde conversion, including nested rows, holes, metatables, unsupported keys and invalid UTF-8. scalar_record_conversion_matches_luau_serde exercises both paths. Release, LTO off, 16 codegen units, allocation profiling on battery, four alternating fresh process pairs. launcher_typing_profile, CPU 1920×180, six rounds of “n 2”, 300 apps narrowing to 111 with 20 visible cells. Last keystroke 29,336–29,337 → 27,886–27,886 allocations, 3,598,845–3,615,205 → 3,513,417–3,513,417 requested bytes, 9.17–18.49 → 8.01–13.48 ms. settings_first_paint_profile, first of 12 mounts at 1100×900 CPU, 164 nodes, requested slightly more (12,373,180–12,373,564 → 12,373,940–12,374,324 bytes). Timings overlap.
+
+### 2026-12-12 — Combined runtime verification
+
+Before the three Luau changes above vs all three together, release with allocation profiling, 16 codegen units, LTO off, battery, four alternating fresh process pairs. launcher_typing_profile, CPU 1920×180, 12 rounds of “n 2”, 300 apps narrowing to 111 with 20 visible cells. Last round's narrowing keystroke 34,592–34,596 → 27,886–27,887 allocations and 3,824,321–3,889,761 → 3,513,417–3,529,777 requested bytes. Per-process medians over rounds 2–12 for that keystroke, input 1.2–1.6 → 0.9–1.2 ms and total 14.7–18.7 → 12.7–16.1 ms. Total time ranges overlap. These are allocation requests during input and paint, not resident memory. Release suites passed for scripting (477), frontend (109), frontend runtime (826) and shell (474). The shared transition style build also passed gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate on Radeon 780M.
+
+### 2026-12-12 — Let Skia select wallpaper mip levels on demand
+
+Explicitly disabling mip sampling for enlarged images failed exact pixel comparison at 179×81, blur 1.5. Rejected. Keeping linear mip sampling while dropping the explicit with_default_mipmaps call matched every byte of the eager reference on native, enlarged, cropped and reduced fixtures. All 494 renderer tests and both GPU workload gates passed.
+
+blurred_wallpaper_preparation_cost, release renderer-gpu, LTO off, 16 codegen units on battery. Four alternating fresh process pairs. Each clears prepared images for four rounds per size and prepares 1.0 and 1.5 px blurs of a 2880×1800 source using CPU Skia. Per-process median milliseconds for both blurs at native size 437.9–461.5 → 370.8–405.3, 3200×2000 732.3–771.9 → 650.9–694.2, 1920×1200 274.3–315.4 → 261.3–287.0 (overlap). Peak process RSS 183,024–183,256 → 156,188–156,416 KiB. One heaptrack run each showed 24 → 0 source copies of 20,736,040 bytes and peak live allocations 176,770,872 → 149,122,484 bytes. Prepared blur cache size itself is unchanged.
+
+### 2026-12-12 — Share direct RGB raster conversion with image assets
+
+The raster file loader and wallpaper now use the same immutable Skia bitmap conversion for RGB8. Asset images keep the existing Unpremul metadata and wallpapers keep Opaque. The existing dimension gate and non-RGB8 path are unchanged. raster_asset_preserves_rgb_and_translucent_channels compares odd-width JPEG, RGB PNG and translucent PNG against the image decoder byte by byte.
+
+rgb_asset_decode_cost, release renderer-gpu, LTO off, 16 codegen units on battery, four alternating fresh process pairs. Each writes one 3840×2160 JPEG to tmpfs, then measures six uncached file decodes through Skia image creation. Median per process 133.239–179.495 → 64.873–87.636 ms. Whole test peak RSS including fixture creation 150,084–150,576 → 125,532–125,972 KiB. 495 renderer tests passed, plus gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate on Radeon 780M.
+
+### 2026-12-12 — Share one immutable raster across icon workers and paint
+
+raster_variant_paint_cost, release renderer-gpu, LTO off, 16 codegen units, AC power, eight alternating pairs of fresh processes. 48 192×192 raster variants (half tinted, half multicolor), CPU raster paint then ten warm passes. Rejected the first shared-image version that converted channels in place after resize and copied into SkData. Construction alone rose from 11.13–12.58 to 13.92–15.02 ms.
+
+The retained path fills a single immutable Skia bitmap, shares it directly across threads and skips the resize copy at source size. The extra thread-local image cache and Arc pixel copy are gone. Repeated against the original baseline, build 11.25–12.30 → 4.14–5.57 ms, build plus first paint 20.08–22.91 → 9.39–11.44 ms, mean warm pass 5.00–5.21 → 5.00–5.34 ms (overlap). Peak test RSS 25,348–25,844 → 17,772–18,248 KiB. 496 renderer tests passed, including crossing threads with both alpha types and tinting. gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate passed.
+
+### 2026-12-12 — Bound the last-painted file raster cache
+
+A fallback stretched during a pending resize could keep up to 1,024 previous rasters alive after the main cache had evicted them. Use the main cache's 48 MiB pixel budget independently in the fallback LRU, keep the 1,024 entry ceiling, skip retaining the link list and refresh recency even for repeated image IDs. A regression test checks recency and replacement at a new size.
+
+painted_raster_churn_cost, release renderer-gpu, LTO off, 16 codegen units on AC, eight alternating pairs of fresh processes. Create and remember 24 distinct 1024×1024 images and check each immediately. Retained fallback pixels 96–96 → 48–48 MiB. Peak test RSS 112,156–112,672 → 67,416–68,116 KiB. Tradeoff: creation plus insertion rose from 54.58–58.99 to 59.76–67.50 ms including evictions. Keep the memory bound. 497 renderer tests and both GPU workload gates passed.
+
+### 2026-12-12 — Launcher and hover integration check after renderer changes
+
+Release GPU shell build with allocation profiling, 16 codegen units, LTO off, AC. Four alternating fresh process pairs before the wallpaper and icon changes vs after the fallback cache bound. CPU paint at 2880×180 with 10 pinned and 300 installed apps. glass_first_open_profile (five opens per process) launcher median 7.40–10.59 → 5.71–8.84 ms. glass_dock_hover_animation_profile (three 60-frame runs at 16 ms pacing) median of run p90s 5.94–6.54 → 5.97–6.63 ms. Both ranges overlap. The app fixture uses empty icon paths and exercises fallback glyphs. It checks interaction regressions, not file icon performance. The GPU asset gates include 128 distinct translucent PNGs drawn as both images and icons.
+
+### 2026-12-12 — Replace stale cached images on live frame updates
+
+A renderer thread caches only the latest drawn snapshot per stream handle. Weak identity guards hits across publishes, and a paint after channel closure removes the entry. Outstanding draws retain their immutable images. The 32-entry and 32 MiB bounds remain. The regression test covers replacement, two streams, snapshot reuse, an older image still in flight and closure.
+
+live_frame_residency_cost, release renderer-gpu, LTO off, 16 codegen units on AC. Eight alternating fresh process pairs with the suites finished. Publish and draw 64 consecutive 640×360 RGBA frames on one CPU surface. Thread-local cached bytes 29,491,200–29,491,200 → 921,600–921,600. Whole process peak RSS 44,360–44,996 → 16,052–16,476 KiB. Elapsed 61.02–125.82 → 48.02–89.27 ms. Each pair improved but ranges overlap. The renderer passed 498 tests and both GPU workload gates. The preceding integrated icon build passed 826 frontend runtime and 474 shell tests.
+
+### 2026-12-12 — Avoid repeated QuickJS model conversion
+
+QuickJS still executes, serializes and charges output on every entry. The dispatch, update, event and result bridge keeps one candidate hash per component for table models of 1–64 KiB. Only a repeat admits the exact serialized bytes. Reuse requires both identical bytes and the fingerprint of the last published Luau table, so nested edits force a fresh conversion. A changed model drops the copy. Service work drains even on hits. State sync also handles a plain record containing scalar fields and lists of flat records, including mlua array metatables. More complex shapes retain the serde fallback.
+
+javascript_list_model_profile, release, LTO off, 16 codegen units on AC, pinned to CPU 6, four alternating fresh process pairs. Each process takes four samples of 100 actions per mode with 256 four-field rows. Rejected fingerprinting on every publication, which regressed changing-selection medians from 153.77–162.80 to 167.44–169.82 ms (baseline low sample 153.77 excluded by rounding in that comparison, see correction below). Deferring the fingerprint until a repeat brought that to 155.72–157.46 vs 153.49–154.56 ms. With record conversion and hash-only admission, unchanged medians 109.55–112.56 → 42.96–43.63 ms, changing selection 154.00–157.51 → 142.28–149.62 ms. Each process also verifies a nested row mutation. javascript_component_profile, same configuration, 2,000 alternating actions, URL tool 24.01–24.48 → 22.79–23.62 ms, codepoint reader 31.47–32.00 → 30.17–33.99 ms. 479 scripting tests passed.
+
+Correction to “Avoid repeated QuickJS model conversion” above. The rejected always-fingerprint experiment's four baseline process medians for changing selection were 160.59, 160.75, 161.93 and 162.80 ms. The correct comparison is 160.59–162.80 → 167.44–169.82 ms. The 153.77 value belonged to a subsequent adaptive baseline. No samples were excluded. The final paired comparison is unchanged.
+
+### 2026-12-12 — QuickJS model allocation verification
+
+Same release binaries and 256-row javascript_list_model_profile as above, two fresh heaptrack captures per side in ABBA order, no CPU pinning. Whole process including mount, 400 unchanged actions, 400 selection changes and one nested write. Allocation events 7,671,471–7,674,955 → 5,502,729–5,514,212 and cumulative requested bytes 524,844,874–525,133,752 → 373,843,176–374,011,744. Peak live bytes slightly increased from 1,751,324–1,751,324 to 1,755,781–1,788,501. One final trace still showed 102,400 serde_json map nodes for decoding changed rows and another 102,400 for reading them back from Luau.
+
+### 2026-12-12 — Transfer validated QuickJS models into state sync
+
+A per-component slot hands the validated JSON to the next sync for 1–64 KiB table models. The slot is consumed even if the state matches. Only matching Luau fingerprints allow a transfer. Ambiguous numbers and reserved serde keys use the regular conversion. A regression test compares both matching and mutated tables with the mlua result, including arrays, empty objects and null. Reset clears the slot.
+
+Release, LTO off, 16 codegen units on AC, pinned to CPU 6, four alternating fresh process pairs. javascript_list_model_profile, 256 four-field rows, per-process medians of four samples of 100 actions each. Before this series vs final, unchanged 109.90–111.29 → 43.11–45.35 ms, changing selection 154.76–157.02 → 121.96–129.15 ms. javascript_component_profile, 2,000 alternating actions, URL tool 24.18–24.94 → 23.32–23.72 ms, codepoint reader 31.73–32.64 → 30.40–31.46 ms.
+
+Heaptrack on the list profile, two fresh processes per build in ABBA order without CPU pinning. Immediately before transfer vs with transfer, allocation events 5,488,393–5,500,032 → 4,242,954–4,274,651, cumulative requested bytes 373,063,486–375,008,298 → 287,499,782–288,358,791, peak live bytes 1,755,781–1,772,141 → 1,755,856–1,788,576. The initial baseline before the series is recorded above. Final scripting suite 480 passed. The integrated build immediately before transfer passed 479 scripting, 498 renderer, 826 frontend runtime and 474 shell tests.
+
+### 2026-12-12 — Share theme defaults during style diagnostics
+
+The diagnostic resolver retains an Rc of immutable defaults and replays its own diagnostics. Tests cover reuse, replay and node-local custom properties. Release GPU build with allocation profiling, LTO off, 16 codegen units on AC. Two fresh heaptrack traces per side in ABBA order, launcher_typing_profile CPU 1920×180, 300 apps, setup and 12 rounds typing “n 2” and backspacing. Within record_runtime_style_diagnostics_for_single_node, 201,249–201,249 → 43,969–43,969 allocations and 17,010,040–17,010,040 → 3,675,324–3,675,324 cumulative requested bytes. Whole process 1,767,757–1,767,949 → 1,610,649–1,610,655 allocations, 270,229,914–270,314,778 → 256,939,847–257,018,036 requested bytes and 24,033,157–24,062,157 → 24,028,270–24,045,246 peak live bytes.
+
+Four alternating fresh process pairs, six rounds narrowing to 111 apps with 20 windowed rows. Final keystroke unchanged at 27,886 allocations and 3,513,417 requested bytes every time, 14.94–18.09 → 15.06–17.38 ms. settings_first_paint_profile, first of 12 CPU mounts at 1100×900, 164 nodes, requested bytes 12,408,584–12,442,072 → 12,393,728–12,426,832. No clear latency or peak memory change. Passed 371 element, 55 animation, 498 renderer, 109 compiler, 826 frontend runtime and 474 shell tests.
+
+### 2026-12-12 — Reuse full_moon tokens for Luau member metadata
+
+Collect dotted path spans while visiting the AST, require contiguous byte coverage before reusing them and stream the full_moon lexer for incomplete coverage. Index AST roots once to avoid repeated scans and duplicate strings. Tests cover comments, UTF-8 byte positions, indexed paths, declarations and unfinished repeated accesses. All 129 component tests passed. A temporary comparison over 200 module source files produced 179 Luau scripts. Member names, order and byte spans matched the original for all 716 outputs, including prefixes truncated at 1/6, 3/6 and 5/6 of each script at character boundaries.
+
+Release on AC, LTO off, 16 codegen units. member_recovery_profile, CPU 6, four alternating fresh process pairs reporting medians of five batches of 20 parses of 256 local assignments with 512 dotted paths. Baseline 99.997–137.326 → 58.436–62.141 ms per batch. Intermediate streaming lexer alone 78.319–82.995 ms vs paired baseline 101.295–126.575 ms. Visitor reuse with linear duplicate scans 69.026–70.235 ms vs paired baseline 97.799–124.405 ms.
+
+Two fresh heaptrack traces per side in ABBA order without CPU pinning. For all 100 synthetic parses both traces agreed exactly, 2,003,571 → 1,158,471 allocations, 952,779,472 → 767,893,975 requested bytes and 6,880,545 → 5,723,806 peak live bytes. The 716-output module comparison including file reads, component parsing and debug output used 1,948,745–1,948,773 → 1,834,787–1,834,842 allocations, 933,762,394–933,765,082 → 826,376,694–826,381,974 requested bytes and 33,599,956–33,599,956 → 28,052,219–28,052,219 peak live bytes. These workloads measure parsing, not an interactive frame.
+
+Integrated parser follow-up, release GPU build with allocation profiling on AC, LTO off and 16 codegen units. Two fresh heaptrack traces per side, launcher_typing_profile CPU 1920×180, setup, 300 apps, 12 rounds typing “n 2” and backspacing. Stacks containing parse_script_impl recorded 47,109–47,109 → 38,494–38,494 allocations and 11,220,106–11,220,106 → 4,663,879–4,663,879 requested bytes. Whole process 1,610,649–1,610,655 → 1,602,033–1,602,059 allocations and 256,939,847–257,018,036 → 250,423,764–250,563,241 requested bytes. Peak live bytes overlapped at 24,028,270–24,045,246 → 24,038,646–24,042,990.
+
+Integrated release suites passed 480 scripting, 371 elements, 55 animation, 498 renderer, 109 frontend compiler, 826 frontend runtime and 474 shell tests. Together with 129 component tests, 2,942 passed.
+
+### 2026-12-12 — Synchronize sparse Luau record edits
+
+The runtime compares scalar rows on the Luau stack before materializing up to four changed records in an equal-length list of at least 16 rows. The comparison borrows bytes only while strings remain on the stack. Edits are staged before publication. Shared snapshots use Arc copy-on-write. Holes, complex rows and dense changes still take full conversion. Full record conversion now uses mlua's for_each. Tests cover retained snapshots, item deltas, removals, nested fallback after an earlier edit, Unicode, embedded NUL, nonfinite numbers and invalid keys.
+
+Release on AC, LTO off, 16 codegen units, luau_row_update_profile, 300 four-field rows. Four alternating fresh process pairs pinned to CPU 6 after a warmup, medians of five batches of 100 handler calls per case. One changed row 39.591–40.866 → 10.403–10.460 ms, all rows 39.480–39.817 → 33.879–34.229 ms. Two unpinned heaptrack traces per side in ABBA order over 500 sparse plus 500 dense calls, 3,620,148–3,620,149 → 1,826,652–1,826,653 allocations and 257,136,972–257,153,332 → 132,147,351–132,163,711 requested bytes. Peak live bytes essentially flat at 1,296,704–1,296,704 → 1,296,703–1,296,703.
+
+Intermediate pair iteration added dense edit overhead, 39.427–47.121 → 41.139–42.224 ms in four pairs. Switching to for_each brought dense edits to 35.794–37.094 vs 39.990–40.626 ms, but temporary handles for unchanged string keys still dominated sparse edits at 28.052–28.280 vs 39.958–40.398 ms. Replacing only the comparison with raw stack reads avoided those handles. Initial timing of raw reads under concurrent suite load was noisy, 39.547–60.861 → 10.430–18.587 ms sparse and 39.772–61.187 → 34.852–54.161 ms dense.
+
+GPU release with allocation profiling, same release settings. Two heaptrack runs per build in ABBA order on keyed_list_one_item_write_does_not_patch_clean_siblings, 8 and 256 keyed rows, one color edit per list on a 320×100 CPU raster after three settling paints. Initially skipping shared arrays left handler sync unchanged at 2,144 allocations and 205,324 bytes in every trace. Copy-on-write reduced that to 1,129 allocations and 181,533 bytes in both captures. Each edit patched one node. Whole test 76,128–76,128 → 75,113–75,114 allocations, 20,419,950–20,419,950 → 20,396,157–20,396,285 requested bytes. Four alternating launcher_typing_profile pairs (CPU 1920×180, six rounds of “n 2”, 300 apps narrowing to 111 and 20 visible rows) change list length, final key 27,886–27,887 → 27,886–27,886 allocations, 3,513,417–3,529,777 → 3,513,417–3,513,417 bytes, 8.58–9.48 → 9.11–10.39 ms under overlapping build activity. No launcher speedup established. Passed 483 scripting, 109 frontend compiler, 826 frontend runtime and 474 shell tests on rerun after an intermittent VM reclamation test failure.
+
+### 2026-12-12 — Check Luau environment collection separately from allocator pages
+
+thread_vm_reclaims_dropped_context_environments, GPU release with allocation profiling on AC, LTO off and 16 codegen units. A fresh thread VM, five waves of 64 components with individual arrays of 128 numbers. The old allocator growth check failed in 18/40 fresh processes before sparse row edits and 11/40 after. A diagnostic release build without allocation profiling failed 22/40. Across the 118 completed later-wave readings in that experiment, mlua allocator usage ranged from 1,238,928 to 1,484,328 bytes while Luau live bytes were 329,660–329,660. The former counts allocator pages. A weak-value probe requiring all environments gone after two collections failed 100/100. Following the handles for eight collections per wave showed all 64 payloads gone after one collection, 64 empty environments still present after two, and zero after three.
+
+The test now checks each payload after one collection, allocator reclamation and the original 64 KiB growth bound on live Luau bytes after two, and weak environment references after three. All 100 fresh processes passed in the GPU release configuration, then 483 scripting tests passed. This changes test instrumentation only. No production collection or memory limit was changed.
+
+### 2026-12-12 — Share resolved transition slices during frame capture
+
+The October one-entry restyle experiment did not establish a speedup. A launcher trace now showed repeated 660-byte copies of 15-entry transition lists, including in FrameCapture::append. ComputedStyle holds an immutable Arc slice. Default styles share the same single entry. Axis changes detach through Arc::make_mut. The clone memory fixture counts exclusive transition storage only.
+
+Release on AC, LTO off and 16 codegen units. transition_snapshot_profile on CPU 6 after warmup, four alternating fresh process pairs. Each process reports medians of five batches of 100 complete frame snapshots of a column and 512 boxes. Default one-entry styles 103.031–106.422 → 101.031–104.360 ms, 15 entries per box 87.346–88.557 → 83.358–84.903 ms. Only the longer list timings separated. This measures capture, not total frame time.
+
+GPU release with allocation profiling, same release settings. Launcher CPU 1920×180, 300 apps with 20 visible rows narrowing to 111 results, launcher_typing_profile typing “n 2” for six rounds, four alternating fresh process pairs. Final key 27,886–27,887 → 27,272–27,272 allocations, 3,513,417–3,529,777 → 3,166,961–3,166,961 requested bytes, 8.53–14.55 → 8.52–14.43 ms. settings_first_paint_profile, first of 12 mounts, CPU 1100×900, 164 nodes, requested bytes 12,359,124–12,394,644 → 11,884,208–11,884,592. Timing overlapped during background compilation.
+
+Two fresh heaptrack traces per side in ABBA order on the same launcher over setup and 12 typing rounds with backspaces. Process allocations 1,602,039–1,602,086 → 1,582,009–1,582,015, cumulative requested bytes 250,383,074–250,390,234 → 239,394,609–239,429,793, peak live bytes 24,031,700–24,077,988 → 23,168,710–23,189,014. Both captures agreed on frame capture append stacks at 53,984 → 50,069 allocations and 7,056,195 → 5,068,095 bytes. Transition vector clone stacks fell from 17,509 to 1,506 calls, 9,465,060 to 160,920 requested bytes. Remaining copies came from the shorthand parser cache. Both required GPU visual and frame-cost gates passed, plus 371 elements, 55 animation, 498 renderer, 109 frontend compiler, 826 frontend runtime and 474 shell tests.
+
+### 2026-12-12 — Share parsed transition shorthands across style resolutions
+
+The shorthand cache shares both immutable entries and independent longhand sources. Its 256-entry LRU also limits estimated key, list and source payloads to 256 KiB per thread. An isolation test applies a vertical control transform and longhand overrides to one of two cached styles and checks the other style and subsequent cache hits. Rust callers constructing ComputedStyle directly now supply Arc<[TransitionStyle]> and detach with Arc::make_mut for edits. CSS and module behavior is unchanged.
+
+Before resolved slice sharing vs both changes together, GPU release with allocation profiling on AC, LTO off and 16 codegen units. Two unpinned fresh heaptrack traces per side in ABBA order, launcher_typing_profile CPU 1920×180 with 300 apps, setup, 12 rounds typing “n 2” and backspacing. Allocations 1,602,030–1,602,066 → 1,571,443–1,571,453, cumulative requested bytes 250,376,778–250,517,463 → 238,488,226–238,557,802 and peak live bytes 24,021,380–24,057,340 → 23,055,542–23,057,806. Identical counts within each pair under apply_transition_shorthand, 9,206 → 189 allocations and 495,785 → 10,294 requested bytes. No transition vector clone stacks remained.
+
+Four alternating fresh process pairs pinned to CPU 6 without concurrent builds. Same launcher over 12 rounds, 300 apps narrowing to 111 with 20 visible rows. Final keystroke 27,886–27,886 → 26,978–26,983 allocations, 3,513,417–3,513,417 → 3,153,549–3,235,349 requested bytes. Per-process median narrowing time 14.70–15.75 → 14.00–16.05 ms. settings_first_paint_profile, 164 nodes at 1100×900 CPU, first of 12 mounts 12,359,124–12,359,508 → 11,809,177–11,810,073 requested bytes, 43.065–46.590 → 41.836–48.846 ms. Median requested bytes on mounts 1–11 were 7,529,793–7,653,617 → 6,958,373–7,025,637. No clear end-to-end timing improvement. Passed 372 element, 55 animation, 498 renderer, 109 frontend compiler, 483 scripting, 826 frontend runtime and 474 shell tests. Required gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate passed on the RTX 4060 Laptop GPU and Radeon 780M.
+
+### 2026-12-12 — Emit template children into the destination list
+
+Compiler tree construction now writes directly into each parent's children. Control flow and repeated bodies append fragments. Identity and accessibility annotations are limited to the appended range. Surface slots retain their wrapper semantics. Reserving every possible child initially saved more on the launcher but could leave a large empty buffer for a loop containing only a hidden conditional. Final reservations count guaranteed children and virtual spacers. Added tests for fragment order, seven distinct keys around a missing branch, and zero reserved row capacity for 128 hidden iterations.
+
+Release GPU with allocation profiling on AC, LTO off, 16 codegen units. Four alternating fresh process pairs pinned to CPU 6. launcher_typing_profile, 12 rounds of “n 2”, 300 apps narrowing to 111 with 20 visible rows on a 1920×180 CPU raster. Last narrowing key 26,978–26,978 → 26,663–26,663 allocations, 3,153,549–3,153,549 → 2,857,349–2,857,349 requested bytes. Per-process median time 10.40–18.75 → 9.80–12.05 ms with background compilation. settings_first_paint_profile, first of 12 mounts at 1100×900 CPU, 164 nodes, requested bytes 11,809,305–11,843,801 → 11,477,265–11,478,033. The initial reserve-all variant measured 3,153,549–3,218,989 → 2,800,109–2,800,109 bytes on the narrowing key and 11,809,177–11,809,561 → 11,518,177–11,519,073 on Settings in four separate pairs.
+
+Two fresh unpinned heaptrack traces per side, ABBA order, same launcher including setup, typing and backspaces. Process allocations 1,571,396–1,571,494 → 1,562,419–1,562,598, requested bytes 238,608,114–238,668,418 → 230,210,088–230,312,147, peak live bytes 23,059,902–23,095,278 → 23,069,983–23,082,047. Peak and timing ranges overlap. Passed 111 compiler, 483 scripting, 826 frontend runtime and 474 shell tests.
+
+### 2026-12-12 — Reuse live deferred event bindings and compiled expression handles
+
+Luau event calls lower to functions whose arguments run at dispatch. Their cache key already includes the compiled source and serialized locals. A live match can return before creating another function. Function references still evaluate and track changes, including nil and self-event channels. Callback misses and reference watches now share the expression handle and versioned member-read synchronization with template evaluation. The new regression checks distinct loop arguments, dispatch and invalidation on reload.
+
+Release on AC, LTO off, 16 codegen units. deferred_list_binding_profile, four alternating fresh process pairs pinned to CPU 6 after warmup. Medians of five batches of 100 frames binding 20 calls each, retaining the previous frame until the replacement exists. Repeated same 20 two-field records 10.707–15.845 → 1.717–2.164 ms. Alternating two disjoint windows 15.214–20.601 → 11.782–14.187 ms. The early lookup alone improved retained rows from 10.802–16.956 to 1.768–2.407 ms but rotating rows overlapped at 15.391–22.129 → 15.441–19.406 ms. Two unpinned fresh heaptrack traces per side, ABBA, both modes together, baseline vs final 554,484–554,497 → 243,757–243,766 allocations, 32,111,392–32,324,072 → 15,156,499–15,303,739 requested bytes. Peak live bytes slightly higher at 864,027–864,027 → 864,471–864,476.
+
+Integrated release GPU with allocation profiling, same release settings, launcher_typing_profile CPU 1920×180, 300 apps narrowing to 111 with 20 visible rows typing “n 2”. Four alternating fresh process pairs pinned to CPU 6, 12 rounds. Final keystroke 26,663–26,663 → 25,881–25,881 allocations, 2,857,349–2,857,349 → 2,834,227–2,834,227 requested bytes. Final key time 10.57–11.28 → 11.29–12.45 ms, slower in all four pairs. Rechecked in 12 alternating fresh pairs at 16 rounds after suites settled. Final key 9.56–12.46 → 9.34–12.13 ms, faster in six pairs. Per-process median narrowing time 9.15–13.90 → 11.20–13.85 ms, median paired difference −0.25 ms. Median input time 0.75–1.20 → 1.05–1.20 ms. Last tree build 3.428–5.444 → 3.213–4.832 ms. No consistent end-to-end change. Two fresh unpinned ABBA traces of the 12-round workload including setup and backspaces, allocations 1,562,597–1,562,618 → 1,537,033–1,537,100, requested bytes 230,228,136–230,356,595 → 229,209,352–229,463,128, peak live bytes 23,067,879–23,070,207 → 22,935,017–23,019,177. Passed 484 scripting, 111 compiler, 826 frontend runtime and 474 shell tests.
+
+## 2026-12-12 — CSS reference paths in the shared style resolver
+
+The first two names in the active path now use inline slots and short names use inline string storage. Deeper paths and long names spill. The short_reference_paths_stay_inline_and_spilled_cycles_keep_full_names test checks both inline representations and the exact deduplicated diagnostic after spilling. Depth and step limits are unchanged.
+
+Release GPU build with allocation profiling, LTO off, 16 codegen units. Two unpinned fresh heaptrack traces per version in ABBA order of launcher_typing_profile on the CPU surface at 1920×180, 12 rounds typing “n 2” and backspacing with 300 apps narrowing to 111 and 20 visible rows, including setup. ResolutionContext::enter stack allocations 23,503–23,503 → 0–0 and requests 1,037,690–1,037,690 → 0–0 bytes. Whole trace 1,537,019–1,537,042 → 1,513,557–1,513,597 allocations, 229,518,221–229,520,765 → 228,330,077–228,359,538 requested bytes. Peak live bytes rose slightly from 22,920,305–22,932,713 to 23,017,272–23,063,592. This reduces allocation traffic without demonstrating a peak memory win.
+
+## 2026-12-12 — Reserve a guaranteed child for a two-sided conditional
+
+The compiler now counts one child for a conditional when both branches directly emit at least one unconditional child. Looking only one level deep bounds the work on nested templates. The conditional_between_siblings_reserves_its_guaranteed_child test checks a three-child row fits three slots. The 128-iteration hidden loop still reserves zero slots.
+
+Combined with the preceding CSS change versus the baseline before both, same release GPU allocation-profiling build and 12-round CPU launcher_typing_profile workload, two fresh heaptrack traces per version in ABBA order. WidgetNode vector grow_one calls 654–654 → 25–25 and associated requests 2,985,120–2,985,120 → 324,000–324,000 bytes. Including all initial reservations and unrelated work, 1,537,013–1,537,028 → 1,512,908–1,512,935 allocations, 229,175,448–229,262,960 → 226,382,082–226,495,794 requested bytes and 22,994,649–22,997,161 → 22,755,832–22,777,640 peak live bytes. The renderer passed gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate with the updated style resolver.
+
+Timing check on CPU 6 in 12 alternating fresh pairs, same profile with 16 rounds per process and typing stages enabled. Final narrowing key 25,881–25,881 → 25,056–25,058 allocations and 2,834,227–2,834,227 → 2,732,871–2,765,591 requested bytes. Per-process median narrowing time 11.30–13.90 → 12.30–13.75 ms, median paired difference +0.125 ms, faster in five pairs. Final sampled key 9.16–12.69 → 9.10–13.91 ms, faster in three pairs. Rechecked six fresh sets rotating all three builds. Per-process median narrowing time 11.70–12.80 ms baseline, 12.00–13.60 CSS only and 11.45–12.90 combined, with medians of 12.125, 13.00 and 12.60 ms respectively. Retained for lower allocation traffic. Timing leans slower and needs follow-up. Passed 373 elements, 112 frontend, 826 frontend runtime and 474 shell tests on the combined build plus 484 scripting, 55 animation and 498 rendering tests on the CSS build.
+
+## 2026-12-12 — Reuse compiler identity validation and borrow live keys
+
+The compiler already checked the complete tree before layout. Its accessibility normalization now reuses that check. The deferred_tree_checks_each_identity_once_before_normalization test requires four validation visits for the four-node deferred surface. The shared validator retains borrowed keys for its traversal and owns only duplicate-key error strings. The 2026-09-30 rejected experiment measured audio poll latency with a different hasher. This change keeps randomized hashing and targets the allocation traffic observed during structural typing.
+
+Release GPU build, allocation counters off, LTO off and 16 codegen units. Two unpinned fresh heaptrack traces per version in ABBA order of launcher_typing_profile, CPU 1920×180, 12 rounds typing “n 2” and deleting it, 300 apps narrowing to 111 with 20 visible rows including setup. Validation allocations 13,688–13,688 → 1,605–1,605 and requested bytes 2,533,157–2,533,157 → 1,471,464–1,471,464. Whole replay 1,512,888–1,512,968 → 1,500,820–1,500,868 allocations, 226,459,439–226,587,503 → 225,203,086–225,213,974 requested bytes and 22,757,770–22,796,330 → 22,843,154–22,860,154 peak live bytes. This does not establish a peak memory improvement.
+
+Exploratory launcher timing on CPU 6 while a build ran on other cores, 12 alternating fresh pairs at 16 rounds. Per-process median narrowing time 10.50–11.60 → 10.50–12.20 ms. Last tree build 3.411–5.073 → 3.485–4.894 ms. Paired median differences −0.175 and −0.214 ms respectively. The ranges overlap.
+
+## 2026-12-12 — Share complete theme variable sets on empty inheritance
+
+Theme defaults own the immutable custom property set and its fingerprint. A node with no inherited variables starts from that set. A local change still detaches through VariableScope. The diagnostic_custom_properties_stay_local_to_the_node test now checks pointer equality for both unmodified nodes around a detached override.
+
+Compared with the baseline before both the validation and variable changes, same release GPU build without counters, same 12-round CPU launcher_typing_profile workload, two fresh heaptrack traces per version in ABBA order. Variable insertion allocations 19,734–19,734 → 0–0 and requests 2,749,344–2,749,344 → 0–0 bytes on this workload. Whole trace 1,512,919–1,512,966 → 1,481,177–1,481,190 allocations, 226,483,327–226,504,103 → 222,534,948–222,701,273 requested bytes and 22,783,114–22,793,194 → 22,670,696–22,777,224 peak live bytes.
+
+Combined changes, same release settings with counters off. On CPU 6 after builds and suites settled, 12 alternating fresh pairs of 16 rounds with typing stages enabled. All 192 narrowing keys per version had 1,028–1,028 → 792–792 validation visits. Per-process median narrowing time 10.60–14.15 → 9.90–13.15 ms, median across processes 12.45 → 11.775 ms, median paired difference −0.375 ms and eight faster pairs. Last tree build 2.829–5.539 → 2.637–5.382 ms. For settings_first_paint_profile, 1100×900 CPU, 164 nodes, six alternating fresh pairs on CPU 6, first of 12 mounts 39.275–42.672 → 38.331–44.072 ms, median of subsequent mounts 10.823–11.874 → 11.156–12.038 ms. No consistent Settings timing change.
+
+484 scripting, 373 elements, 55 animation, 498 render, 113 compiler, 825 frontend runtime and 473 shell tests passed on the combined build. During the first runtime suite with concurrent heap tracing, audio_volume_is_not_built_while_hidden_and_patches_without_rebuild_when_shown exceeded its 600-frame settling limit and liquid_glass_launcher_keeps_results_viewport_with_many_apps differed at (548,94) on step 3. Both passed in isolation and again in a complete two-thread runtime suite. Cause unconfirmed. gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate passed, with frame costs checked on Radeon 780M and RTX 4060 Laptop.
+
+## 2026-12-12 — Share retained widget attributes across live and captured frames
+
+AttributeMap shares the sorted entries and detaches on writes. Frame records store that map directly, avoiding a second outer Arc. Shared clears discard the buffer, and consuming iteration unwraps a unique vector or clones a shared one. frame_snapshots_share_attributes_until_the_live_node_changes checks reference sharing and the old and new frames' text after a write. retained_attributes_detach_only_on_writes covers unchanged sets, missing removal, occupied entries, typed mutable access, clearing and owned iteration. The legacy deep-clone benchmark explicitly copies attributes.
+
+Release GPU build, allocation counters off, LTO off, 16 codegen units. Two unpinned fresh heaptrack traces per version in ABBA order of launcher_typing_profile, CPU 1920×180, 12 rounds typing “n 2” and deleting it, 300 apps narrowing to 111 with 20 visible rows including setup. FrameCapture allocations 50,069–50,069 → 27,725–27,725 and requests 5,068,095–5,068,095 → 4,192,566–4,192,566 bytes. Whole replay 1,481,139–1,481,194 → 1,442,007–1,442,090 allocations, 222,633,212–222,827,521 → 221,145,928–221,148,216 requested bytes and 22,688,384–22,698,456 → 22,484,133–22,512,341 peak live bytes.
+
+dirty_semantic_finalization_benchmark on CPU 6 in four alternating fresh pairs, same release settings, 1,025 nodes toggling one leaf's focus over 100 frames. Full normalization and capture 304.79–544.77 → 300.61–317.75 ms and scoped updates 14.29–21.64 → 14.25–16.22 ms. The first baseline run was unusually slow and the ranges overlap.
+
+On CPU 6 with stages enabled, 12 alternating fresh pairs of 16 launcher rounds. Per-process median narrowing time 7.75–12.80 → 10.00–11.75 ms, median across processes 11.275 → 10.40 ms, faster in ten pairs. Last sampled key 6.94–11.42 → 8.15–10.24 ms, faster in only three pairs. Last tree build 2.347–4.487 → 2.899–4.449 ms. No consistent single-key improvement. settings_first_paint_profile, CPU 1100×900, 164 nodes, six alternating fresh pairs on CPU 6. First of 12 mounts 37.335–44.594 → 39.942–44.306 ms and median subsequent mounts 11.562–12.324 → 10.612–11.627 ms. Both GPU gates and cow_widget_tree_clone_beats_legacy_deep_clone passed.
+
+## 2026-12-12 — Consume worker readiness in the draining poll
+
+The poll expression short-circuited when its drain found work. The drain had already set the completion flag, so the next poll reported the same completion again. Glyph raster, icon resolution, icon raster and image decode polling now drain and atomically take the flag. Drains during painting still leave it set for the shell. This removes a reason for another 1 ms fallback poll when the shell has no completion waker. The regular waker path already ignores pending flags when choosing the dispatch timeout.
+
+Release renderer GPU, allocation counters off, LTO off and 16 codegen units. Four fresh isolated runs per version of icon_raster_worker_transfers_svg_variant_to_cache, one 8×8 SVG raster and a second poll with no work. Duplicate positive polls per job 1–1 → 0–0. The test also checks the cached variant and pending state. No whole-shell latency inference.
+
+Final combined release checks after attribute sharing, paced Settings test and resource polling changes passed 484 scripting, 375 elements, 55 animation, 498 render, 113 compiler, 825 frontend runtime and 473 shell tests. gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate passed, with frame costs checked on Radeon 780M and RTX 4060 Laptop. One live_glass_replay on the GPU with temporary configuration and simulated services passed with 20 HoverChange and 220 AnimationOnly dock frames and zero node-visit outliers. This is a correctness observation, not a latency comparison.
+
+## 2026-12-12 — Share keyframe lists and immutable computed style defaults
+
+ComputedStyle now shares the default keyframe list, empty paint-part map and default font name. Rust callers setting the public animations field now supply Arc<[AnimationStyle]> and detach with Arc::make_mut when writing. The parser still returns a Vec. shared_animation_defaults_detach_for_local_longhands checks pointer sharing and local edits, including empty-list recovery. The clone benchmark counts exclusive animation storage.
+
+Release GPU, LTO off, 16 codegen units, allocation counters off. Two unpinned fresh heaptrack traces per version in ABBA order of launcher_typing_profile, CPU 1920×180, 12 rounds typing “n 2” and deleting it, 300 apps narrowing to 111 with 20 visible rows including setup. Stacks containing AnimationStyle 21,146–21,146 → 3,836–3,836 requests, 1,321,893–1,321,893 → 536,920–536,920 bytes. Whole replay 1,442,000–1,442,021 → 1,408,932–1,408,961 allocations, 220,789,475–221,014,952 → 219,072,772–219,090,385 requested bytes, 22,479,853–22,544,197 → 22,354,202–22,357,034 peak live bytes.
+
+CPU 6, 12 alternating fresh pairs of 16 rounds with typing stages enabled. Per-process median narrowing time 8.65–11.95 → 10.25–12.00 ms, median paired difference +0.075 ms, five faster pairs. Final sampled key 7.56–10.43 → 7.88–9.64 ms. settings_first_paint_profile, CPU 1100×900, 164 nodes, six alternating fresh pairs, first of 12 mounts 39.374–41.425 → 38.850–41.958 ms, subsequent mount medians 11.448–12.087 → 11.202–12.004 ms. dirty_semantic_finalization_benchmark, four alternating fresh pairs, 1,025 nodes, 100 leaf-focus frames. Full 296.65–345.71 → 285.14–305.82 ms and scoped 14.47–15.90 → 14.62–14.97 ms. No consistent end-to-end speedup. Passed both GPU gates and 376 elements, 484 scripting, 55 animation, 498 render, 113 compiler, 825 frontend runtime and 473 shell tests.
+
+## 2026-12-12 — Move retained scalar records across ordered Luau list size changes
+
+For uniquely held arrays, the runtime looks for an ordered subset when both lists have at least 16 rows and lengths differ. It checks full scalar records before moving values, converts insertions before touching state, and reports a structural change. Edits that break the subsequence, snapshots sharing the old array, proxies, holes, metatables and complex records retain the conversion fallback. filtered_records_move_without_mutating_other_snapshots checks the same string allocation survives both directions and verifies structural invalidation, retained snapshots and edited text. resized_records_require_an_ordered_subset_and_validate_insertions exercises malformed insertions, reordering and holes.
+
+Release scripting library tests, LTO off, 16 codegen units, counters off. luau_filtered_list_profile on CPU 6, six alternating fresh pairs after one warmup pair, per-process medians of five batches of 100 cycles narrowing 300 four-field rows to the 150 even IDs and restoring the original list. 56.536–58.431 → 31.566–32.484 ms per batch. For luau_row_update_profile, same protocol with 100 handlers per batch, changing one of 300 rows 10.469–10.759 → 10.391–10.903 ms, changing all rows 39.657–41.486 → 39.025–40.278 ms. Two unpinned fresh heaptrack traces per version in ABBA order of all 500 filter cycles including setup, allocations 2,715,959–2,715,959 → 915,963–915,963, requests 190,319,953–190,319,953 → 72,101,009–72,101,009 bytes, peak live 1,171,793–1,171,793 → 1,075,096–1,075,096 bytes.
+
+The isolated change did not reach the shell initially. Integrated release GPU, counters off, LTO off, 16 codegen units. In two fresh ABBA traces per version of launcher_typing_profile on the 1920×180 CPU surface, 12 rounds typing “n 2” and deleting it, 300 apps narrowing to 111 with 20 visible rows including setup, record_fields still accounted for 98,760–98,760 allocations and 4,606,398–4,606,398 bytes on both sides. On CPU 6 in 12 alternating fresh pairs of 16 rounds with stages enabled, per-process median narrowing time 7.80–11.55 → 10.00–12.20 ms. The full script state clone and old effect inputs could keep a list shared while the callback published a replacement.
+
+Releasing stale runtime state after a handler and retiring inputs of an effect once it is due still left 98,760–98,760 record_fields requests across two fresh traces. The direct-source expression cache also held the array. When the source length changes, the runtime now drops its cached value and preserves tracked dependencies. rerunning_filter_releases_its_previous_record_snapshot checks a cached template expression and a reactive filter together.
+
+Same integrated workload versus the pre-filter baseline, two fresh ABBA traces per version. record_fields requests 98,760–98,760 → 47,700–47,702, 4,606,398–4,606,398 → 2,223,897–2,224,953 bytes. Whole replay 1,408,965–1,408,965 → 1,355,327–1,355,351 allocations and 219,169,761–219,232,721 → 216,378,396–216,573,985 requested bytes. Peak live 22,348,858–22,351,090 → 22,349,447–22,436,847 bytes, no peak reduction. The first 12 alternating 16-round pairs with stages on CPU 6 partially overlapped compilation of a scripting test. Per-process median narrowing time 7.65–12.95 → 6.90–13.85 ms, last sampled key 7.34–14.51 → 6.56–14.96 ms.
+
+Final run without concurrent builds or suites, same launcher workload and 12 alternating 16-round pairs. Per-process median narrowing time 9.90–11.15 → 6.75–11.70 ms, medians 10.80 → 10.575 ms and seven faster pairs. Median input time 0.90–1.20 → 0.70–1.10 ms, nine faster pairs. Final sampled key 8.20–13.21 → 7.30–9.92 ms with six faster pairs. No consistent end-to-end win. Repeated the scripting protocol with all changes. Filter cycles 56.314–57.809 → 32.417–33.882 ms, sparse 10.389–10.460 → 10.380–10.501 ms and dense 39.409–40.764 → 39.605–42.609 ms. The full scripting run with the compiled expression regression passed 487 tests. Integrated tests passed 376 elements, 55 animation, 498 render, 113 compiler, 825 frontend runtime, 473 shell and both GPU gates.
+
+### 2026-12-12 — Shared rounded coverage under partial damage
+
+Cache shape-local atlas transforms and sources together, account for the inline sprite storage in the coverage budget, and draw the cached region and bands in the same coordinate system. Omit the shape clip only for an integral translation and an uncut shape. A conservative damage bound contained in the full-coverage region can use a solid rectangle. Skip atlas submission when all sprites miss that bound. The new pixel test compares the entire output including transparent pixels outside eight damage rectangles for three shapes and four vertical translations.
+
+Release GPU-enabled render library, LTO off, 16 codegen units, counters off. CPU 6, rounded_partial_replay_profile, 800×600 RGBA raster, translucent 240×96 radius-16 fill, six alternating fresh pairs after a warmup pair. Ranges of process medians of five batches of 2,000 draws after priming each clip. Interior 140×18 damage 10.783–11.015 → 6.110–6.220 ms, 40×40 corner 15.360–15.592 → 15.378–16.321 ms, full canvas 62.000–62.680 → 62.093–64.508 ms. No speedup claimed for corner or full paints. Two fresh unpinned heaptrack runs each in ABBA order, 30,003 draws per run. Both runs identical per binary at 680,864 → 510,846 allocation requests, 186,598,454 → 131,752,890 cumulative requested bytes, 2,030,270 → 2,030,174 peak live bytes. Peak effectively unchanged.
+
+Rejected rebuilding filtered sprite lists on the stack each draw. Same protocol, interior 10.824–10.991 → 9.166–9.317 ms, corner 15.454–15.587 → 15.540–17.752 ms, full 62.497–62.905 → 63.340–64.595 ms. Adding the interior shortcut alone still cost 62.119–63.192 → 62.861–63.504 ms full. Translating the canvas with per-draw staging gave 62.108–62.860 → 63.007–65.981 ms full. Caching sprite data while retaining the redundant clip gave 62.211–62.551 → 62.551–63.038 ms full.
+
+Integrated GPU-enabled release, same build settings. CPU launcher_typing_profile replay, 1920×180, 300 apps narrowing to 111 with 20 visible rows, query "n 2". Twelve alternating fresh pairs of 16 rounds on CPU 6 with stages enabled. Median narrowing key per process 9.65–11.85 → 10.30–11.95 ms, medians 10.90 → 10.925 ms, four faster pairs. No end-to-end latency improvement. Two fresh unpinned heaptrack runs per side in ABBA order, 12 rounds each. Both traces per side agree on rounded::draw stacks at 12,341 → 9,619 requests and 6,315,841 → 5,915,577 requested bytes. Whole replay 1,355,314–1,355,344 → 1,352,618–1,352,682 requests, 216,569,764–216,773,505 → 216,228,661–216,473,816 requested bytes, 22,344,631–22,416,159 → 22,341,507–22,371,979 peak live bytes. Passed 499 active renderer tests, gpu_workload_visual_match_gate and gpu_workload_frame_cost_gate.
+
+Integrated frontend runtime and shell suites passed 825 and 473 active tests respectively.
+
+### 2026-12-12 — Index semantic token namespaces and skip unused default names
+
+Module manifest validation checks the exact first canonical segment against a once-built set derived from the bundled semantic contract. Theme default iteration checks whether a default exists before formatting its name. Of 214 bundled roles, three have defaults. Regression coverage checks local extensions to every contract role's group and nearby legal module names.
+
+Release theme and module libraries, LTO off, 16 codegen units, counters off. theme_validation_profile on CPU 6, six fresh alternating pairs after a warmup pair, process medians of five batches after one discarded batch. 1,000 successful checks across 100 distinct local keys 90.774–91.739 → 0.188–0.196 ms. 100 complete default iterations 8.825–8.932 → 0.115–0.128 ms. These are warm loops.
+
+Integrated release GPU-enabled launcher_typing_profile with the same compiler settings, two unpinned fresh heaptrack traces per side in ABBA order, 12 rounds of "n 2" narrowing 300 apps to 111 with 20 visible rows on a 1920×180 surface. Whole process including catalog setup 1,352,596–1,352,622 → 1,303,280–1,303,285 allocations and 216,004,736–216,356,088 → 214,567,691–214,686,792 requested bytes. Peak live 22,348,163–22,438,923 → 22,366,643–22,446,083 bytes. No peak or typing speed improvement claimed.
+
+### 2026-12-12 — Avoid unnecessary provider event ASTs and measure graph loading
+
+The backend event diagnostic requires a Luau method whose identifier is exactly `fire`. Skip its parser thread when that substring is absent, retaining full_moon for every candidate including calls separated by trivia. Twenty of 29 repository backend scripts lack the substring. Tests cover a different method, a longer identifier, comments, strings and a method on a new line.
+
+Release module library, LTO off, 16 codegen units, counters off. shipped_module_graph_loads_repo_module_fixture loads the repository config and modules including diagnostics. Wall time including process start and exit on CPU 6, eight fresh groups alternating forward and reverse order after a warmup group, warm filesystem. Original → theme changes only → theme plus backend scan. 385.051–402.948 → 357.194–367.665 → 335.175–352.248 ms, medians 393.845 → 361.262 → 347.504 ms. Each step faster in all eight groups.
+
+Same graph, unpinned fresh heaptrack ABBA pairs for each change. Theme changes 1,864,239–1,864,345 → 1,074,101–1,074,119 requests, 454,115,250–454,126,698 → 430,224,758–430,225,718 requested bytes, 34,012,438–34,302,296 → 33,364,503–33,835,200 peak live bytes. Backend scan on top 1,074,087–1,074,151 → 1,005,179–1,005,193 requests, 430,222,994–430,225,776 → 373,724,908–373,728,692 requested bytes, 32,285,963–34,320,035 → 32,110,475–34,492,691 peak live bytes. No consistent peak reduction. Final suites passed 61 theme and 388 module tests.
+
+### 2026-12-12 — Collect digest paths during module validation
+
+The digest gathers relative paths in the existing validation traversal, moves sorted names into the stamp list and keeps the separate metadata check before memo lookup. Excluded directories are validated in full. Regression tests cover nested exclusions, a regular file called target, sidecar and manifest differences for source and tree digests, and a symlink added to an excluded directory after caching.
+
+Release module library, LTO off, 16 codegen units, counters off, CPU 6. settled_tree_digest_profile, 128 settled 27-byte files in 16 groups, six alternating fresh pairs after a warmup pair, per-process medians of five batches of 40 memo hits after one discarded batch. 44.650–45.081 → 27.568–27.835 ms. shipped_module_graph_loads_repo_module_fixture on the repository config and modules including process startup and exit, eight alternating fresh pairs after one warmup pair. 340.031–349.827 → 326.221–344.369 ms, medians 346.289 → 339.799 ms, all eight pairs faster. Same graph in unpinned fresh heaptrack ABBA runs, 1,005,113–1,005,170 → 999,264–999,297 requests and 373,739,181–373,740,961 → 360,259,003–360,267,351 requested bytes. Peak live 32,757,116–33,008,061 → 32,060,971–34,465,183 bytes, no consistent reduction. All 390 active module and 61 theme tests passed.
+
+### 2026-12-12 — Avoid unrelated component parsing in interface event diagnostics
+
+Only the interface subscription check skips parsing when no colon could introduce an on or subscribe method. Keep potential comments after a colon as candidates and use the component parser for every positive determination. The filter retains 26 of 167 repository .mesh files when applied to the full corpus. Regression tests compare the diagnostic against unfiltered parsing on all 167, including separate cases for spaces, newlines and block and line comments. 392 module and 61 theme tests passed.
+
+Release module library, LTO off, 16 codegen units, counters off. shipped_module_graph_loads_repo_module_fixture on the repository config and modules including process startup and exit, CPU 6, eight fresh alternating pairs after a warmup pair. Compared with the validated digest walk already enabled, 333.406–353.867 → 247.901–255.256 ms, medians 342.087 → 251.071 ms, eight faster pairs. Same graph in unpinned fresh heaptrack ABBA runs, 999,290–999,291 → 716,549–716,571 requests and 360,258,707–360,261,565 → 266,263,465–266,266,891 requested bytes. Peak live 32,534,172–34,585,952 → 32,048,699–32,113,204 bytes.
+
+Combined validated digest walk and interface event filter against the build preceding both changes, same graph and protocols. 339.155–349.421 → 242.100–256.129 ms, medians 343.333 → 250.371 ms, eight faster pairs. 1,005,186–1,005,228 → 716,498–716,528 allocation requests, 373,741,161–373,741,325 → 266,253,745–266,257,559 requested bytes, 32,332,304–34,488,782 → 32,438,573–32,589,811 peak live bytes. No consistent peak reduction.

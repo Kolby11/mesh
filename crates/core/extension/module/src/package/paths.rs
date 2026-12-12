@@ -427,6 +427,15 @@ fn reject_symlink_components(
 
 /// Validate an entire module tree before it is installed or hashed.
 pub fn validate_module_tree(root: &Path) -> Result<(), ModuleManifestError> {
+    visit_module_files(root, |_| Ok(()))
+}
+
+/// Visit each regular file during validation. Callers must discard collected
+/// results if a later entry fails validation.
+pub(super) fn visit_module_files(
+    root: &Path,
+    mut visit: impl FnMut(&Path) -> Result<(), ModuleManifestError>,
+) -> Result<(), ModuleManifestError> {
     let metadata = fs::symlink_metadata(root).map_err(|source| ModuleManifestError::Io {
         path: root.to_path_buf(),
         source,
@@ -442,13 +451,14 @@ pub fn validate_module_tree(root: &Path) -> Result<(), ModuleManifestError> {
         source,
     })?;
     let mut visited = HashSet::new();
-    validate_module_tree_at(root, &canonical_root, &mut visited)
+    validate_module_tree_at(root, &canonical_root, &mut visited, &mut visit)
 }
 
 fn validate_module_tree_at(
     directory: &Path,
     canonical_root: &Path,
     visited: &mut HashSet<PathBuf>,
+    visit: &mut impl FnMut(&Path) -> Result<(), ModuleManifestError>,
 ) -> Result<(), ModuleManifestError> {
     let canonical = fs::canonicalize(directory).map_err(|source| ModuleManifestError::Io {
         path: directory.to_path_buf(),
@@ -477,8 +487,10 @@ fn validate_module_tree_at(
             )));
         }
         if metadata.is_dir() {
-            validate_module_tree_at(&path, canonical_root, visited)?;
-        } else if !metadata.is_file() {
+            validate_module_tree_at(&path, canonical_root, visited, visit)?;
+        } else if metadata.is_file() {
+            visit(&path)?;
+        } else {
             return Err(ModuleManifestError::Validation(format!(
                 "module tree contains unsupported non-file {}",
                 path.display()

@@ -61,6 +61,16 @@ pub struct PainterDiagnosticSnapshot {
     pub property: Option<String>,
 }
 
+fn scaled_shadow(shadow: BoxShadow, scale: f32) -> BoxShadow {
+    BoxShadow {
+        offset_x: shadow.offset_x * scale,
+        offset_y: shadow.offset_y * scale,
+        blur_radius: shadow.blur_radius * scale,
+        spread_radius: shadow.spread_radius * scale,
+        ..shadow
+    }
+}
+
 /// Chrome of the standalone tooltip overlay, resolved from the theme's
 /// `tooltip {}` rule. Lengths are logical pixels; the painter scales them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,8 +89,8 @@ pub struct TooltipPaintStyle {
     pub font_weight: u16,
     /// Wrap width of the text, excluding padding.
     pub max_width: f32,
-    /// `box-shadow` layers around the bordered box, first on top; unused
-    /// slots are [`BoxShadow::NONE`].
+    /// Outer and inset `box-shadow` layers, first on top in each group.
+    /// Unused slots are [`BoxShadow::NONE`].
     pub shadows: [BoxShadow; TooltipPaintStyle::MAX_SHADOWS],
     /// `backdrop-filter` over what lies beneath the bordered box (spec 04 §13).
     pub backdrop: VisualFilter,

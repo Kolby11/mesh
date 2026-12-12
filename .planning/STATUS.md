@@ -1,10 +1,11 @@
 # Status
 
-**Updated:** 2026-12-11
+**Updated:** 2026-12-12
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
+- **Live replay:** check search and visibility flags if the zero-sized Settings tab recurs on battery.
 
 Parallel lanes share one working tree; each owns its files and leaves the others' alone.
 
@@ -16,7 +17,7 @@ Parallel lanes share one working tree; each owns its files and leaves the others
 - **Services:** desktop service data, provider preferences and the fields reference-shell widgets need.
 - **Module system:** manifest, composition and preference contracts.
 - **Compiler and authoring:** `.mesh` compilation, style lowering and authoring diagnostics.
-- **Performance:** live load gates (`live_replay/load.rs`) and the fixes they drove, through 2026-12-11: wallpaper memory (mipmaps, shared small-blur copies, decoded source released at idle), element refs, deferred frame drops, state-sync fingerprints, child-surface cache, demand-driven providers stages 0–1 (six providers opted in). Next: let hidden Glass surfaces' display-only effects stop holding provider demand; opt the remaining polling providers in. See the 2026-12-10 and 2026-12-11 performance log entries.
+- **Performance:** live load gates (`live_replay/load.rs`) and the fixes they drove, through 2026-12-11: wallpaper memory (mipmaps, shared small-blur copies, decoded source released at idle), element refs, deferred frame drops, state-sync fingerprints, child-surface cache, demand-driven providers stages 0–1. Thirteen providers now opt in. Next, let hidden Glass surfaces' display-only effects stop holding provider demand. See the 2026-12-10 through 2026-12-12 performance log entries.
 - **Cleanup:** compiler warnings and dead code in unowned crates, comment hygiene, planning and link hygiene, unused tokens and i18n keys.
 
 ## Next

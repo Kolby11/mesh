@@ -43,6 +43,25 @@ fn glass_notification_cue_respects_silent_events_and_installed_sounds() {
 
 #[test]
 fn observatory_renders_live_readings_and_localized_instrument_labels() {
+    fn forecast(node: &WidgetNode) -> Option<&WidgetNode> {
+        if node.children.iter().any(|child| {
+            child
+                .attributes
+                .get(Prop::Content)
+                .is_some_and(|text| text == "Daily forecast")
+        }) {
+            return Some(node);
+        }
+        node.children.iter().find_map(forecast)
+    }
+
+    // Calendar progress can show the same percentage as humidity.
+    let forecast_text = |surface: &FrontendSurfaceComponent| {
+        let card = forecast(surface.last_tree.as_ref().unwrap()).expect("forecast card");
+        let mut labels = Vec::new();
+        crate::component::testing::collect_text_content(card, &mut labels);
+        labels
+    };
     let catalog = GlassCatalog::with_extra_modules(&["observatory-instruments"]);
     let mut surface = catalog.mount("observatory-instruments");
     let source = mesh_core_theme::ThemeSourceHandle::new(
@@ -78,6 +97,13 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
                 1.0,
             )
             .unwrap();
+        let readings = forecast_text(&surface);
+        for expected in ["40%", "3.5"] {
+            assert!(
+                readings.iter().any(|label| label == expected),
+                "{readings:?}"
+            );
+        }
         let text = rendered_text(&surface);
         for expected in [
             "Processor history",
@@ -186,7 +212,7 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
             1.0,
         )
         .unwrap();
-    let text = rendered_text(&surface);
+    let text = forecast_text(&surface);
     assert!(text.iter().any(|label| label == "Unavailable"));
     for stale in ["Bratislava", "0°C", "19°C", "40%", "3.5"] {
         assert!(

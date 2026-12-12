@@ -5,6 +5,8 @@ use crate::style::parse::*;
 use crate::style::*;
 use mesh_core_component::style::{StyleValue, prop_variable_key};
 use mesh_core_theme::TokenValue;
+use smallvec::SmallVec;
+use smol_str::SmolStr;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,8 +19,8 @@ pub(super) const MAX_REFERENCE_STEPS: usize = 4096;
 
 #[derive(Debug, Default)]
 pub struct ResolutionContext {
-    stack: Vec<String>,
-    cycles: Vec<Vec<String>>,
+    stack: SmallVec<[SmolStr; 2]>,
+    cycles: Vec<Vec<SmolStr>>,
     steps: usize,
 }
 
@@ -37,27 +39,27 @@ impl ResolutionContext {
         (self.stack.len() >= MAX_REFERENCE_DEPTH).then(|| {
             format!(
                 "CSS custom-property reference chain exceeds {MAX_REFERENCE_DEPTH} levels at {}",
-                self.stack.last().map(String::as_str).unwrap_or_default()
+                self.stack.last().map(SmolStr::as_str).unwrap_or_default()
             )
         })
     }
 
     fn enter(&mut self, name: &str) -> bool {
-        if let Some(start) = self.stack.iter().position(|entry| entry == name) {
+        if let Some(start) = self.stack.iter().position(|entry| entry.as_str() == name) {
             let mut cycle = self.stack[start..].to_vec();
-            cycle.push(name.to_owned());
+            cycle.push(SmolStr::new(name));
             if !self.cycles.iter().any(|known| known == &cycle) {
                 self.cycles.push(cycle);
             }
             return false;
         }
 
-        self.stack.push(name.to_owned());
+        self.stack.push(SmolStr::new(name));
         true
     }
 
     fn leave(&mut self, name: &str) {
-        debug_assert_eq!(self.stack.last().map(String::as_str), Some(name));
+        debug_assert_eq!(self.stack.last().map(SmolStr::as_str), Some(name));
         self.stack.pop();
     }
 
@@ -65,10 +67,10 @@ impl ResolutionContext {
         let start = self
             .stack
             .iter()
-            .position(|entry| entry == name)
+            .position(|entry| entry.as_str() == name)
             .unwrap_or(0);
         let mut cycle = self.stack[start..].to_vec();
-        cycle.push(name.to_owned());
+        cycle.push(SmolStr::new(name));
         format!(
             "cyclic CSS custom-property reference: {}",
             cycle.join(" -> ")
@@ -794,7 +796,10 @@ mod reference_scan_tests {
     #[test]
     fn references_inside_quoted_text_are_literal() {
         assert_eq!(next_unquoted_reference("1px var(--a)"), Some((4, false)));
-        assert_eq!(next_unquoted_reference("prop(size) var(--a)"), Some((0, true)));
+        assert_eq!(
+            next_unquoted_reference("prop(size) var(--a)"),
+            Some((0, true))
+        );
         assert_eq!(
             next_unquoted_reference(r#"url("assets/var(--missing).png")"#),
             None
@@ -808,5 +813,34 @@ mod reference_scan_tests {
             Some((13, false))
         );
         assert_eq!(next_unquoted_reference("it's var(--a)"), Some((5, false)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ResolutionContext;
+
+    #[test]
+    fn short_reference_paths_stay_inline_and_spilled_cycles_keep_full_names() {
+        let mut context = ResolutionContext::default();
+        assert!(context.enter("--accent"));
+        assert!(context.enter("--base"));
+        assert!(!context.stack.spilled());
+        assert!(context.stack.iter().all(|name| !name.is_heap_allocated()));
+
+        let long = "--component-background-color-override";
+        assert!(context.enter(long));
+        assert!(!context.enter("--base"));
+        assert!(!context.enter("--base"));
+        assert_eq!(
+            context.take_cycle_messages().collect::<Vec<_>>(),
+            [format!(
+                "cyclic CSS custom-property reference: --base -> {long} -> --base"
+            )]
+        );
+        context.leave(long);
+        context.leave("--base");
+        context.leave("--accent");
+        assert!(context.enter("--base"));
     }
 }

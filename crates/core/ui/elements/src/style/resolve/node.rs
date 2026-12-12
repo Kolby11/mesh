@@ -285,7 +285,7 @@ impl<'a> StyleResolver<'a> {
         self.apply_theme_component_defaults(&mut style, tag, module_id, None, &mut variables);
         let cached = Rc::new(ThemeComponentDefaults::new(style, variables));
         remember_shared_theme_defaults(
-            self.theme.revision(),
+            self.theme,
             self.props_fingerprint,
             &self.props,
             tag,
@@ -370,39 +370,31 @@ impl<'a> StyleResolver<'a> {
             container_width: context.container_width / self.theme.ui_scale(),
             container_height: context.container_height / self.theme.ui_scale(),
         };
-        // `shared` holds the defaults by reference when they came from the
-        // no-diagnostics cache; the diagnostics path still builds its own copy
-        // because it also carries per-resolution diagnostics.
-        let mut shared = None;
-        let (mut style, default_variables) = if let Some(initial) = attrs.part_initial {
-            // A part never takes its host tag's theme defaults (`slider { … }`
-            // sizes the control, not its thumb).
-            (initial.clone(), None)
-        } else if let Some(diagnostics) = diagnostics.as_mut() {
-            let (style, variables, default_diagnostics) =
-                self.cached_theme_component_defaults_with_diagnostics(attrs.tag, attrs.module_id());
-            diagnostics.extend(default_diagnostics);
-            (style, Some(variables))
-        } else {
-            let defaults =
-                self.cached_theme_component_defaults_no_diagnostics(attrs.tag, attrs.module_id());
-            let style = defaults.style.clone();
-            shared = Some(defaults);
-            (style, None)
-        };
-        let mut explicit_properties = StylePropertyMask::default();
-
         let mut variables_scope =
             VariableScope::new(inherited_variables.cloned().unwrap_or_default());
-        // Themes usually declare no default custom properties at all, so
-        // the common case seeds nothing and the node keeps its parent's map.
-        match (&shared, default_variables) {
-            (Some(defaults), _)
-                if !defaults.variables.is_empty()
-                    && !inherited_variables
-                        .is_some_and(|inherited| defaults.known_satisfied_by(inherited)) =>
+        let mut style = if let Some(initial) = attrs.part_initial {
+            // A part never takes its host tag's theme defaults (`slider { … }`
+            // sizes the control, not its thumb).
+            initial.clone()
+        } else {
+            let defaults = if let Some(diagnostics) = diagnostics.as_mut() {
+                let (defaults, messages) =
+                    self.cached_theme_component_defaults_with_diagnostics(
+                        attrs.tag,
+                        attrs.module_id(),
+                    );
+                diagnostics.extend(messages);
+                defaults
+            } else {
+                self.cached_theme_component_defaults_no_diagnostics(attrs.tag, attrs.module_id())
+            };
+            if !defaults.variables.is_empty() && variables_scope.variables().is_empty() {
+                variables_scope = VariableScope::new(defaults.variables.clone());
+            } else if !defaults.variables.is_empty()
+                && !inherited_variables
+                    .is_some_and(|inherited| defaults.known_satisfied_by(inherited))
             {
-                for (name, value) in &defaults.variables {
+                for (name, value) in defaults.variables.iter() {
                     variables_scope.insert_variable(name, value);
                 }
                 if let Some(inherited) = inherited_variables
@@ -411,13 +403,9 @@ impl<'a> StyleResolver<'a> {
                     *defaults.satisfied_by.borrow_mut() = Some(inherited.clone());
                 }
             }
-            (_, Some(variables)) => {
-                for (name, value) in &variables {
-                    variables_scope.insert_variable(name, value);
-                }
-            }
-            _ => {}
-        }
+            defaults.style.clone()
+        };
+        let mut explicit_properties = StylePropertyMask::default();
 
         MATCHED_RULE_SCRATCH.with(|matched| {
             let mut matched = matched.borrow_mut();
@@ -459,15 +447,16 @@ impl<'a> StyleResolver<'a> {
                     pass,
                 );
                 for &rule_idx in matched.iter() {
-                    let selector = index.selector_diagnostic(rule_idx);
+                    let rule = &rules[rule_idx];
+                    let selector = diagnostics
+                        .as_ref()
+                        .map(|_| index.selector_diagnostic(rule_idx, rule));
                     for decl in index
-                        .no_diagnostics_declarations(rule_idx)
+                        .declarations(rule_idx, rule)
                         .iter()
                         .filter(|decl| pass.includes(decl))
                     {
-                        let diagnostic_sink = diagnostics
-                            .as_mut()
-                            .map(|diagnostics| (selector, &mut **diagnostics));
+                        let diagnostic_sink = selector.zip(diagnostics.as_deref_mut());
                         self.apply_indexed_declaration_with_mask(
                             &mut style,
                             decl,
@@ -578,7 +567,10 @@ impl<'a> StyleResolver<'a> {
             Some(&mut diagnostics),
             &mut default_variables,
         );
-        let cached = (style, default_variables, diagnostics);
+        let cached = (
+            Rc::new(ThemeComponentDefaults::new(style, default_variables)),
+            diagnostics,
+        );
         if let Some(module_id) = module_id {
             self.module_theme_default_diagnostic_cache
                 .borrow_mut()

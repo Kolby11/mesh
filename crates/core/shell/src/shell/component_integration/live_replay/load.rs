@@ -93,8 +93,44 @@ pub(super) fn appearance_nav_center(tree: &WidgetNode) -> Option<(f32, f32)> {
         .find_map(|label| nav_item_center(tree, label))
 }
 
+#[test]
+fn appearance_navigation_recovers_after_filtering_and_resizing() {
+    let mut settings = real_frontend_module_component("@mesh/settings", settings_catalog());
+    let theme = default_theme();
+    for (width, height, filter) in [
+        (920, 700, None),
+        (920, 700, Some("no-matching-category-983")),
+        (920, 700, Some("")),
+        (920, 700, Some("no-matching-category-983")),
+        (1100, 900, Some("")),
+        (920, 700, None),
+    ] {
+        if let Some(text) = filter {
+            invoke_handler(
+                &mut settings,
+                "__mesh_embed__::@mesh/settings::onSearch",
+                &[serde_json::json!(text)],
+            )
+            .unwrap();
+        }
+        let mut buffer = PixelBuffer::new(width, height);
+        settings
+            .paint_raster(&theme, SurfaceExtent::unpadded(width, height), &mut buffer, 1.0)
+            .unwrap();
+        let tree = settings.last_widget_tree().unwrap();
+        let center = appearance_nav_center(tree);
+        assert_eq!(settings_search_active(tree), !filter.unwrap_or_default().is_empty());
+        assert_eq!(
+            center.is_some(),
+            filter.unwrap_or_default().is_empty(),
+            "at {width}×{height}, filter {filter:?}, titles {:?}",
+            nav_titles(tree)
+        );
+    }
+}
+
 /// The text of every Settings navigation title, for a failure message.
-fn nav_titles(tree: &WidgetNode) -> Vec<String> {
+pub(super) fn nav_titles(tree: &WidgetNode) -> Vec<String> {
     fn collect(node: &WidgetNode, titles: &mut Vec<String>) {
         if node.class_tokens().iter().any(|class| class == "nav-title") {
             titles.push(node.attributes.get(Prop::Content).cloned().unwrap_or_default());
@@ -106,6 +142,12 @@ fn nav_titles(tree: &WidgetNode) -> Vec<String> {
     let mut titles = Vec::new();
     collect(tree, &mut titles);
     titles
+}
+
+fn settings_search_active(tree: &WidgetNode) -> bool {
+    first_node_with_class_token(tree, "sidebar-search")
+        .and_then(|input| input.attributes.get(Prop::Value))
+        .is_some_and(|query| !query.is_empty())
 }
 
 fn nav_item_center(tree: &WidgetNode, label: &str) -> Option<(f32, f32)> {
@@ -136,7 +178,13 @@ fn nav_item_center(tree: &WidgetNode, label: &str) -> Option<(f32, f32)> {
         return None;
     };
     let Some((l, t, r, b)) = find_node_bounds_by_key(tree, key, 0.0, 0.0) else {
-        eprintln!("nav item {label:?} ({key}) has no bounds; layout {:?}", item.layout);
+        eprintln!(
+            "nav item {label:?} ({key}) has no bounds, layout {:?}, hidden {}, display {:?}, search active {}",
+            item.layout,
+            item.attributes.flag(Prop::Hidden),
+            item.computed_style.display,
+            settings_search_active(tree),
+        );
         return None;
     };
     Some(((l + r) / 2.0, (t + b) / 2.0))
@@ -900,6 +948,7 @@ fn live_profile_switch_memory() {
         return;
     }
     let other = std::env::var("MESH_SWITCH_PROFILE").unwrap_or_else(|_| "desk".into());
+    assert_ne!(other, "glass", "the comparison profile must differ from Glass");
     let cycles: u32 = std::env::var("MESH_SWITCH_CYCLES")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -929,6 +978,21 @@ fn live_profile_switch_memory() {
             if now < next {
                 return ReplayStep { wake_at: Some(next) };
             }
+            let expected = if step % 2 == 0 { "glass" } else { other.as_str() };
+            if shell.active_profile_id.as_deref() != Some(expected)
+                || shell.pending_profile_switch.is_some()
+                || shell.profile_handoff.is_some()
+            {
+                assert!(
+                    now.saturating_duration_since(next) < Duration::from_secs(30),
+                    "switch step {step} never settled on {expected}, active {:?}",
+                    shell.active_profile_id
+                );
+                return ReplayStep {
+                    wake_at: Some(now + Duration::from_millis(100)),
+                };
+            }
+            eprintln!("switch step {step}: active {expected}");
             let cycle = step / 2;
             if step % 2 == 0 {
                 let lua = mesh_core_scripting::pool::thread_vm();
@@ -943,6 +1007,17 @@ fn live_profile_switch_memory() {
                 }
                 let (rss, anon) = rss_mib();
                 let info = malloc_info();
+                if let Some((decoded, prepared)) = mesh_core_render::surface::backdrop_pixel_bytes() {
+                    eprintln!(
+                        "switch cycle {cycle}: wallpaper source {:.2} MiB, prepared {:.2} MiB",
+                        decoded as f64 / 1048576.0,
+                        prepared as f64 / 1048576.0,
+                    );
+                }
+                eprintln!(
+                    "switch cycle {cycle}: Skia shared resource cache {:.2} MiB",
+                    mesh_core_render::surface::skia_resource_cache_bytes() as f64 / 1048576.0,
+                );
                 eprintln!(
                     "switch cycle {cycle}: luau heap {:.1} MiB, malloc in use {:.1} MiB (+{:.1} MiB mmapped), free in arenas {:.1} MiB",
                     lua.used_memory() as f64 / 1048576.0,
@@ -1158,4 +1233,112 @@ fn malloc_info() -> MallInfo2 {
     }
     // SAFETY: mallinfo2 only reads allocator statistics.
     unsafe { mallinfo2() }
+}
+
+/// Compare first presentation with and without idle layer preparation under
+/// identical service data. Run each mode in a fresh process for RSS isolation.
+#[test]
+#[ignore = "live compositor: opens hidden Glass layers in sequence"]
+fn live_layer_first_open() {
+    assert!(!cfg!(debug_assertions), "run with --release");
+    assert!(compositor_reachable());
+    let _sandbox = Sandbox::new();
+    let mut shell = Shell::new();
+    assert!(shell.presentation_engine.supports_blocking_dispatch());
+    shell
+        .presentation_engine
+        .set_layer_namespace_suffix(REPLAY_NAMESPACE_SUFFIX);
+    let mut initialized = false;
+    let mut next = Instant::now() + BOOT_MIN;
+    let mut layers = Vec::new();
+    let mut opening: Option<(String, Instant)> = None;
+    let mut closing = None;
+    let mut measured = false;
+    let cold = std::env::var_os("MESH_COLD_LAYERS").is_some();
+    shell.replay = Some(ReplayHarness {
+        suppress_backends: true,
+        wake_at: None,
+        driver: Box::new(move |shell| {
+            let now = Instant::now();
+            if !initialized {
+                for (interface, payload) in fixed_service_state() {
+                    let requests = shell
+                        .broadcast_service_event(service(interface, payload))
+                        .unwrap();
+                    shell.enqueue_effects(requests);
+                }
+                for runtime in &mut shell.components {
+                    runtime.prewarmed = cold;
+                }
+                initialized = true;
+            }
+            if now < next {
+                return ReplayStep {
+                    wake_at: Some(next),
+                };
+            }
+            if !measured {
+                let heap = malloc_info();
+                metric(
+                    "layer_idle_heap_mib",
+                    (heap.uordblks + heap.hblkhd) as f64 / 1048576.0,
+                );
+                metric("layer_idle_rss_mib", rss_mib().0);
+                for runtime in &shell.components {
+                    if shell
+                        .surfaces
+                        .get(&runtime.surface_id)
+                        .is_some_and(|surface| {
+                            surface.role == mesh_core_wayland::SurfaceRole::Layer
+                                && !shell.surface_is_effectively_visible(&runtime.surface_id)
+                        })
+                        && runtime.parent.popup_config.is_none()
+                        && !runtime.quarantined
+                    {
+                        eprintln!("layer {} warmed={}", runtime.surface_id, runtime.painted);
+                        layers.push(runtime.surface_id.to_string());
+                    }
+                }
+                assert!(!layers.is_empty());
+                shell.profiling.capture = Some(Vec::new());
+                shell.enqueue_effects([CoreRequest::ToggleDebugProfiling]);
+                measured = true;
+                next = now + GAP;
+            } else if let Some((id, from)) = opening.take() {
+                let records = shell.profiling.capture.as_deref().unwrap();
+                let gpu = shell.presentation_engine.gpu_canvas_available();
+                if let Some(presented) = first_present_after(records, &id, from, gpu) {
+                    metric(
+                        &format!("{}_first_ms", slug(&id)),
+                        (presented - from).as_secs_f64() * 1000.0,
+                    );
+                    let frames = frames_in(records, &id, from, now);
+                    if let Some(ms) = frames.render_ms.first() {
+                        metric(&format!("{}_render_ms", slug(&id)), *ms);
+                    }
+                    closing = Some(id);
+                    next = now + GAP;
+                } else {
+                    assert!(now - from < OPEN_LIMIT, "{id} did not present");
+                    opening = Some((id, from));
+                    next = now + INPUT_INTERVAL;
+                }
+            } else if let Some(surface_id) = closing.take() {
+                shell.enqueue_effects([CoreRequest::HideSurface { surface_id }]);
+                next = now + GAP;
+            } else if let Some(surface_id) = layers.pop() {
+                opening = Some((surface_id.clone(), now));
+                shell.enqueue_effects([CoreRequest::ShowSurface { surface_id }]);
+                next = now + INPUT_INTERVAL;
+            } else {
+                shell.enqueue_effects([CoreRequest::Shutdown]);
+                return ReplayStep { wake_at: None };
+            }
+            ReplayStep {
+                wake_at: Some(next),
+            }
+        }),
+    });
+    shell.run().unwrap();
+    eprintln!("raster path: {}", shell.presentation_engine.render_path());
 }

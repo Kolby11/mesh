@@ -5525,16 +5525,127 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
 }
 
 #[test]
+fn bundled_demand_sources_close_and_reopen_without_accepting_stale_events() {
+    for directory in [
+        "cava-visualizer",
+        "wpctl-audio-devices",
+        "bluetoothctl-bluetooth",
+        "power-profiles-daemon",
+        "hyprland-display",
+        "hyprland-input",
+        "hyprland-keybinds",
+        "nmcli-network-details",
+        "timedatectl-time",
+    ] {
+        let path = format!("../../../../modules/backend/{directory}");
+        let manifest: serde_json::Value =
+            serde_json::from_str(&bundled_backend_script(&format!("{path}/module.json"))).unwrap();
+        assert_eq!(
+            manifest["mesh"]["implements"][0]["demand"], "consumers",
+            "{directory}"
+        );
+        let root = temp_storage_root(directory);
+        let mut ctx = BackendScriptContext::new_with_storage_root(format!("@mesh/{directory}"), &root);
+        ctx.load_script(&bundled_backend_script(&format!("{path}/src/main.luau")))
+            .unwrap();
+        let lua = ctx.ensure_lua().unwrap().clone();
+        lua.load(
+            r#"
+            opens, closes, reads = 0, 0, 0
+            local function open()
+                opens += 1
+                return { program = "source", id = source_id }
+            end
+            mesh.exec_stream = open
+            mesh.dbus_subscribe = open
+            mesh.socket_stream = open
+            mesh.pipewire_subscribe = open
+            mesh.close_stream = function(source)
+                assert(source.id == source_id)
+                closes += 1
+                return true
+            end
+            mesh.exec = function(program)
+                reads += 1
+                return { success = program == "sh", stdout = "/fake" }
+            end
+            mesh.socket_request = mesh.exec
+            mesh.dbus_call = mesh.exec
+        "#,
+        )
+        .exec()
+        .unwrap();
+        let count = |key| lua.globals().get::<u32>(key).unwrap();
+        let sources = u32::from(directory != "hyprland-keybinds");
+        ctx.set_has_consumers(false);
+        ctx.call_init().unwrap();
+        assert_eq!(count("opens"), 0, "{directory}");
+        // Display restores the saved output settings once per compositor session.
+        if directory != "hyprland-display" {
+            assert_eq!(count("reads"), 0, "{directory}");
+        }
+        let mut previous = None;
+        for cycle in 1..=3 {
+            let stream = ctx
+                .stream_state()
+                .register("source".into(), vec![])
+                .unwrap();
+            lua.globals().set("source_id", stream.id().raw()).unwrap();
+            let before = count("reads");
+            ctx.set_has_consumers(true);
+            ctx.run_demand_hook(true).unwrap();
+            ctx.run_poll().unwrap();
+            assert_eq!(count("opens"), cycle * sources, "{directory}");
+            if directory != "cava-visualizer" {
+                assert!(count("reads") > before, "{directory}");
+            }
+            let interval = ctx.poll_interval_ms();
+            if let Some(old) = previous.take() {
+                let reads = count("reads");
+                ctx.run_stream_batch_for_stream(&old, &["configreloaded>>".into()])
+                    .unwrap();
+                ctx.run_stream_closed(&old, false).unwrap();
+                assert_eq!(ctx.poll_interval_ms(), interval, "{directory}");
+                assert_eq!(count("reads"), reads, "{directory}");
+            }
+            if directory == "cava-visualizer" {
+                let state = ctx
+                    .run_stream_batch_for_stream(&stream, &["510;610".into()])
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(state["active"], true);
+                assert_eq!(interval, 0);
+            } else if directory == "bluetoothctl-bluetooth" {
+                ctx.run_stream_batch_for_stream(&stream, &["changed".into()])
+                    .unwrap();
+                assert_eq!(ctx.poll_interval_ms(), 2_000);
+            }
+            ctx.set_has_consumers(false);
+            let state = ctx.run_demand_hook(false).unwrap();
+            if directory == "cava-visualizer" {
+                assert_eq!(state.unwrap()["active"], false);
+            }
+            assert_eq!(count("closes"), cycle * sources, "{directory}");
+            previous = Some(stream);
+        }
+        drop(ctx);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
 fn bundled_cava_discards_superseded_frames_and_clears_on_exit() {
     let script =
         bundled_backend_script("../../../../modules/backend/cava-visualizer/src/main.luau");
     let mut ctx = BackendScriptContext::new("@mesh/cava-visualizer");
     ctx.load_script(&script).unwrap();
+    let handle = ctx.stream_state().register("sh".into(), vec![]).unwrap();
+    ctx.ensure_lua().unwrap().globals().set("source_id", handle.id().raw()).unwrap();
     ctx.ensure_lua()
         .unwrap()
         .load(
             r#"
-        mesh.exec_stream = function(program) return { id = 1, program = program } end
+        mesh.exec_stream = function(program) return { id = source_id, program = program } end
     "#,
         )
         .exec()
@@ -5546,27 +5657,26 @@ fn bundled_cava_discards_superseded_frames_and_clears_on_exit() {
             .collect::<Vec<_>>()
             .join(";")
     };
-    let idle = ctx.run_stream_batch("sh", &[frame(0)]).unwrap().unwrap();
+    let idle = ctx.run_stream_batch_for_stream(&handle, &[frame(0)]).unwrap().unwrap();
     assert_eq!(idle["available"], true);
     assert_eq!(idle["active"], false);
     let latest = ctx
-        .run_stream_batch("sh", &[frame(1000), frame(250)])
+        .run_stream_batch_for_stream(&handle, &[frame(1000), frame(250)])
         .unwrap()
         .unwrap();
     assert_eq!(latest["active"], true);
     assert_eq!(latest["bars"][0], 0.25);
-    let repeated = ctx.run_stream_batch("sh", &[frame(252)]).unwrap().unwrap();
+    let repeated = ctx.run_stream_batch_for_stream(&handle, &[frame(252)]).unwrap().unwrap();
     assert_eq!(
         repeated.fingerprint(),
         latest.fingerprint(),
         "a frame that rounds to the published one publishes nothing new"
     );
-    let silent = ctx.run_stream_batch("sh", &[frame(0)]).unwrap().unwrap();
+    let silent = ctx.run_stream_batch_for_stream(&handle, &[frame(0)]).unwrap().unwrap();
     assert_eq!(silent["active"], false);
     assert_eq!(silent["bars"][0], 0.0);
-    let noise = ctx.run_stream_batch("sh", &[frame(3)]).unwrap().unwrap();
+    let noise = ctx.run_stream_batch_for_stream(&handle, &[frame(3)]).unwrap().unwrap();
     assert_eq!(noise.fingerprint(), silent.fingerprint(), "near-silent noise reads as silence");
-    let handle = ctx.stream_state().register("sh".into(), vec![]).unwrap();
     let closed = ctx.run_stream_closed(&handle, false).unwrap().unwrap();
     assert_eq!(closed["available"], false);
     assert_eq!(ctx.poll_interval_ms(), 5000);
@@ -6502,9 +6612,11 @@ fn bundled_wpctl_audio_devices_reads_streams_without_their_ports() {
 #[test]
 fn bundled_wpctl_audio_devices_resubscribes_after_its_monitor_closes() {
     let mut ctx = wpctl_audio_devices(&["pipewire.observe"]);
+    let handle = ctx.stream_state().register("pipewire".into(), vec![]).unwrap();
+    ctx.ensure_lua().unwrap().globals().get::<Table>("subscribe_result").unwrap()
+        .set("id", handle.id().raw()).unwrap();
     ctx.call_init().unwrap();
     assert_eq!(ctx.poll_interval_ms(), 60_000);
-    let handle = ctx.stream_state().register("pipewire".into(), vec![]).unwrap();
     ctx.run_stream_closed(&handle, false).unwrap();
     assert_eq!(ctx.poll_interval_ms(), 3_000);
     ctx.run_poll().unwrap();

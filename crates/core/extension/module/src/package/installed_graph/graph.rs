@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 fn validate_declaration_namespace(
     module: &InstalledModuleNode,
@@ -342,6 +343,12 @@ pub struct InstalledModuleGraph {
     /// inputs. Runtime and authoring consumers use it to avoid mixing data
     /// from different graph generations.
     revision: u64,
+    diagnostics: Arc<Vec<ModuleGraphDiagnostic>>,
+    inventory: Arc<InstalledInventory>,
+}
+
+#[derive(Debug)]
+struct InstalledInventory {
     dependency_forks: std::collections::BTreeMap<String, String>,
     modules: HashMap<String, InstalledModuleNode>,
     trust_policy: TrustPolicy,
@@ -352,7 +359,6 @@ pub struct InstalledModuleGraph {
     /// Typed contracts parsed once from the declarations' contract JSON.
     interface_contracts: HashMap<String, InterfaceContract>,
     interface_guidance: Vec<InterfaceGuidanceRecord>,
-    diagnostics: Vec<ModuleGraphDiagnostic>,
     health: Vec<ModuleGraphHealthRecord>,
     contributions: ModuleContributionIndex,
     theme_catalog: ThemeCatalog,
@@ -1257,33 +1263,35 @@ impl InstalledModuleGraph {
 
         Ok(Self {
             revision,
-            dependency_forks: composition.dependency_forks,
-            modules: graph_modules,
-            trust_policy,
-            backend_providers,
-            active_providers,
-            frontend_requirements,
-            interface_declarations,
-            interface_contracts,
-            interface_guidance,
-            diagnostics,
-            health,
-            contributions,
-            theme_catalog,
-            resolution,
-            extension_points,
-            node_slots: composition.node_slots,
-            layout_entrypoint,
-            icon_pack_chain,
-            font_pack_chain,
-            language_pack_chain,
-            capability_catalog,
+            diagnostics: Arc::new(diagnostics),
+            inventory: Arc::new(InstalledInventory {
+                dependency_forks: composition.dependency_forks,
+                modules: graph_modules,
+                trust_policy,
+                backend_providers,
+                active_providers,
+                frontend_requirements,
+                interface_declarations,
+                interface_contracts,
+                interface_guidance,
+                health,
+                contributions,
+                theme_catalog,
+                resolution,
+                extension_points,
+                node_slots: composition.node_slots,
+                layout_entrypoint,
+                icon_pack_chain,
+                font_pack_chain,
+                language_pack_chain,
+                capability_catalog,
+            }),
         })
     }
 
     /// Public style parts declared by native elements in a module's components.
     pub fn style_parts(&self, module_id: &str) -> BTreeSet<String> {
-        let Some(module) = self.modules.get(module_id) else {
+        let Some(module) = self.inventory.modules.get(module_id) else {
             return BTreeSet::new();
         };
         let Some(dir) = module.manifest_path.parent() else {
@@ -1305,7 +1313,7 @@ impl InstalledModuleGraph {
         let mut catalogs = BTreeMap::new();
         let mut diagnostics = BTreeSet::new();
         for rule in rules {
-            if !self.modules.contains_key(&rule.module) {
+            if !self.inventory.modules.contains_key(&rule.module) {
                 diagnostics.insert(format!(
                     "style target {}::part({}) has no installed module; rule retained",
                     rule.module, rule.part
@@ -1326,19 +1334,20 @@ impl InstalledModuleGraph {
     }
 
     pub fn module(&self, id: &str) -> Option<&InstalledModuleNode> {
-        self.modules.get(id)
+        self.inventory.modules.get(id)
     }
 
     /// Enabled modules whose declared theme tokens `module_id` reads as shared
     /// families: the `mesh.uses.modules` entries that declare `mesh.theme.tokens`.
     pub fn theme_token_families(&self, module_id: &str) -> Vec<String> {
-        self.modules
+        self.inventory
+            .modules
             .get(module_id)
             .map(|module| {
                 super::token_diagnostics::token_families(
-                    &self.modules,
+                    &self.inventory.modules,
                     module,
-                    &self.dependency_forks,
+                    &self.inventory.dependency_forks,
                 )
             })
             .unwrap_or_default()
@@ -1347,13 +1356,14 @@ impl InstalledModuleGraph {
     /// Dotted names `module_id` may read beyond the semantic contract: its
     /// own declared tokens and those of its token families.
     pub fn visible_theme_tokens(&self, module_id: &str) -> Vec<String> {
-        self.modules
+        self.inventory
+            .modules
             .get(module_id)
             .map(|module| {
                 super::token_diagnostics::visible_module_tokens(
-                    &self.modules,
+                    &self.inventory.modules,
                     module,
-                    &self.dependency_forks,
+                    &self.inventory.dependency_forks,
                 )
                 .into_iter()
                 .collect()
@@ -1364,9 +1374,9 @@ impl InstalledModuleGraph {
     /// How completely the catalogued theme `theme_id` tunes the enabled
     /// modules' styling hooks, or `None` when the catalog has no such theme.
     pub fn theme_coverage(&self, theme_id: &str) -> Option<super::ThemeCoverage> {
-        let descriptor = self.theme_catalog.get(theme_id)?;
+        let descriptor = self.inventory.theme_catalog.get(theme_id)?;
         Some(super::token_diagnostics::theme_coverage(
-            &self.modules,
+            &self.inventory.modules,
             descriptor,
         ))
     }
@@ -1378,14 +1388,15 @@ impl InstalledModuleGraph {
 
     /// Resolve an authored dependency ID within this graph generation.
     pub fn resolve_dependency<'a>(&'a self, id: &'a str) -> &'a str {
-        self.dependency_forks
+        self.inventory
+            .dependency_forks
             .get(id)
             .map(String::as_str)
             .unwrap_or(id)
     }
 
     pub fn dependency_forks(&self) -> &std::collections::BTreeMap<String, String> {
-        &self.dependency_forks
+        &self.inventory.dependency_forks
     }
 
     /// Record modules that discovery or manifest loading had to leave out.
@@ -1396,8 +1407,12 @@ impl InstalledModuleGraph {
         if isolated.is_empty() {
             return self;
         }
-        self.diagnostics.extend(isolated);
-        self.revision = graph_revision(&self.modules, &self.diagnostics, &self.dependency_forks);
+        Arc::make_mut(&mut self.diagnostics).extend(isolated);
+        self.revision = graph_revision(
+            &self.inventory.modules,
+            &self.diagnostics,
+            &self.inventory.dependency_forks,
+        );
         self
     }
 
@@ -1407,28 +1422,38 @@ impl InstalledModuleGraph {
     }
 
     pub fn trust_policy(&self) -> &TrustPolicy {
-        &self.trust_policy
+        &self.inventory.trust_policy
     }
 
     /// Compare two already-validated graphs after dependency, provider, and
     /// profile resolution. This keeps dry-run output tied to the same
     /// normalized inventory the runtime will activate.
     pub fn diff(&self, next: &Self) -> ModuleGraphDiff {
-        let before_ids = self.modules.keys().cloned().collect::<BTreeSet<_>>();
-        let after_ids = next.modules.keys().cloned().collect::<BTreeSet<_>>();
+        let before_ids = self
+            .inventory
+            .modules
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let after_ids = next
+            .inventory
+            .modules
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>();
         let mut diff = ModuleGraphDiff {
             added_modules: after_ids.difference(&before_ids).cloned().collect(),
             removed_modules: before_ids.difference(&after_ids).cloned().collect(),
             ..ModuleGraphDiff::default()
         };
-        if self.dependency_forks != next.dependency_forks {
+        if self.inventory.dependency_forks != next.inventory.dependency_forks {
             diff.profile_effects
                 .push("dependency fork selections changed".into());
         }
 
         for module_id in before_ids.intersection(&after_ids) {
-            let before = &self.modules[module_id];
-            let after = &next.modules[module_id];
+            let before = &self.inventory.modules[module_id];
+            let after = &next.inventory.modules[module_id];
             if before.kind != after.kind
                 || before.path != after.path
                 || before.manifest.version != after.manifest.version
@@ -1445,11 +1470,12 @@ impl InstalledModuleGraph {
         }
 
         let mut interfaces = self
+            .inventory
             .active_providers
             .keys()
             .cloned()
             .collect::<BTreeSet<_>>();
-        interfaces.extend(next.active_providers.keys().cloned());
+        interfaces.extend(next.inventory.active_providers.keys().cloned());
         for interface in interfaces {
             let before = self
                 .active_provider(&interface)
@@ -1467,10 +1493,12 @@ impl InstalledModuleGraph {
         }
 
         let before_layout = self
+            .inventory
             .layout_entrypoint
             .as_ref()
             .map(|layout| format!("{}:{}", layout.module_id, layout.entrypoint_id));
         let after_layout = next
+            .inventory
             .layout_entrypoint
             .as_ref()
             .map(|layout| format!("{}:{}", layout.module_id, layout.entrypoint_id));
@@ -1481,44 +1509,46 @@ impl InstalledModuleGraph {
                 after_layout.as_deref().unwrap_or("none")
             ));
         }
-        if self.icon_pack_chain != next.icon_pack_chain {
+        if self.inventory.icon_pack_chain != next.inventory.icon_pack_chain {
             diff.profile_effects.push(format!(
                 "icons: {} -> {}",
-                self.icon_pack_chain.join(","),
-                next.icon_pack_chain.join(",")
+                self.inventory.icon_pack_chain.join(","),
+                next.inventory.icon_pack_chain.join(",")
             ));
         }
-        if self.font_pack_chain != next.font_pack_chain {
+        if self.inventory.font_pack_chain != next.inventory.font_pack_chain {
             diff.profile_effects.push(format!(
                 "fonts: {} -> {}",
-                self.font_pack_chain.join(","),
-                next.font_pack_chain.join(",")
+                self.inventory.font_pack_chain.join(","),
+                next.inventory.font_pack_chain.join(",")
             ));
         }
-        if self.language_pack_chain != next.language_pack_chain {
+        if self.inventory.language_pack_chain != next.inventory.language_pack_chain {
             diff.profile_effects.push(format!(
                 "languages: {} -> {}",
-                self.language_pack_chain.join(","),
-                next.language_pack_chain.join(",")
+                self.inventory.language_pack_chain.join(","),
+                next.inventory.language_pack_chain.join(",")
             ));
         }
-        if self.theme_catalog != next.theme_catalog {
+        if self.inventory.theme_catalog != next.inventory.theme_catalog {
             diff.profile_effects.push("themes changed".into());
         }
 
         let mut slots = BTreeSet::new();
-        slots.extend(self.node_slots.iter().flat_map(|(root, values)| {
+        slots.extend(self.inventory.node_slots.iter().flat_map(|(root, values)| {
             values.keys().map(move |slot| (root.clone(), slot.clone()))
         }));
-        slots.extend(next.node_slots.iter().flat_map(|(root, values)| {
+        slots.extend(next.inventory.node_slots.iter().flat_map(|(root, values)| {
             values.keys().map(move |slot| (root.clone(), slot.clone()))
         }));
         for (root, slot) in slots {
             if self
+                .inventory
                 .node_slots
                 .get(&root)
                 .and_then(|values| values.get(&slot))
                 != next
+                    .inventory
                     .node_slots
                     .get(&root)
                     .and_then(|values| values.get(&slot))
@@ -1536,20 +1566,22 @@ impl InstalledModuleGraph {
     }
 
     pub fn enabled_modules(&self) -> Vec<&InstalledModuleNode> {
-        self.modules
+        self.inventory
+            .modules
             .values()
             .filter(|module| module.enabled)
             .collect()
     }
 
     pub fn modules(&self) -> Vec<&InstalledModuleNode> {
-        let mut modules = self.modules.values().collect::<Vec<_>>();
+        let mut modules = self.inventory.modules.values().collect::<Vec<_>>();
         modules.sort_by(|left, right| left.id.cmp(&right.id));
         modules
     }
 
     pub fn modules_by_kind(&self, kind: ModuleKind) -> Vec<&InstalledModuleNode> {
-        self.modules
+        self.inventory
+            .modules
             .values()
             .filter(|module| module.enabled && module.kind == kind)
             .collect()
@@ -1557,7 +1589,8 @@ impl InstalledModuleGraph {
 
     /// Enabled `ui` modules that declare default surface placement.
     pub fn frontend_modules(&self) -> Vec<&InstalledModuleNode> {
-        self.modules
+        self.inventory
+            .modules
             .values()
             .filter(|module| module.enabled && module.manifest.mesh.has_default_placement())
             .collect()
@@ -1592,16 +1625,17 @@ impl InstalledModuleGraph {
     }
 
     pub fn requirements_for_frontend(&self, module_id: &str) -> Option<&FrontendRequirementSet> {
-        self.frontend_requirements.get(module_id)
+        self.inventory.frontend_requirements.get(module_id)
     }
 
     pub fn declared_interface(&self, interface: &str) -> Option<&InterfaceDeclarationNode> {
-        self.interface_declarations
+        self.inventory
+            .interface_declarations
             .get(&mesh_core_service::canonical_interface_name(interface))
     }
 
     pub fn interface_guidance(&self) -> &[InterfaceGuidanceRecord] {
-        &self.interface_guidance
+        &self.inventory.interface_guidance
     }
 
     pub fn diagnostics(&self) -> &[ModuleGraphDiagnostic] {
@@ -1612,16 +1646,17 @@ impl InstalledModuleGraph {
     /// graph construction. It parses module source, so callers should invoke
     /// it from explicit tooling such as `mesh-shell config doctor`.
     pub fn authoring_diagnostics(&self) -> Vec<ModuleGraphDiagnostic> {
-        build_authoring_diagnostics(&self.modules, &self.dependency_forks)
+        build_authoring_diagnostics(&self.inventory.modules, &self.inventory.dependency_forks)
     }
 
     pub fn health(&self) -> &[ModuleGraphHealthRecord] {
-        &self.health
+        &self.inventory.health
     }
 
     pub fn backend_providers_for_interface(&self, interface: &str) -> &[BackendProviderNode] {
         let interface = mesh_core_service::canonical_interface_name(interface);
-        self.backend_providers
+        self.inventory
+            .backend_providers
             .get(&interface)
             .map(Vec::as_slice)
             .unwrap_or(&[])
@@ -1629,7 +1664,7 @@ impl InstalledModuleGraph {
 
     pub fn active_provider(&self, interface: &str) -> Option<&BackendProviderNode> {
         let interface = mesh_core_service::canonical_interface_name(interface);
-        let module_id = self.active_providers.get(&interface)?;
+        let module_id = self.inventory.active_providers.get(&interface)?;
         self.backend_providers_for_interface(&interface)
             .iter()
             .find(|provider| &provider.module_id == module_id)
@@ -1641,7 +1676,7 @@ impl InstalledModuleGraph {
 
     pub fn unresolved_backend_requirements(&self) -> Vec<UnresolvedModuleRequirement> {
         let mut unresolved = Vec::new();
-        for requirements in self.frontend_requirements.values() {
+        for requirements in self.inventory.frontend_requirements.values() {
             for interface in requirements.backend.keys() {
                 if self.backend_providers_for_interface(interface).is_empty() {
                     unresolved.push(UnresolvedModuleRequirement {
@@ -1660,27 +1695,27 @@ impl InstalledModuleGraph {
     }
 
     pub fn layout_entrypoint(&self) -> Option<&ResolvedLayoutEntrypoint> {
-        self.layout_entrypoint.as_ref()
+        self.inventory.layout_entrypoint.as_ref()
     }
 
     pub fn contributed_themes(&self) -> &[ContributedTheme] {
-        &self.contributions.themes
+        &self.inventory.contributions.themes
     }
 
     pub fn theme_catalog(&self) -> &ThemeCatalog {
-        &self.theme_catalog
+        &self.inventory.theme_catalog
     }
 
     pub fn contributed_icons(&self) -> &[ContributedPathResource] {
-        &self.contributions.icons
+        &self.inventory.contributions.icons
     }
 
     pub fn contributed_fonts(&self) -> &[ContributedPathResource] {
-        &self.contributions.fonts
+        &self.inventory.contributions.fonts
     }
 
     pub fn contributed_i18n(&self) -> &[ContributedI18n] {
-        &self.contributions.i18n
+        &self.inventory.contributions.i18n
     }
 
     /// Return the graph-authorized catalog inputs in the same order used by
@@ -1697,11 +1732,13 @@ impl InstalledModuleGraph {
         String,
     > {
         let selected_packs = self
+            .inventory
             .language_pack_chain
             .iter()
             .cloned()
             .collect::<HashSet<_>>();
         let mut bundled = self
+            .inventory
             .contributions
             .i18n
             .iter()
@@ -1719,13 +1756,14 @@ impl InstalledModuleGraph {
                 .then_with(|| left.id.cmp(&right.id))
         });
 
-        let mut sources = Vec::with_capacity(self.contributions.i18n.len());
+        let mut sources = Vec::with_capacity(self.inventory.contributions.i18n.len());
         for catalog in bundled {
             sources.push(catalog_source(catalog, false)?);
         }
 
-        for pack_module_id in &self.language_pack_chain {
+        for pack_module_id in &self.inventory.language_pack_chain {
             let mut pack_catalogs = self
+                .inventory
                 .contributions
                 .i18n
                 .iter()
@@ -1803,35 +1841,35 @@ impl InstalledModuleGraph {
         {
             keys.push(key);
         }
-        for contribution in &self.contributions.layout {
+        for contribution in &self.inventory.contributions.layout {
             if contribution.module_id == module_id
                 && let Some(key) = localized_text_key(contribution.label.as_ref())
             {
                 keys.push(key);
             }
         }
-        for contribution in &self.contributions.themes {
+        for contribution in &self.inventory.contributions.themes {
             if contribution.module_id == module_id
                 && let Some(key) = localized_text_key(contribution.label.as_ref())
             {
                 keys.push(key);
             }
         }
-        for contribution in &self.contributions.icons {
+        for contribution in &self.inventory.contributions.icons {
             if contribution.module_id == module_id
                 && let Some(key) = localized_text_key(contribution.label.as_ref())
             {
                 keys.push(key);
             }
         }
-        for contribution in &self.contributions.fonts {
+        for contribution in &self.inventory.contributions.fonts {
             if contribution.module_id == module_id
                 && let Some(key) = localized_text_key(contribution.label.as_ref())
             {
                 keys.push(key);
             }
         }
-        for contribution in &self.contributions.keybinds {
+        for contribution in &self.inventory.contributions.keybinds {
             if contribution.module_id != module_id {
                 continue;
             }
@@ -1845,7 +1883,7 @@ impl InstalledModuleGraph {
                 }
             }
         }
-        for schema in &self.contributions.settings {
+        for schema in &self.inventory.contributions.settings {
             if schema.module_id == module_id {
                 collect_localized_schema_keys(&schema.schema, &mut keys);
             }
@@ -1887,61 +1925,61 @@ impl InstalledModuleGraph {
 
     /// The effective ordered language-pack chain for the active graph.
     pub fn language_pack_chain(&self) -> &[String] {
-        &self.language_pack_chain
+        &self.inventory.language_pack_chain
     }
 
     pub fn icon_pack_chain(&self) -> &[String] {
-        &self.icon_pack_chain
+        &self.inventory.icon_pack_chain
     }
 
     pub fn font_pack_chain(&self) -> &[String] {
-        &self.font_pack_chain
+        &self.inventory.font_pack_chain
     }
 
     pub fn contributed_libraries(&self) -> &[ContributedLibrary] {
-        &self.contributions.libraries
+        &self.inventory.contributions.libraries
     }
 
     pub fn settings_schemas(&self) -> &[ContributedSettingsSchema] {
-        &self.contributions.settings
+        &self.inventory.contributions.settings
     }
 
     pub fn frontend_entrypoints(&self) -> &[ContributedFrontendEntrypoint] {
-        &self.contributions.frontend_entrypoints
+        &self.inventory.contributions.frontend_entrypoints
     }
 
     pub fn frontend_surfaces(&self) -> &[ContributedFrontendSurface] {
-        &self.contributions.frontend_surfaces
+        &self.inventory.contributions.frontend_surfaces
     }
 
     pub fn contributed_layouts(&self) -> &[ContributedLayout] {
-        &self.contributions.layout
+        &self.inventory.contributions.layout
     }
 
     pub fn keybind_actions(&self) -> &[ContributedKeybindAction] {
-        &self.contributions.keybinds
+        &self.inventory.contributions.keybinds
     }
 
     pub fn icon_requirements(&self) -> &[ContributedIconRequirement] {
-        &self.contributions.icon_requirements
+        &self.inventory.contributions.icon_requirements
     }
 
     pub fn icon_pack_contributions(&self) -> &[ContributedIconPack] {
-        &self.contributions.icon_packs
+        &self.inventory.contributions.icon_packs
     }
 
     /// Version resolution over the enabled closure: shared versions, conflicts,
     /// and required modules that are not installed.
     pub fn resolution(&self) -> &ResolutionOutcome {
-        &self.resolution
+        &self.inventory.resolution
     }
 
     pub fn declared_extension_points(&self) -> &[DeclaredExtensionPoint] {
-        &self.contributions.extension_points
+        &self.inventory.contributions.extension_points
     }
 
     pub fn extension_point_hosts(&self) -> &[ExtensionPointHost] {
-        &self.contributions.extension_point_hosts
+        &self.inventory.contributions.extension_point_hosts
     }
 
     /// Contributions this host should render at `point`, in render order.
@@ -1950,7 +1988,8 @@ impl InstalledModuleGraph {
         host_module_id: &str,
         point: &str,
     ) -> &[ResolvedExtensionPointContribution] {
-        self.extension_points
+        self.inventory
+            .extension_points
             .get(&(host_module_id.to_string(), point.to_string()))
             .map(Vec::as_slice)
             .unwrap_or_default()
@@ -1960,7 +1999,8 @@ impl InstalledModuleGraph {
     /// overrides. `None` means it contributes nothing there — either it never
     /// did, or a composition suppressed it.
     pub fn resolved_contribution_entry(&self, module_id: &str, point: &str) -> Option<&str> {
-        self.extension_points
+        self.inventory
+            .extension_points
             .iter()
             .filter(|((_, resolved_point), _)| resolved_point == point)
             .flat_map(|(_, contributions)| contributions.iter())
@@ -1972,35 +2012,40 @@ impl InstalledModuleGraph {
     pub fn all_extension_point_contributions(
         &self,
     ) -> &HashMap<(String, String), Vec<ResolvedExtensionPointContribution>> {
-        &self.extension_points
+        &self.inventory.extension_points
     }
 
     pub fn node_slot_overrides(
         &self,
     ) -> &std::collections::BTreeMap<String, std::collections::BTreeMap<String, NodeSlotOverride>>
     {
-        &self.node_slots
+        &self.inventory.node_slots
     }
 
     /// Typed contracts parsed from declared interface contract JSON, keyed by
     /// interface name.
     pub fn interface_contracts(&self) -> &HashMap<String, InterfaceContract> {
-        &self.interface_contracts
+        &self.inventory.interface_contracts
     }
 
     /// Capability catalog for this graph: the closed host catalog plus every
     /// valid interface-declared service permission.
     pub fn capability_catalog(&self) -> &mesh_core_capability::CapabilityCatalog {
-        &self.capability_catalog
+        &self.inventory.capability_catalog
     }
 
     pub fn interface_contract(&self, interface: &str) -> Option<&InterfaceContract> {
-        self.interface_contracts
+        self.inventory
+            .interface_contracts
             .get(&mesh_core_service::canonical_interface_name(interface))
     }
 
     pub fn declared_interfaces(&self) -> Vec<&InterfaceDeclarationNode> {
-        let mut interfaces = self.interface_declarations.values().collect::<Vec<_>>();
+        let mut interfaces = self
+            .inventory
+            .interface_declarations
+            .values()
+            .collect::<Vec<_>>();
         interfaces.sort_by(|a, b| {
             a.name
                 .cmp(&b.name)
@@ -2011,6 +2056,7 @@ impl InstalledModuleGraph {
 
     pub fn backend_provider_contributions(&self) -> Vec<&BackendProviderNode> {
         let mut providers = self
+            .inventory
             .backend_providers
             .values()
             .flat_map(|providers| providers.iter())

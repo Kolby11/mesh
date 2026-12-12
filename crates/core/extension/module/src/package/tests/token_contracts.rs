@@ -499,15 +499,13 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                 };
                 let backdrop = style.backdrop_filter;
                 if let Some((from, to, blur, curve, reflection)) = match declaration.id.as_str() {
-                    // Clear liquid glass: a round bezel that mirrors its surroundings.
                     "liquid-glass" => Some((
-                        "#ffffff14",
-                        "#00000012",
-                        0.8,
+                        "#ffffff24",
+                        "#ffffff12",
+                        14.0,
                         mesh_core_elements::VisualFilter::CIRCLE,
-                        0.7,
+                        0.3,
                     )),
-                    // The blurred, bubble-like predecessor, kept unchanged.
                     "glossy-glass" => Some((
                         "#ffffff1a",
                         "#0000001a",

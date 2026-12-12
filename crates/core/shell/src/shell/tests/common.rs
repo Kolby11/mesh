@@ -205,23 +205,24 @@ pub(super) fn graph_from_json(root: &str, modules: Vec<&str>) -> InstalledModule
     .unwrap()
 }
 
-/// Applying a theme persists the user's appearance override, so a test that
-/// changes one has to own its settings file. Without this it rewrites the
-/// repository's `config/settings.json`.
-///
-/// The returned pair drops in order: the environment is restored first, then
-/// the lock is released.
-pub(super) fn isolated_settings_file(
-    dir: &Path,
-) -> (EnvGuard, EnvGuard, std::sync::MutexGuard<'static, ()>) {
+// Fields drop in declaration order. Restore both paths before another test
+// can acquire the lock and save them as its original environment.
+pub(super) struct IsolatedSettings {
+    _settings: EnvGuard,
+    _graph: EnvGuard,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+/// Isolate settings and profile writes from the repository configuration.
+pub(super) fn isolated_settings_file(dir: &Path) -> IsolatedSettings {
     let lock = settings_env_lock();
     let path = dir.join("settings.json");
     std::fs::write(&path, "{}").unwrap();
-    (
-        EnvGuard::set("MESH_SETTINGS_PATH", &path),
-        isolated_module_graph(dir),
-        lock,
-    )
+    IsolatedSettings {
+        _settings: EnvGuard::set("MESH_SETTINGS_PATH", &path),
+        _graph: isolated_module_graph(dir),
+        _lock: lock,
+    }
 }
 
 /// Points the shell at an absent root graph under `dir`. Without it,

@@ -16,8 +16,8 @@
                         class="tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"}
                         ref={app.id}
                         class:tile-focused={app.focused}
-                        class:tile-hovered={app.hovered}
-                        class:tile-neighbor={app.neighbor}
+                        class:tile-hovered={hovered_index == app.index}
+                        class:tile-neighbor={hovered_index > 0 and math.abs(hovered_index - app.index) == 1}
                         onpointerenter={onHover(app.index)}
                         onclick={onActivate(app.id)}
                         title={app.name}
@@ -62,8 +62,6 @@ effect(function()
             list[#list + 1] = {
                 id = app.id,
                 index = index,
-                hovered = hovered_index == index,
-                neighbor = hovered_index > 0 and math.abs(hovered_index - index) == 1,
                 name = app.name,
                 icon = app.icon,
                 has_file = string.sub(app.icon or "", 1, 1) == "/",

@@ -946,13 +946,32 @@ fn settings_scroll_repaints_match_full_paint() {
 }
 
 fn settle(settings: &mut FrontendSurfaceComponent, theme: &Theme, buffer: &mut PixelBuffer) {
+    let started = Instant::now();
     let mut frames = 0;
     while settings.wants_render() {
+        let frame = Instant::now();
         settings
             .paint_raster(theme, SurfaceExtent::unpadded(920, 900), buffer, 1.0)
             .unwrap();
         frames += 1;
-        assert!(frames < 600, "the Appearance page never settled");
+        if !settings.wants_render() {
+            break;
+        }
+        assert!(
+            frames < 600 && started.elapsed() < Duration::from_secs(2),
+            "Appearance still active after {frames} frames in {:?}: dirty={:?}, transitions={}, keyframes={}, layout={}, immediate={}",
+            started.elapsed(),
+            settings.dirty_types,
+            !settings.transitions.is_empty(),
+            settings.has_active_keyframe_animation,
+            !settings.layout_animator.is_idle(),
+            settings.wants_immediate_rerender(),
+        );
+        // Timed animations advance on the clock. Only corrective passes run
+        // immediately in the shell, so fast paints must still wait for a tick.
+        if !settings.wants_immediate_rerender() {
+            std::thread::sleep(Duration::from_millis(16).saturating_sub(frame.elapsed()));
+        }
     }
 }
 

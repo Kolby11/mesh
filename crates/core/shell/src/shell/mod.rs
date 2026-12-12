@@ -297,6 +297,7 @@ pub(crate) fn prepare_icon_pack_bindings(
         module_dir,
         section,
         &host_catalog,
+        None,
         &mesh_core_resources::ResourcePreparationToken::new(),
     )
 }
@@ -314,6 +315,7 @@ pub(crate) fn prepare_icon_pack_bindings_with_cancellation(
         module_dir,
         section,
         &host_catalog,
+        None,
         cancellation,
     )
 }
@@ -323,6 +325,7 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
     module_dir: &Path,
     section: &mesh_core_module::manifest::IconPackSection,
     host_catalog: &mesh_core_resources::SystemResourceCatalog,
+    previous: Option<&mesh_core_icon::IconRegistryHandle>,
     cancellation: &mesh_core_resources::ResourcePreparationToken,
 ) -> Result<mesh_core_icon::IconPackBindings, String> {
     if cancellation.is_cancelled() {
@@ -357,6 +360,18 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
             None => (None, None),
         };
 
+        let share_font = |bytes: Vec<u8>| {
+            // Path and timestamp equality cannot establish that the newly
+            // validated bytes match a live snapshot. Compare outside the lock.
+            let prior = previous.and_then(|registry| {
+                let registry = registry.lock().ok()?;
+                let pack = registry.icon_pack(&section.id)?;
+                pack.font_aliases.get(&req.alias)?.prepared_font.clone()
+            });
+            prior
+                .filter(|old| old.as_ref() == bytes.as_slice())
+                .unwrap_or_else(|| std::sync::Arc::from(bytes))
+        };
         let (resolved_font_path, prepared_font, font_fingerprint) = if let Some(path) =
             req.file.as_deref()
         {
@@ -377,7 +392,7 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
             let font_fingerprint = mesh_core_resources::resource_fingerprint(&font_path);
             (
                 Some(font_path),
-                Some(std::sync::Arc::from(bytes)),
+                Some(share_font(bytes)),
                 font_fingerprint,
             )
         } else {
@@ -409,7 +424,7 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
             let font_fingerprint = mesh_core_resources::resource_fingerprint(&path);
             (
                 Some(path),
-                Some(std::sync::Arc::from(bytes)),
+                Some(share_font(bytes)),
                 font_fingerprint,
             )
         };
@@ -654,10 +669,6 @@ struct ThemeDetailDocuments {
         serde_json::Value,
         mesh_core_theme::transport::PreparedDetails,
     )>,
-    change: Option<(
-        serde_json::Value,
-        mesh_core_theme::transport::PreparedDetails,
-    )>,
 }
 
 pub struct Shell {
@@ -706,7 +717,7 @@ pub struct Shell {
     /// Last rendered snapshot sent through the authoritative theme interface.
     /// It is the baseline for deterministic revisioned token events.
     last_published_theme_snapshot: Option<mesh_core_theme::ThemeSnapshot>,
-    last_theme_change_details: Option<serde_json::Value>,
+    last_theme_change_details: Option<mesh_core_theme::transport::PreparedDetails>,
     theme_detail_documents: std::cell::RefCell<ThemeDetailDocuments>,
     components: Vec<ComponentRuntime>,
     /// The last render pass rendered a ready component but presented nothing.

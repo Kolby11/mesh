@@ -25,10 +25,7 @@ local NOISE_DELAY_MS = 10000
 -- A background scan stamps `LastScan` and the link rate drifts; neither
 -- changes what a full re-read would add beyond the scan list.
 local NOISE = { Strength = true, LastSeen = true, LastScan = true, Bitrate = true }
-local monitor = nil
 local subscription = nil
--- Subscriptions closed for lack of consumers whose close is still to come.
-local closing = 0
 local pending_ms = nil
 local HOTSPOT = "Hotspot"
 local SAVED_KINDS = {
@@ -327,18 +324,14 @@ local function subscribe()
         sender = "org.freedesktop.NetworkManager",
         path_namespace = "/org/freedesktop/NetworkManager",
     }) or nil
-    monitor = subscription and subscription.program or nil
-    mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or POLL_MS)
+    mesh.service.set_poll_interval(subscription and IDLE_POLL_MS or POLL_MS)
 end
 
 -- Nothing reads the details while no surface shows them: drop the signal
 -- subscription, and core stops polling until a consumer returns.
 local function unsubscribe()
-    if subscription and mesh.close_stream(subscription) then
-        closing += 1
-    end
+    if subscription then mesh.close_stream(subscription) end
     subscription = nil
-    monitor = nil
     pending_ms = nil
 end
 
@@ -384,8 +377,8 @@ local function delay_for(line)
     return NOISE_DELAY_MS
 end
 
-function on_stream_batch(self, program, lines)
-    if monitor == nil or program ~= monitor or pending_ms == CHANGE_DELAY_MS then return end
+function on_stream_batch(self, program, lines, id)
+    if not subscription or id ~= subscription.id or pending_ms == CHANGE_DELAY_MS then return end
     for _, line in lines do
         local delay = delay_for(line)
         if pending_ms == nil or delay < pending_ms then
@@ -396,13 +389,8 @@ function on_stream_batch(self, program, lines)
     end
 end
 
-function on_stream_closed(self, program, _success)
-    if closing > 0 then
-        closing -= 1
-        return
-    end
-    if monitor ~= nil and program == monitor then
-        monitor = nil
+function on_stream_closed(self, program, _success, id)
+    if subscription and id == subscription.id then
         subscription = nil
         pending_ms = nil
         mesh.service.set_poll_interval(POLL_MS)

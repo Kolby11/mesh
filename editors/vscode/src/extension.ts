@@ -26,9 +26,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
 
   const clientOptions: LanguageClientOptions = {
-    // .mesh components plus the two manifest filenames (handled as JSON).
     documentSelector: [
       { scheme: "file", language: "mesh" },
+      { scheme: "file", pattern: "**/backend/**/main.luau" },
       { scheme: "file", language: "json", pattern: "**/module.json" },
       { scheme: "file", language: "json", pattern: "**/package.json" },
       { scheme: "file", language: "jsonc", pattern: "**/module.json" },

@@ -8,6 +8,10 @@ use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 impl ScriptContext {
+    pub(in crate::context) fn environment_for_test(&self) -> &Table {
+        self.env()
+    }
+
     pub(crate) fn benchmark_template_dependency_gate(
         &mut self,
         iterations: usize,

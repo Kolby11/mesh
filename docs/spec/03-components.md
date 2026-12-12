@@ -173,12 +173,20 @@ clean unmounts. The shell scopes the value to the component instance and
 applies the usual callback and storage limits. See the
 [authoring example](../frontend/mesh-syntax.md#javascript-and-typescript).
 
+**Shipped:** `mesh.props` is a deeply frozen snapshot of the component's
+effective value props, available during script evaluation. When the host
+publishes changed inputs, the bridge replaces the snapshot before calling the
+optional synchronous `onUpdate()` hook. Unset props are absent. This API
+does not expose callback functions or write through to user preferences.
+
 **Shipped:** a frozen `mesh` global reaches services and timers.
 `mesh.use(spec)` returns a live, read-only view of an interface: its state
 fields as properties, each contract method as a function, and
-`on(event, handler)`. Only string-literal specs are imported, like Luau's static
-`require`, and each goes through the same `require`, capability, version and
-feature checks; a non-literal or unimported spec throws. State fields are
+`on(event, handler)`. Static imports come from direct calls on the global
+`mesh.use` with a quoted string or a template literal without substitutions.
+Comments, string contents and calls on locally defined objects do not declare
+imports. Each import goes through the usual `require`, capability, version and
+feature checks. Unimported specs throw. State fields are
 replaced in place when the service publishes, then an optional top-level
 `onUpdate()` runs; reading a view tracks every contract state field. A method
 call, `mesh.after(ms, fn)`, `mesh.every(ms, fn)` (at least 16 ms), `on` and

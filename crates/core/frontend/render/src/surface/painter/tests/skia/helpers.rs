@@ -533,3 +533,147 @@ fn painter_clips_overflow_to_a_scooped_corner() {
     assert_eq!(pixel(&buffer, 10, 10), green);
     assert_eq!(pixel(&buffer, 39, 0), green);
 }
+
+#[test]
+fn inset_shadows_paint_over_fill_inside_border_first_on_top() {
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 8.0,
+            y: 8.0,
+            width: 32.0,
+            height: 32.0,
+        },
+        Color::WHITE,
+    );
+    let red = Color::from_css("red").unwrap();
+    let blue = Color::from_css("blue").unwrap();
+    let style = &mut root.computed_style;
+    style.border_radius = Corners::all(8.0);
+    style.border_width = Edges::all(2.0);
+    style.border_color = Color::BLACK;
+    style.box_shadow = BoxShadow {
+        inset: true,
+        offset_x: 4.0,
+        color: red,
+        ..BoxShadow::NONE
+    };
+    style.additional_box_shadows = vec![
+        BoxShadow {
+            inset: true,
+            spread_radius: 2.0,
+            color: blue,
+            ..BoxShadow::NONE
+        },
+        BoxShadow {
+            offset_y: 4.0,
+            color: Color::BLACK,
+            ..BoxShadow::NONE
+        },
+    ];
+    let mut buffer = PixelBuffer::new(48, 48);
+    FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
+    assert_eq!(pixel(&buffer, 7, 24), Color::TRANSPARENT);
+    assert_eq!(pixel(&buffer, 9, 24), Color::BLACK);
+    assert_eq!(pixel(&buffer, 10, 11), Color::BLACK);
+    assert_eq!(pixel(&buffer, 10, 24), red);
+    assert_eq!(pixel(&buffer, 13, 24), red);
+    assert_eq!(pixel(&buffer, 14, 24), Color::WHITE);
+    assert_eq!(pixel(&buffer, 37, 24), blue);
+    assert_eq!(pixel(&buffer, 24, 42), Color::BLACK);
+}
+
+#[test]
+fn inset_shadow_blur_and_spread_change_the_displaced_hole() {
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 8.0,
+            y: 8.0,
+            width: 32.0,
+            height: 32.0,
+        },
+        Color::WHITE,
+    );
+    let engine = FrontendRenderEngine::new();
+    let mut paint = |offset_x, spread_radius, blur_radius| {
+        root.computed_style.box_shadow = BoxShadow {
+            inset: true,
+            offset_x,
+            offset_y: 0.0,
+            spread_radius,
+            blur_radius,
+            color: Color::BLACK,
+        };
+        let mut buffer = PixelBuffer::new(48, 48);
+        engine.render_tree(&root, &mut buffer, 1.0);
+        buffer
+    };
+    let blurred = paint(0.0, 0.0, 4.0);
+    assert_eq!(pixel(&blurred, 7, 24), Color::TRANSPARENT);
+    assert!((1..255).contains(&pixel(&blurred, 8, 24).r));
+    assert!(pixel(&blurred, 8, 24).r < pixel(&blurred, 11, 24).r);
+    assert_eq!(pixel(&blurred, 24, 24), Color::WHITE);
+    assert_eq!(pixel(&paint(4.0, -2.0, 0.0), 9, 24), Color::BLACK);
+    assert_eq!(pixel(&paint(-4.0, -2.0, 0.0), 9, 24), Color::WHITE);
+    assert_eq!(pixel(&paint(0.0, 18.0, 0.0), 24, 24), Color::BLACK);
+}
+
+#[test]
+fn scaled_inset_and_outer_shadows_match_recorded_scene_geometry() {
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 8.0,
+            y: 8.0,
+            width: 16.0,
+            height: 16.0,
+        },
+        Color::WHITE,
+    );
+    root.computed_style.box_shadow = BoxShadow {
+        inset: true,
+        offset_x: 2.0,
+        color: Color::BLACK,
+        ..BoxShadow::NONE
+    };
+    root.computed_style.additional_box_shadows = vec![BoxShadow {
+        offset_x: 2.0,
+        color: Color::BLACK,
+        ..BoxShadow::NONE
+    }];
+    crate::prepared_scene::with_images(&Default::default(), || {
+        let mut buffer = PixelBuffer::new(64, 64);
+        FrontendRenderEngine::new().render_tree(&root, &mut buffer, 2.0);
+        assert_eq!(pixel(&buffer, 19, 28), Color::BLACK);
+        assert_eq!(pixel(&buffer, 20, 28), Color::WHITE);
+        assert_eq!(pixel(&buffer, 51, 28), Color::BLACK);
+        assert_eq!(pixel(&buffer, 52, 28), Color::TRANSPARENT);
+    });
+}
+
+#[test]
+fn tooltip_inset_is_inside_the_border_and_fades_with_the_chrome() {
+    let backend = RecordingPaintBackend::default();
+    let recorded = backend.clone();
+    let engine = FrontendRenderEngine::with_paint_backend(Box::new(backend));
+    let mut style = TooltipPaintStyle::DEFAULT_DARK;
+    style.shadows[0] = BoxShadow {
+        inset: true,
+        offset_y: 1.0,
+        color: Color::WHITE,
+        ..BoxShadow::NONE
+    };
+    engine.set_tooltip_style(style);
+    engine.set_tooltip_opacity(0.5);
+    let mut buffer = PixelBuffer::new(192, 96);
+    engine.render_tooltip("Audio", 20.0, 10.0, &mut buffer, 2.0);
+    assert!(recorded.recorded_commands().windows(3).any(|commands| matches!(
+        commands,
+        [
+            PainterCommand::DrawRoundedRect { rect: fill, .. },
+            PainterCommand::DrawShadow { rect, shadow, .. },
+            PainterCommand::DrawBorder { .. },
+        ] if fill == rect && shadow.inset && shadow.offset_y == 2.0 && shadow.color.a == 127
+    )));
+}

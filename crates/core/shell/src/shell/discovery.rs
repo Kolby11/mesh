@@ -825,6 +825,7 @@ impl Shell {
             ));
         }
 
+        let previous_icons = self.resource_snapshot.icon_registry.clone();
         let revision = self.resource_snapshot.revision.saturating_add(1);
         let worker_cancellation = cancellation.clone();
         let worker = std::thread::Builder::new()
@@ -908,6 +909,7 @@ impl Shell {
                             &root,
                             &section,
                             &host_catalog,
+                            Some(&previous_icons),
                             &worker_cancellation,
                         )
                     })

@@ -335,6 +335,28 @@ impl ScriptContext {
         Ok(true)
     }
 
+    /// Return the just-finished scope's reads while retaining the union for
+    /// service dispatch. A loop binding often reads no services at all.
+    pub(super) fn finish_service_reads(
+        &self,
+        previous: HashMap<String, HashSet<String>>,
+    ) -> HashMap<String, HashSet<String>> {
+        let mut tracked = self.tracked_service_fields.lock().unwrap();
+        let reads = std::mem::replace(&mut *tracked, previous);
+        for (service, fields) in &reads {
+            if let Some(known) = tracked.get_mut(service) {
+                for field in fields {
+                    if !known.contains(field) {
+                        known.insert(field.clone());
+                    }
+                }
+            } else {
+                tracked.insert(service.clone(), fields.clone());
+            }
+        }
+        reads
+    }
+
     pub fn tracked_service_fields(&self) -> HashMap<String, HashSet<String>> {
         self.tracked_service_fields.lock().unwrap().clone()
     }
@@ -396,7 +418,11 @@ impl ScriptContext {
     }
 
     pub fn clear_tracked_service_fields(&self) {
-        self.tracked_service_fields.lock().unwrap().clear();
+        let mut tracked = self.tracked_service_fields.lock().unwrap();
+        if !tracked.is_empty() {
+            tracked.clear();
+            crate::context::observations_changed();
+        }
     }
 
     pub fn subscribed_interface_events(&self) -> HashMap<String, HashSet<String>> {
@@ -436,7 +462,11 @@ impl ScriptContext {
     }
 
     pub fn clear_subscribed_interface_events(&self) {
-        self.subscribed_interface_events.lock().unwrap().clear();
+        let mut tracked = self.subscribed_interface_events.lock().unwrap();
+        if !tracked.is_empty() {
+            tracked.clear();
+            crate::context::observations_changed();
+        }
     }
 
     pub fn tracked_storage_keys(&self) -> HashSet<String> {

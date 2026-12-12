@@ -72,6 +72,11 @@ pub(crate) fn static_call_string_arguments(
 /// Find statically named provider events published through the provider-owned
 /// `self.EventName:fire(...)` handle.
 pub(crate) fn static_self_event_names_in_chunk(chunk: &str) -> Vec<String> {
+    // Whitespace and comments can separate the method from its colon.
+    // Only absence of the identifier rules out a call without parsing.
+    if !chunk.contains("fire") {
+        return Vec::new();
+    }
     on_parser_stack(|| {
         let Ok(ast) = full_moon::parse(chunk) else {
             return Vec::new();

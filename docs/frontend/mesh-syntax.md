@@ -974,12 +974,24 @@ function restoreState(saved) {
 }
 ```
 
-Component props and translated labels are available in the template. An action
-can pass a prop as an argument to `dispatch`. Other JS bindings are private.
+Read effective component inputs through `mesh.props`. Each snapshot is
+immutable. Read it again in `onUpdate()` to pick up changes from a parent or
+from Settings. An unset prop reads as `undefined`. Templates can also read
+props and translated labels directly or pass them to `dispatch`.
+
+```xml
+<props>{ count = { type = "number", default = 0 } }</props>
+<template><text>{model.doubled}</text></template>
+<script lang="js">
+const model = { doubled: 2 * mesh.props.count };
+function onUpdate() { model.doubled = 2 * mesh.props.count; }
+</script>
+```
 
 Services and timers go through the frozen `mesh` global. `mesh.use` takes a
-string literal, exactly like a static Luau `require`, and the module must
-declare the interface and its capabilities. The view's state fields update in
+quoted string or a template literal without substitutions. Call it directly
+on the global `mesh`. Whitespace and comments between tokens are fine.
+The module must declare the interface and its capabilities. The view's state fields update in
 place before the optional `onUpdate()` hook runs. Methods take the contract's
 positional arguments and return a request id; declare `onResult(id, result)` to
 receive the outcome. `view.on(event, handler)` subscribes to an event.

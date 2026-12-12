@@ -36,9 +36,9 @@ use std::sync::Arc;
 use mesh_core_elements::lru::ByteLruCache;
 use mesh_core_elements::style::{Color, CornerShape, CornerShapes, Corners, Edges};
 use skia_safe::{
-    AlphaType, BlendMode, Canvas, ClipOp, ColorType, Data, FilterMode, IRect, ImageInfo, Matrix,
-    MipmapMode, Paint, PaintStyle, PictureRecorder, RRect, RSXform, Rect, Region, SamplingOptions,
-    Shader, TileMode, Vector, images, region::RegionOp, surfaces,
+    AlphaType, BlendMode, Canvas, ClipOp, ColorType, Contains, Data, FilterMode, IRect, ImageInfo,
+    Matrix, MipmapMode, Paint, PaintStyle, PictureRecorder, RRect, RSXform, Rect, Region,
+    SamplingOptions, Shader, TileMode, Vector, images, region::RegionOp, surfaces,
 };
 
 use super::geometry::{ClipRect, intersect_clip};
@@ -322,7 +322,12 @@ pub(super) fn clip(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: Corn
 /// Remove the scooped corners' quarter discs from everything drawn after it,
 /// leaving the rest of the canvas, including outside `rect`, unclipped.
 /// Outer shadows of a scooped box use this so they do not fill the scoops.
-pub(super) fn clip_out_scoops(canvas: &Canvas, rect: ClipRect, radii: Corners, shapes: CornerShapes) {
+pub(super) fn clip_out_scoops(
+    canvas: &Canvas,
+    rect: ClipRect,
+    radii: Corners,
+    shapes: CornerShapes,
+) {
     let radii = normalize_corners(rect.width as f32, rect.height as f32, radii);
     let bounds = Rect::from_xywh(
         rect.x as f32,
@@ -332,9 +337,21 @@ pub(super) fn clip_out_scoops(canvas: &Canvas, rect: ClipRect, radii: Corners, s
     );
     let corners = [
         (shapes.top_left, radii.top_left, (bounds.left, bounds.top)),
-        (shapes.top_right, radii.top_right, (bounds.right, bounds.top)),
-        (shapes.bottom_right, radii.bottom_right, (bounds.right, bounds.bottom)),
-        (shapes.bottom_left, radii.bottom_left, (bounds.left, bounds.bottom)),
+        (
+            shapes.top_right,
+            radii.top_right,
+            (bounds.right, bounds.top),
+        ),
+        (
+            shapes.bottom_right,
+            radii.bottom_right,
+            (bounds.right, bounds.bottom),
+        ),
+        (
+            shapes.bottom_left,
+            radii.bottom_left,
+            (bounds.left, bounds.bottom),
+        ),
     ];
     for (shape, radius, (x, y)) in corners {
         if shape == CornerShape::Scoop && radius > 0.0 {
@@ -388,14 +405,30 @@ impl Phase {
     }
 }
 
+#[derive(Default)]
+struct Sprites {
+    transforms: smallvec::SmallVec<[RSXform; 4]>,
+    sources: smallvec::SmallVec<[Rect; 4]>,
+}
+
+impl Sprites {
+    fn intersects(&self, clip: Rect) -> bool {
+        self.transforms
+            .iter()
+            .zip(&self.sources)
+            .any(|(t, source)| {
+                clip.intersects(Rect::from_xywh(t.tx, t.ty, source.width(), source.height()))
+            })
+    }
+}
+
 /// Coverage of one shape relative to its grid origin.
 #[derive(Clone)]
 struct ShapeCoverage {
     full: Region,
     /// Partially covered pixels of every masked part, stacked vertically.
     atlas: Option<skia_safe::Image>,
-    /// `(source rect in the atlas, destination offset)` per masked part.
-    sprites: Arc<[(Rect, (f32, f32))]>,
+    sprites: Arc<Sprites>,
     /// Rows or columns of one partial coverage along straight edges: phased
     /// edges and fractional border widths.
     bands: Arc<[(IRect, f32)]>,
@@ -531,13 +564,14 @@ pub(super) fn draw_gpu_fill(
     if arc > 96 {
         return false;
     }
-    // A one-pixel stretch band and a straight pixel on either side keep
-    // nearest sampling away from the antialiased corners.
-    let span = 2 * arc + 3;
+    // Skia replays a 1×1 lattice cell as a solid pixel, losing the tint
+    // of an A8 mask. Keep every cell at least 2×2, with one straight
+    // pixel between the stretch band and the antialiased corners.
+    let span = 2 * arc + 4;
     let rect = shape.rect;
     let width = span.min(rect.width);
     let height = span.min(rect.height);
-    if width < 3 || height < 3 {
+    if width < 6 || height < 6 {
         return false;
     }
     let tile = RoundedShape {
@@ -585,7 +619,7 @@ pub(super) fn draw_gpu_fill(
     }) else {
         return false;
     };
-    let cuts = |extent: i32| [extent / 2, extent / 2 + 1];
+    let cuts = |extent: i32| [extent / 2 - 1, extent / 2 + 1];
     let lattice = Lattice {
         x_divs: &cuts(width),
         y_divs: &cuts(height),
@@ -679,32 +713,44 @@ pub(super) fn draw(canvas: &Canvas, shape: &RoundedShape, color: Color, clip: Cl
     let save_count = canvas.save();
     // The coverage already holds the phase; draw it on whole device pixels.
     // `floor` makes the subtraction exact, so the translation is integral.
-    canvas.translate((-phase.x, -phase.y));
-    canvas.clip_rect(
-        Rect::from_xywh(
-            clipped.x as f32 + phase.x,
-            clipped.y as f32 + phase.y,
-            clipped.width as f32,
-            clipped.height as f32,
-        ),
-        None,
-        false,
-    );
-    let mut full = coverage.full.clone();
-    full.translate((rect.x, rect.y));
-    canvas.draw_region(&full, &paint);
-    if let Some(atlas) = &coverage.atlas {
+    if phase.x != 0.0 || phase.y != 0.0 || clipped != rect {
+        canvas.translate((-phase.x, -phase.y));
+        canvas.clip_rect(
+            Rect::from_xywh(
+                clipped.x as f32 + phase.x,
+                clipped.y as f32 + phase.y,
+                clipped.width as f32,
+                clipped.height as f32,
+            ),
+            None,
+            false,
+        );
+    }
+    canvas.translate((rect.x as f32, rect.y as f32));
+    let partial = canvas
+        .local_clip_bounds()
+        .filter(|bounds| !bounds.contains(Rect::from_wh(grid.0 as f32, grid.1 as f32)));
+    if let Some(bounds) = partial {
+        use skia_safe::RoundOut;
+        let area: IRect = bounds.round_out();
+        // Full pixels are disjoint from the partial bands and corner atlas.
+        // A clip wholly inside a full run needs only a single solid fill.
+        if coverage.full.contains_rect(area) {
+            canvas.draw_irect(area, &paint);
+            canvas.restore_to_count(save_count);
+            return true;
+        }
+    }
+    canvas.draw_region(&coverage.full, &paint);
+    // Skia builds a raster pipeline even when every sprite misses the clip.
+    if let Some(atlas) = &coverage.atlas
+        && partial.is_none_or(|clip| coverage.sprites.intersects(clip))
+    {
         crate::prepared_scene::retain_image(atlas);
-        let transforms: Vec<_> = coverage
-            .sprites
-            .iter()
-            .map(|&(_, (x, y))| RSXform::new(1.0, 0.0, (rect.x as f32 + x, rect.y as f32 + y)))
-            .collect();
-        let sources: Vec<_> = coverage.sprites.iter().map(|&(source, _)| source).collect();
         canvas.draw_atlas(
             atlas,
-            &transforms,
-            &sources,
+            &coverage.sprites.transforms,
+            &coverage.sprites.sources,
             None,
             BlendMode::Modulate,
             SamplingOptions::new(FilterMode::Nearest, MipmapMode::None),
@@ -713,10 +759,7 @@ pub(super) fn draw(canvas: &Canvas, shape: &RoundedShape, color: Color, clip: Cl
         );
     }
     for &(band, band_coverage) in coverage.bands.iter() {
-        canvas.draw_irect(
-            band.with_offset((rect.x, rect.y)),
-            &solid_paint(color, band_coverage),
-        );
+        canvas.draw_irect(band, &solid_paint(color, band_coverage));
     }
     canvas.restore_to_count(save_count);
     true
@@ -800,7 +843,7 @@ struct CoverageBuilder {
     full: Vec<IRect>,
     atlas_rows: Vec<Vec<u8>>,
     atlas_width: i32,
-    sprites: Vec<(Rect, (f32, f32))>,
+    sprites: Sprites,
     bands: Vec<(IRect, f32)>,
 }
 
@@ -847,10 +890,15 @@ impl CoverageBuilder {
             return;
         }
         let top = self.atlas_rows.len() as f32;
-        self.sprites.push((
-            Rect::from_xywh(0.0, top, region.width() as f32, region.height() as f32),
-            (origin.0 as f32, origin.1 as f32),
+        self.sprites.sources.push(Rect::from_xywh(
+            0.0,
+            top,
+            region.width() as f32,
+            region.height() as f32,
         ));
+        self.sprites
+            .transforms
+            .push(RSXform::new(1.0, 0.0, (origin.0 as f32, origin.1 as f32)));
         self.atlas_width = self.atlas_width.max(region.width());
         self.atlas_rows.extend(rows);
     }
@@ -859,7 +907,7 @@ impl CoverageBuilder {
         let mut full = Region::new();
         full.set_rects(&self.full);
         let atlas_height = self.atlas_rows.len() as i32;
-        let atlas = if self.sprites.is_empty() {
+        let atlas = if self.sprites.sources.is_empty() {
             None
         } else {
             let width = self.atlas_width as usize;
@@ -881,7 +929,8 @@ impl CoverageBuilder {
         };
         let bytes = (self.atlas_width * atlas_height) as usize
             + self.full.len() * 16
-            + self.bands.len() * 20;
+            + self.bands.len() * 20
+            + std::mem::size_of::<Sprites>();
         Some((
             ShapeCoverage {
                 full,
@@ -1084,9 +1133,21 @@ mod tests {
     /// Paint `shape` with the canvas translated by `(0, offset)` under
     /// `clip`, returning the RGBA pixels.
     fn paint(shape: &RoundedShape, offset: f32, clip: ClipRect) -> Vec<u8> {
+        paint_damage(shape, offset, clip, None)
+    }
+
+    fn paint_damage(
+        shape: &RoundedShape,
+        offset: f32,
+        clip: ClipRect,
+        damage: Option<IRect>,
+    ) -> Vec<u8> {
         let info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
         let mut surface = surfaces::raster(&info, None, None).unwrap();
         let canvas = surface.canvas();
+        if let Some(area) = damage {
+            canvas.clip_irect(area, None);
+        }
         canvas.translate((0.0, offset));
         assert!(draw(
             canvas,
@@ -1145,6 +1206,76 @@ mod tests {
     }
 
     #[test]
+    fn rounded_damage_matches_full_pixels_across_corners_and_middle() {
+        let all = ClipRect::new(0, 0, SIZE, SIZE);
+        for shape in shapes() {
+            for offset in [0.0, 0.25, 2.5, -0.75] {
+                let full = paint(&shape, offset, all);
+                for (left, top, width, height) in [
+                    (20, 12, 12, 6),
+                    (24, 9, 8, 2),
+                    (0, 0, 13, 14),
+                    (39, 0, 25, 11),
+                    (16, 0, 20, 64),
+                    (0, 15, 64, 3),
+                    (0, 23, 64, 32),
+                    (47, 22, 16, 18),
+                ] {
+                    let damage = IRect::from_xywh(left, top, width, height);
+                    let pixels = paint_damage(&shape, offset, all, Some(damage));
+                    let mut expected = vec![0; full.len()];
+                    for y in top..top + height {
+                        let start = ((y * SIZE + left) * 4) as usize;
+                        let end = start + width as usize * 4;
+                        expected[start..end].copy_from_slice(&full[start..end]);
+                    }
+                    assert!(pixels == expected, "{shape:?} at {offset} under {damage:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "release rounded partial repaint comparison"]
+    fn rounded_partial_replay_profile() {
+        let info = ImageInfo::new((800, 600), ColorType::RGBA8888, AlphaType::Premul, None);
+        let mut surface = surfaces::raster(&info, None, None).unwrap();
+        let canvas = surface.canvas();
+        let color = Color {
+            r: 190,
+            g: 137,
+            b: 92,
+            a: 163,
+        };
+        let rect = ClipRect::new(12, 12, 240, 96);
+        let shape = RoundedShape {
+            rect,
+            outer: Corners::all(16.0),
+            ring: None,
+        };
+        for (label, damage) in [
+            ("middle", IRect::from_xywh(44, 24, 140, 18)),
+            ("corner", IRect::from_xywh(8, 8, 40, 40)),
+            ("full", IRect::from_wh(800, 600)),
+        ] {
+            let saved = canvas.save();
+            canvas.clip_irect(damage, None);
+            assert!(draw(canvas, &shape, color, rect));
+            for _ in 0..5 {
+                let start = std::time::Instant::now();
+                for _ in 0..2_000 {
+                    assert!(draw(canvas, &shape, color, rect));
+                }
+                eprintln!(
+                    "rounded {label} {:.3}",
+                    start.elapsed().as_secs_f64() * 1000.0
+                );
+            }
+            canvas.restore_to_count(saved);
+        }
+    }
+
+    #[test]
     fn a_wide_fractional_border_uses_one_full_span_and_two_partial_edges() {
         let mut builder = CoverageBuilder::default();
         add_straight(&mut builder, (3, 10), (1.25, 1_000_000.5), false);
@@ -1160,6 +1291,40 @@ mod tests {
         add_straight(&mut thin, (1, 5), (2.25, 2.5), true);
         assert!(thin.full.is_empty());
         assert_eq!(thin.bands, [(IRect::new(1, 2, 5, 3), 0.25)]);
+    }
+
+    #[test]
+    #[cfg(feature = "renderer-gpu")]
+    fn lattice_replay_keeps_the_tint_of_small_and_stretched_fills() {
+        for (width, height) in [(6, 6), (7, 9), (40, 20)] {
+            let rect = ClipRect::new(0, 0, width, height);
+            let shape = RoundedShape {
+                rect,
+                outer: Corners::all(2.0),
+                ring: None,
+            };
+            for a in [192, 255] {
+                let color = Color {
+                    r: 255,
+                    g: 128,
+                    b: 64,
+                    a,
+                };
+                let render = |lattice| {
+                    let mut pixels = crate::PixelBuffer::new(width as u32, height as u32);
+                    let fill = if lattice { draw_gpu_fill } else { draw };
+                    assert!(pixels.with_skia_canvas(|canvas| {
+                        assert!(fill(canvas, &shape, color, rect));
+                    }));
+                    pixels
+                };
+                assert_eq!(
+                    render(true).data(),
+                    render(false).data(),
+                    "{rect:?} {color:?}"
+                );
+            }
+        }
     }
 
     #[test]

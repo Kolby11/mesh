@@ -1487,3 +1487,52 @@ fn settings_detail_pages_render_service_data() {
         assert!(texts.iter().all(|t| !t.contains("!!")), "{handler}: untranslated {texts:?}");
     }
 }
+
+#[test]
+fn settings_idle_compilation_leaves_the_tree_and_runtimes_unmounted() {
+    let settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    let key = settings.large_luau_import().expect("large Settings import");
+    let count = settings.runtimes.lock().unwrap().len();
+    FrontendSurfaceComponent::prepare_luau_import(&settings.compiled, &key);
+    assert!(settings.last_tree.is_none());
+    assert_eq!(settings.runtimes.lock().unwrap().len(), count);
+}
+
+#[test]
+#[ignore = "release-only Settings first paint with a loaded catalog"]
+fn settings_first_paint_profile() {
+    use crate::component::testing::glass::{GlassCatalog, theme};
+    use mesh_core_debug::allocation;
+
+    assert!(!cfg!(debug_assertions));
+    let theme = theme();
+    let catalog = GlassCatalog::with_extra_modules(&["settings"]);
+    let mut buffer = PixelBuffer::new(1100, 900);
+    let extent = SurfaceExtent::unpadded(1100, 900);
+    for run in 0..12 {
+        let mut settings = catalog.mount("settings");
+        settings.set_profiling_enabled(true);
+        if run == 0 && std::env::var_os("MESH_PROFILE_PREPARE_IMPORT").is_some() {
+            let start = std::time::Instant::now();
+            let key = settings.large_luau_import().unwrap();
+            FrontendSurfaceComponent::prepare_luau_import(&settings.compiled, &key);
+            eprintln!("settings import preparation ms={:.3}", start.elapsed().as_secs_f64() * 1000.0);
+        }
+        let before = allocation::snapshot();
+        let start = std::time::Instant::now();
+        settings.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+        let elapsed = start.elapsed();
+        let allocated = allocation::profiling_available()
+            .then(|| allocation::snapshot().saturating_delta(before).allocated_bytes);
+        let labels = rendered_text(&settings);
+        assert!(labels.iter().any(|label| label == "Appearance"), "{labels:?}");
+        eprintln!(
+            "settings first paint run={run} ms={:.3} allocated={allocated:?} nodes={}",
+            elapsed.as_secs_f64() * 1000.0,
+            subtree_size(settings.last_tree.as_ref().unwrap())
+        );
+        if run == 0 || run == 11 {
+            super::navigation_profile::dump_stages("Settings", settings.take_profiling_records(), 1);
+        }
+    }
+}

@@ -141,6 +141,21 @@ pub trait FrontendCompositionResolver {
         self.evaluate_template_expression(instance_key, expression, &locals)
     }
 
+    /// Resolve a loop source, allowing the renderer to borrow a window of a
+    /// cached array while preserving the normal expression's service reads.
+    fn evaluate_template_iterable(
+        &self,
+        instance_key: &str,
+        expression: &mesh_core_expression::CompiledExpression,
+        locals: Option<&Arc<TemplateLocals>>,
+    ) -> Option<TemplateExpressionResult<Arc<serde_json::Value>>> {
+        let result = self.evaluate_template_expression_in(instance_key, expression, locals)?;
+        Some(TemplateExpressionResult {
+            value: Arc::new(result.value),
+            service_reads: result.service_reads,
+        })
+    }
+
     /// Build an imported component. A resolver that only evaluates
     /// expressions, such as a preview evaluator, renders none.
     #[allow(clippy::too_many_arguments)]
@@ -178,8 +193,8 @@ pub trait FrontendCompositionResolver {
     }
 }
 
-pub struct TemplateExpressionResult {
-    pub value: serde_json::Value,
+pub struct TemplateExpressionResult<T = serde_json::Value> {
+    pub value: T,
     pub service_reads: Vec<(String, String)>,
 }
 
@@ -857,54 +872,41 @@ impl CompiledFrontendModule {
             );
             let build_style = render::BuildStyleContext::new(rules, &resolver)
                 .with_handler_namespacing(mode == FrontendRenderMode::Embedded);
-            root.children = template
-                .root
-                .iter()
-                .enumerate()
-                .flat_map(|(index, node)| {
-                    if matches!(
+            let children = &mut *root.children;
+            children.reserve(render::fixed_child_count(&template.root));
+            for (index, node) in template.root.iter().enumerate() {
+                let previous = selective.and_then(|(previous, ids)| {
+                    previous.children.get(index).map(|child| (child, ids))
+                });
+                // Surface slots own their wrapper. Nested customizable slots
+                // instead contribute their children directly to the host.
+                if matches!(node, mesh_core_component::template::TemplateNode::Slot(_)) {
+                    children.push(render::build_widget_node_inner(
                         node,
-                        mesh_core_component::template::TemplateNode::If(_)
-                            | mesh_core_component::template::TemplateNode::For(_)
-                    ) {
-                        return render::build_widget_nodes(
-                            node,
-                            &self.manifest,
-                            &build_style,
-                            Some(&root.computed_style),
-                            root_context,
-                            state,
-                            instance_key,
-                            composition,
-                        );
-                    }
-                    if let Some((previous, rebuild_node_ids)) = selective {
-                        vec![render::build_widget_node_selective(
-                            node,
-                            &self.manifest,
-                            &build_style,
-                            Some(&root.computed_style),
-                            root_context,
-                            state,
-                            instance_key,
-                            composition,
-                            previous.children.get(index),
-                            rebuild_node_ids,
-                        )]
-                    } else {
-                        vec![render::build_widget_node(
-                            node,
-                            &self.manifest,
-                            &build_style,
-                            Some(&root.computed_style),
-                            root_context,
-                            state,
-                            instance_key,
-                            composition,
-                        )]
-                    }
-                })
-                .collect();
+                        &self.manifest,
+                        &build_style,
+                        Some(&root.computed_style),
+                        root_context,
+                        state,
+                        instance_key,
+                        composition,
+                        previous,
+                    ));
+                } else {
+                    render::append_widget_nodes(
+                        children,
+                        node,
+                        &self.manifest,
+                        &build_style,
+                        Some(&root.computed_style),
+                        root_context,
+                        state,
+                        instance_key,
+                        composition,
+                        previous,
+                    );
+                }
+            }
             if let Some(surface_root) = root.children.first_mut() {
                 if mode == FrontendRenderMode::Surface {
                     surface_root.mark_surface_root();
@@ -931,7 +933,7 @@ impl CompiledFrontendModule {
         if mode == FrontendRenderMode::Surface && !defer_layout {
             LayoutEngine::compute_with_measurer(&mut root, width as f32, height as f32, measurer);
         }
-        mesh_core_elements::normalize_accessibility_before_finalization(&mut root);
+        mesh_core_elements::normalize_validated_accessibility_before_finalization(&mut root);
         root
     }
 
@@ -1312,6 +1314,107 @@ mod tests {
             texts.contains(&"Bob".to_string()),
             "expected Bob in {texts:?}"
         );
+    }
+
+    #[test]
+    fn deferred_tree_checks_each_identity_once_before_normalization() {
+        let compiled = make_test_module(
+            "<template><row><text>first</text><text>second</text></row></template>",
+        );
+        let store = MapStore(HashMap::new());
+        let scope = mesh_core_elements::frame_work::Scope::new(true);
+        let tree = compiled.build_tree_for_finalization(
+            &mesh_core_theme::default_theme(),
+            400,
+            300,
+            Some(&store),
+            "root",
+            &test_support::LuauExpressions(&store),
+            None,
+        );
+        assert_eq!(tree.node_count(), 4);
+        assert_eq!(scope.snapshot()["validation"], tree.node_count() as u64);
+    }
+
+    #[test]
+    fn conditional_between_siblings_reserves_its_guaranteed_child() {
+        let compiled = make_test_module(
+            r#"<template><row><text>a</text>
+                {#if show}<text>b</text>{:else}<text>c</text>{/if}
+                <text>d</text></row></template>"#,
+        );
+        let store = MapStore(HashMap::from([("show".into(), false.into())]));
+        let tree = compiled.build_preview_tree_with_state(
+            &mesh_core_theme::default_theme(),
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
+        let row = find_first_by_tag(&tree, "row").unwrap();
+        assert_eq!(row.children.len(), 3);
+        assert_eq!(row.children.capacity(), 3);
+    }
+
+    #[test]
+    fn hidden_loop_fragments_do_not_reserve_a_widget_per_item() {
+        let compiled = make_test_module(
+            r#"<template><row>{#for item in items}{#if item}<text>visible</text>{/if}{/for}</row></template>"#,
+        );
+        let store = MapStore(HashMap::from([(
+            "items".into(),
+            serde_json::Value::Array(vec![serde_json::Value::Bool(false); 128]),
+        )]));
+        let tree = compiled.build_preview_tree_with_state(
+            &mesh_core_theme::default_theme(),
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
+        let row = find_first_by_tag(&tree, "row").unwrap();
+        assert!(row.children.is_empty());
+        assert_eq!(row.children.capacity(), 0);
+    }
+
+    #[test]
+    fn loop_fragments_annotate_only_their_own_children() {
+        let compiled = make_test_module(
+            r#"<template><row><text>before</text>
+                {#for item in items key={item.id}}
+                    {#if item.visible}<text>{item.id}</text><text>extra</text>{/if}
+                    <text>after item</text>
+                {/for}
+                <text>after</text></row></template>"#,
+        );
+        let store = MapStore(HashMap::from([(
+            "items".into(),
+            serde_json::json!([
+                {"id": "a", "visible": true},
+                {"id": "b", "visible": false},
+                {"id": "c", "visible": true}
+            ]),
+        )]));
+        let tree = compiled.build_preview_tree_with_state(
+            &mesh_core_theme::default_theme(),
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
+        let row = find_first_by_tag(&tree, "row").unwrap();
+        assert_eq!(
+            collect_text_content(row),
+            ["before", "a", "extra", "after item", "after item", "c", "extra", "after item", "after"]
+        );
+        assert_eq!(row.children.len(), 9);
+        assert!(row.children[0].loop_identity().is_none());
+        assert!(row.children[8].loop_identity().is_none());
+        let keys = row.children[1..8]
+            .iter()
+            .map(|child| child.loop_identity().unwrap())
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(keys.len(), 7);
     }
 
     #[test]

@@ -51,7 +51,7 @@ mod tests {
         });
         shell.sync_theme_service_state().unwrap();
         let committed = shell.last_theme_change_details.clone().unwrap();
-        let committed_details = mesh_core_theme::transport::detail_descriptor(&committed);
+        let committed_details = committed.descriptor();
         let rollback = super::PackageRuntimeRollback::capture(&shell);
         shell.theme.update_active(|theme| {
             theme.set_token(
@@ -61,9 +61,7 @@ mod tests {
             );
         });
         shell.sync_theme_service_state().unwrap();
-        let candidate_details = mesh_core_theme::transport::detail_descriptor(
-            shell.last_theme_change_details.as_ref().unwrap(),
-        );
+        let candidate_details = shell.last_theme_change_details.as_ref().unwrap().descriptor();
         assert_eq!(
             shell
                 .read_theme_details(&serde_json::json!({"revision":candidate_details["revision"]}))
@@ -71,7 +69,7 @@ mod tests {
             true
         );
         rollback.restore(&mut shell);
-        assert_eq!(shell.last_theme_change_details.as_ref(), Some(&committed));
+        assert_eq!(shell.last_theme_change_details.as_ref().unwrap().descriptor(), committed_details);
         assert_eq!(
             shell
                 .read_theme_details(&serde_json::json!({"revision":committed_details["revision"]}))
@@ -560,7 +558,7 @@ pub(super) struct PackageRuntimeRollback {
     frontend_catalog: FrontendCatalogState,
     module_dirs: Vec<PathBuf>,
     last_published_theme_snapshot: Option<mesh_core_theme::ThemeSnapshot>,
-    last_theme_change_details: Option<serde_json::Value>,
+    last_theme_change_details: Option<mesh_core_theme::transport::PreparedDetails>,
     theme_watch: ThemeWatchState,
 }
 

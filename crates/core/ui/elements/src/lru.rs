@@ -113,6 +113,18 @@ where
         self.tail = None;
     }
 
+    /// Discard rejected entries without changing the order of the survivors.
+    pub(crate) fn retain_values(&mut self, keep: impl Fn(&V) -> bool) {
+        for index in 0..self.nodes.len() {
+            if let Some(node) = &self.nodes[index]
+                && !keep(&node.value)
+            {
+                let key = node.key.clone();
+                self.remove(&key);
+            }
+        }
+    }
+
     /// Remove the entry under `key` and return its value, if any.
     pub fn remove<Q>(&mut self, key: &Q) -> Option<V>
     where

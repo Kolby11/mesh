@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const SETTINGS_SCHEMA_VERSION: u64 = 1;
@@ -156,7 +157,7 @@ pub struct SettingsStore {
     path: PathBuf,
     root: JsonMap<String, JsonValue>,
     revision: u64,
-    schemas: SettingsSchemaRegistry,
+    schemas: Arc<SettingsSchemaRegistry>,
     validated_root: JsonMap<String, JsonValue>,
     shell: ShellSettings,
     document_diagnostics: Vec<SettingsDiagnostic>,
@@ -169,7 +170,7 @@ impl Default for SettingsStore {
             path: default_settings_path(),
             root: JsonMap::new(),
             revision: 0,
-            schemas: SettingsSchemaRegistry::default(),
+            schemas: Arc::default(),
             validated_root: JsonMap::new(),
             shell: ShellSettings::default(),
             document_diagnostics: Vec::new(),
@@ -206,7 +207,7 @@ impl SettingsStore {
             path: path.to_path_buf(),
             root,
             revision,
-            schemas: SettingsSchemaRegistry::default(),
+            schemas: Arc::default(),
             validated_root: JsonMap::new(),
             shell: ShellSettings::default(),
             document_diagnostics: diagnostics,
@@ -231,7 +232,7 @@ impl SettingsStore {
             path,
             root,
             revision,
-            schemas: SettingsSchemaRegistry::default(),
+            schemas: Arc::default(),
             validated_root: JsonMap::new(),
             shell: ShellSettings::default(),
             document_diagnostics: diagnostics,
@@ -295,7 +296,7 @@ impl SettingsStore {
 
     fn commit_schema_registry(&mut self, candidate: SettingsSchemaRegistry) {
         let mut staged = self.clone();
-        staged.schemas = candidate;
+        staged.schemas = Arc::new(candidate);
         staged.rebuild_validation();
         self.schemas = staged.schemas;
         self.validated_root = staged.validated_root;
@@ -900,6 +901,23 @@ fn non_object_document_diagnostic(source: &str, value: &JsonValue) -> SettingsDi
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cloned_stores_share_schemas_until_transactional_replacement() {
+        let mut store = SettingsStore::default();
+        let schema = SettingsNamespaceSchema::new(
+            "@mesh/test",
+            "@mesh/test",
+            json!({ "enabled": { "type": "boolean" } }),
+        )
+        .unwrap();
+        store.replace_namespace_schemas_transactionally([schema]).unwrap();
+        let snapshot = store.clone();
+        assert!(Arc::ptr_eq(&store.schemas, &snapshot.schemas));
+        store.replace_namespace_schemas_transactionally([]).unwrap();
+        assert!(store.schemas.get("@mesh/test").is_none());
+        assert!(snapshot.schemas.get("@mesh/test").is_some());
+    }
 
     #[derive(Clone, Copy, Debug, Default)]
     struct AllocationCounters {

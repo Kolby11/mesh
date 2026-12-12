@@ -118,6 +118,7 @@ impl std::fmt::Display for GpuSceneError {
 // Raster identities keep Ganesh's upload keys live. The cache allowance is
 // additional to retained targets, so large surfaces cannot evict all assets.
 struct ImageResidency {
+    revision: u64,
     images: mesh_core_elements::lru::ByteLruCache<u32, skia_safe::Image>,
     admissions: usize,
 }
@@ -127,12 +128,22 @@ const IMAGE_RESIDENCY_BYTES: usize = 96 * 1024 * 1024;
 impl ImageResidency {
     fn new(bytes: usize) -> Self {
         Self {
+            revision: 0,
             images: mesh_core_elements::lru::ByteLruCache::new(2048, bytes),
             admissions: 0,
         }
     }
 
-    fn prepare(&mut self, images: &[skia_safe::Image]) {
+    fn prepare(&mut self, revision: u64, images: &[skia_safe::Image]) {
+        // Queued pictures own their inputs. Replaying a late frame must not
+        // evict the new profile's uploads or re-pin retired wallpaper rasters.
+        if revision < self.revision {
+            return;
+        }
+        if revision != self.revision {
+            self.images.clear();
+            self.revision = revision;
+        }
         for image in images {
             if self.images.get(&image.unique_id()).is_some() {
                 continue;
@@ -282,7 +293,10 @@ impl SceneRenderer for GpuSceneRenderer {
         frame: &SceneFrame<PreparedScene>,
     ) -> Result<GpuSceneOutput, GpuSceneError> {
         let snapshot = frame.snapshot();
-        self.residency.prepare(&snapshot.resources().images);
+        self.residency.prepare(
+            snapshot.plan().inputs.resource_revision,
+            &snapshot.resources().images,
+        );
         let scale = snapshot.scale();
         let size = snapshot.resources().size();
         let allocation = if self.size_classes {
@@ -499,25 +513,41 @@ mod tests {
     }
 
     #[test]
+    fn retired_images_leave_residency_even_if_an_old_scene_replays() {
+        let mut residency = ImageResidency::new(4096);
+        let old = raster_image(skia_safe::Color::RED);
+        let new = raster_image(skia_safe::Color::BLUE);
+        residency.prepare(7, std::slice::from_ref(&old));
+        residency.prepare(8, std::slice::from_ref(&new));
+        residency.prepare(7, std::slice::from_ref(&old));
+        assert_eq!(residency.admissions, 2);
+        assert!(residency.images.contains_key(&new.unique_id()));
+        assert!(!residency.images.contains_key(&old.unique_id()));
+        assert!(old.peek_pixels().is_some());
+        residency.prepare(9, &[]);
+        assert_eq!(residency.images.bytes(), 0);
+    }
+
+    #[test]
     fn residency_preserves_identities_and_evicts_by_bytes() {
         let mut residency = ImageResidency::new(16 * 16 * 4);
         let red = raster_image(skia_safe::Color::RED);
         let blue = raster_image(skia_safe::Color::BLUE);
-        residency.prepare(&[red.clone()]);
-        residency.prepare(&[red.clone()]);
+        residency.prepare(1, &[red.clone()]);
+        residency.prepare(1, &[red.clone()]);
         assert_eq!(residency.admissions, 1);
         assert_eq!(
             residency.images.get(&red.unique_id()).unwrap().unique_id(),
             red.unique_id()
         );
-        residency.prepare(&[blue]);
+        residency.prepare(1, &[blue]);
         assert_eq!(residency.images.len(), 1);
         assert!(!residency.images.contains_key(&red.unique_id()));
-        residency.prepare(&[red]);
+        residency.prepare(1, &[red]);
         assert_eq!(residency.admissions, 3);
         assert!(residency.images.bytes() <= residency.images.max_bytes());
         let mut disabled = ImageResidency::new(0);
-        disabled.prepare(&[raster_image(skia_safe::Color::RED)]);
+        disabled.prepare(1, &[raster_image(skia_safe::Color::RED)]);
         assert_eq!(disabled.admissions, 0);
     }
 

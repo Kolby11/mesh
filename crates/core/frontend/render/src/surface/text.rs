@@ -93,14 +93,13 @@ struct TextEngine {
     font_system: FontSystem,
     font_system_loaded: bool,
     locale: String,
-    font_database: Option<fontdb::Database>,
     font_aliases: HashMap<String, String>,
     /// Alias maps seen since `measurer_base` last changed; an index is that
     /// map's stable id. Surfaces of modules with different font overrides
     /// paint in turn, so switching back must find its earlier layouts.
     alias_sets: Vec<HashMap<String, String>>,
     alias_set_id: u64,
-    swash_cache: SwashCache,
+    rasterizers: GlyphRasterizers,
     layout_cache: ByteLruCache<u64, TextLayoutEntry>,
     /// The cache key last stored for each shape key, so a width change
     /// re-wraps shaped text instead of shaping it again.
@@ -482,11 +481,10 @@ impl TextRenderer {
                 ),
                 font_system_loaded: false,
                 locale,
-                font_database: None,
                 font_aliases: HashMap::new(),
                 alias_sets: vec![HashMap::new()],
                 alias_set_id: 0,
-                swash_cache: SwashCache::new(),
+                rasterizers: GlyphRasterizers::default(),
                 parked_key: None,
                 shape_index: HashMap::new(),
                 layout_cache: ByteLruCache::new(
@@ -751,7 +749,7 @@ impl TextRenderer {
         {
             let TextEngine {
                 font_system,
-                swash_cache,
+                rasterizers,
                 ..
             } = &mut *engine;
             GLYPH_ATLAS.with(|atlas_cell| {
@@ -761,7 +759,7 @@ impl TextRenderer {
                     pages.refresh();
                     let mut renderer = SkiaGlyphRenderer {
                         font_system,
-                        swash_cache,
+                        rasterizers,
                         atlas: &mut atlas,
                         pages: &mut pages,
                         canvas,
@@ -1177,7 +1175,7 @@ fn render_shaped_text_on_path(
 /// only emit a `draw_image_rect` call.
 struct SkiaGlyphRenderer<'a> {
     font_system: &'a mut FontSystem,
-    swash_cache: &'a mut SwashCache,
+    rasterizers: &'a mut GlyphRasterizers,
     atlas: &'a mut ByteLruCache<GlyphAtlasKey, Option<GlyphAtlasEntry>>,
     pages: &'a mut GlyphPages,
     canvas: &'a Canvas,
@@ -1258,7 +1256,7 @@ impl Renderer for SkiaGlyphRenderer<'_> {
         if needs_build {
             let (entry, pages_full) = build_glyph_atlas_entry(
                 self.font_system,
-                self.swash_cache,
+                self.rasterizers,
                 self.pages,
                 cache_key.cache_key,
             );
@@ -1342,11 +1340,11 @@ impl Renderer for SkiaGlyphRenderer<'_> {
 /// The flag reports that the pages had no room left.
 fn build_glyph_atlas_entry(
     font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
+    rasterizers: &mut GlyphRasterizers,
     pages: &mut GlyphPages,
     cache_key: CacheKey,
 ) -> (Option<GlyphAtlasEntry>, bool) {
-    let Some((entry, pixels)) = rasterize_glyph(font_system, swash_cache, cache_key) else {
+    let Some((entry, pixels)) = rasterize_glyph(font_system, rasterizers, cache_key) else {
         return (None, false);
     };
     let slot = pages.place(
@@ -1363,15 +1361,36 @@ fn glyph_pages_accept(entry: &GlyphAtlasEntry) -> bool {
     entry.image.width() as u32 <= MAX_PAGED_GLYPH && entry.image.height() as u32 <= MAX_PAGED_GLYPH
 }
 
+// Swash 0.2 retains variation coordinates between scaler builds. After a
+// variable weight, static faces can miss the hinting cache on every glyph.
+#[derive(Default)]
+struct GlyphRasterizers {
+    fixed: Option<Box<SwashCache>>,
+    variable: Option<Box<SwashCache>>,
+}
+
 fn rasterize_glyph(
     font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
+    rasterizers: &mut GlyphRasterizers,
     cache_key: CacheKey,
 ) -> Option<(GlyphAtlasEntry, Vec<u8>)> {
+    let font = font_system.get_font(cache_key.font_id, cache_key.font_weight)?;
+    let variable_weight = font
+        .as_swash()
+        .variations()
+        .find_by_tag(u32::from_be_bytes(*b"wght"))
+        .is_some();
+    let rasterizer = if variable_weight {
+        &mut rasterizers.variable
+    } else {
+        &mut rasterizers.fixed
+    };
     // cosmic-text's SwashCache is an unbounded HashMap. Keep the bounded
     // Skia atlas below as the sole resident glyph cache and rasterize
     // misses without populating the dependency's cache.
-    let image = swash_cache.get_image_uncached(font_system, cache_key)?;
+    let image = rasterizer
+        .get_or_insert_with(|| Box::new(SwashCache::new()))
+        .get_image_uncached(font_system, cache_key)?;
     let width = image.placement.width;
     let height = image.placement.height;
     if width == 0
@@ -1438,12 +1457,11 @@ fn glyph_atlas_storage_bytes(width: u32, height: u32, bytes_per_pixel: usize) ->
 impl TextEngine {
     fn set_font_database(&mut self, database: fontdb::Database) {
         crate::prepared_scene::resource_completed();
-        self.font_database = Some(database.clone());
         self.resource_revision = next_text_font_generation();
         self.bump_measurer_base();
         self.font_system = FontSystem::new_with_locale_and_db(self.locale.clone(), database);
         self.font_system_loaded = true;
-        self.swash_cache = SwashCache::new();
+        self.rasterizers = GlyphRasterizers::default();
         self.layout_cache.clear();
         GLYPH_ATLAS.with(|atlas| atlas.borrow_mut().clear());
         GLYPH_PAGES.with(|pages| pages.borrow_mut().clear());

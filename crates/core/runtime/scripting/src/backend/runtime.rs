@@ -1018,25 +1018,24 @@ impl BackendScriptContext {
         program: &str,
         lines: &[String],
     ) -> Result<Option<BackendState>, BackendScriptError> {
-        self.run_stream_batch_with_program(program, lines)
+        self.run_stream_batch_with_program(program, lines, None)
     }
 
-    /// Dispatch a legacy line batch while retaining the stream identity at
-    /// the Rust boundary. The Lua compatibility hook still receives the
-    /// program string; new scripts can use `on_stream_event` for the typed
-    /// handle and lifecycle records.
+    /// Deliver a batch with the owning stream's id as the fourth argument
+    /// to each batch or line hook. A replacement can have the same program.
     pub fn run_stream_batch_for_stream(
         &mut self,
         stream: &StreamHandle,
         lines: &[String],
     ) -> Result<Option<BackendState>, BackendScriptError> {
-        self.run_stream_batch_with_program(stream.program(), lines)
+        self.run_stream_batch_with_program(stream.program(), lines, Some(stream.id().raw()))
     }
 
     fn run_stream_batch_with_program(
         &mut self,
         program: &str,
         lines: &[String],
+        stream_id: Option<u64>,
     ) -> Result<Option<BackendState>, BackendScriptError> {
         if lines.is_empty() {
             return Ok(None);
@@ -1056,8 +1055,8 @@ impl BackendScriptContext {
                     .load(
                         r#"
                 return function(handler)
-                    return function(self, program, lines)
-                        for _, line in ipairs(lines) do handler(self, program, line) end
+                    return function(self, program, lines, id)
+                        for _, line in ipairs(lines) do handler(self, program, line, id) end
                     end
                 end
             "#,
@@ -1089,7 +1088,7 @@ impl BackendScriptContext {
                 module_id: self.module_id.clone(),
                 message: error.to_string(),
             })?;
-        self.invoke_stream_callback(handler, (current_self, program.to_string(), lines))
+        self.invoke_stream_callback(handler, (current_self, program.to_string(), lines, stream_id))
     }
 
     pub fn stream_in_flight(&self) -> bool {
@@ -1120,7 +1119,7 @@ impl BackendScriptContext {
     }
 
     /// Notify a legacy-hook script that one stream ended, through
-    /// `on_stream_closed(self, program, success)`. Scripts using
+    /// `on_stream_closed(self, program, success, id)`. Scripts using
     /// `on_stream_event` observe the `exited` record instead.
     pub fn run_stream_closed(
         &mut self,
@@ -1144,7 +1143,7 @@ impl BackendScriptContext {
                 })?;
         self.invoke_stream_callback(
             handler,
-            (current_self, stream.program().to_string(), success),
+            (current_self, stream.program().to_string(), success, stream.id().raw()),
         )
     }
 

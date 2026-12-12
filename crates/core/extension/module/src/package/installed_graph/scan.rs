@@ -180,6 +180,14 @@ fn collect_luau_expressions_from_attributes<'a>(
 pub(crate) fn extract_frontend_interface_event_subscriptions(
     content: &str,
 ) -> Vec<(String, String)> {
+    // Both proxy event forms require a Luau method call. A comment
+    // between the colon and method can hide either name from this filter.
+    if !content.split(':').skip(1).any(|suffix| {
+        let method = suffix.trim_start();
+        method.starts_with("on") || method.starts_with("subscribe") || method.starts_with("--")
+    }) {
+        return Vec::new();
+    }
     let Ok(component) = parse_component(content) else {
         return Vec::new();
     };

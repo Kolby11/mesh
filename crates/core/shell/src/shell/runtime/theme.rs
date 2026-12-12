@@ -329,15 +329,12 @@ impl Shell {
         &self,
         payload: &serde_json::Value,
     ) -> serde_json::Value {
-        let mut documents = self.theme_detail_documents.borrow_mut();
-        if let Some(change) = &self.last_theme_change_details {
-            let prepared = prepared_theme_details(&mut documents.change, change);
-            if payload["revision"] == prepared.descriptor()["revision"] {
-                return prepared.read(payload);
-            }
-        } else {
-            documents.change = None;
+        if let Some(change) = &self.last_theme_change_details
+            && payload["revision"] == change.descriptor()["revision"]
+        {
+            return change.read(payload);
         }
+        let mut documents = self.theme_detail_documents.borrow_mut();
         // Include catalog and settings facts, which can change without advancing
         // the rendered theme revision, and revalidate after activation rollback.
         prepared_theme_details(&mut documents.snapshot, &self.full_theme_service_payload())
@@ -551,6 +548,8 @@ impl Shell {
         if let Some(authoring) = commit.profile_authoring {
             self.active_profile_authoring = Some(authoring);
         }
+        let wallpaper_changed =
+            self.settings.render.backdrop.image != commit.store.shell().render.backdrop.image;
         self.settings_store = Arc::new(commit.store);
         self.settings =
             mesh_core_config::resolve_shell_locale_settings(self.settings_store.shell());
@@ -568,6 +567,9 @@ impl Shell {
 
         self.reconcile_icon_shell_default();
         super::apply_backdrop_settings(&self.settings.render.backdrop);
+        if wallpaper_changed {
+            self.schedule_heap_reclaim();
+        }
         #[cfg(test)]
         profile_commit_phase!("install");
 
@@ -1443,15 +1445,10 @@ impl Shell {
             let theme_observed = theme_observed
                 || std::env::var_os("MESH_PROFILE_FORCE_THEME_EVENT").is_some();
             let token_observed = self.has_interface_event_observers("mesh.theme", "TokenChanged");
-            let details = (theme_observed || token_observed)
-                .then(|| mesh_core_theme::transport::detail_descriptor(&change));
-            let event = theme_observed.then(|| {
-                mesh_core_theme::transport::bounded_event(
-                    change.clone(),
-                    details.as_ref().expect("observed event has details"),
-                )
-            });
-            self.last_theme_change_details = Some(change);
+            let prepared = mesh_core_theme::transport::PreparedDetails::new(&change);
+            let details = prepared.descriptor();
+            let event = theme_observed.then(|| mesh_core_theme::transport::bounded_event(change, &details));
+            self.last_theme_change_details = Some(prepared);
             if let Some(event) = event {
                 requests.extend(self.broadcast_shell_interface_event(
                     "mesh.theme",
@@ -1460,7 +1457,7 @@ impl Shell {
                 )?);
             }
             if token_observed {
-                let details = details.as_ref().expect("observed event has details");
+                let details = &details;
                 for name in changed_token_names {
                     requests.extend(self.broadcast_shell_interface_event(
                         "mesh.theme",
@@ -1842,6 +1839,29 @@ impl Shell {
 #[cfg(test)]
 mod part_tests {
     use super::*;
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn changing_wallpaper_schedules_reclaim_without_a_surface_transition() {
+        let mut shell = Shell::new();
+        shell.settings.render.backdrop.image = Some("previous.jpg".into());
+        let commit = || ControlPlaneSettingsCommit {
+            store: SettingsStore::default(),
+            revision: DurableControlPlaneRevision::default(),
+            profile_authoring: None,
+        };
+        shell.heap_reclaim_at = None;
+        shell
+            .commit_control_plane_batch(commit(), None, None, false, false)
+            .unwrap();
+        let scheduled = shell
+            .heap_reclaim_at
+            .expect("wallpaper change schedules release");
+        shell
+            .commit_control_plane_batch(commit(), None, None, false, false)
+            .unwrap();
+        assert_eq!(shell.heap_reclaim_at, Some(scheduled));
+    }
 
     #[test]
     fn theme_detail_documents_retain_only_bounded_current_sources() {

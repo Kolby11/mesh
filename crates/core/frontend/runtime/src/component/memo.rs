@@ -150,6 +150,7 @@ fn descendant_instance_prefix(instance_key: &str) -> String {
 
 impl FrontendSurfaceComponent {
     pub(super) fn register_runtime_generation(&self, instance_key: &str, generation: u64) {
+        self.observation_token_cache.set(None);
         self.runtime_generations
             .borrow_mut()
             .register(instance_key, generation);
@@ -162,6 +163,7 @@ impl FrontendSurfaceComponent {
     }
 
     pub(super) fn rebuild_runtime_generation_index(&self) {
+        self.observation_token_cache.set(None);
         let runtimes = self.runtimes.lock().unwrap();
         let snapshot = runtimes
             .iter()
@@ -302,6 +304,7 @@ impl FrontendSurfaceComponent {
     }
 
     pub(super) fn clear_runtime_generation_index(&self) {
+        self.observation_token_cache.set(None);
         self.runtime_generations.borrow_mut().clear();
     }
 

@@ -2,7 +2,7 @@ use super::*;
 
 fn transition_test_tree(property: mesh_core_elements::TransitionProperties) -> WidgetNode {
     let mut node = event_node("box", "root/0", 0.0, 0.0, 100.0, 20.0, &[]);
-    node.computed_style.transitions[0] = mesh_core_elements::TransitionStyle {
+    std::sync::Arc::make_mut(&mut node.computed_style.transitions)[0] = mesh_core_elements::TransitionStyle {
         duration_ms: 100,
         properties: property,
         ..mesh_core_elements::TransitionStyle::default()
@@ -506,7 +506,7 @@ fn keyframe_pause_resume_keeps_progress_across_an_iteration_boundary() {
         .started_at = timeline_start;
 
     let mut paused_tree = component.build_tree(&theme, 120, 40);
-    paused_tree.children[0].computed_style.animations[0].play_state =
+    std::sync::Arc::make_mut(&mut paused_tree.children[0].computed_style.animations)[0].play_state =
         mesh_core_elements::style::AnimationPlayState::Paused;
     component.apply_style_animations(&mut paused_tree);
     let paused_opacity = paused_tree.children[0].computed_style.opacity;
@@ -532,7 +532,7 @@ fn keyframe_pause_resume_keeps_progress_across_an_iteration_boundary() {
     paused_animation.paused_at = Some(synthetic_pause_start);
 
     let mut resumed_tree = component.build_tree(&theme, 120, 40);
-    resumed_tree.children[0].computed_style.animations[0].play_state =
+    std::sync::Arc::make_mut(&mut resumed_tree.children[0].computed_style.animations)[0].play_state =
         mesh_core_elements::style::AnimationPlayState::Running;
     component.apply_style_animations(&mut resumed_tree);
     let resumed = component
@@ -651,7 +651,7 @@ fn keyframe_animation_name_change_restarts_timeline() {
         .started_at = original_start;
 
     let mut tree = component.build_tree(&theme, 160, 48);
-    tree.children[0].computed_style.animations[0].name = Some("pulse-b".into());
+    std::sync::Arc::make_mut(&mut tree.children[0].computed_style.animations)[0].name = Some("pulse-b".into());
     component.apply_style_animations(&mut tree);
     component.last_tree = Some(tree);
 
@@ -725,7 +725,7 @@ fn duplicate_keyframe_names_use_distinct_slots_and_replace_only_changed_declarat
     }
 
     let mut tree = component.build_tree(&theme, 120, 40);
-    tree.children[0].computed_style.animations[1].duration_ms = 3000;
+    std::sync::Arc::make_mut(&mut tree.children[0].computed_style.animations)[1].duration_ms = 3000;
     component.apply_style_animations(&mut tree);
 
     assert_eq!(component.keyframe_animations.len(), 2);
@@ -785,7 +785,7 @@ fn keyframe_disappearance_cancels_the_instance_and_timeline() {
         .expect("active animation");
 
     let mut tree = component.build_tree(&theme, 120, 40);
-    tree.children[0].computed_style.animations.clear();
+    tree.children[0].computed_style.animations = Default::default();
     component.apply_style_animations(&mut tree);
 
     assert!(component.keyframe_animations.is_empty());
@@ -960,12 +960,12 @@ fn a_keyframe_animation_leaves_transitions_on_other_properties_running() {
         ..mesh_core_elements::TransitionProperties::none()
     });
     previous.children[0].computed_style.animations =
-        vec![mesh_core_elements::style::AnimationStyle {
+        std::sync::Arc::from([mesh_core_elements::style::AnimationStyle {
             name: Some("fade".into()),
             duration_ms: 1000,
             iteration_count: mesh_core_elements::style::AnimationIterationCount::Infinite,
             ..mesh_core_elements::style::AnimationStyle::default()
-        }];
+        }]);
     previous.children[0].computed_style.background_color = mesh_core_elements::style::Color::BLACK;
     let mut next = previous.clone();
     next.children[0].computed_style.background_color = mesh_core_elements::style::Color::WHITE;
@@ -1047,7 +1047,7 @@ fn a_live_transition_stays_dirty_while_its_delay_pins_the_value() {
         .unwrap();
 
     let mut node = event_node("box", "root/0", 0.0, 0.0, 80.0, 20.0, &[]);
-    node.computed_style.transitions[0] = mesh_core_elements::TransitionStyle {
+    std::sync::Arc::make_mut(&mut node.computed_style.transitions)[0] = mesh_core_elements::TransitionStyle {
         duration_ms: 200,
         delay_ms: 60_000,
         properties: mesh_core_elements::TransitionProperties {

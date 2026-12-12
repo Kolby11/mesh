@@ -6,8 +6,9 @@ use mesh_core_expression::SharedCompiledExpression;
 use mlua::{LuaSerdeExt, MultiValue};
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Runtime, function::Args};
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::sync::{
-    Arc,
+    Arc, LazyLock, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use swc_common::{Globals, SourceMap, errors::Handler, sync::Lrc};
@@ -34,9 +35,9 @@ function __mesh_set_state(view, state) {
     }
     __mesh_state.set(view, keys);
 }
-function __mesh_view(name, snapshot) {
+function __mesh_view(name, { methods, events, state }) {
     const view = Object.create(null);
-    for (const method of snapshot.methods) {
+    for (const method of methods) {
         Object.defineProperty(view, method, {
             value: (...args) => __mesh_queue({ kind: "call", id: __mesh_next++, service: name, method, args, n: args.length }),
         });
@@ -44,13 +45,13 @@ function __mesh_view(name, snapshot) {
     Object.defineProperty(view, "on", {
         value: (event, fn) => {
             if (typeof fn !== "function") throw new TypeError("on() needs a handler function");
-            if (!snapshot.events.includes(event)) throw new Error(`${name} has no event ${event}`);
+            if (!events.includes(event)) throw new Error(`${name} has no event ${event}`);
             const id = __mesh_next++;
             __mesh_handlers.set(id, { fn, repeat: true });
             return __mesh_queue({ kind: "on", id, service: name, event });
         },
     });
-    __mesh_set_state(view, snapshot.state);
+    __mesh_set_state(view, state);
     return view;
 }
 function __mesh_timer(ms, fn, repeat) {
@@ -62,7 +63,19 @@ function __mesh_timer(ms, fn, repeat) {
     __mesh_handlers.set(id, { fn, repeat });
     return __mesh_queue({ kind: "timer", id, ms, every: repeat });
 }
+let __mesh_props = Object.freeze(Object.create(null));
+function __mesh_freeze(value) {
+    if (value !== null && typeof value === "object") {
+        for (const key of Object.keys(value)) __mesh_freeze(value[key]);
+        Object.freeze(value);
+    }
+    return value;
+}
+function __mesh_set_props(props) {
+    if (props != null) __mesh_props = __mesh_freeze(Object.setPrototypeOf(props, null));
+}
 const mesh = Object.freeze({
+    get props() { return __mesh_props; },
     use(spec) {
         const view = __mesh_views[String(spec).split("@")[0]];
         if (!view) throw new Error(`${spec} is not imported: pass mesh.use a string literal`);
@@ -74,10 +87,12 @@ const mesh = Object.freeze({
         if (__mesh_handlers.delete(id)) __mesh_queue({ kind: "cancel", id });
     },
 });
-function __mesh_boot(snapshots) {
+function __mesh_boot(snapshots, props) {
+    __mesh_set_props(props);
     for (const name in snapshots) __mesh_views[name] = __mesh_view(name, snapshots[name]);
 }
-function __mesh_update(snapshots) {
+function __mesh_update(snapshots, props) {
+    __mesh_set_props(props);
     for (const name in snapshots) {
         if (__mesh_views[name]) __mesh_set_state(__mesh_views[name], snapshots[name].state);
     }
@@ -92,8 +107,10 @@ function __mesh_fire(id, payload) {
 function __mesh_result(id, result) {
     if (typeof onResult === "function") return onResult(id, result);
 }
+function __mesh_dispatch(...args) { return dispatch(...args); }
+function __mesh_model() { return model; }
 function __mesh_take() {
-    return __mesh_outbox.splice(0);
+    if (__mesh_outbox.length !== 0) return __mesh_outbox.splice(0);
 }
 "#;
 
@@ -118,13 +135,17 @@ end
 local handles = {}
 local unsubscribe = {}
 local deliver
+local published
+local function invoke(entry, ...)
+    deliver(js.call(entry, published, ...))
+end
 local function settle(item, ticket)
     if type(ticket) == "table" and ticket.queued and type(ticket.await) == "function" then
         task.spawn(function()
-            deliver(js.call("__mesh_result", item.id, ticket:await()))
+            invoke("__mesh_result", item.id, ticket:await())
         end)
     else
-        deliver(js.call("__mesh_result", item.id, ticket))
+        invoke("__mesh_result", item.id, ticket)
     end
 end
 local function perform(item)
@@ -141,7 +162,7 @@ local function perform(item)
         local function fire()
             if handles[item.id] == nil then return end
             if not item.every then handles[item.id] = nil end
-            deliver(js.call("__mesh_fire", item.id))
+            invoke("__mesh_fire", item.id)
             if item.every and handles[item.id] ~= nil then
                 handles[item.id] = task.delay(item.ms, fire)
             end
@@ -150,7 +171,7 @@ local function perform(item)
     elseif kind == "on" then
         local channel = services[item.service][item.event]
         unsubscribe[item.id] = channel:on(function(payload)
-            deliver(js.call("__mesh_fire", item.id, payload))
+            invoke("__mesh_fire", item.id, payload)
         end)
     elseif kind == "cancel" then
         local handle = handles[item.id]
@@ -162,19 +183,27 @@ local function perform(item)
     end
 end
 deliver = function(next_model, outbox)
+    published = next_model
     model = next_model
     if outbox ~= nil then
         for _, item in ipairs(outbox) do perform(item) end
     end
 end
-deliver(js.init(snapshots()))
-if next(services) ~= nil then
+local last_props = props
+deliver(js.init(snapshots(), last_props))
+js.init = nil
+local has_services = next(services) ~= nil
+if has_services or js.has_props or (last_props and next(last_props) ~= nil) then
     effect(function()
-        deliver(js.call("__mesh_update", snapshots()))
+        local changed = props ~= last_props
+        if has_services or changed then
+            invoke("__mesh_update", snapshots(), changed and props or nil)
+            last_props = props
+        end
     end)
 end
 function dispatch(...)
-    deliver(js.call("dispatch", ...))
+    invoke("dispatch", ...)
 end
 local ready = false
 function init(self)
@@ -205,30 +234,74 @@ fn strip_types(source: &str) -> Result<String, ScriptError> {
     })
 }
 
-/// The string-literal specs passed to `mesh.use`, in first-use order. Only
-/// literals are imported, as with Luau's static `require`.
+/// Literal imports of the host's `mesh.use`, in source order. QuickJS reports
+/// syntax errors when evaluating the original script.
 fn service_specs(source: &str) -> Vec<String> {
-    let mut specs: Vec<String> = Vec::new();
-    let mut rest = source;
-    while let Some(at) = rest.find("mesh.use(") {
-        rest = &rest[at + "mesh.use(".len()..];
-        let trimmed = rest.trim_start();
-        let Some(quote) = trimmed.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
-            continue;
-        };
-        let body = &trimmed[1..];
-        let Some(end) = body.find(quote) else {
-            continue;
-        };
-        let spec = &body[..end];
-        if spec.starts_with("mesh.")
-            && !spec.contains(['\\', '$', '\n'])
-            && !specs.iter().any(|known| known == spec)
-        {
-            specs.push(spec.to_owned());
+    use swc_common::{Mark, SyntaxContext};
+    use swc_ecma_ast::{CallExpr, Callee, Expr, Lit, MemberProp};
+    use swc_ecma_visit::{Visit, VisitMutWith, VisitWith};
+
+    struct Imports {
+        global: SyntaxContext,
+        specs: Vec<String>,
+    }
+
+    impl Visit for Imports {
+        fn visit_call_expr(&mut self, call: &CallExpr) {
+            if let Callee::Expr(callee) = &call.callee
+                && let Expr::Member(member) = &**callee
+                && let Expr::Ident(owner) = &*member.obj
+                && owner.sym == "mesh"
+                && owner.ctxt == self.global
+                && matches!(&member.prop, MemberProp::Ident(name) if name.sym == "use")
+                && let Some(arg) = call.args.first()
+                && arg.spread.is_none()
+            {
+                let literal = match &*arg.expr {
+                    Expr::Lit(Lit::Str(value)) => Some(&value.value),
+                    Expr::Tpl(template) if template.exprs.is_empty() => template
+                        .quasis
+                        .first()
+                        .and_then(|part| part.cooked.as_ref()),
+                    _ => None,
+                };
+                if let Some(spec) = literal.and_then(|atom| atom.as_str())
+                    && spec.starts_with("mesh.")
+                    && !spec.chars().any(char::is_control)
+                    && !self.specs.iter().any(|known| known == spec)
+                {
+                    self.specs.push(spec.to_owned());
+                }
+            }
+            call.visit_children_with(self);
         }
     }
-    specs
+
+    swc_common::GLOBALS.set(&Globals::new(), || {
+        let map = SourceMap::default();
+        let file = map.new_source_file(swc_common::FileName::Anon.into(), source.to_owned());
+        let Ok(mut script) = swc_ecma_parser::parse_file_as_script(
+            &file,
+            Default::default(),
+            swc_ecma_ast::EsVersion::latest(),
+            None,
+            &mut Vec::new(),
+        ) else {
+            return Vec::new();
+        };
+        let global = Mark::new();
+        script.visit_mut_with(&mut swc_ecma_transforms_base::resolver(
+            global,
+            Mark::new(),
+            false,
+        ));
+        let mut imports = Imports {
+            global: SyntaxContext::empty().apply_mark(global),
+            specs: Vec::new(),
+        };
+        script.visit_with(&mut imports);
+        imports.specs
+    })
 }
 
 fn bridge_source(specs: &[String]) -> String {
@@ -243,12 +316,69 @@ fn bridge_source(specs: &[String]) -> String {
     BRIDGE.replace("%SERVICES%", &services)
 }
 
-fn json_snapshot<'js>(
+struct PreparedScript {
+    lang: ScriptLang,
+    source: Arc<str>,
+    code: Arc<str>,
+    bridge: Arc<str>,
+}
+
+impl PreparedScript {
+    fn prepare(lang: ScriptLang, source: &str) -> Result<Arc<Self>, ScriptError> {
+        // Only source-derived text is shared. Each mount resolves the bridge's
+        // imports against its own grants and runs in a fresh QuickJS context.
+        static CACHE: Mutex<VecDeque<Arc<PreparedScript>>> = Mutex::new(VecDeque::new());
+        static NO_IMPORTS: LazyLock<Arc<str>> = LazyLock::new(|| bridge_source(&[]).into());
+        const ENTRY_LIMIT: usize = 32;
+        const BYTE_LIMIT: usize = 32 * 1024;
+        if source.len() <= BYTE_LIMIT {
+            let mut cache = CACHE.lock().unwrap();
+            if let Some(index) = cache
+                .iter()
+                .position(|item| item.lang == lang && item.source.as_ref() == source)
+            {
+                let found = cache.remove(index).unwrap();
+                cache.push_front(Arc::clone(&found));
+                return Ok(found);
+            }
+        }
+
+        let source: Arc<str> = Arc::from(source);
+        let code: Arc<str> = if lang == ScriptLang::TypeScript {
+            strip_types(&source)?.into()
+        } else {
+            Arc::clone(&source)
+        };
+        let specs = service_specs(&code);
+        let bridge = if specs.is_empty() {
+            Arc::clone(&NO_IMPORTS)
+        } else {
+            bridge_source(&specs).into()
+        };
+        let size = source.len() + code.len() + bridge.len();
+        let prepared = Arc::new(Self {
+            lang,
+            source,
+            code,
+            bridge,
+        });
+        if size <= BYTE_LIMIT {
+            let mut cache = CACHE.lock().unwrap();
+            if cache.len() >= ENTRY_LIMIT {
+                cache.pop_back();
+            }
+            cache.push_front(Arc::clone(&prepared));
+        }
+        Ok(prepared)
+    }
+}
+
+fn encode_snapshot<'js>(
     ctx: &Ctx<'js>,
     value: rquickjs::Value<'js>,
     budget: &ResourceBudget,
     label: &str,
-) -> Result<Value, String> {
+) -> Result<rquickjs::CString<'js>, String> {
     let encoded = ctx
         .json_stringify(value)
         .catch(ctx)
@@ -259,15 +389,125 @@ fn json_snapshot<'js>(
     budget
         .reserve_output(encoded.len())
         .map_err(|error| error.to_string())?;
-    let value = serde_json::from_str(encoded.as_str()).map_err(|error| error.to_string())?;
+    Ok(encoded)
+}
+
+fn decode_snapshot(encoded: &str, budget: &ResourceBudget, label: &str) -> Result<Value, String> {
+    let value = serde_json::from_str(encoded).map_err(|error| error.to_string())?;
     budget
         .validate_json(&value, label)
         .map_err(|error| error.to_string())?;
     Ok(value)
 }
 
-fn eval_global<'js>(ctx: &Ctx<'js>, name: &str) -> Result<rquickjs::Value<'js>, String> {
-    ctx.eval::<rquickjs::Value, _>(name)
+fn json_snapshot<'js>(
+    ctx: &Ctx<'js>,
+    value: rquickjs::Value<'js>,
+    budget: &ResourceBudget,
+    label: &str,
+) -> Result<Value, String> {
+    let encoded = encode_snapshot(ctx, value, budget, label)?;
+    decode_snapshot(encoded.as_str(), budget, label)
+}
+
+#[derive(Default)]
+enum LastModel {
+    #[default]
+    Empty,
+    Candidate(u64),
+    Repeated {
+        encoded: Box<str>,
+        fingerprint: u64,
+    },
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct PendingModel(Arc<Mutex<Option<(u64, Value)>>>);
+
+impl PendingModel {
+    pub(super) fn take(&self) -> Option<(u64, Value)> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+// Luau uses doubles and converts integral values back to integers. Leave
+// ambiguous numbers and serde's reserved object keys to the normal decoder.
+fn round_trips_through_luau(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => {
+            number
+                .as_i64()
+                .is_some_and(|n| n.unsigned_abs() < (1 << 53))
+                || number.as_f64().is_some_and(|n| n.fract() != 0.0)
+        }
+        Value::Array(values) => values.iter().all(round_trips_through_luau),
+        Value::Object(fields) => fields.iter().all(|(key, value)| {
+            !key.starts_with("$serde_json::") && round_trips_through_luau(value)
+        }),
+        _ => true,
+    }
+}
+
+#[derive(Default)]
+struct ModelBridge {
+    last: LastModel,
+    pending: PendingModel,
+}
+
+impl ModelBridge {
+    fn publish(
+        &mut self,
+        lua: &mlua::Lua,
+        previous: mlua::Value,
+        encoded: &str,
+        budget: &ResourceBudget,
+    ) -> Result<mlua::Value, String> {
+        // Luau expressions may have edited a nested table since publication.
+        if let LastModel::Repeated {
+            encoded: cached,
+            fingerprint,
+        } = &self.last
+            && cached.as_ref() == encoded
+            && super::lua_value_fingerprint(lua, &previous) == Some(*fingerprint)
+        {
+            return Ok(previous);
+        }
+        let model = decode_snapshot(encoded, budget, "component model")?;
+        let value = lua.to_value(&model).map_err(|error| error.to_string())?;
+        let fingerprint = (value.is_table() && (1024..=64 * 1024).contains(&encoded.len()))
+            .then(|| super::lua_value_fingerprint(lua, &value))
+            .flatten();
+        self.last = if let Some(fingerprint) = fingerprint {
+            if round_trips_through_luau(&model) {
+                *self.pending.0.lock().unwrap() = Some((fingerprint, model));
+            }
+            // A hash only decides whether to store the bytes. A hit always
+            // requires an exact match, and changing models keep no copy.
+            use std::hash::Hasher;
+            let mut hasher = ahash::AHasher::default();
+            hasher.write(encoded.as_bytes());
+            let hash = hasher.finish();
+            if matches!(&self.last, LastModel::Candidate(last) if *last == hash) {
+                LastModel::Repeated {
+                    encoded: encoded.into(),
+                    fingerprint,
+                }
+            } else {
+                LastModel::Candidate(hash)
+            }
+        } else {
+            LastModel::Empty
+        };
+        Ok(value)
+    }
+}
+
+// A global lexical binding (let or const) is invisible to globals().get.
+// The prelude accessors resolve the current binding without recompiling it.
+fn read_component<'js>(ctx: &Ctx<'js>, name: &str) -> Result<rquickjs::Value<'js>, String> {
+    ctx.globals()
+        .get::<_, Function>(name)
+        .and_then(|read| read.call(()))
         .catch(ctx)
         .map_err(|error| error.to_string())
 }
@@ -277,18 +517,34 @@ fn publish(
     lua: &mlua::Lua,
     ctx: &Ctx<'_>,
     budget: &ResourceBudget,
+    previous: Option<(&mut ModelBridge, mlua::Value)>,
 ) -> Result<MultiValue, String> {
-    let model = json_snapshot(ctx, eval_global(ctx, "model")?, budget, "component model")?;
-    let outbox = eval_global(ctx, "__mesh_take()")?;
-    let outbox = json_snapshot(ctx, outbox, budget, "component requests")?;
-    let outbox = match outbox {
-        Value::Array(items) if items.is_empty() => mlua::Value::Nil,
-        outbox => lua.to_value(&outbox).map_err(|error| error.to_string())?,
+    let encoded = encode_snapshot(
+        ctx,
+        read_component(ctx, "__mesh_model")?,
+        budget,
+        "component model",
+    )?;
+    let model = match previous {
+        Some((cache, previous)) => cache.publish(lua, previous, encoded.as_str(), budget)?,
+        None => {
+            let model = decode_snapshot(encoded.as_str(), budget, "component model")?;
+            lua.to_value(&model).map_err(|error| error.to_string())?
+        }
     };
-    Ok(MultiValue::from_vec(vec![
-        lua.to_value(&model).map_err(|error| error.to_string())?,
-        outbox,
-    ]))
+    drop(encoded);
+    let outbox = read_component(ctx, "__mesh_take")?;
+    let outbox = if outbox.is_undefined() {
+        // Charge the same output budget as the serialized empty request list.
+        budget
+            .reserve_output(2)
+            .map_err(|error| error.to_string())?;
+        mlua::Value::Nil
+    } else {
+        let requests = json_snapshot(ctx, outbox, budget, "component requests")?;
+        lua.to_value(&requests).map_err(|error| error.to_string())?
+    };
+    Ok(MultiValue::from_vec(vec![model, outbox]))
 }
 
 fn call_js(
@@ -297,21 +553,27 @@ fn call_js(
     args: Vec<Value>,
     budget: &ResourceBudget,
 ) -> Result<(), String> {
-    let function: Function = ctx
-        .eval(function)
-        .catch(ctx)
-        .map_err(|error| error.to_string())?;
+    let function: Function = match function {
+        "restoreState" => ctx.eval(function),
+        "dispatch" => ctx.globals().get("__mesh_dispatch"),
+        _ => ctx.globals().get(function),
+    }
+    .catch(ctx)
+    .map_err(|error| error.to_string())?;
     let mut values = Args::new(ctx.clone(), args.len());
     for arg in args {
         budget
             .validate_json(&arg, "component action")
             .map_err(|error| error.to_string())?;
-        values
-            .push_arg(
-                ctx.json_parse(arg.to_string())
-                    .map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?;
+        match arg {
+            Value::Null => values.push_arg(rquickjs::Null),
+            Value::Bool(value) => values.push_arg(value),
+            Value::String(value) => values.push_arg(value),
+            _ => ctx
+                .json_parse(arg.to_string())
+                .and_then(|value| values.push_arg(value)),
+        }
+        .map_err(|error| error.to_string())?;
     }
     let result = function
         .call_arg::<rquickjs::Value>(values)
@@ -332,6 +594,27 @@ fn lua_json(lua: &mlua::Lua, value: mlua::Value) -> mlua::Result<Value> {
     )
 }
 
+// Host publication replaces the props table. A service-only update leaves
+// the previous QuickJS snapshot intact and sends no prop payload.
+fn component_inputs(lua: &mlua::Lua, mut args: MultiValue) -> mlua::Result<Vec<Value>> {
+    let Some(mlua::Value::Table(snapshots)) = args.pop_front() else {
+        return Err(mlua::Error::runtime("missing service snapshots"));
+    };
+    let mut views = serde_json::Map::new();
+    for pair in snapshots.pairs::<String, String>() {
+        let (name, snapshot) = pair?;
+        views.insert(
+            name,
+            serde_json::from_str(&snapshot).map_err(mlua::Error::external)?,
+        );
+    }
+    let mut inputs = vec![Value::Object(views)];
+    if let Some(props @ mlua::Value::Table(_)) = args.pop_front() {
+        inputs.push(lua_json(lua, props)?);
+    }
+    Ok(inputs)
+}
+
 impl ScriptContext {
     /// Runs a JS or erasable TS component in its own bounded QuickJS context.
     /// Templates read its JSON model and dispatch synchronous actions; the
@@ -341,12 +624,7 @@ impl ScriptContext {
         script: &ScriptBlock,
         expressions: &[SharedCompiledExpression],
     ) -> Result<(), ScriptError> {
-        let source = if script.lang == ScriptLang::TypeScript {
-            strip_types(&script.source)?
-        } else {
-            script.source.clone()
-        };
-        let specs = service_specs(&source);
+        let prepared = PreparedScript::prepare(script.lang, &script.source)?;
         self.ensure_initialized()?;
         let budget = self.realm_policy.budget();
         let runtime = Runtime::new().map_err(|error| ScriptError::InitFailed(error.to_string()))?;
@@ -364,18 +642,28 @@ impl ScriptContext {
             })
             .map_err(ScriptError::InitFailed)?;
         let persistent = Arc::new(AtomicBool::new(false));
-        let api = self.javascript_api(context, budget, source, Arc::clone(&persistent))?;
+        let pending = PendingModel::default();
+        let api = self.javascript_api(
+            pending.clone(),
+            context,
+            budget,
+            Arc::clone(&prepared.code),
+            Arc::clone(&persistent),
+        )?;
         self.env()
             .raw_set("__mesh_js", api)
             .map_err(|error| ScriptError::InitFailed(error.to_string()))?;
-        self.compile_and_execute_component_with_compiled(&bridge_source(&specs), &[], expressions)
+        self.compile_and_execute_component_with_compiled(&prepared.bridge, &[], expressions)?;
+        self.pending_js_model = Some(pending);
+        Ok(())
     }
 
     fn javascript_api(
         &self,
+        pending: PendingModel,
         context: Context,
         budget: ResourceBudget,
-        source: String,
+        source: Arc<str>,
         persistent: Arc<AtomicBool>,
     ) -> Result<mlua::Table, ScriptError> {
         let lua = self.lua();
@@ -384,19 +672,20 @@ impl ScriptContext {
 
         let (ctx_init, budget_init, persistent_init) =
             (context.clone(), budget.clone(), Arc::clone(&persistent));
+        let has_props = self
+            .prop_layers
+            .lock()
+            .unwrap()
+            .as_object()
+            .is_some_and(|layers| !layers.is_empty());
+        api.raw_set("has_props", has_props).map_err(err)?;
         let init = lua
-            .create_function(move |lua, snapshots: mlua::Table| {
+            .create_function(move |lua, args: MultiValue| {
                 let _guard = budget_init.begin_callback();
-                let mut views = serde_json::Map::new();
-                for pair in snapshots.pairs::<String, String>() {
-                    let (name, snapshot) = pair?;
-                    let snapshot: Value =
-                        serde_json::from_str(&snapshot).map_err(mlua::Error::external)?;
-                    views.insert(name, snapshot);
-                }
+                let inputs = component_inputs(lua, args)?;
                 ctx_init
                     .with(|ctx| {
-                        call_js(&ctx, "__mesh_boot", vec![Value::Object(views)], &budget_init)?;
+                        call_js(&ctx, "__mesh_boot", inputs, &budget_init)?;
                         ctx.eval::<(), _>(source.as_bytes())
                             .catch(&ctx)
                             .map_err(|error| error.to_string())?;
@@ -405,7 +694,7 @@ impl ScriptContext {
                             .catch(&ctx)
                             .map_err(|error| error.to_string())?;
                         persistent_init.store(hooks, Ordering::Relaxed);
-                        publish(lua, &ctx, &budget_init)
+                        publish(lua, &ctx, &budget_init, None)
                     })
                     .map_err(mlua::Error::runtime)
             })
@@ -413,37 +702,34 @@ impl ScriptContext {
         api.raw_set("init", init).map_err(err)?;
 
         let (ctx_call, budget_call) = (context.clone(), budget.clone());
+        let mut bridge = ModelBridge {
+            last: LastModel::Empty,
+            pending,
+        };
         let call = lua
-            .create_function(move |lua, (entry, args): (String, MultiValue)| {
-                if !ENTRIES.contains(&entry.as_str()) {
-                    return Err(mlua::Error::runtime(format!("unknown component entry {entry}")));
-                }
-                let _guard = budget_call.begin_callback();
-                let args = if entry == "__mesh_update" {
-                    // Snapshots arrive as one JSON document per service.
-                    let mut views = serde_json::Map::new();
-                    if let Some(mlua::Value::Table(snapshots)) = args.into_iter().next() {
-                        for pair in snapshots.pairs::<String, String>() {
-                            let (name, snapshot) = pair?;
-                            views.insert(
-                                name,
-                                serde_json::from_str(&snapshot).map_err(mlua::Error::external)?,
-                            );
-                        }
+            .create_function_mut(
+                move |lua, (entry, previous, args): (String, mlua::Value, MultiValue)| {
+                    if !ENTRIES.contains(&entry.as_str()) {
+                        return Err(mlua::Error::runtime(format!(
+                            "unknown component entry {entry}"
+                        )));
                     }
-                    vec![Value::Object(views)]
-                } else {
-                    args.into_iter()
-                        .map(|arg| lua_json(lua, arg))
-                        .collect::<mlua::Result<Vec<Value>>>()?
-                };
-                ctx_call
-                    .with(|ctx| {
-                        call_js(&ctx, &entry, args, &budget_call)?;
-                        publish(lua, &ctx, &budget_call)
-                    })
-                    .map_err(mlua::Error::runtime)
-            })
+                    let _guard = budget_call.begin_callback();
+                    let args = if entry == "__mesh_update" {
+                        component_inputs(lua, args)?
+                    } else {
+                        args.into_iter()
+                            .map(|arg| lua_json(lua, arg))
+                            .collect::<mlua::Result<Vec<Value>>>()?
+                    };
+                    ctx_call
+                        .with(|ctx| {
+                            call_js(&ctx, &entry, args, &budget_call)?;
+                            publish(lua, &ctx, &budget_call, Some((&mut bridge, previous)))
+                        })
+                        .map_err(mlua::Error::runtime)
+                },
+            )
             .map_err(err)?;
         api.raw_set("call", call).map_err(err)?;
 
@@ -470,9 +756,10 @@ impl ScriptContext {
                 let decoded: Value = serde_json::from_str(&saved).map_err(mlua::Error::external)?;
                 ctx_restore
                     .with(|ctx| {
-                        call_js(&ctx, "restoreState", vec![decoded], &budget_restore)
-                            .map_err(|error| error.replace("component callbacks", "restoreState"))?;
-                        publish(lua, &ctx, &budget_restore)
+                        call_js(&ctx, "restoreState", vec![decoded], &budget_restore).map_err(
+                            |error| error.replace("component callbacks", "restoreState"),
+                        )?;
+                        publish(lua, &ctx, &budget_restore, None)
                     })
                     .map_err(mlua::Error::runtime)
             })
@@ -515,6 +802,88 @@ mod tests {
     use super::*;
 
     #[test]
+    fn published_values_only_move_into_matching_luau_state() {
+        use mesh_core_elements::VariableStore;
+        let mut ctx = ScriptContext::new("@test/js-sync", Default::default()).unwrap();
+        ctx.load_script("model = {}").unwrap();
+        let budget = ctx.realm_policy.budget();
+        let mut bridge = ModelBridge::default();
+        ctx.pending_js_model = Some(bridge.pending.clone());
+        for edited in [false, true] {
+            let encoded = serde_json::json!({
+                "padding": "x".repeat(1024),
+                "row": {"id": 42, "active": true, "value": 0.125},
+                "empty": [], "object": {}, "null": null
+            })
+            .to_string();
+            let value = bridge
+                .publish(ctx.lua(), mlua::Value::Nil, &encoded, &budget)
+                .unwrap();
+            assert!(bridge.pending.0.lock().unwrap().is_some());
+            if edited {
+                let row: mlua::Table = value.as_table().unwrap().get("row").unwrap();
+                row.set("id", 7).unwrap();
+            }
+            let expected = ctx.lua().from_value::<Value>(value.clone()).unwrap();
+            ctx.env().raw_set("model", value).unwrap();
+            ctx.sync_state_from_lua();
+            assert_eq!(ctx.state.get_ref("model"), Some(&expected));
+            assert!(bridge.pending.take().is_none());
+        }
+        for number in [
+            serde_json::json!(9007199254740993_u64),
+            serde_json::json!(2.0),
+        ] {
+            assert!(!round_trips_through_luau(&number));
+        }
+    }
+
+    #[test]
+    fn repeated_models_recheck_nested_luau_writes_and_release_large_buffers() {
+        let lua = mlua::Lua::new();
+        let budget = crate::policy::RuntimePolicy::default().budget();
+        let mut last = ModelBridge::default();
+        let encoded = serde_json::json!({"pad": "a".repeat(1024), "row": {"x": 1}}).to_string();
+        let mut value = mlua::Value::Nil;
+        for _ in 0..2 {
+            value = last.publish(&lua, value, &encoded, &budget).unwrap();
+        }
+        let same = last
+            .publish(&lua, value.clone(), &encoded, &budget)
+            .unwrap();
+        assert_eq!(same.to_pointer(), value.to_pointer());
+        let row: mlua::Table = same.as_table().unwrap().get("row").unwrap();
+        row.set("x", 2).unwrap();
+        let restored = last.publish(&lua, same, &encoded, &budget).unwrap();
+        assert_ne!(restored.to_pointer(), value.to_pointer());
+        assert_eq!(lua.from_value::<Value>(restored).unwrap()["row"]["x"], 1);
+        last.publish(&lua, value, "{}", &budget).unwrap();
+        assert!(matches!(last.last, LastModel::Empty));
+    }
+
+    #[test]
+    fn prepared_scripts_follow_edits_language_and_size_limits() {
+        let source = r#"const count: number = 5; let model = count;"#;
+        let typed = PreparedScript::prepare(ScriptLang::TypeScript, source).unwrap();
+        let plain = PreparedScript::prepare(ScriptLang::JavaScript, source).unwrap();
+        assert_eq!(&*plain.code, source);
+        assert!(!typed.code.contains(": number"));
+        let edited = PreparedScript::prepare(
+            ScriptLang::TypeScript,
+            r#"let model = mesh.use("mesh.audio").percent;"#,
+        )
+        .unwrap();
+        assert!(edited.bridge.contains("mesh.audio"));
+        assert!(!typed.bridge.contains("mesh.audio"));
+
+        let large = format!("// {}\nlet model = 4;", "x".repeat(33 * 1024));
+        let first = PreparedScript::prepare(ScriptLang::JavaScript, &large).unwrap();
+        let second = PreparedScript::prepare(ScriptLang::JavaScript, &large).unwrap();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(first.code, second.code);
+    }
+
+    #[test]
     fn only_string_literal_mesh_specs_are_imported_once() {
         let specs = service_specs(
             r#"const a = mesh.use("mesh.audio@>=1.0");
@@ -522,7 +891,13 @@ mod tests {
                const c = mesh.use(`mesh.audio@>=1.0`);
                const d = mesh.use(name);
                const e = mesh.use(`mesh.${x}`);
-               const f = mesh.use("other.thing");"#,
+               const f = mesh.use("other.thing");
+               const example = /mesh.use("mesh.regex")/;
+               other.mesh.use("mesh.nested");
+               function shadow(mesh) { mesh.use("mesh.local"); }
+               mesh /* global */ . use ("mesh.\u006dedia");
+               // mesh.use("mesh.comment")
+               "#,
         );
         assert_eq!(specs, ["mesh.audio@>=1.0", "mesh.media"]);
         let bridge = bridge_source(&specs);

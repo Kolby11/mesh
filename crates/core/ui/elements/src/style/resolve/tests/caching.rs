@@ -65,11 +65,15 @@ fn bounded_style_caches_evict_one_cold_entry_without_flushing_hot_entries() {
 
     SHARED_THEME_DEFAULT_CACHE.with(|cache| cache.borrow_mut().clear());
     let props = HashMap::new();
+    let themes: Vec<_> = (0..=MAX_SHARED_THEME_REVISIONS)
+        .map(|_| mesh_core_theme::Theme::new("test", "Test"))
+        .collect();
+    let hot_revision = themes[0].revision();
     let hot_defaults = Rc::new(ThemeComponentDefaults::default());
-    remember_shared_theme_defaults(1, 0, &props, "hot", None, &hot_defaults);
+    remember_shared_theme_defaults(&themes[0], 0, &props, "hot", None, &hot_defaults);
     for index in 0..MAX_SHARED_THEME_DEFAULTS_PER_REVISION - 1 {
         remember_shared_theme_defaults(
-            1,
+            &themes[0],
             0,
             &props,
             &format!("cold-{index}"),
@@ -78,11 +82,11 @@ fn bounded_style_caches_evict_one_cold_entry_without_flushing_hot_entries() {
         );
     }
     assert!(Rc::ptr_eq(
-        &shared_theme_defaults(1, 0, &props, "hot", None).unwrap(),
+        &shared_theme_defaults(hot_revision, 0, &props, "hot", None).unwrap(),
         &hot_defaults
     ));
     remember_shared_theme_defaults(
-        1,
+        &themes[0],
         0,
         &props,
         "new",
@@ -90,14 +94,14 @@ fn bounded_style_caches_evict_one_cold_entry_without_flushing_hot_entries() {
         &Rc::new(ThemeComponentDefaults::default()),
     );
     assert!(Rc::ptr_eq(
-        &shared_theme_defaults(1, 0, &props, "hot", None).unwrap(),
+        &shared_theme_defaults(hot_revision, 0, &props, "hot", None).unwrap(),
         &hot_defaults
     ));
-    assert!(shared_theme_defaults(1, 0, &props, "cold-0", None).is_none());
+    assert!(shared_theme_defaults(hot_revision, 0, &props, "cold-0", None).is_none());
 
-    for revision in 2..=MAX_SHARED_THEME_REVISIONS as u64 {
+    for theme in &themes[1..MAX_SHARED_THEME_REVISIONS] {
         remember_shared_theme_defaults(
-            revision,
+            theme,
             0,
             &props,
             "revision",
@@ -105,9 +109,9 @@ fn bounded_style_caches_evict_one_cold_entry_without_flushing_hot_entries() {
             &Rc::new(ThemeComponentDefaults::default()),
         );
     }
-    let _ = shared_theme_defaults(1, 0, &props, "hot", None);
+    let _ = shared_theme_defaults(hot_revision, 0, &props, "hot", None);
     remember_shared_theme_defaults(
-        MAX_SHARED_THEME_REVISIONS as u64 + 1,
+        &themes[MAX_SHARED_THEME_REVISIONS],
         0,
         &props,
         "revision",
@@ -117,8 +121,8 @@ fn bounded_style_caches_evict_one_cold_entry_without_flushing_hot_entries() {
     SHARED_THEME_DEFAULT_CACHE.with(|cache| {
         let cache = cache.borrow();
         assert_eq!(cache.len(), MAX_SHARED_THEME_REVISIONS);
-        assert!(cache.contains_key(&1));
-        assert!(!cache.contains_key(&2));
+        assert!(cache.contains_key(&hot_revision));
+        assert!(!cache.contains_key(&themes[1].revision()));
     });
 
     THEME_DEFAULT_DECLARATION_CACHE.with(|cache| cache.borrow_mut().clear());
@@ -213,4 +217,23 @@ fn references_style_function_matches_the_contains_pair_it_replaced() {
             "mismatch for {value:?}"
         );
     }
+}
+
+#[test]
+fn shared_defaults_retire_only_after_the_last_theme_clone() {
+    let remember = |theme: &mesh_core_theme::Theme| {
+        let defaults = Rc::new(ThemeComponentDefaults::default());
+        remember_shared_theme_defaults(theme, 0, &HashMap::new(), "row", None, &defaults);
+        Rc::downgrade(&defaults)
+    };
+    let theme = mesh_core_theme::Theme::new("first", "First");
+    let clone = theme.clone();
+    let first = remember(&theme);
+    drop(theme);
+    let second = remember(&mesh_core_theme::Theme::new("second", "Second"));
+    assert!(first.upgrade().is_some());
+    drop(clone);
+    remember(&mesh_core_theme::Theme::new("third", "Third"));
+    assert!(first.upgrade().is_none());
+    assert!(second.upgrade().is_none());
 }

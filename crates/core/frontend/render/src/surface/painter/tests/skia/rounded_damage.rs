@@ -92,14 +92,14 @@ fn effect_commands(case: usize, clip: ClipRect, image: &str) -> Vec<PainterComma
                 offset_x: -2.5,
                 offset_y: 3.0,
                 spread_radius: 1.5,
-                blur_radius: if case == 2 { 5.0 } else { 0.0 },
+                blur_radius: if matches!(case, 2 | 6) { 5.0 } else { 0.0 },
                 color: Color {
                     r: 90,
                     g: 190,
                     b: 240,
                     a: 170,
                 },
-                inset: false,
+                inset: matches!(case, 6 | 7),
             },
             clip,
         }),
@@ -122,6 +122,12 @@ fn blurred_shadow_repaints_identically_under_damage_clips() {
 #[test]
 fn sharp_shadow_repaints_identically_under_damage_clips() {
     assert_effect_repaint(3);
+}
+
+#[test]
+fn inset_shadows_repaint_identically_under_damage_clips() {
+    assert_effect_repaint(6);
+    assert_effect_repaint(7);
 }
 
 fn assert_effect_repaint(case: usize) {

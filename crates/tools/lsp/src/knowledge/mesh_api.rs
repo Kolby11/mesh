@@ -7,6 +7,15 @@ pub struct MeshApiEntry {
     pub backend_only: bool,
 }
 
+impl MeshApiEntry {
+    pub fn available_in(&self, provider: bool) -> bool {
+        self.backend_only == provider || self.path.starts_with("json.") || self.path.starts_with("log.")
+    }
+}
+
+pub const DEMAND_HOOK: &str = "on_demand(self, active)";
+pub const DEMAND_DESCRIPTION: &str = "For providers declaring `demand: \"consumers\"`, close sources when active becomes false. When active becomes true, core requests an immediate poll. Check `mesh.service.has_consumers()` in `start(self)` for the initial value.";
+
 pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
     MeshApiEntry {
         path: "json.decode",
@@ -98,6 +107,12 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
         path: "service.set_poll_interval",
         signature: "mesh.service.set_poll_interval(ms: number)",
         description: "Set how often the backend module's poll cycle runs (in milliseconds).",
+        backend_only: true,
+    },
+    MeshApiEntry {
+        path: "service.has_consumers",
+        signature: "mesh.service.has_consumers() -> boolean",
+        description: "Whether the interface currently has demand. Always true unless the provider opts in. Use `on_demand(self, active)` to react when demand changes.",
         backend_only: true,
     },
     MeshApiEntry {
@@ -194,12 +209,6 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
         path: "exec",
         signature: "mesh.exec(program: string, args: {string}?, options: {locale: string?}?) -> {success, stdout, stderr, code}",
         description: "Run an external program and return its output. The child runs in LC_ALL=C.UTF-8 unless options.locale names another locale (requires exec.locale).",
-        backend_only: true,
-    },
-    MeshApiEntry {
-        path: "exec_shell",
-        signature: "mesh.exec_shell(command: string) -> {success, stdout, stderr, code}",
-        description: "Run a shell command via `sh -lc` and return its output.",
         backend_only: true,
     },
     // Log

@@ -15,6 +15,46 @@ fn pixel_buffer_global_budget() -> &'static ResourceByteBudget {
         .get_or_init(|| ResourceByteBudget::new(PIXEL_BUFFER_GLOBAL_MAX_BYTES))
 }
 
+pub(super) fn rgb_raster(
+    rgb: &image::RgbImage,
+    alpha: AlphaType,
+) -> Result<skia_safe::Image, String> {
+    let (width, height) = rgb.dimensions();
+    let info = ImageInfo::new(
+        (width as i32, height as i32),
+        ColorType::RGBA8888,
+        alpha,
+        None,
+    );
+    let mut bitmap = skia_safe::Bitmap::new();
+    if !bitmap.try_alloc_pixels_flags(&info) {
+        return Err("could not allocate image pixels".into());
+    }
+    {
+        let mut pixels = bitmap.peek_pixels().ok_or("missing image pixels")?;
+        let stride = pixels.row_bytes();
+        let dest = pixels.bytes_mut().ok_or("unwritable image pixels")?;
+        for (src, dst) in rgb
+            .as_raw()
+            .chunks_exact(width as usize * 3)
+            .zip(dest.chunks_mut(stride))
+        {
+            for (&[r, g, b], pixel) in src
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(dst.as_chunks_mut::<4>().0)
+            {
+                *pixel = [r, g, b, 255];
+            }
+        }
+    }
+    // Skia can share an immutable bitmap with the image instead of copying the entire raster.
+    bitmap.set_immutable();
+    skia_safe::images::raster_from_bitmap(&bitmap)
+        .ok_or_else(|| "could not upload decoded image".into())
+}
+
 /// A premultiplied-alpha BGRA8888 pixel buffer, matching Wayland
 /// `wl_shm::Format::Argb8888` on little-endian hosts.
 #[derive(Debug)]

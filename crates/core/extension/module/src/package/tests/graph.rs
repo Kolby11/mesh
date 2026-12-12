@@ -4,6 +4,33 @@ use crate::ModuleType;
 use std::collections::HashMap;
 
 #[test]
+fn graph_snapshots_share_inventory_but_isolate_discovery_failures() {
+    let root = root_with_modules(&[("@me/front", ModuleKind::Ui)], &[], None);
+    let module = loaded_module(
+        "@me/front",
+        ModuleKind::Ui,
+        MeshDependencies::default(),
+        vec![],
+        MeshContributes::default(),
+    );
+    let active = InstalledModuleGraph::from_parts(root, vec![module]).unwrap();
+    let failure = ModuleGraphDiagnostic {
+        module_id: "@me/broken".into(),
+        contribution_id: None,
+        status: "module_manifest_invalid".into(),
+        message: "invalid manifest".into(),
+    };
+    let candidate = active.clone().with_isolated_modules(vec![failure.clone()]);
+    assert!(std::ptr::eq(
+        active.module("@me/front").unwrap(),
+        candidate.module("@me/front").unwrap(),
+    ));
+    assert_ne!(candidate.revision(), active.revision());
+    assert_eq!(candidate.diagnostics().last(), Some(&failure));
+    assert!(!active.diagnostics().contains(&failure));
+}
+
+#[test]
 fn graph_diff_detects_same_version_manifest_edits() {
     let root = root_with_modules(&[("@me/front", ModuleKind::Ui)], &[], None);
     let module = loaded_module(

@@ -147,11 +147,7 @@ fn validate_theme_token_key(token_name: &str) -> Result<(), String> {
     }
     let canonical = mesh_core_theme::module_token_name(token_name);
     let namespace = canonical.split('.').next().unwrap_or_default();
-    if mesh_core_theme::semantic_token_contract()
-        .tokens
-        .iter()
-        .any(|token| token.name().split('.').next() == Some(namespace))
-    {
+    if mesh_core_theme::is_standard_token_namespace(namespace) {
         return Err(format!(
             "mesh.theme.tokens entry '{token_name}' uses the semantic contract group '{namespace}'; module tokens need their own namespace so they cannot shadow contract roles"
         ));
@@ -1293,6 +1289,47 @@ impl std::fmt::Display for ManifestSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::CanonicalModuleJson => write!(f, "module.json"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod token_validation_tests {
+    use super::*;
+
+    #[test]
+    fn contract_namespaces_reject_local_extensions() {
+        for token in &mesh_core_theme::semantic_token_contract().tokens {
+            let name = token.name();
+            let namespace = name.split('.').next().unwrap();
+            let key = format!("{namespace}.custom-role");
+            let error = validate_theme_token_key(&key).unwrap_err();
+            assert!(error.contains(&format!("semantic contract group '{namespace}'")));
+        }
+        for key in ["colors.primary", "local.color.surface", "colorful.accent"] {
+            validate_theme_token_key(key).unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore = "release theme contract validation profile"]
+    fn theme_validation_profile() {
+        let keys: Vec<_> = (0..100).map(|id| format!("local.tint-{id}")).collect();
+        for _ in 0..6 {
+            let start = std::time::Instant::now();
+            for _ in 0..10 {
+                for key in &keys {
+                    validate_theme_token_key(std::hint::black_box(key)).unwrap();
+                }
+            }
+            eprintln!("validation {}", start.elapsed().as_nanos());
+            let start = std::time::Instant::now();
+            for _ in 0..100 {
+                for pair in mesh_core_theme::semantic_token_defaults() {
+                    std::hint::black_box(pair);
+                }
+            }
+            eprintln!("defaults {}", start.elapsed().as_nanos());
         }
     }
 }

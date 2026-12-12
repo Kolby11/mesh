@@ -620,3 +620,29 @@ fn every_shipped_contract_generates_rust_bindings_and_a_descriptor() {
         serde_json::to_value(compiled.descriptor()).expect("descriptor serializes");
     }
 }
+
+#[test]
+fn shipped_proxy_event_diagnostics_match_unfiltered_component_parsing() {
+    use crate::package::installed_graph::extract_frontend_interface_event_subscriptions;
+
+    let mut files = Vec::new();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../modules");
+    collect_mesh_files(&root, &mut files);
+    assert!(!files.is_empty());
+    for path in files {
+        let source = fs::read_to_string(&path).unwrap();
+        let mut expected = mesh_core_component::parse_component(&source)
+            .ok()
+            .and_then(|component| component.script)
+            .map(|script| script.metadata.interface_event_subscriptions)
+            .unwrap_or_default();
+        expected.sort();
+        expected.dedup();
+        assert_eq!(
+            extract_frontend_interface_event_subscriptions(&source),
+            expected,
+            "{}",
+            path.display()
+        );
+    }
+}

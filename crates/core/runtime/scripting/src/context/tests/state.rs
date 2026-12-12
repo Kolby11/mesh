@@ -538,3 +538,170 @@ fn virtual_window_round_trips_per_list_and_reports_changes() {
     assert!(state.virtual_window("main#99").unwrap().is_full());
     assert_ne!(state.mutation_generation(), generation);
 }
+
+#[test]
+#[ignore = "release profile for Luau list synchronization"]
+fn luau_row_update_profile() {
+    let mut ctx = ScriptContext::new("@mesh/row-profile", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+        rows = {}
+        for i = 1, 300 do
+            rows[i] = { id = i, title = "Item " .. i, pinned = false, progress = i / 300 }
+        end
+        function sparse()
+            rows[151].id += 1
+        end
+        function dense()
+            for _, row in rows do row.id += 1 end
+        end
+        "#,
+    )
+    .unwrap();
+    let mut expected = 151;
+    for action in ["sparse", "dense"] {
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            for _ in 0..100 {
+                ctx.call_handler(action, &[]).unwrap();
+            }
+            let elapsed = start.elapsed();
+            expected += 100;
+            assert_eq!(
+                ctx.state().get_ref("rows").unwrap()[150]["id"].as_f64(),
+                Some(expected as f64)
+            );
+            eprintln!("rows {action} {:.3}", elapsed.as_secs_f64() * 1000.0);
+        }
+    }
+}
+
+#[test]
+fn luau_row_edits_preserve_snapshots_and_publish_exact_deltas() {
+    let mut ctx = ScriptContext::new("@mesh/row-sync", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+        rows = {}
+        for i = 1, 32 do rows[i] = { id = i, title = "海" } end
+        function edit()
+            rows[2].title = "edited"
+            rows[31].id = nil
+        end
+        function share()
+            rows[2].title = "next"
+        end
+        function complex()
+            rows[2].title = "final"
+            rows[32].nested = { enabled = true }
+        end
+        function noop() end
+        "#,
+    )
+    .unwrap();
+    ctx.mark_template_dependencies_ready();
+    let before = ctx.state().snapshot();
+    let generation = ctx.state().mutation_generation();
+    ctx.call_handler("edit", &[]).unwrap();
+    assert_eq!(ctx.changed_list_items("rows"), Some([1, 30].as_slice()));
+    assert_eq!(ctx.state().mutation_generation(), generation + 1);
+    let after = ctx.state().snapshot();
+    assert_eq!(before["rows"][1]["title"], "海");
+    assert_eq!(after["rows"][1]["title"], "edited");
+    assert!(after["rows"][30].get("id").is_none());
+
+    ctx.mark_template_dependencies_ready();
+    ctx.call_handler("noop", &[]).unwrap();
+    assert_eq!(ctx.state().mutation_generation(), generation + 1);
+    let held = ctx.state().clone();
+    ctx.call_handler("share", &[]).unwrap();
+    assert_eq!(held.get_ref("rows").unwrap()[1]["title"], "edited");
+    assert_eq!(ctx.state().get_ref("rows").unwrap()[1]["title"], "next");
+    assert_eq!(ctx.changed_list_items("rows"), Some([1].as_slice()));
+
+    ctx.mark_template_dependencies_ready();
+    ctx.call_handler("complex", &[]).unwrap();
+    assert_eq!(ctx.changed_list_items("rows"), Some([1, 31].as_slice()));
+    let rows = ctx.state().get_ref("rows").unwrap();
+    assert_eq!(rows[1]["title"], "final");
+    assert_eq!(rows[31]["nested"]["enabled"], true);
+}
+
+#[test]
+#[ignore = "release profile for narrowing and restoring Luau record lists"]
+fn luau_filtered_list_profile() {
+    let mut ctx = ScriptContext::new("@mesh/filter-profile", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+        local all = {}
+        local subset = {}
+        for i = 1, 300 do
+            all[i] = { id = i, title = "Item " .. i, pinned = false, progress = i / 300 }
+            if i % 2 == 0 then table.insert(subset, all[i]) end
+        end
+        rows = all
+        function narrow() rows = subset end
+        function restore() rows = all end
+        "#,
+    )
+    .unwrap();
+    for _ in 0..5 {
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            ctx.call_handler("narrow", &[]).unwrap();
+            assert_eq!(
+                ctx.state().get_ref("rows").unwrap()[0]["id"].as_f64(),
+                Some(2.0)
+            );
+            ctx.call_handler("restore", &[]).unwrap();
+            assert_eq!(
+                ctx.state().get_ref("rows").unwrap()[0]["id"].as_f64(),
+                Some(1.0)
+            );
+        }
+        eprintln!("filter batch {:.3}", start.elapsed().as_secs_f64() * 1000.0);
+    }
+}
+
+#[test]
+fn filtered_records_move_without_mutating_other_snapshots() {
+    let mut ctx = ScriptContext::new("@mesh/filter", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+        local all, subset = {}, {}
+        for i = 1, 40 do
+            all[i] = { id = i, title = "Item " .. i, pinned = false }
+            if i % 2 == 0 then table.insert(subset, all[i]) end
+        end
+        rows = all
+        function narrow() rows = subset end
+        function restore() rows = all end
+        function edit()
+            subset[20].title = "edited"
+            rows = subset
+        end
+        "#,
+    )
+    .unwrap();
+    let title_ptr = |ctx: &ScriptContext, index: usize| {
+        ctx.state().get_ref("rows").unwrap()[index]["title"]
+            .as_str()
+            .unwrap()
+            .as_ptr()
+    };
+    let original = title_ptr(&ctx, 39);
+    let generation = ctx.state().snapshot_generation();
+    ctx.call_handler("narrow", &[]).unwrap();
+    assert_eq!(title_ptr(&ctx, 19), original);
+    assert_ne!(ctx.state().snapshot_generation(), generation);
+    assert_eq!(ctx.changed_list_items("rows"), None);
+    ctx.call_handler("restore", &[]).unwrap();
+    assert_eq!(title_ptr(&ctx, 39), original);
+    assert_eq!(ctx.state().get_ref("rows").unwrap()[38]["title"], "Item 39");
+    let retained = ctx.state().clone();
+    ctx.call_handler("narrow", &[]).unwrap();
+    assert_eq!(retained.get_ref("rows").unwrap()[39]["title"], "Item 40");
+    ctx.call_handler("restore", &[]).unwrap();
+    ctx.call_handler("edit", &[]).unwrap();
+    assert_eq!(ctx.state().get_ref("rows").unwrap()[19]["title"], "edited");
+    assert_eq!(retained.get_ref("rows").unwrap()[39]["title"], "Item 40");
+}

@@ -23,7 +23,8 @@ use crate::display_list::{DisplayPaintCommand, SelectedDisplayListPaint};
 use mesh_core_elements::NodeId;
 
 pub use backdrop::{
-    BackdropFrame, has_backdrop_image, release_backdrop_source_pixels, set_backdrop_image,
+    BackdropFrame, backdrop_pixel_bytes, has_backdrop_image, release_backdrop_source_pixels,
+    set_backdrop_image,
 };
 pub use blur_cache::BackdropCacheMetrics;
 pub use buffer::{PixelBuffer, PixelCanvasSession};
@@ -36,6 +37,7 @@ pub use painter::{
     TooltipPaintStyle,
 };
 pub use profiling::RasterMetrics;
+pub use skia_safe::graphics::resource_cache_total_bytes_used as skia_resource_cache_bytes;
 pub use resource_broker::{
     ResourcePaintConsumer, ResourcePaintScope, resource_completion_waker_installed,
     set_resource_completion_waker,

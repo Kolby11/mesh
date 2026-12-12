@@ -1412,9 +1412,9 @@ impl FrontendRenderEngine {
         });
     }
 
-    /// Tooltip chrome around `rect`, whose border is drawn outside it. Shadows
+    /// Tooltip chrome around `rect`, whose border is drawn outside it. Outer shadows
     /// and the backdrop filter go straight onto the surface, so the filter
-    /// reads what is already painted beneath; the fill, gradient and border
+    /// reads what is already painted beneath; the fill, gradient, inset shadows and border
     /// follow in an isolated layer so rounded edges antialias against
     /// transparency. `metric_scale` scales shadow and filter lengths. Empty
     /// when nothing is visible inside `clip`.
@@ -1450,26 +1450,23 @@ impl FrontendRenderEngine {
             return Vec::new();
         }
         let mut commands = Vec::new();
-        for shadow in style
-            .shadows
-            .iter()
-            .rev()
-            .filter(|shadow| !shadow.is_none() && !shadow.inset)
-        {
-            commands.push(PainterCommand::DrawShadow {
-                rect: outer,
-                radii: outer_radii,
-                shadow: BoxShadow {
-                    offset_x: shadow.offset_x * metric_scale,
-                    offset_y: shadow.offset_y * metric_scale,
-                    blur_radius: shadow.blur_radius * metric_scale,
-                    spread_radius: shadow.spread_radius * metric_scale,
-                    color: with_opacity(shadow.color, opacity),
-                    inset: false,
-                },
-                clip,
-            });
-        }
+        let shadows = |inset, rect, radii| {
+            style
+                .shadows
+                .iter()
+                .rev()
+                .filter(move |shadow| !shadow.is_none() && shadow.inset == inset)
+                .map(move |shadow| PainterCommand::DrawShadow {
+                    rect,
+                    radii,
+                    shadow: BoxShadow {
+                        color: with_opacity(shadow.color, opacity),
+                        ..scaled_shadow(*shadow, metric_scale)
+                    },
+                    clip,
+                })
+        };
+        commands.extend(shadows(false, outer, outer_radii));
         if !style.backdrop.is_none() && opacity > 0.0 {
             let filter = VisualFilter {
                 blur_radius: style.backdrop.blur_radius * metric_scale,
@@ -1528,6 +1525,7 @@ impl FrontendRenderEngine {
                 clip,
             });
         }
+        commands.extend(shadows(true, rect, inner_radii));
         if border_width > 0 {
             commands.push(PainterCommand::DrawBorder {
                 rect: outer,

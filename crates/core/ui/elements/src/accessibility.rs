@@ -264,8 +264,15 @@ pub fn normalize_accessibility_with_validated_structure(root: &mut WidgetNode) {
 #[doc(hidden)]
 pub fn normalize_accessibility_before_finalization(root: &mut WidgetNode) {
     if validate_widget_tree(root).is_ok() {
-        normalize_node(root, NodeEligibility::ROOT, true);
+        normalize_validated_accessibility_before_finalization(root);
     }
+}
+
+/// Preserve finalized memo subtrees on a compiler tree already checked by
+/// `validate_widget_tree`. Only geometry may have changed since validation.
+#[doc(hidden)]
+pub fn normalize_validated_accessibility_before_finalization(root: &mut WidgetNode) {
+    normalize_node(root, NodeEligibility::ROOT, true);
 }
 
 /// Normalize live semantic metadata after validating the complete tree.
@@ -780,11 +787,11 @@ fn visible_text(node: &WidgetNode, child_text: &str, hidden: bool) -> String {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .unwrap_or_default();
-    [own_text, child_text]
-        .into_iter()
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    match (own_text, child_text) {
+        ("", children) => children.to_owned(),
+        (own, "") => own.to_owned(),
+        (own, children) => [own, children].join(" "),
+    }
 }
 
 fn semantic_text(info: &AccessibilityInfo, visible_text: String, hidden: bool) -> String {

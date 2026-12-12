@@ -46,6 +46,7 @@ pub enum StyleContext {
 
 #[derive(Debug, Clone)]
 pub enum ScriptContext {
+    FunctionName { prefix: String },
     /// Cursor is after `mesh.` — prefix is what was typed after the dot.
     MeshApi {
         prefix: String,
@@ -283,6 +284,14 @@ mod tests {
 
 /// Determine which top-level block the cursor byte offset falls in.
 pub fn block_at_offset(doc: &Document, offset: usize) -> BlockLocation<'_> {
+    if doc.is_provider() {
+        return BlockLocation {
+            block: Block::Script,
+            content: &doc.source,
+            offset_in_block: offset,
+        };
+    }
+
     const BLOCKS: &[(&str, Block)] = &[
         ("template", Block::Template),
         ("script", Block::Script),
@@ -463,6 +472,23 @@ fn selector_context(selector: &str) -> StyleContext {
 pub fn script_context_at(block_content: &str, offset: usize) -> ScriptContext {
     let before = &block_content[..offset.min(block_content.len())];
     let tokens = significant_lua_tokens(before);
+
+    if let [prior @ .., keyword, name] = tokens.as_slice()
+        && is_symbol(keyword, Symbol::Function)
+        && !prior.last().is_some_and(|t| is_symbol(t, Symbol::Local))
+        && name.end == before.len()
+        && let Some(prefix) = identifier(name)
+    {
+        return ScriptContext::FunctionName { prefix: prefix.to_string() };
+    }
+    if let [prior @ .., keyword] = tokens.as_slice()
+        && is_symbol(keyword, Symbol::Function)
+        && !prior.last().is_some_and(|t| is_symbol(t, Symbol::Local))
+        && keyword.end < before.len()
+        && before[keyword.end..].trim().is_empty()
+    {
+        return ScriptContext::FunctionName { prefix: String::new() };
+    }
 
     // Cursor inside a `require(...)` / `import(...)` string argument: the first
     // argument completes module specifiers; later `import` arguments complete the

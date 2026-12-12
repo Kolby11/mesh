@@ -50,10 +50,253 @@ fn array_item_delta(previous: &Value, next: &Value) -> Option<Vec<usize>> {
             .iter()
             .zip(next)
             .enumerate()
-            .filter(|(_, (previous, next))| !crate::context::state::reactive_values_equal(previous, next))
+            .filter(|(_, (previous, next))| {
+                !crate::context::state::reactive_values_equal(previous, next)
+            })
             .map(|(index, _)| index)
             .collect()
     })
+}
+
+// A component model can wrap a flat list in an object with scalar fields.
+// Only descend into one list layer. Complex and cyclic tables use mlua.
+fn record_model(lua: &mlua::Lua, value: &LuaValue) -> Option<Value> {
+    let table = value.as_table()?;
+    if table.raw_len() == 0 {
+        record_fields(table, Some(lua))
+    } else {
+        scalar_records(lua, table)
+    }
+}
+
+// A length change invalidates the whole list, but an ordered filter or its
+// reversal can move surviving JSON records without serializing them again.
+fn resized_records(
+    lua: &mlua::Lua,
+    table: &mlua::Table,
+    previous: &[Value],
+) -> Option<(Vec<Value>, Vec<(usize, usize)>)> {
+    let len = table.raw_len();
+    let common = len.min(previous.len());
+    if len == previous.len()
+        || common < 16
+        || len >= i32::MAX as usize
+        || table
+            .metatable()
+            .is_some_and(|meta| meta != lua.array_metatable())
+    {
+        return None;
+    }
+    let mut moves = Vec::with_capacity(common);
+    let mut complete = false;
+    // SAFETY: the input table occupies slot 1. Each raw read pushes a row
+    // into slot 2. Discard its unconsumed key/value before the next probe.
+    unsafe {
+        lua.exec_raw::<()>(table, |state| {
+            use mlua::ffi;
+            if ffi::lua_checkstack(state, 5) != 0 {
+                let (mut old, mut new) = (0, 0);
+                while old < previous.len() && new < len {
+                    if ffi::lua_rawgeti(state, 1, (new + 1) as ffi::lua_Integer) != ffi::LUA_TTABLE
+                    {
+                        break;
+                    }
+                    if stack_record_matches(state, &previous[old]) {
+                        moves.push((old, new));
+                        old += 1;
+                        new += 1;
+                    } else if len < previous.len() {
+                        old += 1;
+                    } else {
+                        new += 1;
+                    }
+                    ffi::lua_settop(state, 1);
+                }
+                complete = moves.len() == common
+                    && ffi::lua_rawgeti(state, 1, (len + 1) as ffi::lua_Integer) == ffi::LUA_TNIL;
+            }
+            ffi::lua_settop(state, 0);
+        })
+        .ok()?;
+    }
+    if !complete {
+        return None;
+    }
+    // Finish all fallible conversions before taking any records out of state.
+    let mut rows = Vec::with_capacity(len.min(4096));
+    let mut retained = moves.iter().peekable();
+    for index in 0..len {
+        if retained.next_if(|(_, new)| *new == index).is_some() {
+            rows.push(Value::Null);
+        } else {
+            let row = table.raw_get::<mlua::Table>(index + 1).ok()?;
+            rows.push(record_fields(&row, None)?);
+        }
+    }
+    Some((rows, moves))
+}
+
+fn sparse_record_changes(
+    lua: &mlua::Lua,
+    table: &mlua::Table,
+    previous: &[Value],
+) -> Option<Vec<(usize, Value)>> {
+    if previous.len() < 16
+        || previous.len() >= i32::MAX as usize
+        || table.raw_len() != previous.len()
+        || table
+            .metatable()
+            .is_some_and(|meta| meta != lua.array_metatable())
+    {
+        return None;
+    }
+    let mut changed = Vec::new();
+    let mut complete = false;
+    // SAFETY: the list is the sole argument at slot 1. Only raw reads are
+    // performed and no borrowed string survives its stack slot. The frame
+    // is cleared even on fallback, including after a partially scanned row.
+    unsafe {
+        lua.exec_raw::<()>(table, |state| {
+            use mlua::ffi;
+            if ffi::lua_checkstack(state, 5) != 0 {
+                complete =
+                    previous.iter().enumerate().all(|(index, old)| {
+                        if ffi::lua_rawgeti(state, 1, (index + 1) as ffi::lua_Integer)
+                            != ffi::LUA_TTABLE
+                        {
+                            return false;
+                        }
+                        if !stack_record_matches(state, old) {
+                            if changed.len() >= 4 {
+                                return false;
+                            }
+                            changed.push(index);
+                        }
+                        ffi::lua_settop(state, 1);
+                        true
+                    }) && ffi::lua_rawgeti(state, 1, (previous.len() + 1) as ffi::lua_Integer)
+                        == ffi::LUA_TNIL;
+            }
+            ffi::lua_settop(state, 0);
+        })
+        .ok()?;
+    }
+    if !complete {
+        return None;
+    }
+    // Stage edits before touching state so an unsupported final row can
+    // still fall back to the full serde conversion.
+    let mut patches = Vec::with_capacity(changed.len());
+    for index in changed {
+        let row = table.raw_get::<mlua::Table>(index + 1).ok()?;
+        let new = record_fields(&row, None)?;
+        if !crate::context::state::reactive_values_equal(&previous[index], &new) {
+            patches.push((index, new));
+        }
+    }
+    Some(patches)
+}
+
+// The caller owns a table at slot 2 and resets the stack after each row.
+// Reading strings in place avoids an mlua registry handle per key and value.
+unsafe fn stack_record_matches(state: *mut mlua::ffi::lua_State, previous: &Value) -> bool {
+    use mlua::ffi;
+    let Some(fields) = previous.as_object() else {
+        return false;
+    };
+    unsafe {
+        if ffi::lua_getmetatable(state, 2) != 0 {
+            return false;
+        }
+        let mut count = 0;
+        ffi::lua_pushnil(state);
+        while ffi::lua_next(state, 2) != 0 {
+            if ffi::lua_type(state, -2) != ffi::LUA_TSTRING {
+                return false;
+            }
+            let mut len = 0;
+            let key = ffi::lua_tolstring(state, -2, &mut len);
+            let Ok(key) = std::str::from_utf8(std::slice::from_raw_parts(key.cast::<u8>(), len))
+            else {
+                return false;
+            };
+            if key.starts_with("$serde_json::") {
+                return false;
+            }
+            let same = match (fields.get(key), ffi::lua_type(state, -1)) {
+                (Some(Value::Bool(old)), ffi::LUA_TBOOLEAN) => {
+                    *old == (ffi::lua_toboolean(state, -1) != 0)
+                }
+                (Some(Value::Number(old)), ffi::LUA_TNUMBER) => {
+                    old.as_f64() == Some(ffi::lua_tonumber(state, -1))
+                }
+                (Some(Value::String(old)), ffi::LUA_TSTRING) => {
+                    let text = ffi::lua_tolstring(state, -1, &mut len);
+                    old.as_bytes() == std::slice::from_raw_parts(text.cast::<u8>(), len)
+                }
+                _ => false,
+            };
+            if !same {
+                return false;
+            }
+            count += 1;
+            ffi::lua_pop(state, 1);
+        }
+        count == fields.len()
+    }
+}
+
+fn scalar_records(lua: &mlua::Lua, table: &mlua::Table) -> Option<Value> {
+    let len = table.raw_len();
+    if len == 0
+        || table
+            .metatable()
+            .is_some_and(|meta| meta != lua.array_metatable())
+    {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for row in table.sequence_values::<LuaValue>() {
+        let LuaValue::Table(row) = row.ok()? else {
+            return None;
+        };
+        let fields = record_fields(&row, None)?;
+        if rows.is_empty() {
+            rows.reserve(len.min(4096));
+        }
+        rows.push(fields);
+    }
+    (rows.len() == len).then_some(Value::Array(rows))
+}
+
+fn record_fields(row: &mlua::Table, lists: Option<&mlua::Lua>) -> Option<Value> {
+    if row.has_metatable() || row.raw_len() != 0 {
+        return None;
+    }
+    let mut fields = serde_json::Map::new();
+    row.for_each::<LuaValue, LuaValue>(|key, value| {
+        let LuaValue::String(key) = key else {
+            return Err(mlua::Error::runtime("non-string record key"));
+        };
+        let key = key.to_str()?;
+        if key.starts_with("$serde_json::") {
+            return Err(mlua::Error::runtime("reserved record key"));
+        }
+        let value = match value {
+            LuaValue::String(text) => Value::String(text.to_str()?.to_owned()),
+            LuaValue::Integer(n) => Value::from(n),
+            LuaValue::Number(n) => Value::from(n),
+            LuaValue::Boolean(b) => Value::Bool(b),
+            LuaValue::Table(table) => lists
+                .and_then(|lua| scalar_records(lua, &table))
+                .ok_or_else(|| mlua::Error::runtime("complex record field"))?,
+            _ => return Err(mlua::Error::runtime("unsupported record field")),
+        };
+        fields.insert(key.to_owned(), value);
+        Ok(())
+    })
+    .ok()?;
+    Some(Value::Object(fields))
 }
 
 impl ScriptContext {
@@ -64,6 +307,10 @@ impl ScriptContext {
     /// synced to the template. Local variables are never synced.
     pub(in crate::context) fn sync_state_from_lua(&mut self) {
         let _span = tracing::debug_span!("sync_state_from_lua", module = %self.module_id).entered();
+        let mut published = self
+            .pending_js_model
+            .as_ref()
+            .and_then(|pending| pending.take());
         if !self.user_globals_discovered {
             // Full scan: discover all user globals (runs once per load_script).
             let user_globals: Vec<(String, LuaValue)> = self
@@ -122,38 +369,95 @@ impl ScriptContext {
                         let fingerprint = matches!(lua_value, LuaValue::Table(_))
                             .then(|| lua_value_fingerprint(self.lua(), &lua_value))
                             .flatten();
-                        if fingerprint.is_some()
-                            && self.state.get_ref(key).is_some()
-                            && self.compound_global_fingerprints.get(key) == fingerprint.as_ref()
+                        if let Some(fingerprint) = fingerprint
+                            && let Some((previous, synced)) =
+                                self.compound_global_fingerprints.get(key)
+                            && *previous == fingerprint
+                            && self
+                                .state
+                                .get_ref(key)
+                                .is_some_and(|value| std::ptr::eq(value, synced.as_ptr()))
                         {
                             continue;
                         }
-                        match fingerprint {
-                            Some(fingerprint) => {
-                                self.compound_global_fingerprints.insert(key.clone(), fingerprint);
-                            }
-                            None => {
-                                self.compound_global_fingerprints.remove(key);
-                            }
+                        // Queued work may have changed the table since QuickJS returned.
+                        let converted = if key == "model" {
+                            published
+                                .take()
+                                .filter(|(hash, _)| Some(*hash) == fingerprint)
+                                .map(|(_, value)| value)
+                        } else {
+                            None
+                        };
+                        // A bare loop source can retain the old array in the
+                        // expression cache. A size change invalidates that value,
+                        // but its dependency tracking must survive the rebuild.
+                        if let Some(table) = lua_value.as_table()
+                            && let Some(Value::Array(previous)) = self.state.get_ref(key)
+                            && previous.len() != table.raw_len()
+                        {
+                            self.template_expression_cache
+                                .get_mut()
+                                .unwrap()
+                                .values
+                                .remove(key);
                         }
-                        if let Ok(value) = self.lua().from_value::<Value>(lua_value) {
+                        let generation = self.state.mutation_generation();
+                        let delta = if converted.is_none()
+                            && let Some(table) = lua_value.as_table()
+                            && let Some(Value::Array(previous)) = self.state.get_ref(key)
+                            && let Some(patches) =
+                                sparse_record_changes(self.lua(), table, previous)
+                        {
+                            let delta = patches.iter().map(|(index, _)| *index).collect();
+                            self.state.patch_records(key, patches);
+                            Some(delta)
+                        } else if converted.is_none()
+                            && let Some(table) = lua_value.as_table()
+                            && let Some(Value::Array(previous)) = self.state.get_ref(key)
+                            && self
+                                .state
+                                .variables
+                                .get(key)
+                                .is_some_and(|rows| std::sync::Arc::strong_count(rows) == 1)
+                            && let Some((rows, moves)) =
+                                resized_records(self.lua(), table, previous)
+                        {
+                            self.state.replace_records(key, rows, moves);
+                            None
+                        } else {
+                            let Some(value) = converted
+                                .or_else(|| record_model(self.lua(), &lua_value))
+                                .or_else(|| self.lua().from_value::<Value>(lua_value).ok())
+                            else {
+                                self.compound_global_fingerprints.remove(key);
+                                continue;
+                            };
                             let delta = self
                                 .state
                                 .get_ref(key)
                                 .and_then(|previous| array_item_delta(previous, &value));
-                            if delta.as_ref().is_some_and(Vec::is_empty) {
-                                continue;
+                            match &delta {
+                                Some(indices) if indices.is_empty() => {}
+                                Some(_) => self.state.set_changed(key.clone(), value),
+                                None => self.state.set(key.clone(), value),
                             }
-                            let generation = self.state.mutation_generation();
-                            if delta.is_some() {
-                                self.state.set_changed(key.clone(), value);
-                            } else {
-                                self.state.set(key.clone(), value);
-                            }
-                            if self.state.mutation_generation() != generation {
-                                record_changed_public_member(&mut self.changed_public_members, key);
-                                record_changed_items(&mut self.changed_list_items, key, delta);
-                            }
+                            delta
+                        };
+                        if self.state.mutation_generation() != generation {
+                            record_changed_public_member(&mut self.changed_public_members, key);
+                            record_changed_items(&mut self.changed_list_items, key, delta);
+                        }
+                        if let Some(fingerprint) = fingerprint
+                            && let Some(value) = self.state.variables.get(key)
+                            && self.state.get_ref(key).is_some()
+                        {
+                            self.compound_global_fingerprints.insert(
+                                key.clone(),
+                                (fingerprint, std::sync::Arc::downgrade(value)),
+                            );
+                        } else {
+                            self.compound_global_fingerprints.remove(key);
                         }
                     }
                 }
@@ -287,4 +591,143 @@ impl ScriptContext {
             self.interface_bindings_generation = shared_interface_bindings.generation;
         }
     }
+}
+
+#[test]
+fn scalar_record_conversion_matches_luau_serde() {
+    let lua = mlua::Lua::new();
+    let model = serde_json::json!({"selected": 4, "rows": [{"id": 3, "name": "item"}]});
+    let table = lua.to_value(&model).unwrap();
+    assert_eq!(record_model(&lua, &table), Some(model));
+    for (expr, fast) in [
+        ("{rows = {{id = 4}}, selected = 1}", true),
+        ("{rows = {{deep = {}}}}", false),
+        ("{rows = setmetatable({{}}, {})}", false),
+        ("{rows = {1, 2}}", false),
+        (
+            "{{name = '海', id = 1, ratio = 0.125, active = false}, {}}",
+            true,
+        ),
+        ("{{min = -3, nan = 0/0, inf = math.huge}}", true),
+        ("{table.freeze({x = true})}", true),
+        ("{{x = {1, 2}}}", false),
+        ("{{1, 2}}", false),
+        ("{{x = 1}, nil, {x = 2}, {x = 3}}", false),
+        ("{{x = string.char(255)}}", false),
+        ("{setmetatable({}, {})}", false),
+        ("{{[false] = 3}}", false),
+    ] {
+        let value = lua.load(expr).eval::<LuaValue>().unwrap();
+        let actual = record_model(&lua, &value);
+        assert_eq!(actual.is_some(), fast, "{expr}");
+        if let Some(actual) = actual {
+            assert_eq!(actual, lua.from_value::<Value>(value).unwrap(), "{expr}");
+        }
+    }
+}
+
+#[test]
+fn sparse_row_conversion_rejects_late_holes_and_dense_changes() {
+    let lua = mlua::Lua::new();
+    let rows = lua.create_table().unwrap();
+    for index in 1..=32 {
+        rows.raw_set(index, lua.create_table_from([("id", index)]).unwrap())
+            .unwrap();
+    }
+    let old = scalar_records(&lua, &rows).unwrap();
+    let changes = || sparse_record_changes(&lua, &rows, old.as_array().unwrap());
+    assert_eq!(changes(), Some(vec![]));
+    rows.raw_get::<mlua::Table>(2)
+        .unwrap()
+        .raw_set("id", 100)
+        .unwrap();
+    let patches = changes().unwrap();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0].0, 1);
+    assert_eq!(patches[0].1["id"].as_f64(), Some(100.0));
+    rows.raw_set(24, LuaValue::Nil).unwrap();
+    assert!(changes().is_none());
+    rows.raw_set(24, lua.create_table_from([("id", 24)]).unwrap())
+        .unwrap();
+    for index in 3..=6 {
+        rows.raw_get::<mlua::Table>(index)
+            .unwrap()
+            .raw_set("id", 101)
+            .unwrap();
+    }
+    assert!(changes().is_none());
+}
+
+#[test]
+fn sparse_row_scan_matches_full_conversion_for_scalar_and_complex_edits() {
+    let lua = mlua::Lua::new();
+    let rows = lua.create_table().unwrap();
+    for index in 1..=16 {
+        let row: mlua::Table = lua
+            .load(r#"{title = "π\0x", enabled = false, number = -1.25}"#)
+            .eval()
+            .unwrap();
+        rows.raw_set(index, row).unwrap();
+    }
+    let old = scalar_records(&lua, &rows).unwrap();
+    let old = old.as_array().unwrap();
+    assert_eq!(sparse_record_changes(&lua, &rows, old), Some(vec![]));
+    for source in [
+        r#"{title = "π\0y", enabled = false, number = -1.25}"#,
+        r#"{title = "π\0x", enabled = true, number = -1.25}"#,
+        r#"{title = "π\0x", enabled = false, number = 0/0}"#,
+        r#"{title = "π\0x", enabled = false}"#,
+        r#"{[""] = "", extra = 1}"#,
+    ] {
+        let row: mlua::Table = lua.load(source).eval().unwrap();
+        rows.raw_set(16, row).unwrap();
+        let full = scalar_records(&lua, &rows).unwrap();
+        assert_eq!(
+            sparse_record_changes(&lua, &rows, old),
+            Some(vec![(15, full[15].clone())])
+        );
+    }
+    for source in [
+        r#"{title = string.char(255)}"#,
+        r#"{[string.char(255)] = 1}"#,
+        r#"{[false] = 1}"#,
+        r#"{["$serde_json::x"] = 1}"#,
+        r#"{nested = {}}"#,
+        r#"setmetatable({}, {})"#,
+    ] {
+        let row: mlua::Table = lua.load(source).eval().unwrap();
+        rows.raw_set(16, row).unwrap();
+        assert!(sparse_record_changes(&lua, &rows, old).is_none());
+    }
+}
+
+#[test]
+fn resized_records_require_an_ordered_subset_and_validate_insertions() {
+    let lua = mlua::Lua::new();
+    let rows = lua.create_table().unwrap();
+    for index in 1..=20 {
+        rows.raw_set(index, lua.create_table_from([("id", index)]).unwrap())
+            .unwrap();
+    }
+    let old = scalar_records(&lua, &rows).unwrap();
+    let old = old.as_array().unwrap();
+    let prefix = &old[..16];
+    let (expanded, moves) = resized_records(&lua, &rows, prefix).unwrap();
+    assert_eq!(moves.len(), 16);
+    assert_eq!(&expanded[16..], &old[16..]);
+    rows.raw_set(
+        20,
+        lua.create_table_from([("nested", lua.create_table().unwrap())])
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(resized_records(&lua, &rows, prefix).is_none());
+    rows.raw_set(20, LuaValue::Nil).unwrap();
+    let first = rows.raw_get::<mlua::Table>(1).unwrap();
+    rows.raw_set(1, rows.raw_get::<mlua::Table>(2).unwrap())
+        .unwrap();
+    rows.raw_set(2, first).unwrap();
+    assert!(resized_records(&lua, &rows, old).is_none());
+    rows.raw_set(2, LuaValue::Nil).unwrap();
+    assert!(resized_records(&lua, &rows, old).is_none());
 }

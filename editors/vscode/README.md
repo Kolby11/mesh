@@ -5,6 +5,7 @@ it to:
 
 - `.mesh` single-file components (template / script / style highlighting plus
   completion, hover, and diagnostics from the server).
+- backend entry points matching `**/backend/**/main.luau` (host API completion and hover).
 - canonical `module.json` manifests (schema completion, hover, and
   diagnostics); legacy filenames are handled only for migration diagnostics.
 

@@ -1,9 +1,58 @@
 use super::super::ScriptError;
 use super::super::lookup::{lua_err, map_lua_error};
 use super::*;
+use mesh_core_elements::TemplateLocals;
 use mesh_core_expression::CompiledExpression;
 use mlua::{LuaSerdeExt, Table, Value as LuaValue};
 use serde_json::Value;
+use std::sync::{Arc, Weak};
+
+#[derive(Debug, Default)]
+pub(super) struct TemplateLocalsCache {
+    // Weak keeps the address unique without retaining the row or any enclosing rows.
+    tables: std::collections::HashMap<usize, (Weak<TemplateLocals>, Table)>,
+    until_sweep: usize,
+}
+
+impl TemplateLocalsCache {
+    fn insert(&mut self, layer: &Arc<TemplateLocals>, table: Table) {
+        const LIMIT: usize = 4096;
+        if self.tables.len() == LIMIT {
+            self.tables.clear();
+            self.until_sweep = 0;
+        }
+        if self.until_sweep == 0 {
+            self.tables.retain(|_, (row, _)| row.strong_count() != 0);
+            // Amortize scans over the live set even when only a few rows change.
+            self.until_sweep = self.tables.len().max(64);
+        }
+        self.until_sweep -= 1;
+        self.tables
+            .insert(Arc::as_ptr(layer) as usize, (Arc::downgrade(layer), table));
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum ExpressionValue {
+    Owned(Value),
+    Shared(Arc<Value>),
+}
+
+impl ExpressionValue {
+    fn into_owned(self) -> Value {
+        match self {
+            Self::Owned(value) => value,
+            Self::Shared(value) => Arc::unwrap_or_clone(value),
+        }
+    }
+
+    fn into_shared(self) -> Arc<Value> {
+        match self {
+            Self::Owned(value) => Arc::new(value),
+            Self::Shared(value) => value,
+        }
+    }
+}
 
 impl ScriptContext {
     pub fn evaluate_template_expression(
@@ -28,6 +77,7 @@ impl ScriptContext {
             self.lua().to_value(locals).map_err(lua_err)?
         };
         self.evaluate_compiled_template_expression_value(expression, locals, empty_locals)
+            .map(|(value, reads)| (value.into_owned(), reads))
     }
 
     /// Evaluate with the bindings of the enclosing `{#for}` iterations. Each
@@ -38,6 +88,26 @@ impl ScriptContext {
         expression: &CompiledExpression,
         locals: Option<&std::sync::Arc<mesh_core_elements::TemplateLocals>>,
     ) -> Result<(Value, Vec<(String, String)>), ScriptError> {
+        self.evaluate_in_scope(expression, locals)
+            .map(|(value, reads)| (value.into_owned(), reads))
+    }
+
+    /// Evaluate a loop source with the same dependencies as an ordinary
+    /// expression. A cached array is shared with the caller until it is dropped.
+    pub fn evaluate_template_iterable(
+        &self,
+        expression: &CompiledExpression,
+        locals: Option<&Arc<TemplateLocals>>,
+    ) -> Result<(Arc<Value>, Vec<(String, String)>), ScriptError> {
+        self.evaluate_in_scope(expression, locals)
+            .map(|(value, reads)| (value.into_shared(), reads))
+    }
+
+    fn evaluate_in_scope(
+        &self,
+        expression: &CompiledExpression,
+        locals: Option<&Arc<TemplateLocals>>,
+    ) -> Result<(ExpressionValue, Vec<(String, String)>), ScriptError> {
         // An expression that names no loop binding reads the same values in
         // every iteration, so it keeps the per-source result cache.
         let Some(locals) = locals.filter(|locals| {
@@ -46,7 +116,11 @@ impl ScriptContext {
                 .iter()
                 .any(|name| locals.contains_key(name))
         }) else {
-            return self.evaluate_compiled_template_expression_value(expression, LuaValue::Nil, true);
+            return self.evaluate_compiled_template_expression_value(
+                expression,
+                LuaValue::Nil,
+                true,
+            );
         };
         let table = self.template_locals_table(locals)?;
         self.evaluate_compiled_template_expression_value(expression, LuaValue::Table(table), false)
@@ -56,12 +130,9 @@ impl ScriptContext {
         &self,
         layer: &std::sync::Arc<mesh_core_elements::TemplateLocals>,
     ) -> Result<Table, ScriptError> {
-        const MAX_TEMPLATE_LOCALS_TABLES: usize = 4096;
-        let key = std::sync::Arc::as_ptr(layer) as usize;
-        if let Some((_, registry)) = self.template_locals_tables.lock().unwrap().get(&key)
-            && let Ok(table) = self.lua().registry_value::<Table>(registry)
-        {
-            return Ok(table);
+        let key = Arc::as_ptr(layer) as usize;
+        if let Some((_, table)) = self.template_locals_tables.lock().unwrap().tables.get(&key) {
+            return Ok(table.clone());
         }
         let lua = self.lua();
         let table = lua.create_table().map_err(lua_err)?;
@@ -77,12 +148,10 @@ impl ScriptContext {
             table.set_metatable(Some(metatable)).map_err(lua_err)?;
         }
         table.set_readonly(true);
-        let registry = lua.create_registry_value(table.clone()).map_err(lua_err)?;
-        let mut tables = self.template_locals_tables.lock().unwrap();
-        if tables.len() >= MAX_TEMPLATE_LOCALS_TABLES {
-            tables.clear();
-        }
-        tables.insert(key, (std::sync::Arc::clone(layer), registry));
+        self.template_locals_tables
+            .lock()
+            .unwrap()
+            .insert(layer, table.clone());
         Ok(table)
     }
 
@@ -91,7 +160,7 @@ impl ScriptContext {
         expression: &CompiledExpression,
         locals: LuaValue,
         empty_locals: bool,
-    ) -> Result<(Value, Vec<(String, String)>), ScriptError> {
+    ) -> Result<(ExpressionValue, Vec<(String, String)>), ScriptError> {
         let expression_source = expression.source();
         if empty_locals && !self.changed_public_members.is_empty() {
             let mut cache = self.template_expression_cache.lock().unwrap();
@@ -124,22 +193,29 @@ impl ScriptContext {
             .call::<LuaValue>(locals)
             .map_err(map_lua_error);
         self.service_context_state.lock().unwrap().exit_template();
-        let expression_reads = {
-            let mut tracked = self.tracked_service_fields.lock().unwrap();
-            let expression_reads = std::mem::take(&mut *tracked);
-            for (service, fields) in previous_reads {
-                tracked.entry(service).or_default().extend(fields);
+        let expression_reads = self.finish_service_reads(previous_reads);
+        let value = evaluated.and_then(|value| {
+            // Evaluation can call back into Luau and mutate a nested row since
+            // the last sync. A binding name or a table address alone is stale.
+            if empty_locals
+                && expression_reads.is_empty()
+                && value.is_table()
+                && let Some((fingerprint, synced)) =
+                    self.compound_global_fingerprints.get(expression_source)
+                && let Some(array) = synced.upgrade()
+                && array.is_array()
+                && lua_value_fingerprint(self.lua(), &value) == Some(*fingerprint)
+            {
+                return Ok(ExpressionValue::Shared(array));
             }
-            for (service, fields) in &expression_reads {
-                tracked
-                    .entry(service.clone())
-                    .or_default()
-                    .extend(fields.iter().cloned());
-            }
-            expression_reads
-        };
-        let value: Result<Value, ScriptError> =
-            evaluated.and_then(|value| self.lua().from_value(value).map_err(lua_err));
+            self.lua()
+                .from_value::<Value>(value)
+                .map_err(lua_err)
+                .map(|value| match value {
+                    Value::Array(_) if empty_locals => ExpressionValue::Shared(Arc::new(value)),
+                    _ => ExpressionValue::Owned(value),
+                })
+        });
         let reads: Vec<_> = expression_reads
             .into_iter()
             .flat_map(|(service, fields)| {
@@ -158,38 +234,11 @@ impl ScriptContext {
                 );
             }
         }
-        if let Some(member_read_table) = &handle.member_reads {
-            let version = member_read_table
-                .raw_get::<Option<i64>>(0)
-                .ok()
-                .flatten()
-                .unwrap_or(0);
+        if handle.member_reads.is_some() {
+            cache.sync_member_reads(expression_source, &handle);
             let calls_component_function = expression.calls_function();
-            if handle.synced_member_reads_version != Some(version)
-                || !cache.member_reads.contains_key(expression_source)
-            {
-                let mut names: Vec<_> = member_read_table
-                    .pairs::<LuaValue, bool>()
-                    .filter_map(|entry| match entry {
-                        Ok((LuaValue::String(name), true)) => {
-                            name.to_str().ok().map(|name| name.to_owned())
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                names.sort_unstable();
-                if calls_component_function {
-                    cache
-                        .opaque_expressions
-                        .insert(expression_source.to_string());
-                }
-                cache.template_member_reads.extend(names.iter().cloned());
-                cache
-                    .member_reads
-                    .insert(expression_source.to_string(), names);
-                if let Some(cached) = cache.handles.get_mut(expression_source) {
-                    cached.synced_member_reads_version = Some(version);
-                }
+            if calls_component_function && !cache.opaque_expressions.contains(expression_source) {
+                cache.opaque_expressions.insert(expression_source.to_owned());
             }
             let cacheable = empty_locals
                 && reads.is_empty()
@@ -422,8 +471,39 @@ impl ScriptContext {
     }
 }
 
+impl super::vm::TemplateExpressionCache {
+    pub(super) fn sync_member_reads(
+        &mut self,
+        source: &str,
+        handle: &super::vm::TemplateExpressionHandle,
+    ) {
+        let Some(table) = &handle.member_reads else {
+            return;
+        };
+        let version = table.raw_get::<Option<i64>>(0).ok().flatten().unwrap_or(0);
+        if handle.synced_member_reads_version == Some(version)
+            && self.member_reads.contains_key(source)
+        {
+            return;
+        }
+        let mut names: Vec<_> = table
+            .pairs::<LuaValue, bool>()
+            .filter_map(|entry| match entry {
+                Ok((LuaValue::String(name), true)) => name.to_str().ok().map(|name| name.to_owned()),
+                _ => None,
+            })
+            .collect();
+        names.sort_unstable();
+        self.template_member_reads.extend(names.iter().cloned());
+        self.member_reads.insert(source.to_owned(), names);
+        if let Some(cached) = self.handles.get_mut(source) {
+            cached.synced_member_reads_version = Some(version);
+        }
+    }
+}
+
 impl ScriptContext {
-    fn template_expression_handle(
+    pub(super) fn template_expression_handle(
         &self,
         expression_source: &str,
     ) -> Result<super::vm::TemplateExpressionHandle, ScriptError> {
@@ -495,6 +575,127 @@ mod read_origin_tests {
         catalog
     }
 
+    #[test]
+    #[ignore = "release profile of a loop binding with existing service dependencies"]
+    fn template_read_scope_profile() {
+        let mut ctx = context();
+        ctx.compile_and_execute_component("", &[], &["item + 1".to_string()])
+            .unwrap();
+        let expression = mesh_core_expression::compile_expression("item + 1").unwrap();
+        let locals = serde_json::Map::from_iter([("item".into(), json!(41))]);
+        for services in [0, 2, 16, 64] {
+            for index in 0..services {
+                ctx.tracked_service_fields.lock().unwrap().insert(
+                    format!("service{index}"),
+                    (0..8).map(|field| format!("field{field}")).collect(),
+                );
+            }
+            for _ in 0..3 {
+                let started = std::time::Instant::now();
+                for _ in 0..10_000 {
+                    let (value, reads) = ctx
+                        .evaluate_compiled_template_expression(&expression, &locals)
+                        .unwrap();
+                    assert_eq!(value, 42);
+                    assert!(reads.is_empty());
+                }
+                eprintln!(
+                    "{services} services, 10000 expressions: {:?}",
+                    started.elapsed()
+                );
+                assert_eq!(ctx.tracked_service_fields().len(), services);
+            }
+        }
+    }
+
+    #[test]
+    fn synced_array_reuse_detects_nested_writes_before_the_next_sync() {
+        let mut ctx = context();
+        ctx.compile_and_execute_component(
+            "rows = {} function fill() rows = {{id = 42}} end",
+            &[],
+            &["rows".into()],
+        )
+        .unwrap();
+        ctx.call_handler("fill", &[]).unwrap();
+        let expression = mesh_core_expression::compile_expression("rows").unwrap();
+        let (original, _) = ctx.evaluate_template_iterable(&expression, None).unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            &original,
+            &ctx.state.variables["rows"]
+        ));
+        let rows = ctx.env().get::<mlua::Table>("rows").unwrap();
+        rows.get::<mlua::Table>(1).unwrap().set("id", 99).unwrap();
+        let (changed, _) = ctx.evaluate_template_iterable(&expression, None).unwrap();
+        assert_eq!(changed[0]["id"], 99);
+        assert_eq!(original[0]["id"], 42);
+    }
+
+    #[test]
+    fn loop_cache_reuses_live_layers_and_releases_retired_rows() {
+        use mesh_core_elements::TemplateLocals;
+        use std::sync::Arc;
+
+        let mut ctx = context();
+        ctx.load_script("ready = true").unwrap();
+        let outer = Arc::new(TemplateLocals::bind(None, "group", json!("apps")));
+        let table = ctx.template_locals_table(&outer).unwrap();
+        for id in 0..256 {
+            let row = Arc::new(TemplateLocals::bind(Some(outer.clone()), "id", json!(id)));
+            let weak = Arc::downgrade(&row);
+            let locals = ctx.template_locals_table(&row).unwrap();
+            assert_eq!(locals.get::<i32>("id").unwrap(), id);
+            assert_eq!(locals.get::<String>("group").unwrap(), "apps");
+            drop(row);
+            assert!(weak.upgrade().is_none());
+        }
+        assert_eq!(ctx.template_locals_table(&outer).unwrap(), table);
+        assert!(ctx.template_locals_tables.lock().unwrap().tables.len() <= 65);
+        ctx.uninit();
+        assert!(ctx.template_locals_tables.lock().unwrap().tables.is_empty());
+    }
+
+    #[test]
+    #[ignore = "release profile for replacing windowed template bindings"]
+    fn template_locals_churn_profile() {
+        use mesh_core_elements::TemplateLocals;
+        use std::sync::Arc;
+
+        let mut ctx = context();
+        ctx.load_script("ready = true").unwrap();
+        let lua = ctx.lua();
+        lua.gc_collect().unwrap();
+        let before = lua.used_memory();
+        let mut rows = Vec::new();
+        let start = std::time::Instant::now();
+        for generation in 0..200 {
+            let mut window = Vec::new();
+            for index in 0..20 {
+                let id = generation * 20 + index;
+                let row = Arc::new(TemplateLocals::bind(
+                    None,
+                    "app",
+                    json!({"id": id, "name": format!("Application {id}"), "running": true,
+                           "icon": "test", "has_file": false, "status": "Installed"}),
+                ));
+                for _ in 0..5 {
+                    std::hint::black_box(ctx.template_locals_table(&row).unwrap());
+                }
+                rows.push(Arc::downgrade(&row));
+                window.push(row);
+            }
+        }
+        let elapsed = start.elapsed();
+        lua.gc_collect().unwrap();
+        lua.gc_collect().unwrap();
+        let retained = rows.iter().filter(|row| row.strong_count() != 0).count();
+        eprintln!(
+            "4000 rows, live={retained}, Lua bytes={}, time={elapsed:?}",
+            lua.used_memory() as i64 - before as i64
+        );
+        assert_eq!(retained, 0);
+    }
+
     fn context() -> ScriptContext {
         let mut ctx = ScriptContext::new(
             "@test/read-origins",
@@ -505,6 +706,32 @@ mod read_origin_tests {
         ctx.apply_service_payload("audio", &json!({ "percent": 10 }));
         ctx.apply_service_payload("power", &json!({ "percent": 80 }));
         ctx
+    }
+
+    #[test]
+    fn failed_expression_keeps_prior_and_partial_reads_separate() {
+        let mut ctx = context();
+        ctx.compile_and_execute_component(
+            r#"audio = require("mesh.audio@>=1.0")
+power = require("mesh.power@>=1.0")"#,
+            &[],
+            &["audio.percent".into(), "power.percent + missing()".into()],
+        )
+        .unwrap();
+        let locals = serde_json::Map::new();
+        ctx.evaluate_template_expression("audio.percent", &locals)
+            .unwrap();
+        assert!(
+            ctx.evaluate_template_expression("power.percent + missing()", &locals)
+                .is_err()
+        );
+        let tracked = ctx.tracked_service_fields();
+        assert!(tracked["audio"].contains("percent"));
+        assert!(tracked["power"].contains("percent"));
+        let (_, reads) = ctx
+            .evaluate_template_expression("audio.percent", &locals)
+            .unwrap();
+        assert!(reads.iter().all(|(service, _)| service == "audio"));
     }
 
     #[test]

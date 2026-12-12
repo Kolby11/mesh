@@ -248,11 +248,11 @@ fn node_paints_own_pixels(command: &DisplayPaintCommand) -> bool {
             ]
             .into_iter()
             .any(|width| width > 0.0))
-        || (!style.box_shadow.is_none() && !style.box_shadow.inset)
+        || !style.box_shadow.is_none()
         || style
             .additional_box_shadows
             .iter()
-            .any(|shadow| !shadow.is_none() && !shadow.inset)
+            .any(|shadow| !shadow.is_none())
         || !style.outline.is_none()
 }
 

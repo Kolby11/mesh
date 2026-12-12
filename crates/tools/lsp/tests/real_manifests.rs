@@ -6,6 +6,8 @@
 use mesh_tools_lsp::manifest::{ManifestDocument, diagnostics};
 use tower_lsp::lsp_types::Url;
 
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+
 fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -13,11 +15,14 @@ fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
-            // Skip build output, VCS, and agent worktrees (which may hold
-            // older, legacy-format copies that are not the canonical sources).
+            // Root profiles/ holds generated benchmarks with synthetic manifests.
+            // Modules may have legitimate nested directories named profiles.
             let skip = p
                 .file_name()
-                .map(|n| n == "target" || n == ".git" || n == ".claude")
+                .map(|n| {
+                    n == "target" || n == ".git" || n == ".claude"
+                        || (n == "profiles" && dir == std::path::Path::new(ROOT))
+                })
                 .unwrap_or(false);
             if !skip {
                 walk(&p, out);
@@ -30,9 +35,8 @@ fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 
 #[test]
 fn shipped_manifests_validate_cleanly() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
     let mut files = Vec::new();
-    walk(std::path::Path::new(root), &mut files);
+    walk(std::path::Path::new(ROOT), &mut files);
     assert!(
         !files.is_empty(),
         "expected to find shipped module.json files"

@@ -1710,27 +1710,37 @@ impl Shell {
             && self.presentation_engine.gpu_canvas_available()
     }
 
-    /// Paint one hidden layer surface that has never been shown into a canvas
-    /// that is never presented. Its first show then restyles a retained,
-    /// measured tree, and the icons and images it requested were prepared
-    /// while the shell was idle. Each surface is tried once; returns `false`
-    /// when none is left to try.
+    /// Prepare at most one hidden surface per idle turn. Window-capable
+    /// layers defer their full application trees until shown.
     pub(in crate::shell) fn prewarm_hidden_surface(&mut self) -> Result<bool, ShellRunError> {
-        let Some(index) = (0..self.components.len()).find(|&index| {
+        let mut candidates = 0..self.components.len();
+        let index = loop {
+            let Some(index) = candidates.next() else {
+                return Ok(false);
+            };
             let runtime = &self.components[index];
-            !runtime.prewarmed
-                && !runtime.quarantined
-                && runtime.parent.paint_buffer.is_none()
-                && runtime.parent.popup_config.is_none()
-                && self
+            if runtime.prewarmed
+                || runtime.painted
+                || runtime.quarantined
+                || runtime.parent.paint_buffer.is_some()
+                || runtime.parent.popup_config.is_some()
+                || !self
                     .surfaces
                     .get(&runtime.surface_id)
                     .is_some_and(|surface| surface.role == SurfaceRole::Layer)
-                && !self.surface_is_effectively_visible(&runtime.surface_id)
-        }) else {
-            return Ok(false);
+                || self.surface_is_effectively_visible(&runtime.surface_id)
+            {
+                continue;
+            }
+            let runtime = &mut self.components[index];
+            runtime.prewarmed = true;
+            if !runtime.component.surface_promotable() {
+                break index;
+            }
+            if runtime.component.prepare_hidden_scripts() {
+                return Ok(true);
+            }
         };
-        self.components[index].prewarmed = true;
         let surface_id = self.components[index].surface_id.clone();
         if let Some(size) = self
             .presentation_engine
@@ -1767,17 +1777,15 @@ impl Shell {
             .map(|runtime| self.presentation_engine.surface_scale(&runtime.surface_id))
             .fold(1.0_f32, f32::max);
         let scale_policy = mesh_core_render::FractionalScale::new(scale);
-        let gpu = self.gpu_canvas_wanted();
-        let Some(mut canvas) = self.presentation_engine.allocate_canvas(
+        // A prewarm never presents or reads pixels. A detached recording
+        // needs neither a full output-sized software buffer nor a GPU worker.
+        let Some(scene) = mesh_core_render::prepared_scene::SceneCanvas::new(
             scale_policy.physical_extent(output.0),
             scale_policy.physical_extent(output.1),
-            gpu,
         ) else {
             return Ok(true);
         };
-        // A raster canvas only records: replay is what rasterizes, and this
-        // paint is never replayed.
-        canvas.set_deferred_raster(true);
+        let mut canvas = SurfaceCanvas::Scene(scene);
         mesh_core_render::set_shared_font_aliases(
             &self
                 .font_registry

@@ -215,16 +215,13 @@ impl LanguageServer for Backend {
 
     async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
         let uri = &params.text_document.uri;
-        // Manifest documents (module.json) are not `.mesh` files;
-        // leave them to a JSON formatter.
-        if manifest::is_manifest_uri(uri) || settings::is_settings_uri(uri) {
-            return Ok(None);
-        }
-
         let docs = self.documents.read().await;
         let Some(doc) = docs.get(uri) else {
             return Ok(None);
         };
+        if doc.is_provider() {
+            return Ok(None);
+        }
 
         if params.options.insert_spaces && params.options.tab_size > 16 {
             return Err(tower_lsp::jsonrpc::Error::invalid_params(

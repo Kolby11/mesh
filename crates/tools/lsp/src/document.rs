@@ -102,10 +102,18 @@ pub struct Document {
 }
 
 impl Document {
+    pub fn is_provider(&self) -> bool {
+        self.uri.path().ends_with(".luau")
+    }
+
     pub fn new(uri: Url, source: String) -> Self {
-        let (parsed, parse_error) = match parse_component(&source) {
-            Ok(file) => (Some(file), None),
-            Err(err) => (parse_component_for_tooling(&source).ok(), Some(err)),
+        let (parsed, parse_error) = if uri.path().ends_with(".luau") {
+            (None, None)
+        } else {
+            match parse_component(&source) {
+                Ok(file) => (Some(file), None),
+                Err(err) => (parse_component_for_tooling(&source).ok(), Some(err)),
+            }
         };
 
         let (

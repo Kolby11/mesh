@@ -8,7 +8,7 @@ use full_moon::{
         Assignment, Call, Expression, Field, FunctionArgs, FunctionCall, FunctionDeclaration,
         Index, LocalAssignment, LocalFunction, Prefix, Return, Suffix, TableConstructor, Var,
     },
-    tokenizer::{Lexer, LexerResult, Symbol, TokenReference, TokenType},
+    tokenizer::{Lexer, LexerResult, Symbol, Token, TokenReference, TokenType},
     visitors::Visitor,
 };
 use std::collections::HashMap;
@@ -54,20 +54,7 @@ fn parse_script_impl(
                 .iter()
                 .all(|span| span.start < span.end && span.end <= source.len())
     });
-    // A fallible AST intentionally drops expression statements such as
-    // `element.unknown_member`, which are common while an editor is mid-edit.
-    // The lexer is the explicit recovery fallback: it still understands
-    // comments, strings, and identifier boundaries, so it cannot resurrect
-    // text that merely looks like a member path in trivia.
-    for access in member_accesses_from_tokens(source) {
-        if !metadata
-            .member_accesses
-            .iter()
-            .any(|existing| existing.spans.first() == access.spans.first())
-        {
-            metadata.member_accesses.push(access);
-        }
-    }
+    visitor.members.recover(source, &mut metadata.member_accesses);
     for (alias, event) in visitor.interface_event_subscriptions {
         if let Some(interface) = metadata.interface_proxies.get(&alias) {
             push_unique_pair(
@@ -149,23 +136,6 @@ fn check_import_alias(
     Ok(())
 }
 
-fn significant_tokens(source: &str) -> Option<Vec<TokenReference>> {
-    let mut lexer = Lexer::new(source, LuaVersion::new());
-    let mut tokens = Vec::new();
-
-    while let Some(result) = lexer.consume() {
-        let token = match result {
-            LexerResult::Ok(token) | LexerResult::Recovered(token, _) => token,
-            LexerResult::Fatal(_) => return None,
-        };
-        if !matches!(token.token_kind(), full_moon::tokenizer::TokenKind::Eof) {
-            tokens.push(token);
-        }
-    }
-
-    Some(tokens)
-}
-
 fn parse_ast(source: &str) -> full_moon::ast::Ast {
     on_parser_stack(|| full_moon::parse_fallible(source, LuaVersion::new()).into_ast())
 }
@@ -188,6 +158,7 @@ struct RequireImport {
 
 #[derive(Default)]
 struct ScriptVisitor {
+    members: MemberPaths,
     block_depth: usize,
     metadata: ScriptMetadata,
     require_imports: Vec<RequireImport>,
@@ -196,6 +167,16 @@ struct ScriptVisitor {
 }
 
 impl Visitor for ScriptVisitor {
+    fn visit_token(&mut self, token: &Token) {
+        // TokenReference can report its main token twice, including before leading trivia.
+        let start = token.start_position().bytes();
+        let end = token.end_position().bytes();
+        if start == self.members.covered && end > start {
+            self.members.covered = end;
+            self.members.observe(token);
+        }
+    }
+
     fn visit_block(&mut self, _: &full_moon::ast::Block) {
         self.block_depth += 1;
     }
@@ -325,7 +306,7 @@ impl Visitor for ScriptVisitor {
 
     fn visit_function_call(&mut self, call: &FunctionCall) {
         if let Some(access) = function_call_access(call) {
-            push_unique_access(&mut self.metadata.member_accesses, access);
+            self.metadata.member_accesses.push(access);
         }
         let Some((callee, arguments)) = call_info(call) else {
             return;
@@ -376,7 +357,7 @@ impl Visitor for ScriptVisitor {
             return;
         };
         if let Some(access) = var_access(expression) {
-            push_unique_access(&mut self.metadata.member_accesses, access);
+            self.metadata.member_accesses.push(access);
         }
     }
 
@@ -667,57 +648,96 @@ fn function_call_access(call: &FunctionCall) -> Option<ScriptMemberAccess> {
     (path.len() >= 2).then_some(ScriptMemberAccess { path, spans })
 }
 
-fn push_unique_access(values: &mut Vec<ScriptMemberAccess>, value: ScriptMemberAccess) {
-    if !values
-        .iter()
-        .any(|existing| existing.path == value.path && existing.spans == value.spans)
-    {
-        values.push(value);
-    }
+#[derive(Default)]
+struct MemberPaths {
+    covered: usize,
+    spans: Vec<SourceSpan>,
+    lengths: Vec<usize>,
+    current: usize,
+    after_dot: bool,
 }
 
-fn member_accesses_from_tokens(source: &str) -> Vec<ScriptMemberAccess> {
-    let Some(tokens) = significant_tokens(source) else {
-        return Vec::new();
-    };
-    let mut accesses = Vec::new();
-    let mut index = 0;
-    while index + 2 < tokens.len() {
-        let Some(root) = identifier(&tokens[index]) else {
-            index += 1;
-            continue;
-        };
-        if !is_dot(&tokens[index + 1]) {
-            index += 1;
-            continue;
+impl MemberPaths {
+    fn observe(&mut self, token: &Token) {
+        let kind = token.token_type();
+        if kind.is_trivia() {
+            return;
         }
-
-        let mut path = vec![root.to_string()];
-        let mut spans = vec![token_span(&tokens[index])];
-        let mut cursor = index + 1;
-        while cursor + 1 < tokens.len() && is_dot(&tokens[cursor]) {
-            let Some(member) = identifier(&tokens[cursor + 1]) else {
-                break;
-            };
-            path.push(member.to_string());
-            spans.push(token_span(&tokens[cursor + 1]));
-            cursor += 2;
+        if self.current > 0
+            && !self.after_dot
+            && matches!(
+                kind,
+                TokenType::Symbol {
+                    symbol: Symbol::Dot
+                }
+            )
+        {
+            self.after_dot = true;
+            return;
         }
-        if path.len() >= 2 {
-            push_unique_access(&mut accesses, ScriptMemberAccess { path, spans });
+        let name = matches!(kind, TokenType::Identifier { .. });
+        if !self.after_dot || !name {
+            self.finish_path();
         }
-        index = cursor;
+        if name {
+            self.spans.push(SourceSpan::new(
+                token.start_position().bytes(),
+                token.end_position().bytes(),
+            ));
+            self.current += 1;
+        }
+        self.after_dot = false;
     }
-    accesses
-}
 
-fn is_dot(token: &TokenReference) -> bool {
-    matches!(
-        token.token_type(),
-        TokenType::Symbol {
-            symbol: Symbol::Dot
+    fn finish_path(&mut self) {
+        match self.current {
+            0 => (),
+            1 => {
+                self.spans.pop();
+            }
+            count => self.lengths.push(count),
         }
-    )
+        self.current = 0;
+    }
+
+    fn recover(mut self, source: &str, accesses: &mut Vec<ScriptMemberAccess>) {
+        let mut known = std::collections::HashSet::with_capacity(accesses.len());
+        // The AST stores one maximal dotted prefix per root token.
+        accesses.retain(|access| {
+            let root = access.spans[0];
+            known.insert((root.start, root.end))
+        });
+        // Partial ASTs can omit whole expressions during editing. Only reuse
+        // tokens when the visitor accounted for every source byte in order.
+        if self.covered != source.len() {
+            self = Self::default();
+            let mut lexer = Lexer::new(source, LuaVersion::new());
+            while let Some(result) = lexer.consume() {
+                match result {
+                    LexerResult::Ok(token) | LexerResult::Recovered(token, _) => {
+                        self.observe(&token)
+                    }
+                    LexerResult::Fatal(_) => return,
+                }
+            }
+        }
+        self.finish_path();
+        let mut remaining = self.spans.as_slice();
+        for count in self.lengths {
+            let (spans, rest) = remaining.split_at(count);
+            remaining = rest;
+            if !known.contains(&(spans[0].start, spans[0].end)) {
+                let path = spans
+                    .iter()
+                    .map(|span| source[span.start..span.end].to_owned())
+                    .collect();
+                accesses.push(ScriptMemberAccess {
+                    path,
+                    spans: spans.to_vec(),
+                });
+            }
+        }
+    }
 }
 
 fn push_unique(values: &mut Vec<String>, value: String) {
@@ -868,4 +888,43 @@ fn classify_import_target(source: &str) -> Option<ComponentImportTarget> {
         }
     }
     None
+}
+
+#[test]
+fn member_recovery_preserves_byte_spans_and_ignores_trivia() {
+    let source = "local text = 'λ.hidden'\nfunction panel -- fake.path\n .open() end\nlocal value = refs.items[1]";
+    let script = parse_script_for_tooling(source);
+    let paths = &script.metadata.member_accesses;
+    assert_eq!(paths.len(), 2);
+    for expected in [["panel", "open"], ["refs", "items"]] {
+        let access = paths.iter().find(|access| access.path == expected).unwrap();
+        for (span, name) in access.spans.iter().zip(expected) {
+            assert_eq!(&source[span.start..span.end], name);
+        }
+    }
+}
+
+#[test]
+fn unfinished_member_recovery_keeps_each_occurrence_once() {
+    let script = parse_script_for_tooling("local x = model.value\nmodel.value.");
+    let paths = &script.metadata.member_accesses;
+    assert_eq!(paths.len(), 2);
+    assert!(paths.iter().all(|access| access.path == ["model", "value"]));
+    assert_ne!(paths[0].spans, paths[1].spans);
+}
+
+#[test]
+#[ignore = "release profile for component script metadata"]
+fn member_recovery_profile() {
+    let source = (0..256)
+        .map(|index| format!("local v{index} = refs.panel{index}.value + model.count -- field\n"))
+        .collect::<String>();
+    for _ in 0..5 {
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            let (_, script) = parse_script(&source).unwrap();
+            assert_eq!(script.metadata.member_accesses.len(), 512);
+        }
+        eprintln!("metadata {:.3}", start.elapsed().as_secs_f64() * 1000.0);
+    }
 }

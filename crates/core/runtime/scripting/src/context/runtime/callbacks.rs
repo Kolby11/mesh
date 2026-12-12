@@ -56,14 +56,35 @@ impl ScriptContext {
         call_binding: bool,
     ) -> Result<Option<HandlerTarget>, ScriptError> {
         let _budget = self.realm_policy.begin_callback();
+        let binding = (
+            expression.source().to_owned(),
+            serde_json::to_string(locals)
+                .map_err(|error| ScriptError::LuaError(error.to_string()))?,
+        );
+        let mut key = (binding, 0);
+        let target = |callback: Arc<BoundCallback>| HandlerTarget::Function {
+            instance_key: None,
+            source: source.into(),
+            callback: CallbackHandle::new(callback.id, callback),
+        };
+        // The parser wraps event calls in deferred functions. Their arguments
+        // run at dispatch, while a function reference can change at bind time.
+        let deferred = call_binding && !expression.is_reference();
+        if deferred
+            && let Some(callback) = self
+                .callbacks
+                .lock()
+                .unwrap()
+                .functions
+                .get(&key)
+                .and_then(Weak::upgrade)
+        {
+            return Ok(Some(target(callback)));
+        }
         let (value, local_values) = self.evaluate_handler_value(expression, locals)?;
         if matches!(value, LuaValue::Nil) {
             if expression.is_reference() {
-                let key = (
-                    expression.source().to_owned(),
-                    serde_json::to_string(locals)
-                        .map_err(|error| ScriptError::LuaError(error.to_string()))?,
-                );
+                let key = key.0;
                 let mut cache = self.callbacks.lock().unwrap();
                 cache.watches.retain(|_, watch| {
                     watch
@@ -114,21 +135,15 @@ impl ScriptContext {
                 )));
             }
         };
-        let key = (
-            (
-                expression.source().to_owned(),
-                serde_json::to_string(locals)
-                    .map_err(|error| ScriptError::LuaError(error.to_string()))?,
-            ),
-            if call_binding { 0 } else { value_pointer },
-        );
+        if !call_binding {
+            key.1 = value_pointer;
+        }
         let mut cache = self.callbacks.lock().unwrap();
-        let watch_key = key.0.clone();
         let pointer = key.1;
-        if let Some(callback) = cache.functions.get(&key).and_then(Weak::upgrade) {
+        if !deferred && let Some(callback) = cache.functions.get(&key).and_then(Weak::upgrade) {
             if expression.is_reference() {
                 cache.watches.insert(
-                    watch_key,
+                    key.0,
                     CallbackWatch {
                         expression: expression.clone(),
                         locals: locals.clone(),
@@ -137,11 +152,7 @@ impl ScriptContext {
                     },
                 );
             }
-            return Ok(Some(HandlerTarget::Function {
-                instance_key: None,
-                source: source.into(),
-                callback: CallbackHandle::new(callback.id, callback),
-            }));
+            return Ok(Some(target(callback)));
         }
         if cache.functions.len() >= MAX_CALLBACK_BINDINGS {
             cache.functions.retain(|_, weak| weak.strong_count() != 0);
@@ -201,10 +212,9 @@ impl ScriptContext {
             function,
             scope,
         });
-        cache.functions.insert(key, Arc::downgrade(&callback));
         if expression.is_reference() {
             cache.watches.insert(
-                watch_key,
+                key.0.clone(),
                 CallbackWatch {
                     expression: expression.clone(),
                     locals: locals.clone(),
@@ -213,11 +223,8 @@ impl ScriptContext {
                 },
             );
         }
-        Ok(Some(HandlerTarget::Function {
-            instance_key: None,
-            source: source.into(),
-            callback: CallbackHandle::new(callback.id, callback),
-        }))
+        cache.functions.insert(key, Arc::downgrade(&callback));
+        Ok(Some(target(callback)))
     }
 
     fn is_self_event_channel(&self, channel: &Table) -> bool {
@@ -238,52 +245,25 @@ impl ScriptContext {
         expression: &CompiledExpression,
         locals: &Map<String, Value>,
     ) -> Result<(LuaValue, LuaValue), ScriptError> {
-        let closures: Table = self
-            .env()
-            .get("__mesh_template_expressions")
-            .map_err(map_lua_error)?;
-        let closure: Function = closures.get(expression.source()).map_err(map_lua_error)?;
+        let source = expression.source();
+        let handle = self.template_expression_handle(source)?;
         let local_values = self.lua().to_value(locals).map_err(lua_err)?;
         let previous = std::mem::take(&mut *self.tracked_service_fields.lock().unwrap());
-        let result = closure
+        let result = handle
+            .closure
             .call::<LuaValue>(local_values.clone())
             .map_err(map_lua_error);
-        let reads = {
-            let mut tracked = self.tracked_service_fields.lock().unwrap();
-            let reads = tracked.clone();
-            for (service, fields) in previous {
-                tracked.entry(service).or_default().extend(fields);
-            }
-            reads
-        };
-        let member_reads = self
-            .env()
-            .get::<Table>("__mesh_template_expression_member_reads")
-            .ok()
-            .and_then(|all| all.get::<Table>(expression.source()).ok())
-            .map(|reads| {
-                reads
-                    .pairs::<String, bool>()
-                    .filter_map(|entry| entry.ok().and_then(|(name, read)| read.then_some(name)))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let reads = self.finish_service_reads(previous);
         let mut cache = self.template_expression_cache.lock().unwrap();
-        cache
-            .template_member_reads
-            .extend(member_reads.iter().cloned());
-        cache
-            .member_reads
-            .insert(expression.source().to_owned(), member_reads);
-        cache
-            .service_reads
-            .entry(expression.source().to_owned())
-            .or_default()
-            .extend(reads.into_iter().flat_map(|(service, fields)| {
-                fields
-                    .into_iter()
-                    .map(move |field| (service.clone(), field))
-            }));
+        cache.sync_member_reads(source, &handle);
+        let dependencies = reads.into_iter().flat_map(|(service, fields)| {
+            fields.into_iter().map(move |field| (service.clone(), field))
+        });
+        if let Some(known) = cache.service_reads.get_mut(source) {
+            known.extend(dependencies);
+        } else {
+            cache.service_reads.insert(source.to_owned(), dependencies.collect());
+        }
         result.map(|value| (value, local_values))
     }
 
