@@ -16,5 +16,6 @@
   "keybind.page_next": "Jump ahead a page",
   "keybind.apply": "Use this wallpaper",
   "keybind.select": "Use this wallpaper",
-  "keybind.category": "Wallpapers"
+  "keybind.category": "Wallpapers",
+  "picker.hint": "Click the middle card or press Enter to use it · ← → browse · Esc closes"
 }
