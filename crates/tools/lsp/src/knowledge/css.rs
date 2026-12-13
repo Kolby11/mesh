@@ -35,6 +35,26 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
+        name: "border-top",
+        description: "Top border shorthand: width, style keyword, color. The color applies to every side.",
+        values: &["none", "1px solid var(--color-outline)"],
+    },
+    CssProp {
+        name: "border-right",
+        description: "Right border shorthand: width, style keyword, color. The color applies to every side.",
+        values: &["none", "1px solid var(--color-outline)"],
+    },
+    CssProp {
+        name: "border-bottom",
+        description: "Bottom border shorthand: width, style keyword, color. The color applies to every side.",
+        values: &["none", "1px solid var(--color-outline)"],
+    },
+    CssProp {
+        name: "border-left",
+        description: "Left border shorthand: width, style keyword, color. The color applies to every side.",
+        values: &["none", "1px solid var(--color-outline)"],
+    },
+    CssProp {
         name: "font",
         description: "Practical font shorthand.",
         values: &["italic 600 16px/1.4 Inter"],

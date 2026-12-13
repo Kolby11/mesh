@@ -136,6 +136,83 @@ fn border_shorthand_sets_width_and_color() {
 }
 
 #[test]
+fn border_side_shorthands_set_only_their_side() {
+    use mesh_core_component::parser::parse_component;
+
+    let source = r#"
+<template><box /></template>
+<style>
+.underline { border-bottom: 2px solid #ff0000; }
+.rail { border-left: 3px solid #ff0000; border-top: 1px solid #ff0000; border-left: none; }
+.clash { border-top: 1px solid #ff0000; border-bottom: 1px solid #0000ff; }
+</style>
+"#;
+    let rules = parse_component(source).unwrap().style.unwrap().rules;
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let resolve = |class: &str| {
+        resolver.resolve_node_style(
+            &rules,
+            "box",
+            &[class.to_owned()],
+            None,
+            StyleContext::default(),
+            NodeState::default(),
+        )
+    };
+
+    let underline = resolve("underline");
+    assert_eq!(
+        underline.border_width,
+        Edges {
+            top: 0.0,
+            right: 0.0,
+            bottom: 2.0,
+            left: 0.0
+        }
+    );
+    assert_eq!(underline.border_color, Color::from_css("#ff0000").unwrap());
+
+    let rail = resolve("rail");
+    assert_eq!(
+        rail.border_width,
+        Edges {
+            top: 1.0,
+            right: 0.0,
+            bottom: 0.0,
+            left: 0.0
+        },
+        "a later `none` clears only its own side"
+    );
+
+    let clash = &rules[2];
+    let mut style = ComputedStyle::default();
+    let diagnostics = resolver.apply_declarations_with_diagnostics(
+        &mut style,
+        &clash.declarations,
+        Some(".clash"),
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.property == "border-bottom"
+                && diagnostic.message.contains("per-side border colors")),
+        "{diagnostics:?}"
+    );
+    let underline_rule = &rules[0];
+    let mut style = ComputedStyle::default();
+    assert!(
+        resolver
+            .apply_declarations_with_diagnostics(
+                &mut style,
+                &underline_rule.declarations,
+                Some(".underline"),
+            )
+            .is_empty()
+    );
+}
+
+#[test]
 fn overflow_two_value_shorthand_sets_axes() {
     let theme = mesh_core_theme::default_theme();
     let resolver = StyleResolver::new(&theme);

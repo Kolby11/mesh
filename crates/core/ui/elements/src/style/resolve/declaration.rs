@@ -488,6 +488,12 @@ impl<'a> StyleResolver<'a> {
                         return;
                     }
                 }
+                if diagnostics.is_some()
+                    && let Some(message) =
+                        self.border_side_color_conflict(style, name, &decl.value, variables)
+                {
+                    push_indexed_style_diagnostic(&mut diagnostics, name.clone(), message);
+                }
                 let applied = apply_declaration_with_context(
                     style,
                     name,
@@ -688,6 +694,15 @@ impl<'a> StyleResolver<'a> {
                 return;
             }
         }
+        if let Some(message) =
+            self.border_side_color_conflict(style, &decl.property, &decl.value, variables)
+        {
+            diagnostics.push(StyleDiagnostic {
+                property: decl.property.clone(),
+                selector: selector.clone(),
+                message,
+            });
+        }
         let applied = apply_declaration_with_context(
             style,
             &decl.property,
@@ -705,6 +720,35 @@ impl<'a> StyleResolver<'a> {
             selector.as_deref(),
             &mut context,
         );
+    }
+}
+
+impl StyleResolver<'_> {
+    /// The painter draws one border color. A `border-<side>` color that
+    /// differs from the color already painting another visible side would
+    /// recolor that side too, so it is reported instead of silently applied.
+    fn border_side_color_conflict(
+        &self,
+        style: &ComputedStyle,
+        property: &str,
+        value: &StyleValue,
+        variables: &HashMap<String, StyleValue>,
+    ) -> Option<String> {
+        let side = BorderSide::from_shorthand(property)?;
+        if style.border_color.a == 0 || !side.others_have_width(&style.border_width) {
+            return None;
+        }
+        let color = self.with_resolved_str_context(
+            value,
+            variables,
+            &mut ResolutionContext::default(),
+            border_shorthand_color,
+        )?;
+        (color != style.border_color).then(|| {
+            format!(
+                "per-side border colors are not supported; the '{property}' color replaces the color of every side"
+            )
+        })
     }
 }
 
@@ -804,6 +848,13 @@ fn apply_declaration_with_context(
         "border" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_border_shorthand(style, resolved)
         }),
+        "border-top" | "border-right" | "border-bottom" | "border-left" => {
+            if let Some(side) = BorderSide::from_shorthand(property) {
+                resolver.with_resolved_str(value, variables, |resolved| {
+                    apply_border_side_shorthand(style, side, resolved)
+                })
+            }
+        }
         "border-color" => {
             style.border_color = resolver.with_resolved_str(value, variables, |resolved| {
                 parse_border_color_shorthand(resolved)

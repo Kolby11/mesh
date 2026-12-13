@@ -214,6 +214,74 @@ pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
     }
 }
 
+/// A side of the border box addressed by `border-top`, `border-right`,
+/// `border-bottom` or `border-left`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BorderSide {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl BorderSide {
+    pub(super) fn from_shorthand(property: &str) -> Option<Self> {
+        match property {
+            "border-top" => Some(Self::Top),
+            "border-right" => Some(Self::Right),
+            "border-bottom" => Some(Self::Bottom),
+            "border-left" => Some(Self::Left),
+            _ => None,
+        }
+    }
+
+    fn width_mut(self, edges: &mut Edges) -> &mut f32 {
+        match self {
+            Self::Top => &mut edges.top,
+            Self::Right => &mut edges.right,
+            Self::Bottom => &mut edges.bottom,
+            Self::Left => &mut edges.left,
+        }
+    }
+
+    /// Whether any other side of `edges` has a visible width.
+    pub(super) fn others_have_width(self, edges: &Edges) -> bool {
+        [
+            (Self::Top, edges.top),
+            (Self::Right, edges.right),
+            (Self::Bottom, edges.bottom),
+            (Self::Left, edges.left),
+        ]
+        .into_iter()
+        .any(|(side, width)| side != self && width > 0.0)
+    }
+}
+
+/// The color token of a `border`/`border-<side>` value, if it names one.
+pub(super) fn border_shorthand_color(value: &str) -> Option<Color> {
+    shorthand_tokens(value)
+        .filter(|token| !(token.ends_with("px") || token.parse::<f32>().is_ok()))
+        .find_map(Color::from_css)
+}
+
+/// `border-<side>: [<width>] [<style>] [<color>]`. Only that side's width
+/// changes. The painter draws one border color, so a color token applies to
+/// every side; resolution diagnoses a side color that conflicts with another
+/// visible side.
+pub(super) fn apply_border_side_shorthand(style: &mut ComputedStyle, side: BorderSide, value: &str) {
+    if matches!(value.trim(), "none" | "hidden") {
+        *side.width_mut(&mut style.border_width) = 0.0;
+        return;
+    }
+    for token in shorthand_tokens(value) {
+        if token.ends_with("px") || token.parse::<f32>().is_ok() {
+            *side.width_mut(&mut style.border_width) = parse_px(token);
+        } else if let Some(color) = Color::from_css(token) {
+            style.border_color = color;
+        }
+    }
+}
+
 /// `outline: [<width>] [<style>] [<color>]` in any order. `none` and
 /// `hidden` remove the ring; every other style draws it solid.
 pub(super) fn apply_outline_shorthand(style: &mut ComputedStyle, value: &str) {

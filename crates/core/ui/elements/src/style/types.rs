@@ -139,6 +139,26 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "border-top",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-right",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-bottom",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-left",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "border-top-width",
         category: "border",
         status: StyleProfileStatus::Implemented,
