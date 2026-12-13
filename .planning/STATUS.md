@@ -1,6 +1,6 @@
 # Status
 
-**Updated:** 2026-12-12
+**Updated:** 2026-12-13
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
@@ -8,6 +8,10 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - **Live replay:** check search and visibility flags if the zero-sized Settings tab recurs on battery.
 
 Parallel lanes share one working tree; each owns its files and leaves the others' alone.
+
+- **Profile redesigns (2026-12-13 night):** every profile gets its own layout and art style; amber-crt, phosphor, ledger, gruvbox-folio, paper and the new prose shell are done; drafting (cyanotype, draftboard, graphite), warm (kiln, pocket, sorbet, switchyard) and studio (tapedeck, nocturne, workbench, spool) lanes are running. The `showcase_workspaces_mount_their_localized_controls` and ledger focus-timer tests still describe the old workspace panels.
+- **Glass UX fixes** from a headless click-through run in the `glass-ux` worktree; **engine fixes** for authoring defects found by the redesigns run in the `engine-fixes` worktree. Both merge into main when verified.
+- **Headless sessions:** `tools/headless-shell` is the way to run, screenshot and click a profile without touching the live desktop.
 
 - **Layout animation:** lay out once at the final state and animate changed nodes' painted rects; size content-measured surfaces to the start/end envelope.
   [Design](todos/pending/2026-12-09-layout-animation.md).

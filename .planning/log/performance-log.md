@@ -1584,6 +1584,7 @@ section noted.
 
 | Date | Experiment | Section | Result |
 | --- | --- | --- | --- |
+| 2026-12-13 | Replace glibc malloc with jemalloc or mimalloc (`LD_PRELOAD`) to return free heap | memory | Headless Glass, release, settled/after debug-overlay cycle/after four switches: glibc 228/341/302 MB, jemalloc 274/383/338 MB; mimalloc crashed at start when preloaded |
 | 2026-12-09 | Closed-form `pow` for circle/squircle bezels; skip specular `pow` for circles; `tilt^5` by multiplication | rendering | Same-process SkSL variants on the 860x90 Liquid dock lens, release, 3 runs: 16.5–17.8 ms vs 16.2–17.7 ms. The closed-form profile drifts 3 levels from the `pow` reference (`refracted_bezel_matches_reference_on_sharp_color_boundaries` allows 1). A separate-binary A/B (17.4 → 14.2) was a build artefact. Reverted; lens tiles landed instead |
 | 2026-12-09 | Bake `glass_tone` into the prepared wallpaper copy | rendering | Removing the per-sample tone saves 3.5–4 ms of 17 ms on the dock lens, but toning before bilinear refraction differs by up to 35 levels at sharp edges for blur ≤ 1 px (≤ 1 at blur ≥ 6 px), adds 20–40 MiB of copies and pushes Liquid's working set to about 119 MiB, over the 96 MiB budget. Reverted |
 | 2026-12-09 | Skip the reflection sample where its weight is zero | rendering | Already the case: the `m2 > 0` guard matches zero weight. Reflection 0 vs 0.7 costs the same (16.7–18.3 vs 16.9–18.4 ms on the dock) |
@@ -12255,3 +12256,37 @@ Declaring the list pitch alone retained 123 rows. Using it for initial
 sizing still retained 35 until the runtime narrowed the window to the
 measured viewport. Settled counts were eight rows or 20 grid cells as
 before. Repeat list switches took slightly longer in these samples.
+
+## 2026-12-13 — Paint-only binding patches keep interaction state
+
+A binding patch that changed only paint-class attributes still refreshed
+focus scopes and pruned interaction targets. A bars `shape` bound to a service
+field beside 1,024 sibling buttons walked 4,102 `focus_scope_refresh` nodes and
+one `interaction_reconcile` per frame before, 0 and 0 after
+(`shape_value_patches_keep_interaction_targets_and_match_full_paint`, release,
+pixel parity with a forced full build; the first patched frame after priming
+still lays out). In a release-profiling headless Glass session playing real
+audio (cava at 30 Hz, GPU path) `open_focus_scopes` was 4.4% and
+`NodeEligibility::local` 5.6% of the shell thread before the change; no
+end-to-end measurement after it yet.
+
+## 2026-12-13 — Idle CPU per profile and a stepped radar contact
+
+Headless sway, GPU path, 1920×1080, release build, 20 s idle after a 10 s
+settle, one session switching through profiles: amber-crt 2.1%, ledger 2.2,
+gruvbox-folio 2.2, paper 1.2, prose 1.2, glass 2.0, zenith 1.6, meridian 1.0,
+halo 0.9, orbit 1.1, desk 0.8, bubblegum 1.8, observatory 9.4, prism 4.8,
+phosphor 28.6. Phosphor's active radar contact pulsed with a continuous
+`ease-out` keyframe animation and repainted every frame; `steps(8)` over the
+same 2.4 s took the profile to 5.2% (one session, 20 s windows). The 72-step
+sweep was not the cost. RSS in that session grew 247 → 377 MB across the 15
+switches.
+
+## 2026-12-13 — Memory after opening the debug inspector
+
+Headless Glass, release: RSS 219–228 MB settled, 341–343 MB after opening and
+closing the debug overlay, 274–302 MB after four profile switches. Heaptrack on
+the profiling build (SIGKILL at the end of each run so "leaked" is the live
+heap) left less live heap with the overlay cycle (86 MB) than without (101 MB):
+the growth is free memory glibc keeps, not retained objects. A fixed
+`glibc.malloc.mmap_threshold=131072` changed nothing (216/337/264 MB).
