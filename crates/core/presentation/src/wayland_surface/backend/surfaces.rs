@@ -435,6 +435,18 @@ impl WaylandSurfaceBackend {
                 self.reposition_popup(surface_id, &config)?;
             }
             if let Some(entry) = self.state.surfaces.get_mut(surface_id) {
+                // The extent is the configured content plus the padding, which
+                // changes without a new configure (it travels as window
+                // geometry). Keeping the old padding in the extent scales the
+                // next buffer into the old envelope through the viewport.
+                let old = entry.padding;
+                let new = config.padding;
+                entry.width = (entry.width + new.left + new.right)
+                    .saturating_sub(old.left + old.right)
+                    .max(1);
+                entry.height = (entry.height + new.top + new.bottom)
+                    .saturating_sub(old.top + old.bottom)
+                    .max(1);
                 entry.padding = config.padding;
                 entry.input_passthrough = config.input_passthrough;
                 if let WaylandRole::Popup(role) = &mut entry.role {
