@@ -548,7 +548,7 @@ impl FrontendSurfaceComponent {
         let tree_build_started = std::time::Instant::now();
         let fallback_tree = selective.map(|(previous, _)| previous);
         let mut tree = if let Some(runtime_failure) = self.runtime_failure.borrow().clone() {
-            self.build_error_widget(runtime_failure)
+            self.build_error_widget(&self.compiled.manifest.package.id, runtime_failure)
         } else {
             self.compiled.build_tree_for_finalization(
                 theme,
@@ -569,7 +569,9 @@ impl FrontendSurfaceComponent {
             tree = fallback_tree
                 .cloned()
                 .or_else(|| self.last_tree.clone())
-                .unwrap_or_else(|| self.build_error_widget(failure));
+                .unwrap_or_else(|| {
+                    self.build_error_widget(&self.compiled.manifest.package.id, failure)
+                });
         } else {
             self.template_patch_recovery_pending.set(false);
             self.resolve_template_expression_failure(self.root_instance_key());
@@ -580,7 +582,10 @@ impl FrontendSurfaceComponent {
                 error = %error,
                 "rejecting invalid widget tree before shell finalization"
             );
-            tree = self.build_error_widget(format!("invalid widget tree: {error}"));
+            tree = self.build_error_widget(
+                &self.compiled.manifest.package.id,
+                format!("invalid widget tree: {error}"),
+            );
         }
         #[cfg(test)]
         {

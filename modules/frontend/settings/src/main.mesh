@@ -87,7 +87,7 @@
                                 <text class="nav-title">{t('nav.accessibility')}</text>
                             </tab>
                         </column>
-                        <column class="settings-navigation" hidden={not (nav_visible("apps") or nav_visible("privacy") or nav_visible("shell") or nav_visible("advanced") or nav_visible("users") or nav_visible("device"))}>
+                        <column class="settings-navigation" hidden={not (nav_visible("apps") or nav_visible("privacy") or nav_visible("shell") or nav_visible("advanced") or nav_visible("diagnostics") or nav_visible("users") or nav_visible("device"))}>
                             <text class="nav-group-heading">{t('nav.group.system')}</text>
                             <tab class="settings-nav-item" selected={active_page == "apps"} hidden={not nav_visible("apps")} onactivate={showApps}>
                                 <box class="nav-tile"><icon class="nav-icon" name="applications-all" size="16" /></box>
@@ -104,6 +104,11 @@
                             <tab class="settings-nav-item" selected={active_page == "advanced"} hidden={not nav_visible("advanced")} onactivate={showAdvanced}>
                                 <box class="nav-tile"><icon class="nav-icon" name="settings" size="16" /></box>
                                 <text class="nav-title">{t('nav.advanced')}</text>
+                            </tab>
+                            <tab class="settings-nav-item" selected={active_page == "diagnostics"} hidden={not nav_visible("diagnostics")} onactivate={showDiagnostics}>
+                                <box class="nav-tile"><icon class="nav-icon" name="dialog-warning" size="16" /></box>
+                                <text class="nav-title">{t('nav.diagnostics')}</text>
+                                <text class="nav-count" hidden={diagnostics_count == 0}>{diagnostics_count}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "users"} hidden={not nav_visible("users")} onactivate={showUsers}>
                                 <box class="nav-tile"><icon class="nav-icon" name="system-users" size="16" /></box>
@@ -173,6 +178,9 @@
                         <column class="settings-page-slot" hidden={active_page ~= "shell"}>
                             {#if active_page == "shell"}<PrefsPage page="shell" />{/if}
                         </column>
+                        <column class="settings-page-slot" hidden={active_page ~= "diagnostics"}>
+                            {#if active_page == "diagnostics"}<DiagnosticsPage reveal={revealed_issue} />{/if}
+                        </column>
                         <column class="settings-page-slot" hidden={active_page ~= "users"}>
                             {#if active_page == "users"}<PrefsPage page="users" />{/if}
                         </column>
@@ -186,6 +194,7 @@
 <script lang="luau">
 local AdvancedPage = require("./components/advanced-page.mesh")
 local AppearancePage = require("./components/appearance-page.mesh")
+local DiagnosticsPage = require("./components/diagnostics-page.mesh")
 local KeyboardPage = require("./components/keyboard-page.mesh")
 local PrefsPage = require("./components/prefs-page.mesh")
 local raw_t = import("mesh.i18n", "t")
@@ -257,6 +266,32 @@ function showApps() activate("apps") end
 function showPrivacy() activate("privacy") end
 function showShell() activate("shell") end
 function showUsers() activate("users") end
+function showDiagnostics() activate("diagnostics") end
+
+-- Another module (a toast's "Details") asks to show one issue through
+-- `mesh.diagnostics.reveal`; the request is answered once, by its serial.
+-- A request older than a few seconds when this surface first sees it was
+-- meant for an earlier session of the page.
+local has_diagnostics, diagnostics = pcall(require, "mesh.diagnostics")
+if not has_diagnostics then diagnostics = nil end
+local REVEAL_FRESH_SECONDS = 10
+diagnostics_count = 0
+revealed_issue = ""
+local reveal_serial = nil
+
+if diagnostics then
+    effect(function()
+        diagnostics_count = diagnostics.error_count or 0
+        local request = diagnostics.reveal_request
+        if type(request) ~= "table" or request.serial == reveal_serial then return end
+        local first = reveal_serial == nil
+        reveal_serial = request.serial
+        if first and os.time() - (request.time or 0) > REVEAL_FRESH_SECONDS then return end
+        revealed_issue = request.id or ""
+        search_query = ""
+        activate("diagnostics")
+    end)
+end
 
 function onClose()
     mesh.shell.hide_surface("@mesh/settings")
@@ -523,6 +558,18 @@ end
     .settings-nav-item:selected,
     .settings-nav-item:focus-visible {
         z-index: 1;
+    }
+
+    .nav-count {
+        height: auto;
+        margin-left: auto;
+        flex-shrink: 0;
+        padding-inline: var(--spacing-sm);
+        border-radius: var(--radius-full);
+        background: var(--color-error-container);
+        color: var(--color-on-error-container);
+        font-size: var(--typography-size-xs);
+        font-weight: 700;
     }
 
     .nav-title {

@@ -670,6 +670,8 @@
       ],
       "@mesh/glass-notifications": [
         "locale.read",
+        "service.diagnostics.control",
+        "service.diagnostics.read",
         "service.notifications.control",
         "service.notifications.read",
         "service.sounds.read",
@@ -853,6 +855,8 @@
         "service.brightness.read",
         "service.debug.read",
         "service.device.read",
+        "service.diagnostics.control",
+        "service.diagnostics.read",
         "service.display.control",
         "service.display.read",
         "service.hardware.control",

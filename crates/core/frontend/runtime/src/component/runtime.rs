@@ -1,6 +1,5 @@
 use super::diagnostics::record_localized_miss as record_localized_miss_diagnostic;
 use super::*;
-use mesh_core_elements::Prop;
 use mesh_core_frontend_abi::{EffectScope, EffectSource, FrontendEffect};
 use mesh_core_scripting::{ScriptDiagnosticCategory, ScriptError};
 
@@ -1050,7 +1049,7 @@ impl FrontendSurfaceComponent {
         );
         self.register_runtime_generation(self.root_instance_key(), generation);
         self.runtime_failure.borrow_mut().take();
-        self.resolve_frontend_runtime_issue("initialization", self.root_instance_key());
+        self.resolve_root_runtime_issues();
         Ok(())
     }
 
@@ -1123,11 +1122,18 @@ impl FrontendSurfaceComponent {
         Ok(())
     }
 
-    pub(super) fn build_error_widget(&self, message: impl Into<String>) -> WidgetNode {
+    /// The bounded card shown in place of `module_id`'s failed content.
+    /// `message` is the technical message already recorded as a diagnostic.
+    pub(super) fn build_error_widget(&self, module_id: &str, message: impl AsRef<str>) -> WidgetNode {
         self.has_error_placeholders.set(true);
         self.error_placeholder_marks
             .set(self.error_placeholder_marks.get().wrapping_add(1));
-        bounded_error_widget(message)
+        let content = super::error_placeholder::ErrorPlaceholderContent::new(
+            &self.locale,
+            module_id,
+            message.as_ref(),
+        );
+        super::error_placeholder::error_placeholder_widget(&content)
     }
 
     pub(super) fn has_template_expression_failure_for(&self, instance_key: &str) -> bool {
@@ -1275,7 +1281,7 @@ impl FrontendSurfaceComponent {
         host_rules: &[mesh_core_component::style::StyleRule],
     ) -> WidgetNode {
         if let Some(message) = self.known_runtime_creation_failure(instance_key) {
-            return self.build_error_widget(message);
+            return self.build_error_widget(&host.package.id, message);
         }
         if let Err(err) = self.ensure_local_component_runtime(
             instance_key,
@@ -1288,7 +1294,7 @@ impl FrontendSurfaceComponent {
         ) {
             let message = self.record_frontend_runtime_issue("render", instance_key, &err);
             self.remember_runtime_creation_failure(instance_key, &err, &message);
-            return self.build_error_widget(message);
+            return self.build_error_widget(&host.package.id, message);
         }
 
         let theme = self.active_theme.borrow().clone();
@@ -1335,7 +1341,7 @@ impl FrontendSurfaceComponent {
                 source_path,
             );
         self.take_template_expression_failure_for(instance_key)
-            .map(|message| self.build_error_widget(message))
+            .map(|message| self.build_error_widget(&host.package.id, message))
             .unwrap_or(node)
     }
 
@@ -1348,11 +1354,15 @@ impl FrontendSurfaceComponent {
         container_height: f32,
     ) -> WidgetNode {
         if render_stack_contains_cycle(&self.render_stack.borrow(), module_id) {
-            return self.build_error_widget(format!("composition cycle blocked for '{module_id}'"));
+            return self.build_error_widget(
+                module_id,
+                format!("composition cycle blocked for '{module_id}'"),
+            );
         }
 
         let Some(entry) = self.frontend_catalog.modules.get(module_id) else {
-            return self.build_error_widget(format!("missing embedded module '{module_id}'"));
+            return self
+                .build_error_widget(module_id, format!("missing embedded module '{module_id}'"));
         };
         self.render_embedded_compiled_instance(
             instance_key,
@@ -1374,16 +1384,19 @@ impl FrontendSurfaceComponent {
         container_height: f32,
     ) -> WidgetNode {
         if render_stack_contains_cycle(&self.render_stack.borrow(), module_id) {
-            return self.build_error_widget(format!("composition cycle blocked for '{module_id}'"));
+            return self.build_error_widget(
+                module_id,
+                format!("composition cycle blocked for '{module_id}'"),
+            );
         }
 
         if let Some(message) = self.known_runtime_creation_failure(instance_key) {
-            return self.build_error_widget(message);
+            return self.build_error_widget(module_id, message);
         }
         if let Err(err) = self.ensure_runtime_for_compiled(instance_key, compiled, props) {
             let message = self.record_frontend_runtime_issue("render", instance_key, &err);
             self.remember_runtime_creation_failure(instance_key, &err, &message);
-            return self.build_error_widget(message);
+            return self.build_error_widget(module_id, message);
         }
 
         let state = self.runtime_state(instance_key).unwrap_or_default();
@@ -1412,7 +1425,7 @@ impl FrontendSurfaceComponent {
         );
         self.render_stack.borrow_mut().pop();
         expression_failure
-            .map(|message| self.build_error_widget(message))
+            .map(|message| self.build_error_widget(module_id, message))
             .unwrap_or(tree)
     }
 
@@ -2379,18 +2392,6 @@ impl FrontendSurfaceComponent {
             "keybinds": keybinds,
         })
     }
-}
-
-pub(super) fn bounded_error_widget(message: impl Into<String>) -> WidgetNode {
-    let message = message.into();
-    let mut node = WidgetNode::new("box");
-    let mut text = WidgetNode::new("text");
-    text.attributes.insert(Prop::Content, message.clone());
-    text.mark_error_placeholder();
-    node.attributes.insert(Prop::Content, message);
-    node.mark_error_placeholder();
-    node.children.push(text);
-    node
 }
 
 fn insert_resolved_manifest_text(

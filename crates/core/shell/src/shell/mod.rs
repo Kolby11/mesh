@@ -90,6 +90,7 @@ use mesh_core_frontend_runtime::component;
 #[cfg(test)]
 mod component_integration;
 mod core_provider;
+mod diagnostics_service;
 mod discovery;
 mod file_watch;
 mod ipc;
@@ -759,6 +760,7 @@ pub struct Shell {
     /// bindings are listed first.
     keybind_help_context: Option<SurfaceId>,
     last_keybind_payload: Option<serde_json::Value>,
+    diagnostics_service: diagnostics_service::DiagnosticsServiceState,
     /// The surface each held key's press went to. Its repeats and release
     /// follow it there even if key routing moves while it is held.
     held_key_surfaces: HashMap<String, SurfaceId>,

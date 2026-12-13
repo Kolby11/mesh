@@ -314,6 +314,27 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ],
         ),
     );
+    // Issues are recorded and resolved by core. `dismiss` hides one active
+    // issue from consumers until it resolves; `reveal` publishes a request for
+    // diagnostics UIs to show one issue's details.
+    register_builtin_contract(
+        &mut builtin_interface_catalog,
+        builtin_contract(
+            mesh_core_diagnostics::DIAGNOSTICS_INTERFACE,
+            &[
+                ("issues", "object[]"),
+                ("error_count", "int"),
+                ("warning_count", "int"),
+                ("total", "int"),
+                ("revision", "string"),
+                ("reveal_request", "object?"),
+            ],
+            &[
+                ("dismiss", &[("id", "string")]),
+                ("reveal", &[("id", "string")]),
+            ],
+        ),
+    );
     register_builtin_contract(
         &mut builtin_interface_catalog,
         builtin_contract(

@@ -90,6 +90,26 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    /// A root runtime that initialized supersedes every failure recorded for
+    /// the one it replaced, whichever phase recorded it.
+    pub(super) fn resolve_root_runtime_issues(&self) {
+        let Some(diagnostics) = &self.diagnostics else {
+            return;
+        };
+        let suffix = format!(
+            ":{}:{}",
+            self.compiled.manifest.package.id,
+            self.root_instance_key()
+        );
+        for issue in diagnostics.active_issues() {
+            if issue.issue_code.starts_with("frontend-runtime:")
+                && issue.issue_code.ends_with(&suffix)
+            {
+                diagnostics.resolve_issue(&issue.issue_code);
+            }
+        }
+    }
+
     pub(super) fn record_template_expression_failure(
         &self,
         instance_key: &str,

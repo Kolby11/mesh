@@ -18,13 +18,8 @@ fn texts(component: &mut FrontendSurfaceComponent) -> Vec<String> {
             1.0,
         )
         .unwrap();
+    assert_no_error_placeholder(component);
     let text = rendered_text(component);
-    assert!(
-        !text
-            .iter()
-            .any(|text| text.contains("frontend runtime") || text.contains("script error")),
-        "{text:?}"
-    );
     text
 }
 

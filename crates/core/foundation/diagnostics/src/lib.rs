@@ -8,6 +8,9 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
+mod summary;
+pub use summary::{MAX_ISSUE_SUMMARY_CHARS, readable_module_name, summarize_issue_message};
+
 /// Maximum number of retained issue records for one module instance. One
 /// record is reserved for [`DIAGNOSTIC_OVERFLOW_ISSUE_CODE`].
 pub const MAX_ISSUES_PER_INSTANCE: usize = 256;
@@ -19,6 +22,8 @@ pub const MAX_ISSUE_MESSAGE_BYTES: usize = 4 * 1024;
 pub const MAX_ISSUE_SOURCE_PATH_BYTES: usize = 4 * 1024;
 /// Maximum UTF-8 byte length of a generated health summary.
 pub const MAX_HEALTH_SUMMARY_BYTES: usize = 8 * 1024;
+/// The core-provided interface that publishes active issues to modules.
+pub const DIAGNOSTICS_INTERFACE: &str = "mesh.diagnostics";
 /// Stable issue identity used when any diagnostic budget is exceeded.
 pub const DIAGNOSTIC_OVERFLOW_ISSUE_CODE: &str = "diagnostics:overflow";
 /// Stable, bounded overflow text shared by health and debug consumers.
@@ -966,6 +971,14 @@ impl DiagnosticsCollector {
         self.modules
             .get(&(provider_id.to_string(), String::new()))
             .is_some_and(|diagnostics| diagnostics.resolve_lifecycle_error(provider_id, stage))
+    }
+
+    /// Every active issue of every registered instance.
+    pub fn active_issues(&self) -> Vec<DiagnosticIssue> {
+        self.modules
+            .values()
+            .flat_map(Diagnostics::active_issues)
+            .collect()
     }
 
     /// Return deterministic module aggregates with instance issue detail.

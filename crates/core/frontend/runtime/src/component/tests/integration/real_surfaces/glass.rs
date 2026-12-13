@@ -180,6 +180,32 @@ impl GlassCatalog {
         );
         interfaces.register_contract(
             mesh_core_service::contract::parse_interface_contract(
+                "mesh.diagnostics",
+                "1.0",
+                &serde_json::json!({
+                    "state": {
+                        "issues": "object[]",
+                        "error_count": "int",
+                        "warning_count": "int",
+                        "total": "int",
+                        "revision": "string",
+                        "reveal_request": "object?"
+                    },
+                    "methods": { "dismiss": "(id: string)", "reveal": "(id: string)" }
+                }),
+            )
+            .unwrap(),
+        );
+        interfaces.register_provider(mesh_core_service::InterfaceProvider {
+            interface: "mesh.diagnostics".into(),
+            version: Some("1.0".into()),
+            base_module: None,
+            provider_module: "@mesh/shell".into(),
+            backend_name: "Shell Diagnostics".into(),
+            priority: 1,
+        });
+        interfaces.register_contract(
+            mesh_core_service::contract::parse_interface_contract(
                 "mesh.theme",
                 "1.0",
                 &serde_json::json!({
@@ -266,13 +292,7 @@ fn paint(component: &mut FrontendSurfaceComponent, width: u32, height: u32) -> P
             1.0,
         )
         .unwrap();
-    let text = rendered_text(component);
-    assert!(
-        !text
-            .iter()
-            .any(|text| text.contains("frontend runtime") || text.contains("script error")),
-        "{text:?}"
-    );
+    assert_no_error_placeholder(component);
     pixels
 }
 

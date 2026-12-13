@@ -1429,6 +1429,24 @@ pub fn rendered_text(component: &FrontendSurfaceComponent) -> Vec<String> {
     output
 }
 
+/// Panics, naming the failure, when the last rendered tree shows the card a
+/// failed component is replaced with.
+pub fn assert_no_error_placeholder(component: &FrontendSurfaceComponent) {
+    fn find(node: &WidgetNode) -> Option<&WidgetNode> {
+        if node.is_error_placeholder() {
+            return Some(node);
+        }
+        node.children.iter().find_map(find)
+    }
+    let tree = component.last_tree.as_ref().expect("rendered widget tree");
+    if let Some(placeholder) = find(tree) {
+        panic!(
+            "component failure placeholder rendered: {:?}",
+            placeholder.attributes.get(Prop::AriaLabel)
+        );
+    }
+}
+
 pub fn event_node(
     tag: &str,
     key: &str,

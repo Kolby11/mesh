@@ -212,3 +212,93 @@ fn toasts_drop_from_the_top_and_stack_newest_first() {
         "{requests:?}"
     );
 }
+
+fn publish_diagnostics(
+    component: &mut FrontendSurfaceComponent,
+    issues: serde_json::Value,
+) -> Vec<CoreRequest> {
+    let errors = issues.as_array().map_or(0, Vec::len);
+    component
+        .handle_service_event(&ServiceEvent::Updated {
+            service: "mesh.diagnostics".into(),
+            source_module: "@mesh/shell".into(),
+            payload: serde_json::json!({
+                "available": true,
+                "issues": issues,
+                "error_count": errors,
+                "warning_count": 0,
+                "total": errors,
+                "revision": errors.to_string(),
+                "reveal_request": null,
+            }),
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_new_shell_error_toasts_and_details_opens_settings_on_it() {
+    let mut component = toast_host();
+    publish(&mut component, &[]);
+    let issue_id = "@mesh/glass-widgets|@mesh/glass-widgets#default|frontend-runtime:render";
+    let issue = serde_json::json!({
+        "id": issue_id,
+        "module_id": "@mesh/glass-widgets",
+        "module_name": "Glass widgets",
+        "instance_id": "@mesh/glass-widgets#default",
+        "severity": "error",
+        "category": "runtime",
+        "title": "Glass widgets ran into a problem",
+        "summary": "main.mesh:7: attempt to index nil with 'temp'",
+        "detail": "frontend runtime '@mesh/glass-widgets#default' failed during render: …",
+        "source_path": null,
+        "first_seen": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    });
+    let mut requests = publish_diagnostics(&mut component, serde_json::json!([issue]));
+    requests.extend(component.settle_effects_offscreen().unwrap());
+    assert!(
+        requests.iter().any(|request| matches!(request, CoreRequest::ShowSurface { surface_id } if surface_id == SURFACE)),
+        "{requests:?}"
+    );
+    run_for(&mut component, 50);
+    let toasts = cards(&component);
+    assert_eq!(toasts.len(), 1, "{toasts:?}");
+    assert_eq!(toasts[0].summary, "Glass widgets ran into a problem");
+    let text = rendered_text(&component);
+    assert!(text.iter().any(|line| line == "main.mesh:7: attempt to index nil with 'temp'"), "{text:?}");
+    assert!(text.iter().any(|line| line == "Details"), "{text:?}");
+
+    // A republished list with the same issue does not toast it twice.
+    publish_diagnostics(&mut component, serde_json::json!([issue]));
+    run_for(&mut component, 50);
+    assert_eq!(cards(&component).len(), 1);
+
+    let toast_id = format!("diagnostic:{issue_id}");
+    let mut requests = component
+        .call_namespaced_handler("onAction", &[toast_id.into(), "details".into()])
+        .unwrap();
+    requests.extend(component.settle_effects_offscreen().unwrap());
+    requests.extend(run_for(&mut component, 50));
+    assert!(
+        requests.iter().any(|request| matches!(
+            request,
+            CoreRequest::ServiceCall { interface, command, payload, .. }
+                if interface == "mesh.diagnostics" && command == "reveal" && payload["id"] == issue_id
+        )),
+        "{requests:?}"
+    );
+    assert!(
+        requests.iter().any(|request| matches!(request, CoreRequest::ShowSurface { surface_id } if surface_id == "@mesh/settings")),
+        "{requests:?}"
+    );
+
+    // Resolution clears the issue, and a recurrence toasts again.
+    publish_diagnostics(&mut component, serde_json::json!([]));
+    run_for(&mut component, 400);
+    assert!(cards(&component).is_empty());
+    publish_diagnostics(&mut component, serde_json::json!([issue]));
+    run_for(&mut component, 50);
+    assert_eq!(cards(&component).len(), 1);
+}

@@ -3314,3 +3314,66 @@ function mutate() value = {next} end
         }
     }
 }
+
+#[test]
+fn source_reload_that_fixes_initialization_resolves_its_issue() {
+    use crate::component::catalog::FrontendCatalog;
+    use mesh_core_frontend::compile_frontend_module;
+
+    fn write_source(module_dir: &std::path::Path, script: &str) {
+        std::fs::create_dir_all(module_dir.join("src")).unwrap();
+        std::fs::write(
+            module_dir.join("src/main.mesh"),
+            format!(
+                "<template><text>ready</text></template>\n<script lang=\"luau\">\n{script}\n</script>"
+            ),
+        )
+        .unwrap();
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let module_dir = temp.path();
+    let manifest = minimal_test_manifest("@test/hot-reload");
+    write_source(module_dir, "local cached = nil\nlocal first = cached.hourly[1]");
+
+    let compiled = compile_frontend_module(&manifest, module_dir).unwrap();
+    let mut component = FrontendSurfaceComponent::new_for_test(
+        compiled,
+        module_dir.to_path_buf(),
+        FrontendCatalog::default(),
+        mesh_core_service::InterfaceCatalog::default(),
+        test_settings_store(),
+    );
+    let diagnostics = Diagnostics::new("@test/hot-reload");
+    component
+        .mount(ComponentContext {
+            component_id: "@test/hot-reload".into(),
+            surface_id: "@test/hot-reload".into(),
+            diagnostics: diagnostics.clone(),
+        })
+        .unwrap();
+    component.visible = true;
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(480, 160);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(480, 160), &mut buffer, 1.0)
+        .unwrap();
+    assert!(component.last_tree.as_ref().unwrap().is_error_placeholder());
+    assert_eq!(diagnostics.error_count(), 1);
+    assert!(!diagnostics.active_issues().is_empty());
+
+    write_source(module_dir, "local cached = { hourly = { 1 } }\nlocal first = cached.hourly[1]");
+    assert!(component.reload_source().unwrap());
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(480, 160), &mut buffer, 1.0)
+        .unwrap();
+    assert!(!component.last_tree.as_ref().unwrap().is_error_placeholder());
+    assert!(
+        diagnostics
+            .active_issues()
+            .iter()
+            .all(|issue| !issue.issue_code.starts_with("frontend-runtime:")),
+        "{:?}",
+        diagnostics.active_issues()
+    );
+}

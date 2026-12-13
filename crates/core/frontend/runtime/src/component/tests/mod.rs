@@ -128,37 +128,125 @@ end
 
 #[test]
 fn generated_error_placeholder_is_bounded_after_restyle_constraints() {
-    let message = "missing interface ".repeat(100);
-    let mut node = runtime::bounded_error_widget(&message);
+    use error_placeholder::{
+        ERROR_PLACEHOLDER_CAUSE_LINE_HEIGHT, ERROR_PLACEHOLDER_CAUSE_MAX_LINES,
+        ERROR_PLACEHOLDER_MAX_HEIGHT, ERROR_PLACEHOLDER_MAX_WIDTH,
+    };
+    use mesh_core_elements::Dimension;
+    use mesh_core_elements::style::{Overflow, WhiteSpace};
+
+    let message = format!(
+        "frontend runtime '@mesh/glass-widgets#default' failed during render: {}",
+        "missing interface ".repeat(100)
+    );
+    let content = error_placeholder::ErrorPlaceholderContent::new(
+        &mesh_core_locale::LocaleSnapshot::new("en", "en"),
+        "@mesh/glass-widgets",
+        &message,
+    );
+    let mut node = error_placeholder::error_placeholder_widget(&content);
 
     // Simulate arbitrary host CSS winning during the normal restyle pass.
-    node.computed_style.max_width = mesh_core_elements::Dimension::Auto;
-    node.children[0].computed_style.max_width = mesh_core_elements::Dimension::Auto;
+    fn unconstrain(node: &mut WidgetNode) {
+        node.computed_style.max_width = Dimension::Auto;
+        node.computed_style.max_height = Dimension::Auto;
+        node.computed_style.overflow_x = Overflow::Visible;
+        node.computed_style.white_space = WhiteSpace::Normal;
+        node.children.iter_mut().for_each(unconstrain);
+    }
+    unconstrain(&mut node);
     rendering::constrain_error_placeholders(&mut node);
 
-    for constrained in [&node, &node.children[0]] {
+    fn all(node: &WidgetNode) -> Vec<&WidgetNode> {
+        std::iter::once(node)
+            .chain(node.children.iter().flat_map(all))
+            .collect()
+    }
+    let nodes = all(&node);
+    assert!(nodes.iter().all(|node| node.is_error_placeholder()));
+    for constrained in &nodes {
         assert_eq!(
             constrained.computed_style.max_width,
-            mesh_core_elements::Dimension::Px(ERROR_PLACEHOLDER_MAX_WIDTH)
+            Dimension::Px(ERROR_PLACEHOLDER_MAX_WIDTH)
         );
-        assert_eq!(
-            constrained.computed_style.min_width,
-            mesh_core_elements::Dimension::Px(0.0)
-        );
-        assert_eq!(
-            constrained.computed_style.overflow_x,
-            mesh_core_elements::style::Overflow::Hidden
-        );
-        assert_eq!(
-            constrained.computed_style.white_space,
-            mesh_core_elements::style::WhiteSpace::Nowrap
-        );
-        assert_eq!(
-            constrained.computed_style.text_overflow,
-            mesh_core_elements::style::TextOverflow::Ellipsis
-        );
+        assert_eq!(constrained.computed_style.min_width, Dimension::Px(0.0));
+        assert_eq!(constrained.computed_style.overflow_x, Overflow::Hidden);
     }
-    assert_eq!(node.attributes.get(Prop::Content), Some(&message));
+    assert_eq!(
+        node.computed_style.max_height,
+        Dimension::Px(ERROR_PLACEHOLDER_MAX_HEIGHT)
+    );
+    let part = |class: &str| {
+        nodes
+            .iter()
+            .find(|node| node.attributes.get(Prop::Class).map(String::as_str) == Some(class))
+            .copied()
+            .unwrap_or_else(|| panic!("placeholder part {class}"))
+    };
+    let cause = part(error_placeholder::CLASS_CAUSE);
+    assert_eq!(cause.computed_style.white_space, WhiteSpace::Normal);
+    assert_eq!(
+        cause.computed_style.max_height,
+        Dimension::Px(ERROR_PLACEHOLDER_CAUSE_LINE_HEIGHT * ERROR_PLACEHOLDER_CAUSE_MAX_LINES)
+    );
+    for single_line in [error_placeholder::CLASS_TITLE, error_placeholder::CLASS_HINT] {
+        assert_eq!(part(single_line).computed_style.white_space, WhiteSpace::Nowrap);
+    }
+    assert!(
+        cause.attributes.get(Prop::Content).unwrap().chars().count()
+            <= mesh_core_diagnostics::MAX_ISSUE_SUMMARY_CHARS
+    );
+}
+
+#[test]
+fn error_placeholder_names_the_component_and_strips_internal_detail() {
+    let message = "frontend runtime '@mesh/glass-widgets#default' failed during render: \
+        component '@mesh/glass-widgets' script error: script init failed: runtime error: \
+        [string \"/home/user/mesh/modules/frontend/glass-widgets/src/main.mesh\"]:42: \
+        attempt to call a nil value (global 'boom'); the failed work was contained and the \
+        last successful tree or a bounded error placeholder is retained";
+    let content = error_placeholder::ErrorPlaceholderContent::new(
+        &mesh_core_locale::LocaleSnapshot::new("en", "en"),
+        "@mesh/glass-widgets",
+        message,
+    );
+    assert_eq!(content.title, "Glass widgets ran into a problem");
+    assert_eq!(
+        content.cause,
+        "main.mesh:42: attempt to call a nil value (global 'boom')"
+    );
+    assert_eq!(content.hint, "Details in Settings → Diagnostics");
+
+    let node = error_placeholder::error_placeholder_widget(&content);
+    let mut rendered = Vec::new();
+    fn collect(node: &WidgetNode, out: &mut Vec<String>) {
+        if let Some(text) = node.attributes.get(Prop::Content) {
+            out.push(text.clone());
+        }
+        node.children.iter().for_each(|child| collect(child, out));
+    }
+    collect(&node, &mut rendered);
+    assert!(
+        rendered
+            .iter()
+            .all(|text| !text.contains("#default") && !text.contains("/home/")),
+        "{rendered:?}"
+    );
+}
+
+#[test]
+fn error_placeholder_uses_core_translations() {
+    let mut locale = mesh_core_locale::LocaleEngine::new("sk");
+    for set in error_placeholder::error_placeholder_translations() {
+        locale.load_core_translations(set);
+    }
+    let content = error_placeholder::ErrorPlaceholderContent::new(
+        &locale.snapshot(),
+        "@mesh/glass-widgets",
+        "boom",
+    );
+    assert_eq!(content.title, "V module Glass widgets nastala chyba");
+    assert_eq!(content.hint, "Podrobnosti nájdete v Nastaveniach → Diagnostika");
 }
 
 #[test]

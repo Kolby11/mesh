@@ -1152,9 +1152,9 @@ the next start. `profile set` and `profile unset` edit sparse profile settings.
 
 **Status: shipped.**
 
-The shell is the provider for five interfaces. They are declared, resolved, and
+The shell is the provider for six interfaces. They are declared, resolved, and
 capability-checked exactly like a backend module's, and they are how a module
-changes composition or configuration:
+changes composition or configuration or reads the shell's diagnostics:
 
 These are core-owned platform mechanisms. Settings, devtools, and package UIs
 are ordinary `.mesh` components consuming them; replacing a UI does not replace
@@ -1168,6 +1168,7 @@ the authoritative settings engine or transaction machinery. See
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
+| `mesh.diagnostics` | `dismiss`, `reveal` | `service.diagnostics.read` / `service.diagnostics.control` |
 
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
 the installed profile IDs and `mesh.packages.active_profile` identifies the
@@ -1191,6 +1192,19 @@ third-party settings frontend that declares `service.packages.control` has the
 same reach as `@mesh/settings`, and `@mesh/settings` without the capability has
 none. This is what makes the settings experience replaceable rather than merely
 mountable.
+
+`mesh.diagnostics` publishes the shell's active issues, recorded and
+resolved by core: up to 50 rows, errors first and newest first, each with
+`id`, `module_id`, readable `module_name`, `instance_id`, `severity`,
+`category`, an English `title`, a one-line `summary`, the full `detail`,
+`source_path` and `first_seen` (Unix seconds), plus `error_count`,
+`warning_count`, `total` and `revision`. Frontend source and compile
+diagnostics are included. The state is republished only when that projection
+changes: an issue recorded again each frame changes its count, not its row.
+`dismiss(id)` hides one active issue from consumers until it resolves, so a
+recurrence shows again. `reveal(id)` publishes `reveal_request`
+(`{id, serial, time}`), which a diagnostics UI answers by showing that issue;
+a toast's "Details" action uses it. Neither method resolves an issue.
 
 Locale writes remain on the `mesh.locale.set` host API, which enforces
 `locale.write` before publishing the shell request. The `mesh.locale` service
@@ -1460,6 +1474,13 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   **Errored**: error logged with context, UI replaced by a bounded placeholder
   (a broken module must not expand or blank its host surface), dependents
   notified; repeated crashing disables the module until re-enabled.
+  **Shipped:** the placeholder is a card at most 420px wide: a localized title
+  naming the module in readable form ("Glass widgets ran into a problem"),
+  the underlying error's first line without runtime wrappers or absolute
+  paths, clipped to three lines, and a pointer to Settings → Diagnostics. Its
+  inline styles use theme tokens with fallbacks, so it reads the same under any
+  theme, and the shell re-applies its size bounds after every restyle. The full
+  message stays in the diagnostic record and the log.
 - UI modules are compiled at startup; dev hot-reload watches sources and
   settings.
 - **Backend recovery:** an active provider that fails receives up to three

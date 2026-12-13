@@ -140,6 +140,8 @@ October log.
 - [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
       settings, but `self.storage` still lands in `~/.local/state/mesh/runtime-storage`, so a test board
       changes the live desktop's saved state. Point the session's state directory at its sandbox.
+- [ ] **Module health record:** implement the three-state health record, `module.health` events and the `mesh.diagnostics.healthy()/degraded()` runtime reports of [02 §5](spec/02-installation.md#5-health); `mesh.diagnostics` publishes only issue records so far.
+- [ ] **Compact failure card:** the component failure card is up to 132 px tall, so inside a fixed-height host such as a bar slot it overflows; add a one-line variant chosen from the host's available height.
 - [ ] **Hot reload after a manifest gains an interface:** merging the widget board (new
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.

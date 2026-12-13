@@ -1865,9 +1865,11 @@ impl LocaleEngine {
         sources: &[CatalogSource],
         module_defaults: &HashMap<String, String>,
     ) -> Result<PreparedLocaleCatalogSnapshot, LocaleCatalogLoadError> {
+        // Core catalogs are compiled into the shell, not read from module
+        // sources, so a module catalog reload carries them over.
         let mut snapshot = LocaleCatalogSnapshot {
             revision: self.catalog_snapshot().revision.saturating_add(1),
-            core: HashMap::new(),
+            core: self.catalog_snapshot().core.clone(),
             modules: HashMap::new(),
             module_defaults: HashMap::new(),
         };

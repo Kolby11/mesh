@@ -1,0 +1,224 @@
+<props>
+{
+    reveal = { type = "string", default = "" },
+}
+</props>
+
+<template>
+    <column class="settings-page" hidden={hidden}>
+        <column class="settings-section">
+            <column class="settings-card-copy">
+                <text class="settings-section-title">{t('diagnostics.active')}</text>
+                <text class="settings-section-copy">{counts}</text>
+            </column>
+            {#if #rows > 0}
+            <list class="settings-list" label={t('diagnostics.active')}>
+                {#for row in rows key={row.id}}
+                    <list-item class="settings-card diagnostics-card" class:diagnostics-card-error={row.is_error}>
+                        <icon class="diagnostics-icon" class:diagnostics-icon-error={row.is_error} name={row.icon} size="18" />
+                        <column class="settings-card-copy diagnostics-copy">
+                            <row class="diagnostics-title-row">
+                                <text class="settings-card-title diagnostics-title">{row.title}</text>
+                                <text class="settings-status-pill" class:diagnostics-pill-error={row.is_error}>{row.severity}</text>
+                            </row>
+                            <text class="diagnostics-summary">{row.summary}</text>
+                            <text class="settings-card-meta">{row.meta}</text>
+                            {#if row.expanded}
+                                <text class="settings-card-meta diagnostics-detail-label">{t('diagnostics.detail')}</text>
+                                <text class="diagnostics-detail">{row.detail}</text>
+                                <text class="settings-card-meta diagnostics-detail-label" hidden={row.source == ""}>{t('diagnostics.source')}</text>
+                                <text class="diagnostics-detail" hidden={row.source == ""}>{row.source}</text>
+                            {/if}
+                        </column>
+                        <column class="diagnostics-actions">
+                            <GlassButton label={row.expanded and t('diagnostics.hide_details') or t('diagnostics.show_details')} onclick={onToggle(row.id)} />
+                            <GlassButton label={t('diagnostics.dismiss')} onclick={onDismiss(row.id)} />
+                        </column>
+                    </list-item>
+                {/for}
+            </list>
+            <text class="settings-section-copy" hidden={more == ""}>{more}</text>
+            {:else}
+            <empty-state class="settings-empty-state">
+                <text class="settings-card-title">{empty_title}</text>
+                <text class="settings-section-copy">{empty_copy}</text>
+            </empty-state>
+            {/if}
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local GlassButton = require("@mesh/glass-controls")
+hidden = false
+
+local raw_t = import("mesh.i18n", "t")
+local function t(key, ...)
+    if key == nil or key == "" then return "" end
+    return raw_t(key, ...)
+end
+
+local has_diagnostics, diagnostics = pcall(require, "mesh.diagnostics")
+if not has_diagnostics then diagnostics = nil end
+
+local CATEGORIES = {
+    runtime = true, script = true, interface = true, storage = true, parse = true,
+    template = true, style = true, props = true, semantics = true, i18n = true,
+    import = true, compilation = true, validation = true, source = true,
+    lifecycle = true, configuration = true, resource = true,
+}
+
+rows = {}
+counts = ""
+more = ""
+empty_title = ""
+empty_copy = ""
+
+local expanded = {}
+local revealed = ""
+
+local function age(first_seen)
+    local minutes = math.floor((os.time() - (first_seen or os.time())) / 60)
+    if minutes < 1 then
+        return t("diagnostics.age.now")
+    elseif minutes < 60 then
+        return t("diagnostics.age.minutes", { count = minutes })
+    elseif minutes < 60 * 24 then
+        return t("diagnostics.age.hours", { count = math.floor(minutes / 60) })
+    end
+    return t("diagnostics.age.days", { count = math.floor(minutes / (60 * 24)) })
+end
+
+local function category(name)
+    if CATEGORIES[name] then return t("diagnostics.category." .. name) end
+    return tostring(name or "")
+end
+
+local function rebuild()
+    local available = diagnostics ~= nil and diagnostics.available ~= false
+    local issues = available and diagnostics.issues or {}
+    local reveal = props.reveal or ""
+    if reveal ~= "" and reveal ~= revealed then
+        revealed = reveal
+        expanded[reveal] = true
+    end
+    local list = {}
+    for _, issue in issues do
+        local is_error = issue.severity == "error"
+        list[#list + 1] = {
+            id = issue.id,
+            is_error = is_error,
+            icon = is_error and "dialog-error" or "dialog-warning",
+            severity = t(is_error and "diagnostics.severity.error" or "diagnostics.severity.warning"),
+            title = t("diagnostics.title", { name = issue.module_name }),
+            summary = issue.summary or "",
+            meta = issue.module_id .. " · " .. category(issue.category) .. " · " .. age(issue.first_seen),
+            detail = issue.detail or "",
+            source = issue.source_path or "",
+            expanded = expanded[issue.id] == true,
+        }
+    end
+    rows = list
+    if available then
+        counts = t("diagnostics.counts", {
+            errors = diagnostics.error_count or 0,
+            warnings = diagnostics.warning_count or 0,
+        })
+        local hidden_count = (diagnostics.total or #list) - #list
+        more = hidden_count > 0 and t("diagnostics.more", { count = hidden_count }) or ""
+        empty_title = t("diagnostics.none")
+        empty_copy = t("diagnostics.none.copy")
+    else
+        counts = ""
+        more = ""
+        empty_title = t("diagnostics.unavailable")
+        empty_copy = t("diagnostics.unavailable.copy")
+    end
+end
+
+effect(rebuild)
+
+function onToggle(id)
+    expanded[id] = not expanded[id]
+    rebuild()
+end
+
+function onDismiss(id)
+    expanded[id] = nil
+    if diagnostics then diagnostics.dismiss(id) end
+end
+</script>
+
+<style>
+    .diagnostics-card {
+        align-items: flex-start;
+        gap: var(--spacing-md);
+    }
+
+    .diagnostics-card-error {
+        border-color: var(--color-error);
+    }
+
+    .diagnostics-icon {
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+        flex-shrink: 0;
+        color: var(--color-warning);
+    }
+
+    .diagnostics-icon-error {
+        color: var(--color-error);
+    }
+
+    .diagnostics-copy {
+        min-width: 0;
+        flex-grow: 1;
+        flex-shrink: 1;
+        gap: 2px;
+    }
+
+    .diagnostics-title-row {
+        width: 100%;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+
+    .diagnostics-title {
+        min-width: 0;
+        flex-shrink: 1;
+        text-overflow: ellipsis;
+    }
+
+    .diagnostics-pill-error {
+        background: var(--color-error-container);
+        color: var(--color-on-error-container);
+    }
+
+    .diagnostics-summary {
+        width: 100%;
+        height: auto;
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-sm);
+    }
+
+    .diagnostics-detail-label {
+        margin-top: var(--spacing-sm);
+        font-weight: 700;
+    }
+
+    .diagnostics-detail {
+        width: 100%;
+        height: auto;
+        padding: var(--spacing-sm);
+        border-radius: var(--glass-radius-control);
+        background: var(--glass-hover);
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-xs);
+    }
+
+    .diagnostics-actions {
+        flex-shrink: 0;
+        gap: var(--spacing-xs);
+    }
+</style>

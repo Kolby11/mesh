@@ -105,6 +105,14 @@ impl CoreServiceRegistry {
                     commands: &[],
                 },
                 CoreServiceProvider {
+                    interface: mesh_core_diagnostics::DIAGNOSTICS_INTERFACE,
+                    base_module: "@mesh/diagnostics-interface",
+                    provider_module: "@mesh/shell",
+                    backend_name: "Shell Diagnostics",
+                    priority: 200,
+                    commands: &[],
+                },
+                CoreServiceProvider {
                     interface: "mesh.composition",
                     base_module: "@mesh/composition-interface",
                     provider_module: "@mesh/shell",
@@ -344,7 +352,8 @@ mod tests {
         assert_eq!(registry.provider_id("mesh.theme"), Some("@mesh/shell"));
         assert_eq!(registry.provider_id("mesh.locale"), Some("@mesh/shell"));
         assert!(registry.is_provider("mesh.settings", "@mesh/shell"));
-        assert_eq!(registry.providers().count(), 7);
+        assert!(registry.is_provider("mesh.diagnostics", "@mesh/shell"));
+        assert_eq!(registry.providers().count(), 8);
     }
 
     #[test]

@@ -27,13 +27,7 @@ fn paint_desktop(
             1.0,
         )
         .unwrap();
-    let text = rendered_text(component);
-    assert!(
-        !text
-            .iter()
-            .any(|text| text.contains("script error") || text.contains("frontend runtime")),
-        "{text:?}"
-    );
+    assert_no_error_placeholder(component);
     let tree = component.last_tree.as_ref().unwrap();
     let canvas = first_node_by_class(tree, "canvas").unwrap();
     assert!(

@@ -394,7 +394,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 .imported_component_module_id(host, owner_source_path, alias)
             {
                 Ok(id) => id,
-                Err(message) => return Some(self.build_error_widget(message)),
+                Err(message) => return Some(self.build_error_widget(&host.package.id, message)),
             };
 
         // Surface modules are portals: their visibility is tracked via pending_surface_states
@@ -439,7 +439,10 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         }
 
         let Some(entry) = self.frontend_catalog.modules.get(&module_id) else {
-            return Some(self.build_error_widget(format!("missing embedded module '{module_id}'")));
+            return Some(self.build_error_widget(
+                &module_id,
+                format!("missing embedded module '{module_id}'"),
+            ));
         };
 
         let instance_key = self.instance_keys.borrow_mut().intern_embedded_occurrence(
@@ -539,7 +542,10 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             .extension_point_contributions_for(&host.package.id, extension_point);
         let selected = if customizable {
             let Some(slot_name) = slot_name else {
-                return vec![self.build_error_widget("customizable slot has no stable name")];
+                return vec![self.build_error_widget(
+                    &host.package.id,
+                    "customizable slot has no stable name",
+                )];
             };
             let requested = self
                 .frontend_catalog
@@ -643,7 +649,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             let (placement_id, contribution) = match selected {
                 Ok(selected) => selected,
                 Err(message) => {
-                    nodes.push(self.build_error_widget(message));
+                    nodes.push(self.build_error_widget(&host.package.id, message));
                     continue;
                 }
             };
@@ -651,7 +657,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &contribution.source_module_id,
                 &contribution.contribution_id,
             ) else {
-                nodes.push(self.build_error_widget(format!(
+                nodes.push(self.build_error_widget(&contribution.source_module_id, format!(
                     "extension point '{extension_point}' has no compiled entry for '{}' from '{}'",
                     contribution.contribution_id, contribution.source_module_id
                 )));

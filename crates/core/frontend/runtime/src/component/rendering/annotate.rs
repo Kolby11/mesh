@@ -195,15 +195,38 @@ pub(in crate::component) fn constrain_error_placeholders(node: &mut WidgetNode) 
 }
 
 fn constrain_error_placeholder_node(node: &mut WidgetNode) {
-    if node.is_error_placeholder() {
-        node.computed_style.min_width = mesh_core_elements::Dimension::Px(0.0);
-        node.computed_style.max_width =
-            mesh_core_elements::Dimension::Px(ERROR_PLACEHOLDER_MAX_WIDTH);
-        node.computed_style.flex_shrink = 1.0;
-        node.computed_style.overflow_x = mesh_core_elements::style::Overflow::Hidden;
-        node.computed_style.overflow_y = mesh_core_elements::style::Overflow::Hidden;
-        node.computed_style.white_space = mesh_core_elements::style::WhiteSpace::Nowrap;
-        node.computed_style.text_overflow = mesh_core_elements::style::TextOverflow::Ellipsis;
+    use super::super::error_placeholder::{
+        ERROR_PLACEHOLDER_CAUSE_LINE_HEIGHT, ERROR_PLACEHOLDER_CAUSE_MAX_LINES,
+        ERROR_PLACEHOLDER_MAX_HEIGHT, ERROR_PLACEHOLDER_MAX_WIDTH, PlaceholderPart,
+        placeholder_part,
+    };
+    use mesh_core_elements::Dimension;
+    use mesh_core_elements::style::{Overflow, TextOverflow, WhiteSpace};
+
+    if !node.is_error_placeholder() {
+        return;
+    }
+    let part = placeholder_part(node);
+    let style = &mut node.computed_style;
+    style.min_width = Dimension::Px(0.0);
+    style.max_width = Dimension::Px(ERROR_PLACEHOLDER_MAX_WIDTH);
+    style.max_height = Dimension::Px(ERROR_PLACEHOLDER_MAX_HEIGHT);
+    style.flex_shrink = if part == PlaceholderPart::Badge { 0.0 } else { 1.0 };
+    style.overflow_x = Overflow::Hidden;
+    style.overflow_y = Overflow::Hidden;
+    match part {
+        PlaceholderPart::Cause => {
+            style.white_space = WhiteSpace::Normal;
+            style.text_overflow = TextOverflow::Ellipsis;
+            style.max_height = Dimension::Px(
+                ERROR_PLACEHOLDER_CAUSE_LINE_HEIGHT * ERROR_PLACEHOLDER_CAUSE_MAX_LINES,
+            );
+        }
+        PlaceholderPart::SingleLine | PlaceholderPart::Other => {
+            style.white_space = WhiteSpace::Nowrap;
+            style.text_overflow = TextOverflow::Ellipsis;
+        }
+        PlaceholderPart::Root | PlaceholderPart::Badge | PlaceholderPart::Copy => {}
     }
 }
 

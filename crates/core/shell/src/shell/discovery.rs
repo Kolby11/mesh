@@ -1791,10 +1791,13 @@ impl Shell {
 
         apply_backdrop_settings(&settings.render.backdrop);
         let (theme, theme_watch) = default_theme_state(&settings);
-        let locale = LocaleEngine::with_fallback_locale(
+        let mut locale = LocaleEngine::with_fallback_locale(
             settings.i18n.locale.clone(),
             settings.i18n.fallback_locale.clone(),
         );
+        for set in mesh_core_frontend_runtime::component::error_placeholder_translations() {
+            locale.load_core_translations(set);
+        }
         let module_dirs = resolve_default_module_dirs();
         let settings_watch = {
             let path = settings_store.path().to_path_buf();
@@ -1887,6 +1890,7 @@ impl Shell {
             keyboard_focus_surface: None,
             keybind_help_context: None,
             last_keybind_payload: None,
+            diagnostics_service: Default::default(),
             held_key_surfaces: HashMap::new(),
             user_activation: None,
             surface_openers: HashMap::new(),
@@ -2836,6 +2840,7 @@ impl Shell {
         requests.extend(self.sync_settings_service_state()?);
         requests.extend(self.sync_composition_service_state()?);
         requests.extend(self.sync_packages_service_state()?);
+        requests.extend(self.sync_diagnostics_service_state()?);
         self.service_delivery_index.mark_dirty();
         Ok(requests)
     }

@@ -4,5 +4,8 @@
   "toasts.open": "Open",
   "toasts.now": "Just now",
   "toasts.minutes": "{count} min ago",
-  "toasts.hours": "{count} h ago"
+  "toasts.hours": "{count} h ago",
+  "diagnostics.app": "Diagnostics",
+  "diagnostics.title": "{name} ran into a problem",
+  "diagnostics.details": "Details"
 }

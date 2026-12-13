@@ -26,6 +26,8 @@ mod catalog;
 mod composition;
 mod diagnostics;
 mod disclosure;
+mod error_placeholder;
+pub use error_placeholder::error_placeholder_translations;
 mod input;
 mod interaction_state;
 mod layout_animation;
@@ -408,8 +410,6 @@ pub fn tooltip_overlay_extra_for_content(width: u32, height: u32) -> (u32, u32) 
     };
     (extra_w, extra_h)
 }
-
-pub(super) const ERROR_PLACEHOLDER_MAX_WIDTH: f32 = 320.0;
 
 pub(super) struct PaintedBounds<'a>(&'a RetainedDisplayList);
 

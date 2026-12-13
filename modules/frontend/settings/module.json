@@ -1,7 +1,7 @@
 {
   "name": "@mesh/settings",
   "version": "0.1.0",
-  "description": "Backend-aware desktop settings for connectivity, audio, display, power, notifications, input, accessibility, apps, privacy, appearance, device details, and modules.",
+  "description": "Backend-aware desktop settings for connectivity, audio, display, power, notifications, input, accessibility, apps, privacy, appearance, device details, modules, and diagnostics.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -33,7 +33,8 @@
         "mesh.idle": ">=1.0",
         "mesh.network-details": ">=1.0",
         "mesh.hardware": ">=1.0",
-        "mesh.audio-devices": ">=1.0"
+        "mesh.audio-devices": ">=1.0",
+        "mesh.diagnostics": ">=1.0"
       },
       "resources": {
         "icons": [
@@ -89,6 +90,10 @@
         "service.audio-devices.read",
         "service.audio-devices.control"
       ],
+      "optionalCapabilities": [
+        "service.diagnostics.read",
+        "service.diagnostics.control"
+      ],
       "modules": {
         "@mesh/sounds-interface": "^1.0.0",
         "@mesh/notifications-interface": ">=1.0.0",
@@ -132,7 +137,9 @@
         "applications-all",
         "security-high",
         "view-grid",
-        "system-users"
+        "system-users",
+        "dialog-error",
+        "dialog-warning"
       ]
     },
     "surface": {

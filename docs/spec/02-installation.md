@@ -321,6 +321,17 @@ completed) by the next `diff` or `rebase` of that fork.
 availability states, and the debug inspector exist; the three-state record and
 periodic re-probe are the contract to implement against).
 
+**Shipped:** the core-provided `mesh.diagnostics` interface
+([01 §5.4](01-module-system.md#54-core-provided-interfaces)) publishes the
+active issue records on change, each with a readable module name and a
+one-line summary. It is the current fan-out for diagnostics UIs: the Settings
+Diagnostics page lists issues with their full detail and source path and can
+dismiss one, and Glass notifications toast each new error with a "Details"
+action that opens that page. A failed component shows a bounded card that
+names it and points there (01 §8). The per-module health state, its
+`module.health` events and the `mesh.diagnostics.healthy()` family of runtime
+reports below remain targets.
+
 Every active module has a health state — a first-class runtime primitive frontends
 can subscribe to, so a missing daemon becomes "Audio unavailable: install
 playerctl", not a silently broken widget.

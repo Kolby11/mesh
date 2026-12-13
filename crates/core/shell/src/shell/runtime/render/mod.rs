@@ -1060,6 +1060,10 @@ impl Shell {
             self.request_layer_geometry_refresh();
         }
         self.render_stalled = rendered_ready_component && !any_component_presented;
+        // After painting, so an issue recorded while building a tree reaches
+        // its consumers, which then render, without waiting for another wake.
+        let diagnostics_requests = self.sync_diagnostics_service_state()?;
+        self.enqueue_effects(diagnostics_requests);
         Ok(())
     }
 

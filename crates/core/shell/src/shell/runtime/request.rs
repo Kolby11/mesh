@@ -2326,6 +2326,8 @@ impl Shell {
             self.list_theme_font_families(payload)
         } else if interface == "mesh.theme" && command == "read_details" {
             self.read_theme_details(payload)
+        } else if interface == mesh_core_diagnostics::DIAGNOSTICS_INTERFACE {
+            self.apply_diagnostics_command(command, payload)
         } else if let Some(request) = core_request {
             // Inside the scheduler the request runs as a tracked follow-up and
             // the call is answered when it settles, not when it is queued.

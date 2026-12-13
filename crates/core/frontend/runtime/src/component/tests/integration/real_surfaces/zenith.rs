@@ -226,13 +226,7 @@ fn render(surface: &mut FrontendSurfaceComponent, theme: &Theme, width: u32, hei
         }
         std::thread::sleep(Duration::from_millis(16));
     }
-    let text = rendered_text(surface);
-    assert!(
-        !text
-            .iter()
-            .any(|text| text.contains("frontend runtime") || text.contains("script error")),
-        "{text:?}"
-    );
+    assert_no_error_placeholder(surface);
     pixels
 }
 

@@ -719,3 +719,52 @@ fn two_by_two_bmp() -> Vec<u8> {
     bytes.extend_from_slice(&[0, 255, 255, 255]);
     bytes
 }
+
+#[test]
+fn failed_component_card_is_styled_wrapped_and_bounded() {
+    let mut component = test_frontend_component(
+        r#"
+<template><text>unavailable</text></template>
+<script lang="luau">
+function init()
+    error("the weather provider returned a forecast without any hourly entries, so the widget could not build its chart for today")
+end
+</script>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(900, 300);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(900, 300), &mut buffer, 1.0)
+        .unwrap();
+
+    let tree = component.last_tree.as_ref().expect("placeholder tree");
+    let card = first_node_by_class(tree, "mesh-error-placeholder").expect("error card");
+    assert!(card.layout.width > 0.0 && card.layout.width <= 420.0, "{:?}", card.layout);
+    assert!(card.layout.height <= 132.0, "{:?}", card.layout);
+    assert!(card.computed_style.background_color.a > 0);
+    assert!(card.computed_style.border_width.top > 0.0);
+
+    let cause = first_node_by_class(tree, "mesh-error-placeholder-cause").expect("cause");
+    assert!(
+        cause.layout.height > 16.5 && cause.layout.height <= 49.5,
+        "the cause wraps to at most three lines: {:?}",
+        cause.layout
+    );
+    for class in ["mesh-error-placeholder-title", "mesh-error-placeholder-hint"] {
+        let line = first_node_by_class(tree, class).expect(class);
+        assert!(line.layout.height < 24.0, "{class} is one line: {:?}", line.layout);
+        assert!(
+            line.layout.y + line.layout.height <= card.layout.y + card.layout.height,
+            "{class} sits inside the card: {:?} in {:?}",
+            line.layout,
+            card.layout
+        );
+    }
+    let text = rendered_text(&component);
+    assert!(text.iter().any(|line| line.ends_with("ran into a problem")), "{text:?}");
+    assert!(
+        text.iter().all(|line| !line.contains("frontend runtime")),
+        "{text:?}"
+    );
+}

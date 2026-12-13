@@ -53,8 +53,17 @@ if has_sounds and notifications.PopupShown then
     end)
 end
 
+local has_diagnostics, diagnostics = pcall(require, "mesh.diagnostics")
+if not has_diagnostics then diagnostics = nil end
+
 local SURFACE = "@mesh/glass-notifications"
+local SETTINGS = "@mesh/settings"
 local MAX_TOASTS = 4
+-- New shell errors share the stack with notifications, newest first. A toast
+-- closes on its own; the issue stays listed in Settings → Diagnostics.
+local DIAGNOSTIC_PREFIX = "diagnostic:"
+local MAX_DIAGNOSTIC_TOASTS = 2
+local DIAGNOSTIC_TOAST_MS = 12000
 -- Longer than the toast-out animation, so a card has faded out before it
 -- leaves the layout.
 local LEAVE_MS = 300
@@ -80,6 +89,9 @@ local offsets = {}
 local shown = false
 local release = nil
 local refresh = nil
+local notification_items = {}
+local diagnostic_cards = {}
+local toasted_issues = {}
 
 local function age(time)
     local minutes = math.floor((os.time() - (time or os.time())) / 60)
@@ -203,6 +215,13 @@ end
 
 local function sync(items)
     local list, present = {}, {}
+    for _, toast in diagnostic_cards do
+        if #list < MAX_TOASTS then
+            list[#list + 1] = toast
+            present[toast.id] = true
+            leaving[toast.id] = nil
+        end
+    end
     for _, item in items do
         if item.popup and #list < MAX_TOASTS then
             local toast = card(item)
@@ -230,11 +249,92 @@ local function sync(items)
 end
 
 effect(function()
-    sync(notifications.notifications or {})
+    notification_items = notifications.notifications or {}
+    sync(notification_items)
 end)
+
+local function diagnostic_card(issue)
+    return {
+        id = DIAGNOSTIC_PREFIX .. issue.id,
+        issue_id = issue.id,
+        app = t("diagnostics.app"),
+        time = issue.first_seen,
+        icon_path = "",
+        icon_name = "dialog-error",
+        summary = t("diagnostics.title", { name = issue.module_name }),
+        body = issue.summary or "",
+        picture = "",
+        critical = true,
+        actions = { { key = "details", label = t("diagnostics.details") } },
+        has_actions = true,
+        default_action = "details",
+        leaving = false,
+    }
+end
+
+local function diagnostic_toast(id)
+    for _, toast in diagnostic_cards do
+        if toast.id == id then return toast end
+    end
+    return nil
+end
+
+local function close_diagnostic(id)
+    local kept = {}
+    for _, toast in diagnostic_cards do
+        if toast.id ~= id then kept[#kept + 1] = toast end
+    end
+    if #kept ~= #diagnostic_cards then
+        diagnostic_cards = kept
+        sync(notification_items)
+    end
+end
+
+-- Toast each error issue once while it stays active; a resolved issue's toast
+-- leaves, and a recurrence toasts again.
+if diagnostics then
+    effect(function()
+        local active = {}
+        local fresh = {}
+        for _, issue in diagnostics.issues or {} do
+            active[issue.id] = true
+            if issue.severity == "error" and not toasted_issues[issue.id] then
+                toasted_issues[issue.id] = true
+                fresh[#fresh + 1] = diagnostic_card(issue)
+            end
+        end
+        for id in toasted_issues do
+            if not active[id] then toasted_issues[id] = nil end
+        end
+        local list = {}
+        for _, toast in fresh do
+            if #list < MAX_DIAGNOSTIC_TOASTS then
+                list[#list + 1] = toast
+                local id = toast.id
+                task.delay(DIAGNOSTIC_TOAST_MS, function() close_diagnostic(id) end)
+            end
+        end
+        for _, toast in diagnostic_cards do
+            if active[toast.issue_id] and #list < MAX_DIAGNOSTIC_TOASTS then list[#list + 1] = toast end
+        end
+        diagnostic_cards = list
+        sync(notification_items)
+    end)
+end
+
+local function open_diagnostic(toast)
+    close_diagnostic(toast.id)
+    diagnostics.reveal(toast.issue_id)
+    mesh.shell.show_surface(SETTINGS)
+end
 
 function onOpen(id, action)
     if leaving[id] then return end
+    local diagnostic = diagnostic_toast(id)
+    if diagnostic then
+        open_diagnostic(diagnostic)
+        return
+    end
     if action then
         notifications.invoke(id, action)
     else
@@ -244,11 +344,20 @@ end
 
 function onAction(id, key)
     if leaving[id] then return end
+    local diagnostic = diagnostic_toast(id)
+    if diagnostic then
+        open_diagnostic(diagnostic)
+        return
+    end
     notifications.invoke(id, key)
 end
 
 function onDismiss(id)
     if leaving[id] then return end
+    if diagnostic_toast(id) then
+        close_diagnostic(id)
+        return
+    end
     notifications.dismiss(id)
 end
 </script>

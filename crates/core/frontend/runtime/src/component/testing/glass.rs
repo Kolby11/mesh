@@ -237,13 +237,7 @@ pub fn paint(component: &mut FrontendSurfaceComponent, width: u32, height: u32) 
             1.0,
         )
         .unwrap();
-    let text = rendered_text(component);
-    assert!(
-        !text
-            .iter()
-            .any(|text| text.contains("frontend runtime") || text.contains("script error")),
-        "{text:?}"
-    );
+    assert_no_error_placeholder(component);
     pixels
 }
 

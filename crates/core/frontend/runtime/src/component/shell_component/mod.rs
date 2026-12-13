@@ -1477,7 +1477,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         );
         self.register_runtime_generation(self.root_instance_key(), generation);
         self.runtime_failure.borrow_mut().take();
-        self.resolve_frontend_runtime_issue("replacement initialization", self.root_instance_key());
+        self.resolve_root_runtime_issues();
         self.reactive_effects_pending = true;
         self.invalidate_script_state();
         // Prepared local-component rules own cloned selectors and declarations
@@ -1588,10 +1588,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 .intern(self.root_instance_key());
             retained.insert(key, runtime);
             self.runtime_failure.borrow_mut().take();
-            self.resolve_frontend_runtime_issue(
-                "catalog replacement initialization",
-                self.root_instance_key(),
-            );
+            self.resolve_root_runtime_issues();
         }
         *self.runtimes.lock().unwrap() = retained;
         self.rebuild_runtime_generation_index();
