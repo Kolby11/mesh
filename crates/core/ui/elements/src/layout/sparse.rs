@@ -45,7 +45,6 @@ pub(super) fn write_full_layout(
         root,
         state,
         None,
-        None,
         0.0,
         0.0,
         (0.0, 0.0),
@@ -107,7 +106,6 @@ pub(super) fn write_sparse_layout(
         root,
         state,
         Some(&branches),
-        None,
         0.0,
         0.0,
         (0.0, 0.0),
@@ -127,7 +125,6 @@ fn write(
     node: &mut WidgetNode,
     state: &mut PerSurfaceLayoutState,
     branches: Option<&Branches>,
-    parent_padding: Option<Edges>,
     parent_x: f32,
     parent_y: f32,
     parent_cumulative: (f32, f32),
@@ -152,7 +149,6 @@ fn write(
             node,
             &state.tree,
             &state.node_map,
-            parent_padding,
             parent_x,
             parent_y,
             parent_cumulative,
@@ -200,14 +196,10 @@ fn write(
     let mut update_child = |index: usize, branch: Option<&Branches>| {
         let child = &mut node.children[index];
         let fixed = child.computed_style.position == Position::Fixed;
-        let (x, y, padding) = if fixed {
-            (0.0, 0.0, None)
-        } else {
-            (raw.x, raw.y, Some(node.computed_style.padding))
-        };
+        let (x, y) = if fixed { (0.0, 0.0) } else { (raw.x, raw.y) };
         path.push(index);
         let extents = write(
-            child, state, branch, padding, x, y, cumulative, hidden, concealed, width, height,
+            child, state, branch, x, y, cumulative, hidden, concealed, width, height,
             changed, complete, path,
         );
         path.pop();

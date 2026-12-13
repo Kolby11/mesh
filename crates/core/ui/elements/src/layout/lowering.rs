@@ -441,7 +441,6 @@ pub(super) fn write_taffy_layout(
         node,
         tree,
         node_map,
-        None,
         0.0,
         0.0,
         (0.0, 0.0),
@@ -508,7 +507,6 @@ pub(super) fn write_taffy_layout_with_parent(
     node: &mut WidgetNode,
     tree: &TaffyTree<NodeId>,
     node_map: &HashMap<NodeId, TaffyNodeId>,
-    parent_padding: Option<Edges>,
     parent_x: f32,
     parent_y: f32,
     parent_cumulative: (f32, f32),
@@ -528,7 +526,6 @@ pub(super) fn write_taffy_layout_with_parent(
         node,
         tree,
         node_map,
-        parent_padding,
         parent_x,
         parent_y,
         parent_cumulative,
@@ -537,20 +534,17 @@ pub(super) fn write_taffy_layout_with_parent(
     );
     node.layout = layout;
 
-    let padding = node.computed_style.padding;
     for child in &mut node.children {
         // Fixed children are positioned from the viewport origin, not the parent.
-        let (child_parent_x, child_parent_y, child_parent_padding) =
-            if child.computed_style.position == Position::Fixed {
-                (0.0, 0.0, None)
-            } else {
-                (node.layout.x, node.layout.y, Some(padding))
-            };
+        let (child_parent_x, child_parent_y) = if child.computed_style.position == Position::Fixed {
+            (0.0, 0.0)
+        } else {
+            (node.layout.x, node.layout.y)
+        };
         write_taffy_layout_with_parent(
             child,
             tree,
             node_map,
-            child_parent_padding,
             child_parent_x,
             child_parent_y,
             cumulative,
@@ -580,7 +574,6 @@ pub(super) fn projected_taffy_rect(
     node: &WidgetNode,
     tree: &impl super::producer::LayoutStore,
     node_map: &HashMap<NodeId, TaffyNodeId>,
-    parent_padding: Option<Edges>,
     parent_x: f32,
     parent_y: f32,
     parent_cumulative: (f32, f32),
@@ -604,24 +597,8 @@ pub(super) fn projected_taffy_rect(
                 - round_layout_value(cumulative.1),
         };
 
-        if node.computed_style.position == Position::Absolute
-            && let Some(padding) = parent_padding
-        {
-            if node.computed_style.inset_left.is_some() {
-                rect.x += padding.left;
-            }
-            if node.computed_style.inset_top.is_some() {
-                rect.y += padding.top;
-            }
-            if node.computed_style.inset_left.is_some() && node.computed_style.inset_right.is_some()
-            {
-                rect.width = (rect.width - padding.horizontal()).max(0.0);
-            }
-            if node.computed_style.inset_top.is_some() && node.computed_style.inset_bottom.is_some()
-            {
-                rect.height = (rect.height - padding.vertical()).max(0.0);
-            }
-        }
+        // Taffy already places absolute children from the parent's padding
+        // box, as CSS does.
 
         // Fixed: positioned relative to the viewport, ignoring scroll and transforms.
         // Override x/y (and size when both edges constrain it) using viewport dimensions.

@@ -601,7 +601,7 @@ fn absolute_auto_child_keeps_intrinsic_content_size() {
 }
 
 #[test]
-fn absolute_position_uses_inset_edges() {
+fn absolute_insets_are_measured_from_the_parent_padding_box() {
     let mut root = make_node("container", Dimension::Px(300.0), Dimension::Px(200.0));
     root.computed_style.padding = Edges::all(10.0);
 
@@ -615,10 +615,10 @@ fn absolute_position_uses_inset_edges() {
     root.children = vec![panel].into();
     LayoutEngine::compute(&mut root, 300.0, 200.0);
 
-    assert_eq!(root.children[0].layout.x, 30.0);
-    assert_eq!(root.children[0].layout.y, 25.0);
-    assert_eq!(root.children[0].layout.width, 230.0);
-    assert_eq!(root.children[0].layout.height, 140.0);
+    assert_eq!(root.children[0].layout.x, 20.0);
+    assert_eq!(root.children[0].layout.y, 15.0);
+    assert_eq!(root.children[0].layout.width, 250.0);
+    assert_eq!(root.children[0].layout.height, 160.0);
 }
 
 #[test]

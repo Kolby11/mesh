@@ -719,8 +719,16 @@ impl<'a> StyleResolver<'a> {
             context,
         };
         let parent = ParentInheritedStyle::from(scope.host_style);
+        let padding = scope.host_style.padding;
         for part in &mut host.children {
-            self.restyle_control_part(part, &scope, &parent, &mut restyled, &mut layout_changed);
+            self.restyle_control_part(
+                part,
+                &scope,
+                &parent,
+                padding,
+                &mut restyled,
+                &mut layout_changed,
+            );
         }
     }
 
@@ -729,6 +737,7 @@ impl<'a> StyleResolver<'a> {
         node: &mut crate::tree::WidgetNode,
         scope: &ControlPartScope<'_>,
         parent: &ParentInheritedStyle,
+        parent_padding: Edges,
         restyled: &mut Option<&mut std::collections::HashSet<crate::tree::NodeId>>,
         layout_changed: &mut Option<&mut bool>,
     ) {
@@ -788,6 +797,14 @@ impl<'a> StyleResolver<'a> {
         crate::control_parts::apply_part_geometry(part, &mut style, scope.geometry);
         style.rescale_lengths(ui_scale);
         style.rescale_text(text_scale);
+        if part == crate::ControlPart::SliderRail {
+            // Absolute insets start at the track's padding box; the rail
+            // covers its content box, where the fill flows.
+            style.inset_top = Some(parent_padding.top);
+            style.inset_right = Some(parent_padding.right);
+            style.inset_bottom = Some(parent_padding.bottom);
+            style.inset_left = Some(parent_padding.left);
+        }
         if node.computed_style != style {
             if let Some(layout_changed) = layout_changed.as_deref_mut() {
                 *layout_changed |= !node.computed_style.same_layout_inputs(&style);
@@ -804,8 +821,16 @@ impl<'a> StyleResolver<'a> {
         // host's finalized accessibility.
         node.finalized_accessibility_valid = true;
         let child_parent = ParentInheritedStyle::from(&node.computed_style);
+        let padding = node.computed_style.padding;
         for child in &mut node.children {
-            self.restyle_control_part(child, scope, &child_parent, restyled, layout_changed);
+            self.restyle_control_part(
+                child,
+                scope,
+                &child_parent,
+                padding,
+                restyled,
+                layout_changed,
+            );
         }
     }
 }
