@@ -64,7 +64,7 @@ present = false
 playing = false
 title = ""
 artist = ""
-needle_left = "14px"
+needle_left = "26px"
 
 effect(function()
     present = media ~= nil and media.available == true and (media.title or "") ~= ""
@@ -73,7 +73,7 @@ effect(function()
     artist = present and ((media.artist or "") ~= "" and media.artist or (media.player or "")) or t("radio.no_station")
     local length = present and (tonumber(media.length) or 0) or 0
     local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.5
-    needle_left = string.format("%dpx", math.floor(14 + progress * 196))
+    needle_left = string.format("%dpx", math.floor(26 + progress * 196))
 end)
 
 function onPlayPause() if media then media.play_pause() end end
@@ -136,7 +136,7 @@ function onNext() if media then media.next() end end
 
     .radio-needle {
         position: absolute;
-        top: 4px;
+        top: 12px;
         width: 2px;
         height: 66px;
         background: #ff4a2a; /* mesh-allow-literal */
