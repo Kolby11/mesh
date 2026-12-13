@@ -320,7 +320,7 @@ end
 
     .pp-hint {
         position: absolute;
-        left: 64px;
+        left: 254px;
         bottom: 48px;
         height: 20px;
         font-family: "TeX Gyre Pagella";
@@ -504,6 +504,7 @@ end
 
     @container (max-width: 1600px) {
         .pp-face { padding: 0 0 40px 96px; }
+        .pp-hint { left: 160px; }
         .pp-clock { height: 270px; }
         .pp-clock-digits { height: 270px; font-size: 250px; }
         .pp-clock-colon { height: 270px; font-size: 200px; }
