@@ -5,6 +5,19 @@ use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 
 const MAX_FRAME_CALLBACK_WAIT: Duration = Duration::from_millis(50);
+/// Doublings of the wait while the compositor keeps withholding callbacks.
+const MAX_WITHHELD_FRAME_DOUBLINGS: u32 = 4;
+
+/// How long a commit waits for its frame callback before painting anyway.
+/// A compositor may leave a callback pending by mistake, so a frame is never
+/// held for long; but it also withholds them on purpose from surfaces nobody
+/// can see (covered, on a hidden workspace, output off). Each commit made
+/// without the previous callback doubles the wait, so an invisible surface
+/// settles to a little over one paint a second instead of twenty, and the
+/// first callback the compositor sends restores the normal pace.
+fn frame_callback_wait(withheld_frames: u32) -> Duration {
+    MAX_FRAME_CALLBACK_WAIT * 2_u32.pow(withheld_frames.min(MAX_WITHHELD_FRAME_DOUBLINGS))
+}
 
 /// Generation state retained by one live compositor object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,6 +286,8 @@ pub(in crate::wayland_surface) struct SurfaceEntry {
     dmabuf_ring: DmabufRing,
     buffer_backpressured: bool,
     pub(in crate::wayland_surface) frame_pending_since: Option<Instant>,
+    /// Commits made in a row while the previous frame callback was pending.
+    withheld_frames: u32,
     generations: SurfaceGenerations,
     pub(in crate::wayland_surface) scale: f32,
     pub(in crate::wayland_surface) needs_full_redraw: bool,
@@ -332,6 +347,7 @@ impl SurfaceEntry {
             dmabuf_ring: DmabufRing::default(),
             buffer_backpressured: false,
             frame_pending_since: None,
+            withheld_frames: 0,
             generations: SurfaceGenerations::new(object_generation),
             scale: 1.0,
             needs_full_redraw: false,
@@ -416,6 +432,9 @@ impl SurfaceEntry {
         &mut self,
         callback: &FrameCallbackData,
     ) -> bool {
+        // Any callback, even for an older commit, shows the compositor is
+        // presenting this surface again.
+        self.withheld_frames = 0;
         if !self.generations.complete_frame(callback) {
             return false;
         }
@@ -426,6 +445,7 @@ impl SurfaceEntry {
     pub(in crate::wayland_surface) fn complete_legacy_frame_callback(&mut self) {
         self.generations.clear_pending_frame();
         self.frame_pending_since = None;
+        self.withheld_frames = 0;
     }
 
     pub(in crate::wayland_surface) fn destroy_auxiliary_protocol_objects(&self) {
@@ -939,6 +959,9 @@ impl SurfaceEntry {
         }
         wl_surface.commit();
         self.generations.commit_buffer(buffer_generation);
+        if self.frame_pending_since.is_some() {
+            self.withheld_frames = self.withheld_frames.saturating_add(1);
+        }
         self.frame_pending_since = Some(Instant::now());
         self.width = logical_width;
         self.height = logical_height;
@@ -970,7 +993,7 @@ impl SurfaceEntry {
             return None;
         }
         self.frame_pending_since?
-            .checked_add(MAX_FRAME_CALLBACK_WAIT)
+            .checked_add(frame_callback_wait(self.withheld_frames))
     }
 
     pub(in crate::wayland_surface) fn waiting_for_frame_callback(&self) -> bool {
@@ -1025,4 +1048,18 @@ pub(super) fn set_pending_blur_regions(
     }
     *current = next;
     *dirty = true;
+}
+
+#[cfg(test)]
+mod frame_callback_wait_tests {
+    use super::*;
+
+    #[test]
+    fn withheld_frame_callbacks_lengthen_the_wait_to_a_bound() {
+        assert_eq!(frame_callback_wait(0), MAX_FRAME_CALLBACK_WAIT);
+        assert_eq!(frame_callback_wait(1), Duration::from_millis(100));
+        assert_eq!(frame_callback_wait(4), Duration::from_millis(800));
+        assert_eq!(frame_callback_wait(5), Duration::from_millis(800));
+        assert_eq!(frame_callback_wait(u32::MAX), Duration::from_millis(800));
+    }
 }

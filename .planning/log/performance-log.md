@@ -12290,3 +12290,15 @@ the profiling build (SIGKILL at the end of each run so "leaked" is the live
 heap) left less live heap with the overlay cycle (86 MB) than without (101 MB):
 the growth is free memory glibc keeps, not retained objects. A fixed
 `glibc.malloc.mmap_threshold=131072` changed nothing (216/337/264 MB).
+
+## 2026-12-13 — Invisible surfaces stop painting at 20 fps
+
+The shell painted anyway when a frame callback had not arrived within 50 ms.
+Compositors withhold callbacks from surfaces nobody can see, so a covered
+desktop kept painting the Glass spectrum at up to 20 fps. Each commit made
+while the previous callback is still pending now doubles the wait, up to
+800 ms; any callback resets it. Headless sway, GPU path, release, Glass with
+real audio through cava at 30 Hz, a full-screen foot window covering the
+desktop, 15 s windows, one session: covered 13.3% → 4.3–4.9% CPU; uncovered
+19.2% → 15.3% and 14.4% after the window closed, with the spectrum drawing
+again (`withheld_frame_callbacks_lengthen_the_wait_to_a_bound`).
