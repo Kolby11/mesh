@@ -233,13 +233,29 @@ fn split_exec(exec: &str) -> Result<Vec<(String, bool)>, String> {
     Ok(words)
 }
 
+/// Whitespace-separated command prefixed to every launch, such as
+/// `uwsm app --` to start apps as session units; test sessions point it at a
+/// logger so nothing starts on the host.
+const LAUNCH_WRAPPER_ENV: &str = "MESH_APP_LAUNCH_WRAPPER";
+
+fn wrapped_argv(argv: &[String], wrapper: Option<&str>) -> Vec<String> {
+    wrapper
+        .into_iter()
+        .flat_map(str::split_whitespace)
+        .map(str::to_owned)
+        .chain(argv.iter().cloned())
+        .collect()
+}
+
 /// Spawn in a new process group with no inherited stdio, so the app neither
 /// shares the shell's signals nor holds its pipes, and reap it off-thread.
 fn spawn_detached(plan: &LaunchPlan) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
-    let mut command = Command::new(&plan.argv[0]);
+    let wrapper = std::env::var(LAUNCH_WRAPPER_ENV).ok();
+    let argv = wrapped_argv(&plan.argv, wrapper.as_deref());
+    let mut command = Command::new(&argv[0]);
     command
-        .args(&plan.argv[1..])
+        .args(&argv[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -315,6 +331,17 @@ mod tests {
         assert!(plan("[Desktop Entry]\nName=x\n").is_err());
         assert!(plan("[Desktop Entry]\nExec=\"open\n").is_err());
         assert!(plan("[Desktop Entry]\nExec=x %z\n").is_err());
+    }
+
+    #[test]
+    fn a_launch_wrapper_prefixes_the_app_command() {
+        let argv = vec!["firefox".to_string(), "--new-window".to_string()];
+        assert_eq!(wrapped_argv(&argv, None), argv);
+        assert_eq!(wrapped_argv(&argv, Some("  ")), argv);
+        assert_eq!(
+            wrapped_argv(&argv, Some("uwsm app --")),
+            ["uwsm", "app", "--", "firefox", "--new-window"]
+        );
     }
 
     #[test]

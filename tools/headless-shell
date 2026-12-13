@@ -39,7 +39,8 @@ Usage: ./tools/headless-shell <command> [args]
   log                         tail the MESH log
 
 The session has private D-Bus buses and guards mutating calls of host tools
-(power, backlight, radios, volume, app launches); blocked calls land in
+(power, backlight, radios, volume, app launches; MESH_HEADLESS_ALLOW_LAUNCH=1
+starts apps inside the session); blocked calls land in
 logs/blocked.log under the session directory.
 MESH_HEADLESS_WRAPPER prefixes the shell command (e.g. "heaptrack -o out").
 Several sessions can run side by side with MESH_HEADLESS_NAME=<name>.
@@ -83,6 +84,11 @@ session_env() {
       break
     fi
   done
+  # App launches start the desktop entry's own binary, which no PATH guard
+  # covers; route them through a logger unless explicitly allowed.
+  if [[ -z "${MESH_HEADLESS_ALLOW_LAUNCH:-}" ]]; then
+    export MESH_APP_LAUNCH_WRAPPER="$BASE/guards/mesh-launch"
+  fi
   if [[ -f "$BASE/path" ]]; then
     PATH="$BASE/guards:$(cat "$BASE/path")"
     export PATH
@@ -93,6 +99,8 @@ write_guards() {
   local dir="$BASE/guards" search program real
   search="$(cat "$BASE/path")"
   mkdir -p "$dir"
+  printf '#!/usr/bin/env bash\nexec %q mesh-launch "" "$@"\n' "$ROOT/tools/headless-guard" >"$dir/mesh-launch"
+  chmod +x "$dir/mesh-launch"
   for program in "${GUARDED[@]}"; do
     real="$(PATH="$search" command -v "$program" || true)"
     printf '#!/usr/bin/env bash\nexec %q %q %q "$@"\n' \
