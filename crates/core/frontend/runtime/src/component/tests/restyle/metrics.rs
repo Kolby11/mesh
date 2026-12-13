@@ -435,4 +435,58 @@ fn spanning_side_rail_lays_out_into_the_configured_height() {
     let tree = component.last_tree.as_ref().unwrap();
     let rail = first_node_by_tag(tree, "column").unwrap();
     assert_eq!(rail.layout.height, 1080.0);
+    assert_eq!(
+        mesh_core_frontend_shell_adapter::ShellComponent::declared_or_measured_size(&component),
+        (128, 1080),
+        "while the configure is unknown the shell falls back to the last height, not a 1px stand-in"
+    );
+}
+
+#[derive(Default)]
+struct RequestedSize(Option<(u32, u32)>);
+
+impl mesh_core_wayland::ShellSurface for RequestedSize {
+    fn anchor(&mut self, _edge: mesh_core_wayland::Edge) {}
+    fn set_size(&mut self, width: u32, height: u32) {
+        self.0 = Some((width, height));
+    }
+    fn set_exclusive_zone(&mut self, _zone: i32) {}
+    fn set_layer(&mut self, _layer: mesh_core_wayland::Layer) {}
+    fn set_keyboard_interactivity(&mut self, _mode: mesh_core_wayland::KeyboardMode) {}
+    fn set_margin(&mut self, _top: i32, _right: i32, _bottom: i32, _left: i32) {}
+    fn set_blur(&mut self, _blur: bool) {}
+    fn set_center(&mut self, _center: bool) {}
+    fn set_role(&mut self, _role: mesh_core_wayland::SurfaceRole) {}
+    fn set_window_options(&mut self, _options: mesh_core_wayland::WindowOptions) {}
+    fn show(&mut self) {}
+    fn hide(&mut self) {}
+}
+
+/// A resize clears the measurement until the next paint. Requesting width 0
+/// meanwhile turned the rail's fixed width into "span" in the shell's policy
+/// while the wire bytes stayed 52: Hyprland sent no configure for that, and
+/// the rail never presented again.
+#[test]
+fn rail_keeps_requesting_its_width_while_it_remeasures() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.rail { width: 52px; height: 100%; }
+</style>
+<template><column class="rail"><box /></column></template>
+"#,
+    );
+    component.surface_layout.edge = mesh_core_wayland::Edge::Left;
+    for extent in [SurfaceExtent::intrinsic((52, 1)), SurfaceExtent::unpadded(52, 1800)] {
+        component.request_paint();
+        component
+            .paint_raster(&default_theme(), extent, &mut PixelBuffer::new(52, 1), 1.0)
+            .unwrap();
+    }
+    mesh_core_frontend_shell_adapter::ShellComponent::surface_size_changed(&mut component, 52, 1700);
+    assert!(component.measured_size.is_none(), "the resize forces a re-measure");
+
+    let mut surface = RequestedSize::default();
+    component.render_layout(&mut surface);
+    assert_eq!(surface.0, Some((52, 0)));
 }

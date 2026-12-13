@@ -1978,7 +1978,11 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn declared_or_measured_size(&self) -> (u32, u32) {
-        self.requested_layout_size()
+        // The shell falls back to this while the compositor's size is not
+        // known. A spanning rail lays out into the configured height, so its
+        // last measurement is that height; the zero `requested_layout_size`
+        // reports for it would paint a 1px buffer the compositor stretches.
+        self.measured_size.unwrap_or((0, 0))
     }
 
     fn needs_content_measure(&self) -> bool {
@@ -2882,6 +2886,7 @@ impl FrontendSurfaceComponent {
             }
             if self.measured_size != Some(measured_size) {
                 self.measured_size = Some(measured_size);
+                self.last_measured_size = Some(measured_size);
                 // Only schedule a surface reconfigure when the measurement
                 // actually disagrees with the size this paint laid out
                 // against. `observe_surface_size` clears `measured_size`

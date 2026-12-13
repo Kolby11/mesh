@@ -545,9 +545,16 @@ impl SurfaceEntry {
         let Some(layer_surface) = self.role.as_layer() else {
             return;
         };
-        let requires_fresh_configure =
-            surface_config_change(&self.cfg, self.applied_keyboard_mode, &cfg, keyboard_mode)
-                .requires_fresh_configure();
+        let change = surface_config_change(&self.cfg, self.applied_keyboard_mode, &cfg, keyboard_mode);
+        let requires_fresh_configure = change.requires_fresh_configure();
+        tracing::debug!(
+            namespace = %cfg.namespace,
+            change = ?change.change,
+            requires_fresh_configure,
+            old_wire = ?self.cfg.wire_size,
+            new_wire = ?cfg.wire_size,
+            "layer_shell: applying layer config"
+        );
         let effective_cfg = cfg.with_keyboard_mode(keyboard_mode);
         apply_config(layer_surface, &effective_cfg);
         layer_surface.commit();

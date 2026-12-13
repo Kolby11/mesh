@@ -363,7 +363,20 @@ impl FrontendSurfaceComponent {
         }
         surface.anchor(self.surface_layout.edge);
         surface.set_layer(self.surface_layout.layer);
-        let (measured_width, measured_height) = self.requested_layout_size();
+        // A size change clears the measurement until the next paint retakes
+        // it. Requesting zero meanwhile flips a fixed axis to "span" in the
+        // shell's policy while the wire bytes stay the same (the protocol
+        // layer substitutes the exclusive zone), so the shell waits for a
+        // configure that a compositor such as Hyprland never sends, and the
+        // surface stops presenting. Keep requesting the last measurement.
+        let (requested_width, requested_height) = self.requested_layout_size();
+        let (last_width, last_height) = self.last_measured_size.unwrap_or((0, 0));
+        let measured_width = if requested_width == 0 { last_width } else { requested_width };
+        let measured_height = if requested_height == 0 && !self.surface_spans_height {
+            last_height
+        } else {
+            requested_height
+        };
         // In layer-shell, zero is the protocol spelling for "span the output"
         // when the surface is anchored to both opposing edges. A spanning
         // root's measured width is the output's, but feeding it back would
