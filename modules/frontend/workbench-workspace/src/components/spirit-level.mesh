@@ -1,0 +1,149 @@
+<template>
+    <column class="level-tool" aria-label={t("level.label")}>
+        <row class="peg-hooks level-hooks" aria-hidden="true">
+            <box class="peg-pin" />
+            <box class="peg-pin" />
+        </row>
+        <row class="level-bar" onscroll={onScroll}>
+            <button class="peg-button level-screw" onclick={onDown} disabled={not ready} title={t("level.down")} aria-label={t("level.down")}>
+                <text class="level-screw-text">−</text>
+            </button>
+            <box class="level-fill" />
+            <button class="level-vial" onclick={onMute} disabled={not ready} title={vial_label} aria-label={vial_label} aria-pressed={muted}>
+                <box class="level-line level-line-left" aria-hidden="true" />
+                <box class="level-line level-line-right" aria-hidden="true" />
+                <box class="level-bubble" class:level-bubble-muted={muted} style:transform={bubble} aria-hidden="true" />
+            </button>
+            <box class="level-fill" />
+            <button class="peg-button level-screw" onclick={onUp} disabled={not ready} title={t("level.up")} aria-label={t("level.up")}>
+                <text class="level-screw-text">+</text>
+            </button>
+        </row>
+        <box class="peg-tape peg-tilt-left level-tape">
+            <text class="peg-tape-text">{tape_text}</text>
+        </box>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, audio = pcall(require, "mesh.audio")
+if not ok then audio = nil end
+
+-- The bubble travels the vial's 132 px of free glass: silent at the left
+-- end, full volume at the right.
+local TRAVEL = 132
+
+ready = false
+muted = false
+bubble = "translate(66px, 0px)"
+tape_text = ""
+vial_label = ""
+
+effect(function()
+    ready = audio ~= nil and audio.available == true
+    muted = ready and audio.muted == true
+    local percent = ready and math.floor((audio.percent or 0) + 0.5) or 0
+    bubble = string.format("translate(%dpx, 0px)", math.floor(TRAVEL * (muted and 0 or percent) / 100))
+    if not ready then
+        tape_text = t("level.tape_none")
+        vial_label = t("level.unavailable")
+    elseif muted then
+        tape_text = t("level.tape_muted")
+        vial_label = t("level.unmute")
+    else
+        tape_text = t("level.tape", { value = tostring(percent) })
+        vial_label = t("level.mute", { value = tostring(percent) })
+    end
+end)
+
+function onUp() if ready then audio.volume_up() end end
+function onDown() if ready then audio.volume_down() end end
+function onMute() if ready then audio.toggle_mute() end end
+
+function onScroll(event)
+    if not ready then return end
+    local dy = event and event.delta and event.delta.y or 0
+    if dy < 0 then audio.volume_up() elseif dy > 0 then audio.volume_down() end
+end
+</script>
+
+<style>
+    .level-tool { gap: 0; align-items: center; transform: rotate(-1deg); }
+    .level-hooks { width: 300px; }
+
+    .level-bar {
+        width: 400px;
+        height: 52px;
+        padding: 0 8px;
+        gap: 0;
+        align-items: center;
+        border-radius: 6px;
+        background: var(--peg-aluminium);
+        border-width: 1px;
+        border-color: #8e9298; /* mesh-allow-literal */
+        box-shadow: 3px 8px 10px rgba(50, 25, 5, 0.4);
+    }
+
+    .level-fill { flex-grow: 1; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.06); margin: 0 10px; }
+
+    .level-screw {
+        width: 30px;
+        height: 30px;
+        border-radius: 9999px;
+        background: var(--peg-metal);
+        box-shadow: 0 2px 0 #5f6368, inset 0 0 0 1px rgba(0, 0, 0, 0.3); /* mesh-allow-literal */
+    }
+
+    .level-screw:hover { background: radial-gradient(circle at 35% 30%, #ffffff, #b9bcc1 55%, #6e7277); /* mesh-allow-literal */ }
+    .level-screw:disabled { opacity: 0.6; }
+
+    .level-screw-text {
+        height: 24px;
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 1.1;
+        color: #2a2522; /* mesh-allow-literal */
+    }
+
+    .level-vial {
+        width: 160px;
+        height: 30px;
+        padding: 0 0 0 0;
+        border-radius: 9999px;
+        background: var(--peg-vial);
+        border-width: 2px;
+        border-color: #6f7a3a; /* mesh-allow-literal */
+        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25);
+        align-items: center;
+        transition: border-color 150ms ease-out;
+    }
+
+    .level-vial:hover { border-color: #2a2522; /* mesh-allow-literal */ }
+
+    .level-line {
+        position: absolute;
+        top: 3px;
+        width: 2px;
+        height: 22px;
+        background: rgba(30, 30, 20, 0.55);
+    }
+
+    .level-line-left { left: 62px; }
+    .level-line-right { left: 92px; }
+
+    .level-bubble {
+        position: absolute;
+        left: 2px;
+        top: 5px;
+        width: 22px;
+        height: 16px;
+        border-radius: 9999px;
+        background: radial-gradient(ellipse at 40% 30%, #ffffff, rgba(255, 255, 255, 0.55) 60%, rgba(255, 255, 255, 0.15));
+        box-shadow: 0 0 0 1px rgba(80, 100, 20, 0.35);
+        transition: transform 700ms cubic-bezier(0.3, 1.4, 0.5, 1), opacity 300ms ease-out;
+    }
+
+    .level-bubble-muted { opacity: 0.45; }
+    .level-tape { margin-top: -6px; }
+</style>

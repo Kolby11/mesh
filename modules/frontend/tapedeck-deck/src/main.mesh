@@ -1,0 +1,1273 @@
+<props>
+{
+    workspace_keys = { type = "number", default = 6, min = 1, max = 10, step = 1, label = t("var.workspace_keys", "Workspace keys") },
+}
+</props>
+
+<template>
+    <row class="deck" aria-label={t("deck.label")}>
+        <box class="deck-cheek" aria-hidden="true" />
+
+        <row class="deck-plate">
+            <box class="deck-screw deck-screw-tl" aria-hidden="true"><box class="deck-screw-slot" /></box>
+            <box class="deck-screw deck-screw-bl" aria-hidden="true"><box class="deck-screw-slot" /></box>
+            <box class="deck-screw deck-screw-tr" aria-hidden="true"><box class="deck-screw-slot deck-screw-slot-turned" /></box>
+            <box class="deck-screw deck-screw-br" aria-hidden="true"><box class="deck-screw-slot deck-screw-slot-turned" /></box>
+            <column class="deck-brand-block">
+                <row class="deck-brand-row">
+                    <text class="deck-brand">MESH</text>
+                    <text class="deck-model">TD-1</text>
+                </row>
+                <text class="deck-tagline">{t("deck.tagline")}</text>
+                <row class="deck-utility">
+                    <button class="deck-power" ref="deckPower" aria-haspopup="true" title={t("deck.power")} aria-label={t("deck.power")}>
+                        <box class="deck-power-ring">
+                            <icon class="deck-power-glyph" name="system-shutdown" size="16" />
+                        </box>
+                    </button>
+                    <column class="deck-small-key-col">
+                        <button class="deck-small-key" onclick={onSettings} title={t("deck.settings")} aria-label={t("deck.settings")}>
+                            <icon class="deck-small-glyph" name="settings" size="14" />
+                        </button>
+                        <text class="deck-key-caption">{t("deck.setup")}</text>
+                    </column>
+                    <column class="deck-small-key-col">
+                        <box class="deck-switcher-slot">
+                            <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+                        </box>
+                        <text class="deck-key-caption">{t("deck.source")}</text>
+                    </column>
+                </row>
+                <SessionMenu />
+            </column>
+
+            <box class="deck-divider" aria-hidden="true" />
+
+            <column class="deck-section deck-memory">
+                <text class="deck-section-label">{t("deck.memory")}</text>
+                <row class="deck-ws-keys" aria-label={t("deck.workspaces")}>
+                    {#for key in workspace_keys key={key.id}}
+                        <column class="deck-ws-col">
+                            <box class="deck-ws-led" class:deck-ws-led-on={key.active} class:deck-ws-led-busy={key.occupied and not key.active} aria-hidden="true" />
+                            <button class="deck-ws-key" class:deck-ws-key-down={key.active} onclick={onWorkspace(key.id)} title={key.label} aria-label={key.label} aria-pressed={key.active}>
+                                <text class="deck-ws-num">{key.number}</text>
+                            </button>
+                        </column>
+                    {/for}
+                </row>
+            </column>
+
+            <box class="deck-divider" aria-hidden="true" />
+
+            <column class="deck-section deck-well">
+                <box class="deck-door">
+                    <column class="deck-cassette" class:deck-cassette-empty={not media_present}>
+                        <column class="deck-label">
+                            <box class="deck-label-stripe" aria-hidden="true" />
+                            <row class="deck-label-row">
+                                <text class="deck-label-side">A</text>
+                                <column class="deck-label-copy">
+                                    <text class="deck-label-title">{track_title}</text>
+                                    <text class="deck-label-artist">{track_artist}</text>
+                                </column>
+                            </row>
+                        </column>
+                        <row class="deck-tape-window" aria-hidden="true">
+                            <stack class="deck-reel-bay">
+                                <box class="deck-pack" style:width={left_pack} style:height={left_pack} />
+                                <shape class="deck-reel" class:deck-reel-spin={playing} type="path" fill-rule="evenodd" d={REEL_PATH} />
+                            </stack>
+                            <box class="deck-tape-run" />
+                            <stack class="deck-reel-bay">
+                                <box class="deck-pack" style:width={right_pack} style:height={right_pack} />
+                                <shape class="deck-reel" class:deck-reel-spin={playing} type="path" fill-rule="evenodd" d={REEL_PATH} />
+                            </stack>
+                        </row>
+                    </column>
+                </box>
+                <row class="deck-transport" aria-label={t("deck.transport")}>
+                    <button class="deck-tkey" onclick={onPrevious} disabled={not media_present} title={t("media.previous")} aria-label={t("media.previous")}>
+                        <icon class="deck-tglyph" name="media-skip-backward" size="18" />
+                    </button>
+                    <button class="deck-tkey deck-tkey-play" class:deck-tkey-down={playing} onclick={onPlayPause} disabled={not media_present} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")} aria-pressed={playing}>
+                        <icon class="deck-tglyph" name={playing and "media-playback-pause" or "media-playback-start"} size="18" />
+                    </button>
+                    <button class="deck-tkey" onclick={onNext} disabled={not media_present} title={t("media.next")} aria-label={t("media.next")}>
+                        <icon class="deck-tglyph" name="media-skip-forward" size="18" />
+                    </button>
+                    <button class="deck-tkey deck-tkey-eject" ref="glassLauncher" aria-haspopup="true" title={t("deck.eject")} aria-label={t("deck.eject")}>
+                        <column class="deck-eject-glyph" aria-hidden="true">
+                            <shape class="deck-eject-tri" type="polygon" points="50,0 100,100 0,100" />
+                            <box class="deck-eject-bar" />
+                        </column>
+                        <Launcher side="top" />
+                    </button>
+                </row>
+            </column>
+
+            <box class="deck-divider" aria-hidden="true" />
+
+            <column class="deck-section deck-counter-block">
+                <text class="deck-section-label">{t("deck.counter")}</text>
+                <button class="deck-counter" onclick={onCounter} title={date_label} aria-label={counter_label}>
+                    {#for digit in counter_digits key={digit.id}}
+                        <box class="deck-drum" class:deck-drum-gap={digit.gap}>
+                            <text class="deck-drum-digit">{digit.value}</text>
+                        </box>
+                    {/for}
+                </button>
+                <row class="deck-lcd">
+                    <text class="deck-lcd-text">{lcd_text}</text>
+                </row>
+                <button class="deck-memo" ref="deckMemo" aria-haspopup="true" title={memo_label} aria-label={memo_label}>
+                    <box class="deck-lamp" class:deck-lamp-amber={note_count > 0} aria-hidden="true" />
+                    <text class="deck-memo-text">{t("deck.memo")}</text>
+                    <text class="deck-memo-count">{note_count_label}</text>
+                </button>
+                <MemoList />
+            </column>
+
+            <box class="deck-divider" aria-hidden="true" />
+
+            <row class="deck-section deck-meters">
+                <column class="deck-meter-col">
+                    <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} title={volume_label} aria-label={volume_label} aria-pressed={muted}>
+                        <stack class="deck-meter-face">
+                            <shape class="deck-meter-arc" type="arc" start="-50" end="30" aria-hidden="true" />
+                            <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="30" end="50" aria-hidden="true" />
+                            <text class="deck-meter-scale deck-meter-scale-left">-20</text>
+                            <text class="deck-meter-scale deck-meter-scale-mid">0</text>
+                            <text class="deck-meter-scale deck-meter-scale-right">+3</text>
+                            <text class="deck-meter-unit">VU</text>
+                            <box class="deck-needle" class:deck-needle-live={playing and not muted} style:transform={volume_needle} />
+                            <box class="deck-needle-cap" />
+                        </stack>
+                    </button>
+                    <row class="deck-meter-foot">
+                        <text class="deck-meter-name">{t("deck.volume")}</text>
+                        <box class="deck-lamp deck-lamp-small" class:deck-lamp-red={muted} aria-hidden="true" />
+                        <button class="deck-rocker" onclick={onVolumeDown} disabled={not audio_present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
+                            <text class="deck-rocker-text">−</text>
+                        </button>
+                        <button class="deck-rocker" onclick={onVolumeUp} disabled={not audio_present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
+                            <text class="deck-rocker-text">+</text>
+                        </button>
+                    </row>
+                </column>
+                <column class="deck-meter-col deck-meter-col-battery">
+                    <box class="deck-meter deck-meter-static" title={battery_label} aria-label={battery_label}>
+                        <stack class="deck-meter-face">
+                            <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="-50" end="-30" aria-hidden="true" />
+                            <shape class="deck-meter-arc" type="arc" start="-30" end="50" aria-hidden="true" />
+                            <text class="deck-meter-scale deck-meter-scale-left">E</text>
+                            <text class="deck-meter-scale deck-meter-scale-mid">½</text>
+                            <text class="deck-meter-scale deck-meter-scale-right">F</text>
+                            <text class="deck-meter-unit">{battery_unit}</text>
+                            <box class="deck-needle" style:transform={battery_needle} />
+                            <box class="deck-needle-cap" />
+                        </stack>
+                    </box>
+                    <row class="deck-meter-foot">
+                        <text class="deck-meter-name">{t("deck.battery")}</text>
+                        <box class="deck-lamp deck-lamp-small" class:deck-lamp-green={charging} class:deck-lamp-red={battery_low} aria-hidden="true" />
+                        <text class="deck-meter-value">{battery_value}</text>
+                    </row>
+                </column>
+                <column class="deck-signal" title={network_label} aria-label={network_label}>
+                    <text class="deck-section-label">{t("deck.signal")}</text>
+                    <column class="deck-ladder" aria-hidden="true">
+                        {#for led in signal_leds key={led.id}}
+                            <box class="deck-ladder-led" class:deck-ladder-led-on={led.on} class:deck-ladder-led-hot={led.on and led.hot} />
+                        {/for}
+                    </column>
+                    <text class="deck-signal-text">{network_short}</text>
+                </column>
+            </row>
+        </row>
+
+        <box class="deck-cheek deck-cheek-right" aria-hidden="true" />
+    </row>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local SessionMenu = require("./components/session-menu.mesh")
+local MemoList = require("./components/memo-list.mesh")
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local media = optional("mesh.media")
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+local notifications = optional("mesh.notifications")
+
+-- Three spoke holes and a toothed hub in a 100x100 view box; even-odd turns
+-- every inner contour into a hole.
+REEL_PATH = "M 4 50 A 46 46 0 1 0 96 50 A 46 46 0 1 0 4 50 Z "
+    .. "M 40 22 A 10 10 0 1 0 60 22 A 10 10 0 1 0 40 22 Z "
+    .. "M 64 67 A 10 10 0 1 0 84 67 A 10 10 0 1 0 64 67 Z "
+    .. "M 16 67 A 10 10 0 1 0 36 67 A 10 10 0 1 0 16 67 Z "
+    .. "M 42 50 L 46 43 L 54 43 L 58 50 L 54 57 L 46 57 Z"
+
+workspace_keys = {}
+note_count = 0
+note_count_label = "00"
+memo_label = t("notes.title")
+
+media_present = false
+playing = false
+track_title = t("media.no_tape")
+track_artist = t("media.insert")
+left_pack = "28px"
+right_pack = "28px"
+
+counter_digits = {}
+counter_label = ""
+date_label = ""
+lcd_text = ""
+show_date = false
+
+audio_present = false
+muted = false
+volume_label = t("deck.volume")
+volume_needle = "rotate(-50deg)"
+
+charging = false
+battery_low = false
+battery_needle = "rotate(-50deg)"
+battery_value = "--"
+battery_unit = "BATT"
+battery_label = t("deck.battery")
+
+signal_leds = {}
+network_short = "OFF"
+network_label = t("net.offline")
+
+local SWEEP = 100
+
+local function needle(fraction)
+    return string.format("rotate(%.1fdeg)", -50 + SWEEP * math.clamp(fraction, 0, 1))
+end
+
+effect(function()
+    local count = math.clamp(math.floor(tonumber(props.workspace_keys) or 6), 1, 10)
+    local occupied = {}
+    local active = 1
+    if wm and wm.available then
+        active = wm.active_workspace or 1
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                count = math.max(count, math.min(workspace.id, 10))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, count do
+        list[#list + 1] = {
+            id = id,
+            number = tostring(id),
+            label = t("deck.workspace", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    workspace_keys = list
+end)
+
+effect(function()
+    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    playing = media_present and media.state.state == "playing"
+    if media_present then
+        track_title = media.title
+        track_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+        local length = tonumber(media.length) or 0
+        local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.3
+        left_pack = string.format("%dpx", math.floor(40 - 14 * progress))
+        right_pack = string.format("%dpx", math.floor(26 + 14 * progress))
+    else
+        track_title = t("media.no_tape")
+        track_artist = t("media.insert")
+        left_pack = "28px"
+        right_pack = "28px"
+    end
+end)
+
+effect(function()
+    audio_present = audio ~= nil and audio.available == true
+    muted = audio_present and audio.muted == true
+    local percent = audio_present and math.floor((audio.percent or 0) + 0.5) or 0
+    volume_needle = needle(muted and 0 or percent / 100)
+    if not audio_present then
+        volume_label = t("deck.volume_unavailable")
+    elseif muted then
+        volume_label = t("deck.volume_muted", { value = tostring(percent) })
+    else
+        volume_label = t("deck.volume_value", { value = tostring(percent) })
+    end
+end)
+
+effect(function()
+    local present = power ~= nil and power.available == true
+    if not present then
+        charging = false
+        battery_low = false
+        battery_needle = needle(1)
+        battery_value = "AC"
+        battery_unit = "LINE"
+        battery_label = t("deck.battery_line")
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    charging = power.charging == true
+    battery_low = level <= 15 and not charging
+    battery_needle = needle(level / 100)
+    battery_value = string.format("%d%%", level)
+    battery_unit = charging and "CHG" or "BATT"
+    battery_label = t(charging and "deck.battery_charging" or "deck.battery_value", { value = tostring(level) })
+end)
+
+effect(function()
+    local lit = 0
+    if network ~= nil and network.available == true and network.kind ~= "none" then
+        if network.kind == "ethernet" then
+            lit = 5
+            network_short = "LINE"
+            network_label = t("net.wired")
+        else
+            local signal = network.signal or 0
+            lit = math.clamp(math.ceil(signal / 20), 1, 5)
+            network_short = "WIFI"
+            local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
+            network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
+        end
+    else
+        network_short = "OFF"
+        network_label = t("net.offline")
+    end
+    local leds = {}
+    for index = 5, 1, -1 do
+        leds[#leds + 1] = { id = index, on = index <= lit, hot = index >= 4 }
+    end
+    signal_leds = leds
+end)
+
+effect(function()
+    local count = 0
+    if notifications and notifications.available then
+        count = #(notifications.notifications or {})
+    end
+    note_count = count
+    note_count_label = string.format("%02d", math.min(count, 99))
+    memo_label = count == 0 and t("notes.title") or t("notes.count", { count = tostring(count) })
+end)
+
+local function render_counter()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if not ok or not parts then return 0 end
+    local text = show_date and string.format("%02d%02d", parts.month, parts.day)
+        or string.format("%02d%02d", parts.hour, parts.min)
+    local digits = {}
+    for index = 1, 4 do
+        digits[index] = { id = index, value = string.sub(text, index, index), gap = index == 2 }
+    end
+    counter_digits = digits
+    date_label = mesh.locale.format_date(now, "full")
+    lcd_text = string.upper(os.date(show_date and "%H:%M" or "%a %d %b", now))
+    counter_label = show_date and t("deck.counter_date", { date = date_label })
+        or t("deck.counter_time", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
+    return parts.sec
+end
+
+local second = render_counter()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = render_counter()
+    end
+end)
+
+function onCounter()
+    show_date = not show_date
+    render_counter()
+end
+
+function onWorkspace(id)
+    if wm and wm.available then wm.focus_workspace(id) end
+end
+
+function onPlayPause() if media then media.play_pause() end end
+function onPrevious() if media then media.previous() end end
+function onNext() if media then media.next() end end
+
+function onMute() if audio_present then audio.toggle_mute() end end
+function onVolumeUp() if audio_present then audio.volume_up() end end
+function onVolumeDown() if audio_present then audio.volume_down() end end
+
+function onVolumeScroll(event)
+    if not audio_present then return end
+    local dy = event and event.delta and event.delta.y or 0
+    if dy < 0 then audio.volume_up() elseif dy > 0 then audio.volume_down() end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+
+</script>
+
+<style>
+    .deck {
+        width: 100%;
+        height: 178px;
+        padding: 0;
+        gap: 0;
+        align-items: stretch;
+        background: var(--deck-metal);
+        border-top-width: 3px;
+        border-color: var(--deck-ink);
+        box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.45);
+        color: var(--deck-ink);
+        font-family: "TeX Gyre Heros Cn";
+    }
+
+    .deck-cheek {
+        width: 30px;
+        height: 100%;
+        background: var(--deck-wood);
+        box-shadow: inset -2px 0 0 rgba(0, 0, 0, 0.35);
+    }
+
+    .deck-cheek-right { box-shadow: inset 2px 0 0 rgba(0, 0, 0, 0.35); }
+
+    .deck-plate {
+        flex-grow: 1;
+        height: 100%;
+        padding: 14px 22px 12px;
+        gap: 18px;
+        align-items: stretch;
+        justify-content: space-between;
+    }
+
+    .deck-screw {
+        position: absolute;
+        width: 11px;
+        height: 11px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: radial-gradient(circle at 35% 30%, #f4f5f6, #9da1a6 60%, #5f6368); /* mesh-allow-literal */
+        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+    }
+
+    .deck-screw-tl { left: 7px; top: 7px; }
+    .deck-screw-bl { left: 7px; bottom: 7px; }
+    .deck-screw-tr { right: 7px; top: 7px; }
+    .deck-screw-br { right: 7px; bottom: 7px; }
+
+    .deck-screw-slot {
+        width: 9px;
+        height: 2px;
+        background: rgba(0, 0, 0, 0.55);
+        transform: rotate(35deg);
+    }
+
+    .deck-screw-slot-turned { transform: rotate(-20deg); }
+
+    .deck-divider {
+        width: 2px;
+        height: 100%;
+        background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.28) 15%, rgba(0, 0, 0, 0.28) 85%, transparent);
+        box-shadow: 1px 0 0 rgba(255, 255, 255, 0.6);
+    }
+
+    .deck-section {
+        gap: 6px;
+        align-items: center;
+    }
+
+    .deck-section-label {
+        height: 14px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 2.4px;
+        line-height: 1.2;
+        color: var(--deck-ink-soft);
+    }
+
+    /* Brand and utility keys */
+    .deck-brand-block {
+        width: 214px;
+        gap: 4px;
+        justify-content: center;
+    }
+
+    .deck-brand-row { gap: 10px; align-items: end; }
+
+    .deck-brand {
+        height: 34px;
+        font-family: "TeX Gyre Heros";
+        font-size: 30px;
+        font-weight: 700;
+        font-style: italic;
+        letter-spacing: 3px;
+        line-height: 1.1;
+        color: var(--deck-ink);
+    }
+
+    .deck-model {
+        height: 22px;
+        padding: 0 6px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        line-height: 1.6;
+        color: var(--deck-engrave);
+        background: var(--deck-ink);
+        border-radius: 2px;
+    }
+
+    .deck-tagline {
+        height: 16px;
+        font-size: 11px;
+        letter-spacing: 3px;
+        line-height: 1.4;
+        color: var(--deck-ink-soft);
+    }
+
+    .deck-utility { gap: 14px; align-items: end; padding-top: 8px; }
+
+    .deck-power {
+        width: 52px;
+        height: 52px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--deck-key);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.45);
+        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        transform: translate(0px, 0px);
+        transition: transform 90ms ease-out, background-color 120ms ease-out;
+    }
+
+    .deck-power:hover { background: var(--deck-key-pressed); }
+    .deck-power:active { transform: translate(0px, 2px); }
+    .deck-power:expanded { transform: translate(0px, 2px); background: var(--deck-key-pressed); }
+
+    .deck-power-ring {
+        width: 34px;
+        height: 34px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        border-width: 2px;
+        border-color: var(--deck-lamp-red);
+        background: var(--deck-ink);
+        color: var(--deck-lamp-red);
+        box-shadow: 0 0 8px rgba(255, 75, 58, 0.55);
+    }
+
+    .deck-power-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .deck-small-key-col { gap: 3px; align-items: center; }
+
+    .deck-small-key,
+    .deck-switcher-slot {
+        width: 34px;
+        height: 26px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 3px;
+        background: var(--deck-key);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.4);
+        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+        color: var(--deck-ink);
+        transform: translate(0px, 0px);
+        transition: transform 80ms ease-out, background-color 120ms ease-out;
+    }
+
+    .deck-small-key:hover,
+    .deck-switcher-slot:hover { background: var(--deck-key-pressed); }
+    .deck-small-key:active { transform: translate(0px, 2px); }
+
+    .deck-small-glyph { width: 14px; height: 14px; color: inherit; }
+
+    .deck-key-caption {
+        height: 12px;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        line-height: 1.2;
+        color: var(--deck-ink-soft);
+    }
+
+    /* Popover shells: a component-root popover lays out at its content size. */
+    .deck-session-pop,
+    .deck-notes-pop {
+        width: fit;
+        height: fit;
+        background: transparent;
+        opacity: 1;
+        transform: translateY(0px);
+        transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 160ms ease-out;
+    }
+
+    .deck-session-pop.mesh-surface-entering,
+    .deck-notes-pop.mesh-surface-entering { opacity: 0; transform: translateY(16px); }
+
+    .deck-session-pop.mesh-surface-exiting,
+    .deck-notes-pop.mesh-surface-exiting { opacity: 0; transform: translateY(10px); }
+
+    /* Session menu */
+    .deck-session {
+        padding: 12px;
+        gap: 10px;
+        background: var(--deck-metal);
+        border-width: 2px;
+        border-color: var(--deck-ink);
+        border-radius: 4px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .deck-session-title {
+        height: 14px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 2.4px;
+        color: var(--deck-ink-soft);
+    }
+
+    .deck-session-keys { gap: 8px; }
+
+    .deck-session-key {
+        width: 92px;
+        height: 64px;
+        padding: 8px;
+        flex-direction: column;
+        gap: 4px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 3px;
+        background: var(--deck-key);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.45);
+        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+        color: var(--deck-ink);
+        transform: translate(0px, 0px);
+        transition: transform 80ms ease-out, background-color 120ms ease-out;
+    }
+
+    .deck-session-key:hover { background: var(--deck-key-pressed); }
+    .deck-session-key:active { transform: translate(0px, 3px); }
+    .deck-session-key:disabled { opacity: 0.5; }
+    .deck-session-key-off { color: var(--deck-meter-red); }
+    .deck-session-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .deck-session-label {
+        height: 14px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        color: inherit;
+    }
+
+    /* Workspace piano keys */
+    .deck-memory { justify-content: center; }
+    .deck-ws-keys { gap: 4px; padding: 4px; background: var(--deck-ink); border-radius: 3px; }
+    .deck-ws-col { gap: 4px; align-items: center; }
+
+    .deck-ws-led {
+        width: 8px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--deck-lamp-off);
+    }
+
+    .deck-ws-led-busy { background: #8a5a2a; /* mesh-allow-literal */ }
+
+    .deck-ws-led-on {
+        background: var(--deck-lamp-red);
+        box-shadow: 0 0 6px var(--deck-lamp-red);
+    }
+
+    .deck-ws-key {
+        width: 40px;
+        height: 86px;
+        padding: 0 0 8px;
+        justify-content: center;
+        align-items: end;
+        border-radius: 2px 2px 5px 5px;
+        background: var(--deck-key);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.5);
+        box-shadow: 0 5px 0 #6e7277, 0 6px 2px rgba(0, 0, 0, 0.5);
+        transform: translate(0px, 0px);
+        transition: transform 90ms ease-out, background-color 120ms ease-out, box-shadow 90ms ease-out;
+    }
+
+    .deck-ws-key:hover { background: var(--deck-key-pressed); }
+    .deck-ws-key:active { transform: translate(0px, 4px); }
+
+    .deck-ws-key-down {
+        transform: translate(0px, 4px);
+        background: var(--deck-key-pressed);
+        box-shadow: 0 1px 0 #6e7277, 0 2px 1px rgba(0, 0, 0, 0.5);
+    }
+
+    .deck-ws-num {
+        height: 18px;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: var(--deck-ink);
+    }
+
+    /* Cassette well */
+    .deck-well { gap: 8px; }
+
+    .deck-door {
+        width: 420px;
+        height: 104px;
+        padding: 6px 28px;
+        justify-content: center;
+        border-radius: 6px;
+        background: var(--deck-window);
+        border-width: 2px;
+        border-color: #0a0a0b; /* mesh-allow-literal */
+        box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.7);
+    }
+
+    .deck-cassette {
+        width: 100%;
+        height: 100%;
+        padding: 6px 10px 0;
+        gap: 4px;
+        border-radius: 5px 5px 2px 2px;
+        background: var(--deck-cassette-shell);
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+        opacity: 1;
+        transition: opacity 240ms ease-out;
+    }
+
+    .deck-cassette-empty { opacity: 0.55; }
+
+    .deck-label {
+        width: 100%;
+        height: 40px;
+        gap: 0;
+        border-radius: 2px;
+        background: var(--deck-cassette-label);
+        overflow: hidden;
+    }
+
+    .deck-label-stripe { width: 100%; height: 5px; background: var(--deck-cassette-stripe); }
+
+    .deck-label-row { padding: 1px 8px; gap: 8px; align-items: center; }
+
+    .deck-label-side {
+        height: 28px;
+        font-family: "TeX Gyre Heros";
+        font-size: 22px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: var(--deck-cassette-stripe);
+    }
+
+    .deck-label-copy { gap: 0; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+
+    .deck-label-title {
+        height: 19px;
+        font-family: "TeX Gyre Chorus";
+        font-style: italic;
+        font-weight: 500;
+        font-size: 18px;
+        line-height: 1.05;
+        text-overflow: ellipsis;
+        color: #23305e; /* mesh-allow-literal */
+    }
+
+    .deck-label-artist {
+        height: 13px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 10px;
+        letter-spacing: 1.2px;
+        line-height: 1.2;
+        text-overflow: ellipsis;
+        color: var(--deck-ink-soft);
+    }
+
+    .deck-tape-window {
+        width: 100%;
+        height: 40px;
+        padding: 0 26px;
+        gap: 0;
+        justify-content: space-between;
+        align-items: center;
+        border-radius: 3px;
+        background: rgba(10, 10, 12, 0.85);
+        border-width: 1px;
+        border-color: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+    }
+
+    .deck-reel-bay {
+        width: 40px;
+        height: 40px;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .deck-pack {
+        position: absolute;
+        border-radius: 9999px;
+        background: radial-gradient(circle, #6a4630, #3a2417 70%, #2a180e); /* mesh-allow-literal */
+        transition: width 600ms ease-out, height 600ms ease-out;
+    }
+
+    .deck-reel {
+        width: 24px;
+        height: 24px;
+        background: var(--deck-reel);
+        transform: rotate(0deg);
+    }
+
+    .deck-reel-spin { animation: deck-spin 2400ms steps(24) infinite; }
+
+    .deck-tape-run {
+        flex-grow: 1;
+        height: 2px;
+        background: var(--deck-tape);
+    }
+
+    @keyframes deck-spin {
+        0% { transform: rotate(0deg); }
+        25% { transform: rotate(-90deg); }
+        50% { transform: rotate(-180deg); }
+        75% { transform: rotate(-270deg); }
+        100% { transform: rotate(-360deg); }
+    }
+
+    /* Transport piano keys */
+    .deck-transport { gap: 3px; padding: 3px; background: var(--deck-ink); border-radius: 3px; }
+
+    .deck-tkey {
+        width: 74px;
+        height: 34px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 2px 2px 4px 4px;
+        background: var(--deck-key);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.5);
+        box-shadow: 0 4px 0 #6e7277;
+        color: var(--deck-ink);
+        transform: translate(0px, 0px);
+        transition: transform 80ms ease-out, background-color 120ms ease-out, box-shadow 80ms ease-out;
+    }
+
+    .deck-tkey:hover { background: var(--deck-key-pressed); }
+    .deck-tkey:active { transform: translate(0px, 3px); box-shadow: 0 1px 0 #6e7277; }
+    .deck-tkey:disabled { color: var(--deck-ink-soft); }
+    .deck-tkey:expanded { transform: translate(0px, 3px); box-shadow: 0 1px 0 #6e7277; background: var(--deck-key-pressed); }
+    .deck-tkey-play { color: #1f6b2c; /* mesh-allow-literal */ }
+
+    .deck-tkey-down {
+        transform: translate(0px, 3px);
+        box-shadow: 0 1px 0 #6e7277;
+        background: var(--deck-key-pressed);
+    }
+
+    .deck-tkey-eject { color: var(--deck-ink); }
+    .deck-tglyph { width: 18px; height: 18px; color: inherit; }
+
+    .deck-eject-glyph { gap: 2px; align-items: center; }
+    .deck-eject-tri { width: 16px; height: 9px; background: var(--deck-ink); }
+    .deck-eject-bar { width: 16px; height: 3px; background: var(--deck-ink); }
+
+    /* Tape counter */
+    .deck-counter-block { width: 176px; justify-content: center; gap: 6px; }
+
+    .deck-counter {
+        padding: 5px 8px;
+        gap: 3px;
+        align-items: center;
+        border-radius: 3px;
+        background: var(--deck-ink);
+        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.7);
+        transition: background-color 120ms ease-out;
+    }
+
+    .deck-counter:hover { background: #33353a; /* mesh-allow-literal */ }
+
+    .deck-drum {
+        width: 28px;
+        height: 40px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 2px;
+        background: linear-gradient(to bottom, #3c3d40, #f2f2ee 22%, #ffffff 50%, #f2f2ee 78%, #3c3d40); /* mesh-allow-literal */
+    }
+
+    .deck-drum-gap { margin-right: 7px; }
+
+    .deck-drum-digit {
+        height: 32px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 26px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: #111214; /* mesh-allow-literal */
+    }
+
+    .deck-lcd {
+        padding: 2px 10px;
+        border-radius: 2px;
+        background: var(--deck-lcd);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+    }
+
+    .deck-lcd-text {
+        height: 16px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 12px;
+        letter-spacing: 2px;
+        line-height: 1.3;
+        color: var(--deck-lcd-text);
+    }
+
+    .deck-memo {
+        padding: 3px 8px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 3px;
+        background: transparent;
+        transition: background-color 120ms ease-out;
+    }
+
+    .deck-memo:hover { background: rgba(0, 0, 0, 0.08); }
+    .deck-memo:expanded { background: rgba(0, 0, 0, 0.12); }
+
+    .deck-memo-text,
+    .deck-memo-count {
+        height: 14px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        line-height: 1.2;
+        color: var(--deck-ink-soft);
+    }
+
+    .deck-memo-count { font-family: "DejaVu Sans Mono"; color: var(--deck-ink); }
+
+    .deck-lamp {
+        width: 10px;
+        height: 10px;
+        border-radius: 9999px;
+        background: var(--deck-lamp-off);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.5);
+    }
+
+    .deck-lamp-small { width: 8px; height: 8px; }
+
+    .deck-lamp-amber { background: var(--deck-lamp-amber); box-shadow: 0 0 8px var(--deck-lamp-amber); }
+    .deck-lamp-red { background: var(--deck-lamp-red); box-shadow: 0 0 8px var(--deck-lamp-red); }
+    .deck-lamp-green { background: var(--deck-lamp-green); box-shadow: 0 0 8px var(--deck-lamp-green); }
+
+    /* Notification memo list */
+    .deck-notes {
+        width: 340px;
+        padding: 12px;
+        gap: 8px;
+        background: var(--deck-cassette-label);
+        border-width: 2px;
+        border-color: var(--deck-ink);
+        border-radius: 3px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .deck-notes-head { gap: 8px; align-items: center; }
+
+    .deck-notes-title {
+        height: 18px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 2.4px;
+        color: var(--deck-ink);
+    }
+
+    .deck-fill { flex-grow: 1; }
+
+    .deck-notes-clear {
+        padding: 3px 10px;
+        border-radius: 2px;
+        background: var(--deck-key);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.4);
+    }
+
+    .deck-notes-clear:hover { background: var(--deck-key-pressed); }
+    .deck-notes-clear:disabled { opacity: 0.5; }
+
+    .deck-notes-clear-text {
+        height: 14px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        color: var(--deck-ink);
+    }
+
+    .deck-notes-scroll { height: fit-content; max-height: 300px; }
+    .deck-notes-list { gap: 6px; }
+
+    .deck-note {
+        padding: 6px 8px;
+        gap: 8px;
+        border-left-width: 3px;
+        border-color: var(--deck-cassette-stripe);
+        background: rgba(0, 0, 0, 0.05);
+    }
+
+    .deck-note-copy { gap: 1px; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+
+    .deck-note-app {
+        height: 13px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 10px;
+        letter-spacing: 1.5px;
+        color: var(--deck-ink-soft);
+    }
+
+    .deck-note-summary {
+        height: 20px;
+        font-family: "TeX Gyre Chorus";
+        font-style: italic;
+        font-weight: 500;
+        font-size: 17px;
+        text-overflow: ellipsis;
+        color: #23305e; /* mesh-allow-literal */
+    }
+
+    .deck-note-body {
+        height: 16px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 12px;
+        text-overflow: ellipsis;
+        color: var(--deck-ink);
+    }
+
+    .deck-note-x {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 2px;
+        background: transparent;
+        color: var(--deck-ink-soft);
+    }
+
+    .deck-note-x:hover { background: rgba(0, 0, 0, 0.1); color: var(--deck-ink); }
+    .deck-note-x-glyph { width: 14px; height: 14px; color: inherit; }
+
+    .deck-notes-empty {
+        height: 22px;
+        font-family: "TeX Gyre Chorus";
+        font-style: italic;
+        font-weight: 500;
+        font-size: 18px;
+        color: var(--deck-ink-soft);
+    }
+
+    /* VU meters */
+    .deck-meters { gap: 14px; align-items: center; }
+    .deck-meter-col { gap: 6px; align-items: center; }
+
+    .deck-meter {
+        width: 168px;
+        height: 104px;
+        padding: 5px;
+        border-radius: 4px;
+        background: var(--deck-ink);
+        box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.7);
+        transition: background-color 120ms ease-out;
+    }
+
+    .deck-meter:hover { background: #34363b; /* mesh-allow-literal */ }
+
+    .deck-meter-static:hover { background: var(--deck-ink); }
+
+    .deck-meter-face {
+        width: 100%;
+        height: 100%;
+        border-radius: 2px;
+        background: var(--deck-meter-face);
+        overflow: hidden;
+        box-shadow: inset 0 0 14px rgba(120, 60, 0, 0.55);
+    }
+
+    .deck-meter-arc {
+        position: absolute;
+        left: 4px;
+        top: 12px;
+        width: 150px;
+        height: 150px;
+        border-width: 2px;
+        border-color: var(--deck-meter-ink);
+    }
+
+    .deck-meter-arc-red { border-width: 4px; border-color: var(--deck-meter-red); }
+
+    .deck-meter-scale {
+        position: absolute;
+        top: 16px;
+        height: 14px;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: var(--deck-meter-ink);
+    }
+
+    .deck-meter-scale-left { left: 14px; top: 30px; }
+    .deck-meter-scale-mid { left: 98px; top: 8px; }
+    .deck-meter-scale-right { left: 134px; top: 30px; color: var(--deck-meter-red); }
+
+    .deck-meter-unit {
+        position: absolute;
+        left: 0;
+        top: 52px;
+        width: 100%;
+        height: 16px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        text-align: center;
+        color: var(--deck-meter-ink);
+    }
+
+    .deck-needle {
+        position: absolute;
+        left: 78px;
+        top: 20px;
+        width: 2px;
+        height: 76px;
+        background: #1a1008; /* mesh-allow-literal */
+        transform-origin: 50% 100%;
+        transform: rotate(-50deg);
+        transition: transform 420ms cubic-bezier(0.34, 1.4, 0.5, 1);
+    }
+
+    .deck-needle-live { animation: deck-needle-flutter 1800ms steps(9) infinite; }
+
+    @keyframes deck-needle-flutter {
+        0% { opacity: 1; }
+        50% { opacity: 0.86; }
+        100% { opacity: 1; }
+    }
+
+    .deck-needle-cap {
+        position: absolute;
+        left: 69px;
+        top: 86px;
+        width: 20px;
+        height: 20px;
+        border-radius: 9999px;
+        background: radial-gradient(circle at 40% 35%, #5a5d62, #1a1b1d); /* mesh-allow-literal */
+    }
+
+    .deck-meter-foot { gap: 6px; align-items: center; }
+
+    .deck-meter-name,
+    .deck-meter-value {
+        height: 14px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 2.4px;
+        line-height: 1.2;
+        color: var(--deck-ink-soft);
+    }
+
+    .deck-meter-value { font-family: "DejaVu Sans Mono"; letter-spacing: 0; color: var(--deck-ink); }
+
+    .deck-rocker {
+        width: 24px;
+        height: 18px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 2px;
+        background: var(--deck-key);
+        border-width: 1px;
+        border-color: rgba(0, 0, 0, 0.4);
+        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+        transform: translate(0px, 0px);
+        transition: transform 80ms ease-out, background-color 120ms ease-out;
+    }
+
+    .deck-rocker:hover { background: var(--deck-key-pressed); }
+    .deck-rocker:active { transform: translate(0px, 2px); }
+    .deck-rocker:disabled { opacity: 0.55; }
+
+    .deck-rocker-text {
+        height: 16px;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.1;
+        color: var(--deck-ink);
+    }
+
+    /* Network signal ladder */
+    .deck-signal { gap: 5px; align-items: center; justify-content: center; }
+
+    .deck-ladder {
+        gap: 3px;
+        padding: 5px;
+        border-radius: 3px;
+        background: var(--deck-ink);
+    }
+
+    .deck-ladder-led {
+        width: 22px;
+        height: 7px;
+        border-radius: 1px;
+        background: #26302a; /* mesh-allow-literal */
+    }
+
+    .deck-ladder-led-on { background: var(--deck-lamp-green); box-shadow: 0 0 5px var(--deck-lamp-green); }
+    .deck-ladder-led-hot { background: var(--deck-lamp-amber); box-shadow: 0 0 5px var(--deck-lamp-amber); }
+
+    /* Narrower outputs drop the battery meter and signal ladder (both stay
+    in the status tooltips of the remaining controls) and tighten the well. */
+    @container (max-width: 1780px) {
+        .deck-meter-col-battery,
+        .deck-signal { display: none; }
+        .deck-brand-block { width: 176px; }
+        .deck-door { width: 372px; }
+    }
+
+    .deck-signal-text {
+        height: 14px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: var(--deck-ink-soft);
+    }
+</style>

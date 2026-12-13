@@ -1,0 +1,228 @@
+<template>
+    <column class="clip-tool" aria-label={t("clip.label")}>
+        <row class="peg-hooks" aria-hidden="true">
+            <box class="peg-pin" />
+        </row>
+        <column class="clip-board">
+            <row class="clip-clamp" aria-hidden="true">
+                <box class="clip-clamp-ring" />
+            </row>
+            <column class="clip-paper">
+                <row class="clip-head">
+                    <text class="clip-title">{t("clip.title")}</text>
+                    <box class="clip-fill" />
+                    <button class="peg-button clip-quiet" class:clip-quiet-on={dnd} onclick={onQuiet} disabled={not ready} aria-pressed={dnd} title={t("clip.quiet_hint")} aria-label={t("clip.quiet")}>
+                        <text class="clip-quiet-text" class:clip-quiet-text-on={dnd}>{dnd and t("clip.quiet_on") or t("clip.quiet")}</text>
+                    </button>
+                </row>
+                {#for note in notes key={note.id}}
+                    <row class="clip-line">
+                        <button class="clip-check" onclick={onDone(note.id)} title={t("clip.done")} aria-label={t("clip.done_named", { name = note.summary })}>
+                            <text class="clip-check-mark">✓</text>
+                        </button>
+                        <column class="clip-copy">
+                            <text class="clip-summary">{note.summary}</text>
+                            <text class="clip-meta">{note.meta}</text>
+                        </column>
+                    </row>
+                {/for}
+                <text class="clip-empty" hidden={total > 0}>{t("clip.empty")}</text>
+                <row class="clip-foot" hidden={total == 0}>
+                    <text class="clip-more">{more_text}</text>
+                    <box class="clip-fill" />
+                    <button class="peg-button clip-clear" onclick={onClear} aria-label={t("clip.clear")}>
+                        <text class="clip-clear-text">{t("clip.clear")}</text>
+                    </button>
+                </row>
+            </column>
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, notifications = pcall(require, "mesh.notifications")
+if not ok then notifications = nil end
+
+ready = false
+dnd = false
+notes = {}
+total = 0
+more_text = ""
+
+effect(function()
+    ready = notifications ~= nil and notifications.available == true
+    dnd = ready and notifications.dnd == true
+    local list = {}
+    local all = ready and (notifications.notifications or {}) or {}
+    for _, note in all do
+        if #list >= 5 then break end
+        local app = (note.app_name or "") ~= "" and note.app_name or t("clip.app")
+        list[#list + 1] = {
+            id = note.id,
+            summary = note.summary or "",
+            meta = (note.body or "") ~= "" and (app .. " — " .. note.body) or app,
+        }
+    end
+    notes = list
+    total = #all
+    more_text = total > #list and t("clip.more", { count = tostring(total - #list) }) or ""
+end)
+
+function onDone(id) if ready then notifications.dismiss(id) end end
+function onClear() if ready then notifications.clear() end end
+function onQuiet() if ready then notifications.set_dnd(not dnd) end end
+</script>
+
+<style>
+    .clip-tool { gap: 0; align-items: center; transform: rotate(-1.5deg); }
+
+    .clip-board {
+        width: 330px;
+        padding: 0 14px 16px;
+        gap: 0;
+        align-items: center;
+        border-radius: 12px;
+        background: linear-gradient(to bottom, #8a5a2b, #7a4c22); /* mesh-allow-literal */
+        box-shadow: 4px 12px 14px rgba(50, 25, 5, 0.45);
+    }
+
+    .clip-clamp {
+        width: 130px;
+        height: 34px;
+        margin-top: -4px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 6px 6px 14px 14px;
+        background: var(--peg-aluminium);
+        box-shadow: 0 3px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    .clip-clamp-ring {
+        width: 30px;
+        height: 14px;
+        border-radius: 9999px;
+        border-width: 3px;
+        border-color: #6e7277; /* mesh-allow-literal */
+        background: transparent;
+    }
+
+    .clip-paper {
+        width: 100%;
+        min-height: 200px;
+        margin-top: -10px;
+        padding: 22px 16px 12px;
+        gap: 8px;
+        background: var(--peg-paper);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    .clip-head { gap: 8px; align-items: center; }
+
+    .clip-title {
+        height: 24px;
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--peg-marker);
+    }
+
+    .clip-fill { flex-grow: 1; }
+
+    .clip-quiet {
+        padding: 2px 10px;
+        border-radius: 9999px;
+        border-width: 2px;
+        border-color: #2a2522; /* mesh-allow-literal */
+        background: transparent;
+    }
+
+    .clip-quiet:hover { background: rgba(0, 0, 0, 0.06); }
+    .clip-quiet-on { background: #2a2522; /* mesh-allow-literal */ }
+
+    .clip-quiet-text {
+        height: 16px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--peg-marker);
+    }
+
+    .clip-quiet-text-on { color: #fbfaf4; /* mesh-allow-literal */ }
+
+    .clip-line {
+        gap: 10px;
+        padding-bottom: 6px;
+        align-items: start;
+        border-bottom-width: 1px;
+        border-color: var(--peg-paper-line);
+    }
+
+    .clip-check {
+        width: 20px;
+        height: 20px;
+        margin-top: 2px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 3px;
+        border-width: 2px;
+        border-color: #2a2522; /* mesh-allow-literal */
+        background: transparent;
+    }
+
+    .clip-check-mark {
+        height: 18px;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 1.1;
+        color: #d6cfbf; /* mesh-allow-literal */
+    }
+
+    .clip-check:hover { background: rgba(58, 160, 74, 0.15); }
+
+    .clip-copy { gap: 0; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+
+    .clip-summary {
+        height: 20px;
+        font-size: 15px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        color: var(--peg-marker);
+    }
+
+    .clip-meta {
+        height: 17px;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        color: #5b544a; /* mesh-allow-literal */
+    }
+
+    .clip-empty {
+        height: 40px;
+        font-size: 14px;
+        font-style: italic;
+        color: #5b544a; /* mesh-allow-literal */
+    }
+
+    .clip-foot { align-items: center; }
+
+    .clip-more {
+        height: 16px;
+        font-size: 12px;
+        color: #5b544a; /* mesh-allow-literal */
+    }
+
+    .clip-clear {
+        padding: 3px 12px;
+        border-radius: 3px;
+        background: #c9472f; /* mesh-allow-literal */
+    }
+
+    .clip-clear:hover { background: #a8341f; /* mesh-allow-literal */ }
+
+    .clip-clear-text {
+        height: 16px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #fbfaf4; /* mesh-allow-literal */
+    }
+</style>

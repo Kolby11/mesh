@@ -1,0 +1,63 @@
+<template>
+    <box class="room" aria-hidden="true">
+        <row class="room-wall">
+            <box class="room-slats" material={SLATS} />
+            <box class="room-slats" material={SLATS} />
+        </row>
+        <box class="room-lamp" />
+        <box class="room-shade" />
+    </box>
+</template>
+
+<script lang="luau">
+-- Twenty vertical walnut slats per half of the output with dark gaps, a lit bevel
+-- on each slat's left edge and a slow wavy grain that differs per slat.
+-- Positions are fractions of the box so the wall keeps its rhythm at any scale.
+-- The wall is two half-width boxes: a material box that covers the whole
+-- surface leaves the surface blank.
+SLATS = [[
+    half4 c = source.eval(p);
+    float2 q = (p - bounds.xy) / bounds.zw;
+    float u = q.x * 20.0;
+    float id = floor(u);
+    float f = fract(u);
+    float tone = 0.82 + 0.22 * fract(sin(id * 91.7) * 4375.5);
+    float grain = sin(q.y * 38.0 + id * 2.7 + sin(q.y * 9.0 + id) * 1.6 + f * 6.0);
+    float wood = tone * (0.9 + 0.1 * grain);
+    float gap = step(0.86, f);
+    float bevel = 1.0 - smoothstep(0.0, 0.08, f);
+    half3 rgb = c.rgb * half(wood) + half3(bevel * 0.05);
+    rgb = mix(rgb, c.rgb * 0.18, half(gap));
+    return half4(rgb, 1.0);
+]]
+</script>
+
+<style>
+    .room {
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        background: #120d0a; /* mesh-allow-literal */
+    }
+
+    .room-wall,
+    .room-lamp,
+    .room-shade {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    .room-wall { gap: 0; }
+
+    .room-slats {
+        flex-grow: 1;
+        flex-basis: 0;
+        height: 100%;
+        background: var(--room-wall);
+    }
+    .room-lamp { background: var(--room-lamp); }
+    .room-shade { background: var(--room-shade); }
+</style>

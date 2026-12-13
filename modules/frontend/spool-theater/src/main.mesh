@@ -1,0 +1,108 @@
+<template>
+    <row class="theater" aria-hidden="true">
+        <box class="theater-curtain theater-curtain-left" material={VELVET} />
+        <column class="theater-middle">
+            <box class="theater-valance" material={VELVET} />
+            <box class="theater-screen">
+                <box class="theater-beam" />
+            </box>
+        </column>
+        <box class="theater-curtain theater-curtain-right" material={VELVET} />
+        <row class="theater-seats">
+            {#for seat in SEATS key={seat}}
+                <box class="theater-seat" />
+            {/for}
+        </row>
+    </row>
+</template>
+
+<script lang="luau">
+-- Velvet folds: soft vertical pleats whose spacing wanders a little, lit
+-- from above so the cloth darkens towards the floor.
+VELVET = [[
+    half4 c = source.eval(p);
+    float2 q = (p - bounds.xy) / bounds.zw;
+    float u = (p.x - bounds.x) / bounds.w * 34.0;
+    float fold = sin(u + sin(u * 0.37) * 1.4);
+    float sheen = pow(0.5 + 0.5 * fold, 3.0);
+    float shade = 0.55 + 0.45 * (0.5 + 0.5 * fold);
+    half3 rgb = c.rgb * half(shade) + half3(0.20, 0.03, 0.05) * half(sheen * 0.6);
+    return half4(rgb * half(1.0 - 0.35 * q.y), 1.0);
+]]
+
+SEATS = {}
+for i = 1, 18 do
+    SEATS[i] = i
+end
+</script>
+
+<style>
+    .theater {
+        width: 100%;
+        height: 100%;
+        gap: 0;
+        exclusive-zone: ignore;
+        background: var(--theater-dark);
+    }
+
+    .theater-curtain {
+        flex-shrink: 0;
+        width: 230px;
+        height: 100%;
+        background: var(--theater-velvet);
+    }
+
+    .theater-middle {
+        flex-grow: 1;
+        flex-basis: 0;
+        min-width: 0;
+        height: 100%;
+        gap: 0;
+        align-items: center;
+    }
+
+    .theater-valance {
+        width: 100%;
+        height: 22%;
+        background: var(--theater-velvet);
+        border-radius: 0 0 900px 900px;
+    }
+
+    .theater-screen {
+        width: 88%;
+        flex-grow: 1;
+        margin-top: -4%;
+        margin-bottom: 7%;
+        border-radius: 10px;
+        background: var(--theater-screen);
+        box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.6);
+        overflow: hidden;
+    }
+
+    .theater-beam {
+        width: 100%;
+        height: 100%;
+        background: var(--theater-beam);
+    }
+
+    .theater-seats {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 62px;
+        gap: 10px;
+        flex-wrap: nowrap;
+        justify-content: center;
+        align-items: start;
+        overflow: hidden;
+    }
+
+    .theater-seat {
+        flex-shrink: 0;
+        width: 96px;
+        height: 90px;
+        border-radius: 40px 40px 6px 6px;
+        background: var(--theater-seat);
+    }
+</style>

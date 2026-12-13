@@ -1,0 +1,32 @@
+{
+  "name": "@mesh/tapedeck-room",
+  "version": "0.1.0",
+  "description": "Full-output wallpaper for the tapedeck desktop: a dim listening room with a walnut acoustic slat wall lit by a warm lamp from below.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "capabilities": ["shell.surface", "theme.read"]
+    },
+    "theme": {
+      "tokens": {
+        "room.wall": "linear-gradient(to bottom, #2a1a10, #3b2416 60%, #4a2c18)",
+        "room.lamp": "radial-gradient(ellipse at 50% 100%, rgba(255, 170, 90, 0.34), transparent 70%)",
+        "room.shade": "linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent 35%)"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Listening room" }
+      ]
+    },
+    "accessibility": { "role": "presentation" }
+  }
+}

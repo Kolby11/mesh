@@ -1,0 +1,478 @@
+<template>
+    <popover class="night-pop" open={open} anchor-ref="nocturneMoon" anchor="bottom" gravity="bottom" offset-x={-16} offset-y={196} open-on="click" grab="click" aria-label={t("night.title")}>
+        <column class="night">
+            <row class="night-head">
+                <column class="night-greeting-col">
+                    <text class="night-greeting">{greeting}</text>
+                    <text class="night-sub">{t("night.subtitle")}</text>
+                </column>
+                <box class="night-fill" />
+                <button class="night-quiet" class:night-quiet-on={dnd} onclick={onQuiet} disabled={not notes_ready} aria-pressed={dnd} title={t("night.quiet_hint")} aria-label={t("night.quiet")}>
+                    <icon class="night-quiet-glyph" name={dnd and "notifications-disabled" or "notifications"} size="14" />
+                    <text class="night-quiet-text">{dnd and t("night.quiet_on") or t("night.quiet")}</text>
+                </button>
+            </row>
+
+            <column class="night-section night-media" hidden={not media_present}>
+                <text class="night-label">{t("night.listening")}</text>
+                <row class="night-media-row">
+                    <column class="night-media-copy">
+                        <text class="night-track">{track_title}</text>
+                        <text class="night-artist">{track_artist}</text>
+                    </column>
+                    <row class="night-transport">
+                        <button class="night-round" onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
+                            <icon class="night-round-glyph" name="media-skip-backward" size="16" />
+                        </button>
+                        <button class="night-round night-round-main" onclick={onPlayPause} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")}>
+                            <icon class="night-round-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="18" />
+                        </button>
+                        <button class="night-round" onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
+                            <icon class="night-round-glyph" name="media-skip-forward" size="16" />
+                        </button>
+                    </row>
+                </row>
+            </column>
+
+            <column class="night-section">
+                <row class="night-level">
+                    <button class="night-level-icon" onclick={onMute} disabled={not audio_ready} title={muted and t("night.unmute") or t("night.mute")} aria-label={muted and t("night.unmute") or t("night.mute")}>
+                        <icon class="night-level-glyph" name={muted and "audio-volume-muted" or "audio-volume-medium"} size="16" />
+                    </button>
+                    <slider class="night-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={onVolume} aria-label={t("night.volume")} />
+                    <text class="night-level-value">{volume_text}</text>
+                </row>
+                <row class="night-level" hidden={not brightness_ready}>
+                    <box class="night-level-icon">
+                        <icon class="night-level-glyph" name="display-brightness-low" size="16" />
+                    </box>
+                    <slider class="night-slider" value={brightness_level} min="1" max="100" onchange={onBrightness} aria-label={t("night.brightness")} />
+                    <text class="night-level-value">{brightness_text}</text>
+                </row>
+            </column>
+
+            <column class="night-section">
+                <row class="night-notes-head">
+                    <text class="night-label">{t("night.messages")}</text>
+                    <box class="night-fill" />
+                    <button class="night-link" onclick={onClear} hidden={note_total == 0} aria-label={t("night.clear")}>
+                        <text class="night-link-text">{t("night.clear")}</text>
+                    </button>
+                </row>
+                <column class="night-notes">
+                    {#for note in notes key={note.id}}
+                        <row class="night-note">
+                            <column class="night-note-copy">
+                                <text class="night-note-summary">{note.summary}</text>
+                                <text class="night-note-meta">{note.meta}</text>
+                            </column>
+                            <button class="night-note-x" onclick={onDismiss(note.id)} title={t("night.dismiss")} aria-label={t("night.dismiss")}>
+                                <icon class="night-note-x-glyph" name="window-close" size="13" />
+                            </button>
+                        </row>
+                    {/for}
+                    <text class="night-empty" hidden={note_total > 0}>{t("night.no_messages")}</text>
+                </column>
+            </column>
+
+            <row class="night-session">
+                {#if confirm == ""}
+                    <button class="night-session-key" onclick={onAsk("suspend")} disabled={not session_ready} aria-label={t("session.suspend")}>
+                        <icon class="night-session-glyph" name="system-suspend" size="15" />
+                        <text class="night-session-text">{t("session.suspend")}</text>
+                    </button>
+                    <button class="night-session-key" onclick={onAsk("reboot")} disabled={not session_ready} aria-label={t("session.reboot")}>
+                        <icon class="night-session-glyph" name="system-reboot" size="15" />
+                        <text class="night-session-text">{t("session.reboot")}</text>
+                    </button>
+                    <button class="night-session-key" onclick={onAsk("poweroff")} disabled={not session_ready} aria-label={t("session.poweroff")}>
+                        <icon class="night-session-glyph" name="system-shutdown" size="15" />
+                        <text class="night-session-text">{t("session.poweroff")}</text>
+                    </button>
+                {:else}
+                    <text class="night-confirm-text">{confirm_label}</text>
+                    <box class="night-fill" />
+                    <button class="night-session-key" onclick={onCancel} aria-label={t("session.cancel")}>
+                        <text class="night-session-text">{t("session.cancel")}</text>
+                    </button>
+                    <button class="night-session-key night-session-key-go" onclick={onConfirm} aria-label={confirm_label}>
+                        <text class="night-session-text">{t("session.confirm")}</text>
+                    </button>
+                {/if}
+            </row>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local media = optional("mesh.media")
+local audio = optional("mesh.audio")
+local brightness = optional("mesh.brightness")
+local notifications = optional("mesh.notifications")
+local session = optional("mesh.session")
+
+open = false
+greeting = ""
+media_present = false
+playing = false
+track_title = ""
+track_artist = ""
+audio_ready = false
+muted = false
+volume = 0
+volume_text = ""
+brightness_ready = false
+brightness_level = 50
+brightness_text = ""
+notes_ready = false
+dnd = false
+notes = {}
+note_total = 0
+session_ready = false
+confirm = ""
+confirm_label = ""
+
+effect(function()
+    local hour = tonumber(os.date("%H")) or 0
+    greeting = (hour >= 5 and hour < 12) and t("night.morning")
+        or (hour >= 12 and hour < 18) and t("night.afternoon")
+        or (hour >= 18 and hour < 22) and t("night.evening")
+        or t("night.late")
+    if not open then confirm = "" end
+end)
+
+effect(function()
+    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    playing = media_present and media.state.state == "playing"
+    track_title = media_present and media.title or ""
+    track_artist = media_present and (media.artist or "") or ""
+end)
+
+effect(function()
+    audio_ready = audio ~= nil and audio.available == true
+    muted = audio_ready and audio.muted == true
+    volume = audio_ready and math.floor((audio.percent or 0) + 0.5) or 0
+    volume_text = audio_ready and (muted and t("night.muted_short") or string.format("%d", volume)) or "–"
+end)
+
+effect(function()
+    brightness_ready = brightness ~= nil and brightness.available == true
+    brightness_level = brightness_ready and math.floor((brightness.level or 50) + 0.5) or 50
+    brightness_text = string.format("%d", brightness_level)
+end)
+
+effect(function()
+    notes_ready = notifications ~= nil and notifications.available == true
+    dnd = notes_ready and notifications.dnd == true
+    local list = {}
+    if notes_ready then
+        for _, note in notifications.notifications or {} do
+            if #list >= 4 then break end
+            local app = (note.app_name or "") ~= "" and note.app_name or t("night.app")
+            list[#list + 1] = {
+                id = note.id,
+                summary = note.summary or "",
+                meta = (note.body or "") ~= "" and (app .. " · " .. note.body) or app,
+            }
+        end
+    end
+    notes = list
+    note_total = #list
+end)
+
+effect(function()
+    session_ready = session ~= nil and session.available == true
+end)
+
+function onPlayPause() if media then media.play_pause() end end
+function onPrevious() if media then media.previous() end end
+function onNext() if media then media.next() end end
+function onMute() if audio_ready then audio.toggle_mute() end end
+function onVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function onBrightness(value) if brightness_ready then brightness.set(value) end end
+function onQuiet() if notes_ready then notifications.set_dnd(not dnd) end end
+function onClear() if notes_ready then notifications.clear() end end
+function onDismiss(id) if notes_ready then notifications.dismiss(id) end end
+
+function onAsk(action)
+    confirm = action
+    confirm_label = t("session.ask_" .. action)
+end
+
+function onCancel() confirm = "" end
+
+function onConfirm()
+    local action = confirm
+    confirm = ""
+    open = false
+    if session_ready and session[action] then session[action]() end
+end
+</script>
+
+<style>
+    .night-pop {
+        width: fit;
+        height: fit;
+        background: transparent;
+        opacity: 1;
+        transform: translateY(0px);
+        transition: transform 520ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 480ms ease-out;
+    }
+
+    .night-pop.mesh-surface-entering { opacity: 0; transform: translateY(-18px); }
+    .night-pop.mesh-surface-exiting { opacity: 0; transform: translateY(-10px); }
+
+    .night {
+        width: 340px;
+        padding: 22px 22px 18px;
+        gap: 16px;
+        border-radius: 26px;
+        border-width: 1px;
+        border-color: var(--moon-panel-rim);
+        background: var(--moon-panel);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(216, 204, 166, 0.05);
+        color: var(--moon-ink);
+        font-family: "TeX Gyre Pagella";
+    }
+
+    .night-head { gap: 10px; align-items: center; }
+    .night-greeting-col { gap: 0; }
+
+    .night-greeting {
+        height: 28px;
+        font-size: 22px;
+        font-style: italic;
+        color: var(--moon-light);
+        opacity: 0.85;
+    }
+
+    .night-sub {
+        height: 16px;
+        font-size: 12px;
+        letter-spacing: 0.8px;
+        color: var(--moon-ink-dim);
+    }
+
+    .night-fill { flex-grow: 1; }
+
+    .night-quiet {
+        padding: 6px 12px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 9999px;
+        border-width: 1px;
+        border-color: var(--moon-panel-rim);
+        background: transparent;
+        color: var(--moon-ink-dim);
+        transition: background-color 400ms ease-out, color 400ms ease-out, border-color 400ms ease-out;
+    }
+
+    .night-quiet:hover { background: var(--moon-well); color: var(--moon-ink); }
+
+    .night-quiet-on {
+        background: rgba(216, 204, 166, 0.12);
+        border-color: var(--moon-light-soft);
+        color: var(--moon-light);
+    }
+
+    .night-quiet-glyph { width: 14px; height: 14px; color: inherit; }
+
+    .night-quiet-text {
+        height: 16px;
+        font-size: 12px;
+        font-style: italic;
+        color: inherit;
+    }
+
+    .night-section {
+        padding: 12px 14px;
+        gap: 8px;
+        border-radius: 18px;
+        background: var(--moon-well);
+    }
+
+    .night-label {
+        height: 14px;
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: var(--moon-ink-dim);
+    }
+
+    .night-media-row { gap: 10px; align-items: center; }
+    .night-media-copy { gap: 0; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+
+    .night-track {
+        height: 22px;
+        font-size: 16px;
+        font-style: italic;
+        text-overflow: ellipsis;
+        color: var(--moon-light);
+        opacity: 0.85;
+    }
+
+    .night-artist {
+        height: 16px;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        color: var(--moon-ink-dim);
+    }
+
+    .night-transport { gap: 4px; align-items: center; }
+
+    .night-round {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--moon-ink);
+        transition: background-color 400ms ease-out, color 400ms ease-out;
+    }
+
+    .night-round:hover { background: var(--moon-well); color: var(--moon-light); }
+
+    .night-round-main {
+        width: 38px;
+        height: 38px;
+        border-width: 1px;
+        border-color: var(--moon-light-soft);
+        color: var(--moon-light);
+    }
+
+    .night-round-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .night-level { gap: 8px; align-items: center; }
+
+    .night-level-icon {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--moon-ink-dim);
+        transition: background-color 400ms ease-out, color 400ms ease-out;
+    }
+
+    .night-level-icon:hover { background: var(--moon-well); color: var(--moon-light); }
+    .night-level-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .night-slider { flex-grow: 1; height: 28px; padding: 6px 0; }
+    .night-slider::track { height: 4px; border-radius: 9999px; background-color: rgba(255, 255, 255, 0.08); }
+    .night-slider::fill { border-radius: 9999px; background-color: var(--moon-light-soft); }
+
+    .night-slider::thumb {
+        width: 14px;
+        height: 14px;
+        border-radius: 9999px;
+        border-width: 0;
+        background-color: var(--moon-light);
+        box-shadow: 0 0 10px var(--moon-glow);
+    }
+
+    .night-level-value {
+        width: 30px;
+        height: 16px;
+        font-size: 12px;
+        text-align: right;
+        color: var(--moon-ink-dim);
+    }
+
+    .night-notes-head { align-items: center; }
+    .night-notes { gap: 6px; }
+
+    .night-link {
+        padding: 2px 8px;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--moon-ink-dim);
+        transition: color 300ms ease-out;
+    }
+
+    .night-link:hover { color: var(--moon-light); }
+
+    .night-link-text {
+        height: 14px;
+        font-size: 11px;
+        font-style: italic;
+        color: inherit;
+    }
+
+    .night-note { gap: 8px; align-items: center; }
+    .night-note-copy { gap: 0; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+
+    .night-note-summary {
+        height: 19px;
+        font-size: 14px;
+        text-overflow: ellipsis;
+        color: var(--moon-ink);
+    }
+
+    .night-note-meta {
+        height: 15px;
+        font-size: 11px;
+        text-overflow: ellipsis;
+        color: var(--moon-ink-dim);
+    }
+
+    .night-note-x {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--moon-ink-dim);
+    }
+
+    .night-note-x:hover { background: var(--moon-well); color: var(--moon-light); }
+    .night-note-x-glyph { width: 13px; height: 13px; color: inherit; }
+
+    .night-empty {
+        height: 18px;
+        font-size: 13px;
+        font-style: italic;
+        color: var(--moon-ink-dim);
+    }
+
+    .night-session { gap: 6px; align-items: center; justify-content: center; }
+
+    .night-session-key {
+        padding: 7px 12px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--moon-ink-dim);
+        transition: background-color 400ms ease-out, color 400ms ease-out;
+    }
+
+    .night-session-key:hover { background: var(--moon-well); color: var(--moon-ink); }
+    .night-session-key:disabled { opacity: 0.45; }
+    .night-session-key-go { border-width: 1px; border-color: var(--moon-light-soft); color: var(--moon-light); }
+    .night-session-glyph { width: 15px; height: 15px; color: inherit; }
+
+    .night-session-text {
+        height: 16px;
+        font-size: 12px;
+        color: inherit;
+    }
+
+    .night-confirm-text {
+        height: 18px;
+        font-size: 13px;
+        font-style: italic;
+        color: var(--moon-light);
+    }
+</style>

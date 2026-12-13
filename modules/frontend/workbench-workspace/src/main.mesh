@@ -1,60 +1,290 @@
 <template>
-    <column class="surface-area">
-        <scroll-area class="panel-scroll">
-            <column class="cabinet">
-                <row class="title">
-                    <MachinePlate />
-                    <box class="fill" />
-                    <box class="profile">
-                        <Switcher />
-                    </box>
-                </row>
-                <ToolsDrawer />
-                <row class="drawer">
-                    <column class="bank">
-                        <ProcessorBoard />
-                        <GraphicsAdapters />
-                        <SwapMeter />
-                    </column>
-                    <column class="bank">
-                        <MemoryBanks />
-                        <DiskReserve />
-                    </column>
-                </row>
+    <box class="board" aria-label={t("board.label")}>
+        <row class="board-holes" aria-hidden="true">
+            <box class="board-half" material={HOLES} />
+            <box class="board-half" material={HOLES} />
+        </row>
+        <box class="board-light" aria-hidden="true" />
+        <row class="board-tools">
+            <column class="board-col">
+                <ShopClock />
+                <NetworkTag />
             </column>
-        </scroll-area>
-    </column>
+            <column class="board-col board-col-middle">
+                <WorkRadio />
+                <SpiritLevel />
+            </column>
+            <column class="board-col">
+                <Clipboard />
+                <TapeMeasure />
+            </column>
+        </row>
+        <row class="board-rack" aria-hidden="true">
+            <column class="rack-tool">
+                <box class="peg-pin" />
+                <box class="rack-driver-handle rack-driver-red" />
+                <box class="rack-driver-shaft" />
+                <box class="rack-driver-tip" />
+            </column>
+            <column class="rack-tool">
+                <box class="peg-pin" />
+                <box class="rack-driver-handle rack-driver-yellow" />
+                <box class="rack-driver-shaft rack-driver-shaft-long" />
+                <box class="rack-driver-tip rack-driver-tip-cross" />
+            </column>
+            <column class="rack-tool rack-hammer">
+                <row class="rack-pins">
+                    <box class="peg-pin" />
+                    <box class="peg-pin" />
+                </row>
+                <box class="rack-hammer-head" />
+                <box class="rack-hammer-handle" />
+            </column>
+            <column class="rack-tool">
+                <box class="peg-pin" />
+                <box class="rack-wrench-ring" />
+                <box class="rack-wrench-shaft" />
+                <box class="rack-wrench-jaw" />
+            </column>
+            <column class="rack-tool">
+                <box class="peg-pin" />
+                <box class="rack-chisel-handle" />
+                <box class="rack-chisel-blade" />
+            </column>
+        </row>
+    </box>
 </template>
 
-<script>
-local Switcher = require("@mesh/profile-switcher")
-local ToolsDrawer = require("./components/tools-drawer.mesh")
-local MachinePlate = require("./components/machine-plate.mesh")
-local GraphicsAdapters = require("./components/graphics-adapters.mesh")
-local ProcessorBoard = require("./components/processor-board.mesh")
-local MemoryBanks = require("./components/memory-banks.mesh")
-local DiskReserve = require("./components/disk-reserve.mesh")
-local SwapMeter = require("./components/swap-meter.mesh")
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ShopClock = require("./components/shop-clock.mesh")
+local NetworkTag = require("./components/network-tag.mesh")
+local WorkRadio = require("./components/work-radio.mesh")
+local SpiritLevel = require("./components/spirit-level.mesh")
+local TapeMeasure = require("./components/tape-measure.mesh")
+local Clipboard = require("./components/clipboard.mesh")
+
+-- Pegboard: a grid of punched holes in hardboard, each with a shadowed upper
+-- rim and a lit lower lip, over faint fibre speckle. The grid is counted in
+-- cells per half so the pitch stays even at any output size; the board is
+-- two half-width boxes because a material box covering the whole surface
+-- leaves the surface blank.
+HOLES = [[
+    half4 c = source.eval(p);
+    float2 q = (p - bounds.xy) / bounds.zw;
+    float2 grid = float2(24.0, 27.0);
+    float2 f = fract(q * grid) - 0.5;
+    float2 px = f * bounds.zw / grid;
+    float pitch = bounds.z / grid.x;
+    float r = pitch * 0.13;
+    float d = length(px);
+    float hole = 1.0 - smoothstep(r - 1.0, r, d);
+    float lip = smoothstep(r, r + 2.0, d) * (1.0 - smoothstep(r + 2.0, r + 4.0, d));
+    float lit = clamp(px.y / r, -1.0, 1.0);
+    float n = fract(sin(dot(floor(p), float2(12.9898, 78.233))) * 43758.5453);
+    half3 board = c.rgb * half(0.96 + 0.06 * n) + half3(lip * lit * 0.08);
+    half3 inside = half3(0.16, 0.10, 0.05) + half3(0.10 * clamp(-lit, 0.0, 1.0));
+    return half4(mix(board, inside, half(hole)), 1.0);
+]]
 </script>
 
 <style>
-.cabinet { width: 100%; max-width: 510px; margin: 6px; background: var(--color-background); padding: 5px; border: 3px solid var(--color-outline); }
-.title { align-items: center; padding: 4px; background: var(--color-primary); color: var(--color-on-primary); }
-.drawer { padding: 6px; gap: 8px; }
-.bank, .fill { flex-grow: 1; min-width: 0; }
-@container (max-width: 650px) { .cabinet { margin: 2px; width: 98%; }
-.drawer { flex-direction: column; } }
-.profile { width: 36px; height: 36px; }
-.instrument { border: 2px solid var(--color-outline); padding: 7px; gap: 5px; }
-.name { font-weight: 700; font-size: 13px; min-height: 20px; }
-.value { font-size: 17px; min-height: 24px; }
-.panel-scroll { width: 100%; max-width: 530px; height: 100%; overflow-y: auto; align-items: flex-start; }
-.surface-area { width: 100%; height: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
-.bank { width: 218px; flex-grow: 0; }
-.machine-plate { width: 320px; flex-grow: 0; }
-.instrument { width: 205px; }
-.machine-plate { width: 320px; color: var(--color-on-primary); }
-@container (max-width: 650px) { .bank, .instrument { width: 278px; } }
-button, input { background: var(--color-primary); color: var(--color-on-primary); }
-input { padding: 4px; }
+    .board {
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        background: var(--peg-board);
+        color: var(--peg-marker);
+        font-family: "FantasqueSansM Nerd Font";
+    }
+
+    .board-holes,
+    .board-light,
+    .board-tools {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        gap: 0;
+    }
+
+    .board-half {
+        flex-grow: 1;
+        flex-basis: 0;
+        height: 100%;
+        background: var(--peg-board);
+    }
+
+    .board-light { background: var(--peg-shade); }
+
+    .board-tools {
+        padding: 112px 80px 40px;
+        justify-content: space-between;
+        align-items: start;
+    }
+
+    .board-col {
+        gap: 52px;
+        align-items: center;
+    }
+
+    .board-col-middle { padding-top: 40px; }
+
+    /* Hand tools hung along the bottom of the board, purely decorative. */
+    .board-rack {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 70px;
+        gap: 64px;
+        justify-content: center;
+        align-items: start;
+    }
+
+    .rack-tool {
+        gap: 0;
+        align-items: center;
+    }
+
+    .rack-pins { gap: 54px; }
+
+    .rack-driver-handle {
+        width: 30px;
+        height: 92px;
+        margin-top: -4px;
+        border-radius: 12px 12px 8px 8px;
+        box-shadow: 4px 8px 8px rgba(40, 20, 0, 0.4), inset -6px 0 0 rgba(0, 0, 0, 0.12);
+    }
+
+    .rack-driver-red { background: linear-gradient(to right, #e0533a, #b83e28); /* mesh-allow-literal */ }
+    .rack-driver-yellow { background: linear-gradient(to right, #ffd23d, #e0a812); /* mesh-allow-literal */ }
+
+    .rack-driver-shaft {
+        width: 8px;
+        height: 110px;
+        background: linear-gradient(to right, #8e9298, #f0f1f2, #8e9298); /* mesh-allow-literal */
+        box-shadow: 4px 6px 6px rgba(40, 20, 0, 0.35);
+    }
+
+    .rack-driver-shaft-long { height: 140px; }
+
+    .rack-driver-tip {
+        width: 12px;
+        height: 14px;
+        border-radius: 0 0 2px 2px;
+        background: linear-gradient(to right, #6e7277, #d7dadd, #6e7277); /* mesh-allow-literal */
+    }
+
+    .rack-driver-tip-cross { width: 8px; border-radius: 0 0 4px 4px; }
+
+    .rack-hammer-head {
+        width: 120px;
+        height: 34px;
+        margin-top: -2px;
+        border-radius: 6px 14px 14px 6px;
+        background: linear-gradient(to bottom, #c9ccd0, #6e7277); /* mesh-allow-literal */
+        box-shadow: 4px 8px 8px rgba(40, 20, 0, 0.4);
+    }
+
+    .rack-hammer-handle {
+        width: 20px;
+        height: 170px;
+        border-radius: 0 0 9px 9px;
+        background: linear-gradient(to right, #c9934f, #e8c08a, #b07a3a); /* mesh-allow-literal */
+        box-shadow: 4px 8px 8px rgba(40, 20, 0, 0.4);
+    }
+
+    .rack-wrench-ring {
+        width: 46px;
+        height: 46px;
+        margin-top: -6px;
+        border-radius: 9999px;
+        border-width: 11px;
+        border-color: #b9bcc1; /* mesh-allow-literal */
+        background: transparent;
+        box-shadow: 4px 8px 8px rgba(40, 20, 0, 0.35);
+    }
+
+    .rack-wrench-shaft {
+        width: 18px;
+        height: 150px;
+        margin-top: -4px;
+        background: linear-gradient(to right, #8e9298, #e4e6e8, #8e9298); /* mesh-allow-literal */
+        box-shadow: 4px 8px 8px rgba(40, 20, 0, 0.35);
+    }
+
+    .rack-wrench-jaw {
+        width: 44px;
+        height: 34px;
+        border-radius: 4px 4px 18px 18px;
+        corner-shape: round round scoop scoop;
+        background: linear-gradient(to right, #8e9298, #d7dadd, #8e9298); /* mesh-allow-literal */
+    }
+
+    .rack-chisel-handle {
+        width: 34px;
+        height: 100px;
+        margin-top: -4px;
+        border-radius: 14px 14px 4px 4px;
+        background: linear-gradient(to right, #7a4c22, #a8703a, #6b4020); /* mesh-allow-literal */
+        box-shadow: 4px 8px 8px rgba(40, 20, 0, 0.4);
+    }
+
+    .rack-chisel-blade {
+        width: 26px;
+        height: 96px;
+        border-radius: 0 0 2px 2px;
+        background: linear-gradient(to right, #6e7277, #e4e6e8 40%, #9da1a6); /* mesh-allow-literal */
+    }
+
+    /* Shared tool parts: pegs, masking tape labels and card stock. */
+    .peg-hooks {
+        width: 100%;
+        height: 18px;
+        justify-content: space-around;
+        align-items: center;
+        margin-bottom: -6px;
+    }
+
+    .peg-pin {
+        width: 14px;
+        height: 14px;
+        border-radius: 9999px;
+        background: var(--peg-metal);
+        box-shadow: 1px 3px 3px rgba(40, 20, 0, 0.45);
+    }
+
+    .peg-tape {
+        padding: 3px 12px;
+        background: var(--peg-tape);
+        border-left-width: 2px;
+        border-right-width: 2px;
+        border-color: var(--peg-tape-edge);
+        box-shadow: 0 1px 2px rgba(60, 40, 10, 0.25);
+        opacity: 0.94;
+    }
+
+    .peg-tape-text {
+        height: 20px;
+        font-family: "FantasqueSansM Nerd Font";
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        line-height: 1.3;
+        color: var(--peg-marker);
+    }
+
+    .peg-tilt-left { transform: rotate(-2deg); }
+    .peg-tilt-right { transform: rotate(1.5deg); }
+
+    .peg-button {
+        justify-content: center;
+        align-items: center;
+        padding: 0;
+        transform: translate(0px, 0px);
+        transition: transform 90ms ease-out, background-color 150ms ease-out, box-shadow 90ms ease-out;
+    }
+
+    .peg-button:active { transform: translate(0px, 2px); }
 </style>

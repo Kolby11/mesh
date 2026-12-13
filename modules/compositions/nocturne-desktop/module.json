@@ -1,61 +1,100 @@
 {
   "name": "@mesh/nocturne-desktop",
   "version": "0.1.0",
-  "description": "Floating top panel and bottom application shelf.",
+  "description": "Nocturne desktop: a calm, starlit night with nothing on screen but a crescent moon rising over the top-right corner. Time and status rest in its earthshine, workspaces circle its lit edge as moon phases, the current track follows its rim, and the moon opens a quiet night panel.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "extends": "@mesh/glass",
     "uses": {
       "modules": {
         "@mesh/nocturne": ">=0.1.0",
-        "@mesh/level-osd": ">=0.1.0"
+        "@mesh/nocturne-sky": ">=0.1.0",
+        "@mesh/nocturne-moon": ">=0.1.0",
+        "@mesh/glass-material": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/level-osd": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0"
       }
     },
     "compose": {
-      "resources": {
-        "theme": "@mesh/nocturne"
-      },
-      "settings": {
-        "@mesh/glass-bar": {
-          "props": {
-            "global": {
-              "desktop_layout": "floating"
-            }
-          }
+      "roots": {
+        "@mesh/nocturne-sky#default": {
+          "module": "@mesh/nocturne-sky",
+          "entrypoint": "main",
+          "active": true
         },
-        "@mesh/glass-dock": {
-          "props": {
-            "global": {
-              "desktop_layout": "floating"
-            }
-          }
-        },
-        "@mesh/glass-widgets": {
-          "props": {
-            "global": {
-              "desktop_layout": "floating"
-            }
+        "@mesh/nocturne-moon#default": {
+          "module": "@mesh/nocturne-moon",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
           }
         },
         "@mesh/glass-notifications#default": {
-          "surface": {
-            "anchor": "right"
-          }
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true
         },
-        "@mesh/glass-notifications": {
-          "props": {
-            "global": {
-              "right_aligned": true
-            }
+        "@mesh/level-osd#default": {
+          "module": "@mesh/level-osd",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "TeX Gyre Pagella"
           }
         }
       },
-      "roots": {
-        "@mesh/level-osd#default": {
-          "module": "@mesh/level-osd"
-        }
-      }
+      "providers": {
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.wallpapers": "@mesh/wallpaper-directory"
+      },
+      "resources": {
+        "theme": "@mesh/nocturne",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ]
     }
   }
 }

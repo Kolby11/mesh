@@ -1,61 +1,111 @@
 {
   "name": "@mesh/tapedeck-desktop",
   "version": "0.1.0",
-  "description": "Tapedeck desktop with a bevelled taskbar and a bottom application shelf.",
+  "description": "Tapedeck desktop: the bottom of the screen is a brushed-metal cassette deck faceplate with piano-key workspace selectors, a cassette well and transport keys for media, a tape-counter clock, VU meters for volume and battery and a signal ladder, over a dim walnut listening room.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "extends": "@mesh/glass",
     "uses": {
       "modules": {
         "@mesh/tapedeck": ">=0.1.0",
-        "@mesh/level-osd": ">=0.1.0"
+        "@mesh/tapedeck-deck": ">=0.1.0",
+        "@mesh/tapedeck-room": ">=0.1.0",
+        "@mesh/glass-material": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/level-osd": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0"
       }
     },
     "compose": {
-      "resources": {
-        "theme": "@mesh/tapedeck"
-      },
-      "settings": {
-        "@mesh/glass-bar": {
-          "props": {
-            "global": {
-              "desktop_layout": "tapedeck"
-            }
-          }
+      "roots": {
+        "@mesh/tapedeck-room#default": {
+          "module": "@mesh/tapedeck-room",
+          "entrypoint": "main",
+          "active": true
         },
-        "@mesh/glass-dock": {
-          "props": {
-            "global": {
-              "desktop_layout": "tapedeck"
-            }
-          }
-        },
-        "@mesh/glass-widgets": {
-          "props": {
-            "global": {
-              "desktop_layout": "tapedeck"
-            }
+        "@mesh/tapedeck-deck#default": {
+          "module": "@mesh/tapedeck-deck",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "bottom",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
           }
         },
         "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
           "surface": {
             "anchor": "right"
           }
         },
+        "@mesh/level-osd#default": {
+          "module": "@mesh/level-osd",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true
+              "right_aligned": true,
+              "right_inset": "18px"
             }
+          }
+        },
+        "shell": {
+          "fonts": {
+            "ui_family": "TeX Gyre Heros Cn"
           }
         }
       },
-      "roots": {
-        "@mesh/level-osd#default": {
-          "module": "@mesh/level-osd"
-        }
-      }
+      "providers": {
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.wallpapers": "@mesh/wallpaper-directory"
+      },
+      "resources": {
+        "theme": "@mesh/tapedeck",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ]
     }
   }
 }

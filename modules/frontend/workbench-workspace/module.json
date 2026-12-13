@@ -1,58 +1,70 @@
 {
   "name": "@mesh/workbench-workspace",
   "version": "0.1.0",
-  "description": "A beveled workstation drawer with a machine plate, processor inventory, memory banks, disk reserve and swap meter.",
+  "description": "A maker's pegboard covering the desktop: tools hang from pegs as widgets — a shop clock, a tape measure that reads the battery, a spirit level for the volume, a work radio for media, a clipboard of notifications and a shipping tag for the network.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
-      "modules": {
-        "@mesh/profile-switcher": ">=0.1.0"
-      },
       "optionalInterfaces": {
-        "mesh.device": ">=1.0",
-        "mesh.hardware": ">=1.0",
-        "mesh.system": ">=1.0"
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0"
+      },
+      "resources": {
+        "icons": ["@mesh/icons-material-symbols"]
       },
       "capabilities": [
         "shell.surface",
         "locale.read",
         "theme.read",
-        "service.device.read",
-        "service.hardware.read",
-        "service.system.read"
-      ],
-      "resources": {
-        "icons": [
-          "@mesh/icons-material-symbols"
-        ]
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "peg.board": "linear-gradient(to bottom, #c29563, #b5864f 50%, #a87a46)",
+        "peg.shade": "radial-gradient(ellipse at 50% 0%, rgba(255, 236, 200, 0.18), transparent 60%)",
+        "peg.vignette": "radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(40, 22, 8, 0.45))",
+        "peg.metal": "radial-gradient(circle at 35% 30%, #f4f5f6, #a3a7ad 55%, #5f6368)",
+        "peg.tape": "#efe2b0",
+        "peg.tape.edge": "#d9c88c",
+        "peg.marker": "#22201c",
+        "peg.ply": "linear-gradient(to bottom, #ead2a6, #dfc18c)",
+        "peg.ply.edge": "#b8955c",
+        "peg.yellow": "linear-gradient(to bottom, #ffd23d, #f1b81a)",
+        "peg.yellow.dark": "#c18d05",
+        "peg.red": "linear-gradient(to bottom, #c9472f, #a8341f)",
+        "peg.aluminium": "linear-gradient(to bottom, #f0f1f2, #c9ccd0 45%, #aeb2b7 55%, #d7dadd)",
+        "peg.vial": "linear-gradient(to bottom, #e7f99a, #bde34a 50%, #a6cc35)",
+        "peg.paper": "#fbfaf4",
+        "peg.paper.line": "#c9d9ee",
+        "peg.board.ink": "#4a2f15",
+        "peg.dial": "linear-gradient(to bottom, #3a2a12, #1e150a)",
+        "peg.dial.text": "#ffc766"
       }
     },
     "provides": {
       "layout": [
-        {
-          "id": "main",
-          "entrypoint": "src/main.mesh",
-          "label": "Workbench"
-        }
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Pegboard" }
       ]
     },
-    "i18n": {
-      "defaultLocale": "en"
-    },
+    "accessibility": { "role": "group" },
+    "i18n": { "defaultLocale": "en" },
     "contributes": {
       "i18n": [
-        {
-          "id": "en",
-          "locale": "en",
-          "path": "config/i18n/en.json"
-        },
-        {
-          "id": "sk",
-          "locale": "sk",
-          "path": "config/i18n/sk.json"
-        }
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
       ]
     }
   }

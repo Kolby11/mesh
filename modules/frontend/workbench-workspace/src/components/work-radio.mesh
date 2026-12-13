@@ -1,0 +1,182 @@
+<template>
+    <column class="radio-tool" aria-label={t("radio.label")}>
+        <row class="peg-hooks radio-hooks" aria-hidden="true">
+            <box class="peg-pin" />
+            <box class="peg-pin" />
+        </row>
+        <box class="radio-handle" aria-hidden="true" />
+        <column class="radio-body">
+            <row class="radio-top">
+                <box class="radio-grille" material={GRILLE} aria-hidden="true" />
+                <column class="radio-right">
+                    <column class="radio-dial">
+                        <row class="radio-scale" aria-hidden="true">
+                            {#for tick in SCALE key={tick.id}}
+                                <box class="radio-tick" class:radio-tick-long={tick.long} />
+                            {/for}
+                        </row>
+                        <box class="radio-needle" style:left={needle_left} aria-hidden="true" />
+                        <text class="radio-title">{title}</text>
+                        <text class="radio-artist">{artist}</text>
+                    </column>
+                    <row class="radio-knobs">
+                        <button class="peg-button radio-knob" onclick={onPrevious} disabled={not present} title={t("radio.previous")} aria-label={t("radio.previous")}>
+                            <icon class="radio-knob-glyph" name="media-skip-backward" size="16" />
+                        </button>
+                        <button class="peg-button radio-knob radio-knob-big" class:radio-knob-on={playing} onclick={onPlayPause} disabled={not present} title={playing and t("radio.pause") or t("radio.play")} aria-label={playing and t("radio.pause") or t("radio.play")} aria-pressed={playing}>
+                            <icon class="radio-knob-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="20" />
+                        </button>
+                        <button class="peg-button radio-knob" onclick={onNext} disabled={not present} title={t("radio.next")} aria-label={t("radio.next")}>
+                            <icon class="radio-knob-glyph" name="media-skip-forward" size="16" />
+                        </button>
+                    </row>
+                </column>
+            </row>
+        </column>
+        <box class="peg-tape peg-tilt-right radio-tape">
+            <text class="peg-tape-text">{t("radio.tape")}</text>
+        </box>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, media = pcall(require, "mesh.media")
+if not ok then media = nil end
+
+-- Speaker grille: a staggered grid of round perforations in the cloth.
+GRILLE = [[
+    half4 c = source.eval(p);
+    float pitch = bounds.z / 14.0;
+    float2 cell = (p - bounds.xy) / pitch;
+    float row = floor(cell.y);
+    float2 f = fract(float2(cell.x + 0.5 * mod(row, 2.0), cell.y)) - 0.5;
+    float hole = 1.0 - smoothstep(0.26, 0.32, length(f));
+    return half4(mix(c.rgb, half3(0.08, 0.05, 0.04), half(hole * 0.85)), c.a);
+]]
+
+SCALE = {}
+for i = 1, 21 do
+    SCALE[i] = { id = i, long = (i - 1) % 5 == 0 }
+end
+
+present = false
+playing = false
+title = ""
+artist = ""
+needle_left = "14px"
+
+effect(function()
+    present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    playing = present and media.state.state == "playing"
+    title = present and media.title or t("radio.static")
+    artist = present and ((media.artist or "") ~= "" and media.artist or (media.player or "")) or t("radio.no_station")
+    local length = present and (tonumber(media.length) or 0) or 0
+    local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.5
+    needle_left = string.format("%dpx", math.floor(14 + progress * 196))
+end)
+
+function onPlayPause() if media then media.play_pause() end end
+function onPrevious() if media then media.previous() end end
+function onNext() if media then media.next() end end
+</script>
+
+<style>
+    .radio-tool { gap: 0; align-items: center; }
+    .radio-hooks { width: 240px; }
+
+    .radio-handle {
+        width: 200px;
+        height: 30px;
+        margin-bottom: -6px;
+        border-width: 7px;
+        border-bottom-width: 0;
+        border-color: #c6c9cd; /* mesh-allow-literal */
+        border-radius: 22px 22px 0 0;
+        background: transparent;
+    }
+
+    .radio-body {
+        width: 400px;
+        padding: 14px;
+        border-radius: 18px;
+        background: var(--peg-red);
+        box-shadow: 4px 12px 16px rgba(50, 25, 5, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .radio-top { gap: 14px; align-items: stretch; }
+
+    .radio-grille {
+        width: 120px;
+        height: 132px;
+        border-radius: 10px;
+        background: linear-gradient(to bottom, #3b3532, #2a2522); /* mesh-allow-literal */
+        border-width: 3px;
+        border-color: #d9dbde; /* mesh-allow-literal */
+    }
+
+    .radio-right { flex-grow: 1; gap: 10px; }
+
+    .radio-dial {
+        width: 100%;
+        height: 78px;
+        padding: 8px 12px;
+        gap: 0;
+        border-radius: 6px;
+        background: var(--peg-dial);
+        border-width: 2px;
+        border-color: #d9dbde; /* mesh-allow-literal */
+        box-shadow: inset 0 0 12px rgba(255, 170, 60, 0.25);
+        overflow: hidden;
+    }
+
+    .radio-scale { gap: 0; justify-content: space-between; align-items: start; height: 12px; }
+    .radio-tick { width: 1px; height: 5px; background: var(--peg-dial-text); opacity: 0.6; }
+    .radio-tick-long { height: 10px; opacity: 1; }
+
+    .radio-needle {
+        position: absolute;
+        top: 4px;
+        width: 2px;
+        height: 66px;
+        background: #ff4a2a; /* mesh-allow-literal */
+        box-shadow: 0 0 4px #ff4a2a; /* mesh-allow-literal */
+    }
+
+    .radio-title {
+        height: 24px;
+        margin-top: 6px;
+        font-size: 17px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        color: var(--peg-dial-text);
+    }
+
+    .radio-artist {
+        height: 18px;
+        font-size: 13px;
+        text-overflow: ellipsis;
+        color: var(--peg-dial-text);
+        opacity: 0.75;
+    }
+
+    .radio-knobs { gap: 12px; justify-content: center; align-items: center; }
+
+    .radio-knob {
+        width: 38px;
+        height: 38px;
+        border-radius: 9999px;
+        background: radial-gradient(circle at 40% 35%, #f4f5f6, #c3c6ca 55%, #8e9298); /* mesh-allow-literal */
+        box-shadow: 0 3px 0 #5f6368, 0 4px 6px rgba(0, 0, 0, 0.4); /* mesh-allow-literal */
+        color: #2a2522; /* mesh-allow-literal */
+    }
+
+    .radio-knob:hover { background: radial-gradient(circle at 40% 35%, #ffffff, #d6d9dc 55%, #9da1a6); /* mesh-allow-literal */ }
+    .radio-knob:active { box-shadow: 0 1px 0 #5f6368; /* mesh-allow-literal */ }
+    .radio-knob:disabled { opacity: 0.6; }
+    .radio-knob-big { width: 48px; height: 48px; }
+    .radio-knob-on { color: #a8341f; /* mesh-allow-literal */ }
+    .radio-knob-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .radio-tape { margin-top: -12px; }
+</style>

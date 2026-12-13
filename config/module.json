@@ -16,6 +16,89 @@
       "mesh.brightness": "@mesh/backlight-brightness"
     },
     "capabilityApprovals": {
+      "@mesh/spool-theater": [
+        "shell.surface",
+        "theme.read"
+      ],
+      "@mesh/spool-strip": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.session.read",
+        "service.session.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "@mesh/workbench-shelf": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.audio.read",
+        "service.power.read",
+        "service.network.read",
+        "service.session.read",
+        "service.session.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "@mesh/nocturne-sky": [
+        "shell.surface",
+        "theme.read"
+      ],
+      "@mesh/nocturne-moon": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.brightness.read",
+        "service.brightness.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "@mesh/tapedeck-room": [
+        "shell.surface",
+        "theme.read"
+      ],
+      "@mesh/tapedeck-deck": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
       "@mesh/draftboard-table": [
         "shell.surface",
         "theme.read",
@@ -290,9 +373,14 @@
         "shell.surface",
         "locale.read",
         "theme.read",
-        "service.device.read",
-        "service.hardware.read",
-        "service.system.read"
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control"
       ],
       "@mesh/spool-workspace": [
         "shell.surface",

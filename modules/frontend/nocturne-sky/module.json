@@ -1,0 +1,34 @@
+{
+  "name": "@mesh/nocturne-sky",
+  "version": "0.1.0",
+  "description": "Full-output night sky for the nocturne desktop: a deep blue gradient, a faint starfield with a few slow twinkles, a low moon haze and a dark ridge along the horizon.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "capabilities": ["shell.surface", "theme.read"]
+    },
+    "theme": {
+      "tokens": {
+        "sky.gradient": "linear-gradient(to bottom, #04060c, #070b17 45%, #0c1326 80%, #141b30)",
+        "sky.haze": "radial-gradient(ellipse at 88% 10%, rgba(214, 200, 160, 0.10), transparent 45%)",
+        "sky.ridge": "#03050a",
+        "sky.ridge.far": "#070a14",
+        "sky.twinkle": "#cfd6ee"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Night sky" }
+      ]
+    },
+    "accessibility": { "role": "presentation" }
+  }
+}

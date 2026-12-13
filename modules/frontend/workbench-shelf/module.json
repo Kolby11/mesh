@@ -1,0 +1,85 @@
+{
+  "name": "@mesh/workbench-shelf",
+  "version": "0.1.0",
+  "description": "A plywood shelf across the top of the workbench desktop: a toolbox that opens the launcher, parts bins for workspaces, a masking-tape clock, status tags and a breaker switch for the session.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.apps": ">=1.0"
+      },
+      "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.audio.read",
+        "service.power.read",
+        "service.network.read",
+        "service.session.read",
+        "service.session.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "shelf.plank": "linear-gradient(to bottom, #ecd4a6, #e2c48f 12%, #dcbb84 20%, #d9b981 34%, #d2b078 41%, #d6b57d 55%, #caa56a 70%, #c49f64 80%, #caa56a 86%, #a98552)",
+        "shelf.edge": "#8a6a3c",
+        "shelf.bin": "linear-gradient(to bottom, #3c6e9c, #2c5680)",
+        "shelf.bin.active": "linear-gradient(to bottom, #e0533a, #b83e28)",
+        "shelf.bin.busy": "linear-gradient(to bottom, #4f86b8, #3a6c9a)",
+        "shelf.tape": "#efe2b0",
+        "shelf.marker": "#22201c",
+        "shelf.toolbox": "linear-gradient(to bottom, #d8402a, #a92d19)",
+        "shelf.metal": "linear-gradient(to bottom, #f0f1f2, #c9ccd0 45%, #aeb2b7 55%, #d7dadd)"
+      }
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Workbench shelf"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "@mesh/tapedeck",
   "version": "0.1.0",
-  "description": "Tapedeck: retro grey chrome with navy title bars, square corners, black outlines and hard offset shadows; IBM Plex Mono throughout.",
+  "description": "Tapedeck: brushed aluminium faceplates with black engraving, amber VU lamps, chrome piano keys and walnut cheeks in a dim listening room; condensed grotesque labels.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -22,13 +22,12 @@
           },
           "tokenContract": "1.1",
           "recommends": {
+            "composition": "@mesh/tapedeck-desktop",
             "fonts": [
-              "IBM Plex Mono",
-              "VT323",
+              "TeX Gyre Heros Cn",
               "Noto Sans"
             ],
             "icons": [
-              "Phosphor",
               "Papirus"
             ],
             "compositor_glass": false

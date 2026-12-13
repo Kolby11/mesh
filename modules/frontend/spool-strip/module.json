@@ -1,0 +1,75 @@
+{
+  "name": "@mesh/spool-strip",
+  "version": "0.1.0",
+  "description": "A strip of film along the top edge of the spool desktop: a clapperboard launcher, a timecode clock, one frame per workspace with its windows exposed as thumbnails, edge print carrying battery, network and volume, and a reel that plays and skips media.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.apps": ">=1.0"
+      },
+      "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "resources": {
+        "icons": ["@mesh/icons-material-symbols"]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.session.read",
+        "service.session.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "film.base": "linear-gradient(to bottom, #15110d, #0c0a08 50%, #15110d)",
+        "film.edge": "#ffb23e",
+        "film.edge.dim": "#9a6a24",
+        "film.frame": "linear-gradient(to bottom, #2a2119, #1c1610)",
+        "film.frame.lit": "linear-gradient(to bottom, #fff3d6, #f3d9a2 60%, #e3bd75)",
+        "film.frame.ink": "#2a1d0c",
+        "film.thumb": "rgba(255, 232, 190, 0.16)",
+        "film.thumb.lit": "rgba(90, 60, 20, 0.35)",
+        "film.reel": "linear-gradient(to bottom, #d9dbde, #8e9298)",
+        "film.reel.hub": "radial-gradient(circle at 40% 35%, #5a5d62, #1a1b1d)",
+        "film.slate": "linear-gradient(to bottom, #1d1d1f, #0e0e10)",
+        "film.slate.stripe": "#f2f2ee",
+        "film.title": "#f6ead2"
+      }
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Film strip" }
+      ]
+    },
+    "accessibility": { "role": "toolbar" },
+    "i18n": { "defaultLocale": "en" },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

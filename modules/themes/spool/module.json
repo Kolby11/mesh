@@ -1,7 +1,7 @@
 {
   "name": "@mesh/spool",
   "version": "0.1.0",
-  "description": "A rack player with a spectrum display, cue points, jog controls, a tap-tempo pad and a track credit display.",
+  "description": "Spool: a picture house at showtime \u2014 film-base black, projector amber, velvet red and a silver screen, set in a bold geometric display face with monospaced edge print.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -24,11 +24,11 @@
           "recommends": {
             "composition": "@mesh/spool-desktop",
             "fonts": [
-              "Barlow Condensed",
-              "sans-serif"
+              "Gabarito",
+              "Noto Sans"
             ],
             "icons": [
-              "Papirus-Dark"
+              "Papirus"
             ],
             "compositor_glass": false
           }

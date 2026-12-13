@@ -1,0 +1,106 @@
+{
+  "name": "@mesh/tapedeck-deck",
+  "version": "0.1.0",
+  "description": "A brushed-metal cassette deck faceplate along the bottom edge: piano-key workspace selectors, a cassette well with turning reels and transport keys for media, a mechanical tape counter clock, VU meters for volume and battery, a signal ladder for the network and a memo lamp for notifications.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.apps": ">=1.0"
+      },
+      "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "deck.metal": "linear-gradient(to bottom, #e8eaec 0.0%, #e1e3e6 1.8%, #d2d5d7 3.0%, #d0d3d6 4.2%, #ced1d5 5.4%, #c1c4c8 7.2%, #cacdd1 8.4%, #c3c6ca 11.5%, #c4c7cb 13.3%, #c5c8cc 16.4%, #c7cace 17.6%, #d0d3d7 18.8%, #c7cace 21.9%, #c8cbce 23.7%, #cdd0d4 25.5%, #cccfd2 28.6%, #d4d7da 29.8%, #d5d8db 32.3%, #cccfd2 34.1%, #d1d4d8 35.9%, #d7dadd 37.1%, #d7dadd 38.3%, #d8dbde 39.5%, #d5d8db 41.3%, #d1d4d7 44.4%, #d4d7da 47.5%, #cdd0d4 50.6%, #c9cccf 53.1%, #c8cbcf 54.9%, #cfd2d6 56.1%, #ced1d5 58.6%, #c7cace 61.7%, #c6c9cd 64.8%, #c0c3c7 66.0%, #c0c3c7 69.1%, #bfc2c6 71.6%, #c3c6cb 74.7%, #bbbec2 75.9%, #bec1c6 78.4%, #c2c5ca 80.9%, #c0c3c8 84.0%, #b4b7bc 87.1%, #b8bbc0 88.3%, #a8acb1 91.4%, #a9adb2 92.6%, #9fa2a8 95.7%, #94989e 98.8%, #93979d 100.0%)",
+        "deck.metal.dark": "linear-gradient(to bottom, #2a2b2e, #1a1b1d)",
+        "deck.wood": "linear-gradient(to right, #3b2314, #6b4128 30%, #5a3520 55%, #7a4a2c 80%, #3b2314)",
+        "deck.ink": "#1d1e20",
+        "deck.ink.soft": "#55585d",
+        "deck.engrave": "#f4f5f6",
+        "deck.lamp.amber": "#ffb347",
+        "deck.lamp.red": "#ff4b3a",
+        "deck.lamp.green": "#7dff8a",
+        "deck.lamp.off": "#4a3a32",
+        "deck.meter.face": "radial-gradient(ellipse at 50% 100%, #ffe6a8, #f3c46a 60%, #c98b2e)",
+        "deck.meter.ink": "#2a1a08",
+        "deck.meter.red": "#c2261b",
+        "deck.key": "linear-gradient(to bottom, #fbfbfb, #d9dbde 45%, #c4c7cb 85%, #9da1a6)",
+        "deck.key.pressed": "linear-gradient(to bottom, #a7abb0, #c4c7cb 30%, #d0d3d6)",
+        "deck.cassette.shell": "linear-gradient(to bottom, #3d3f44, #26272b)",
+        "deck.cassette.label": "linear-gradient(to bottom, #f6efdc, #efe3c3)",
+        "deck.cassette.stripe": "#d1502b",
+        "deck.tape": "#3a2417",
+        "deck.reel": "#f1ece0",
+        "deck.window": "linear-gradient(to bottom, #15161a, #0b0b0d)",
+        "deck.lcd": "#0e1410",
+        "deck.lcd.text": "#9dff6e"
+      }
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Tapedeck faceplate"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

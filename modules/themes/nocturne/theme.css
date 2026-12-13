@@ -1,142 +1,142 @@
+/* Nocturne: a low-brightness night palette of ink blue and moonlight, with soft glows, slow easing and an italic book face. */
 :root {
+  --color-selection-background: #c9bb92;
+  --color-selection-foreground: #14120b;
   --icon-size-sm: 16px;
   --icon-size-md: 20px;
   --icon-size-lg: 24px;
-  --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0, 0, 1);
-  --animation-curves-bezier-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
-  --animation-curves-bezier-standard: cubic-bezier(0.2, 0, 0, 1);
-  --animation-curves-bezier-standard-accelerate: cubic-bezier(0.3, 0, 1, 1);
-  --animation-curves-bezier-standard-decelerate: cubic-bezier(0, 0, 0, 1);
-  --animation-default-border-radius: border-radius var(--animation-duration-short)
-    var(--animation-curves-bezier-emphasized-decelerate);
+  --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);
+  --animation-curves-bezier-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+  --animation-curves-bezier-standard: cubic-bezier(0.2, 0.0, 0, 1.0);
+  --animation-curves-bezier-standard-accelerate: cubic-bezier(0.3, 0.0, 1, 1.0);
+  --animation-curves-bezier-standard-decelerate: cubic-bezier(0.0, 0.0, 0, 1.0);
+  --animation-default-border-radius: border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
   --animation-default-opacity: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
   --animation-duration-extra-long: 500;
   --animation-duration-fast: 90;
   --animation-duration-instant: 0;
-  --animation-duration-long: 360;
-  --animation-duration-medium: 240;
-  --animation-duration-short: 150;
+  --animation-duration-long: 640;
+  --animation-duration-medium: 420;
+  --animation-duration-short: 260;
   --animation-opacity-disabled: 0.38;
-  --animation-scale-hover: 1.02;
-  --animation-scale-press: 0.98;
+  --animation-scale-hover: 1.0;
+  --animation-scale-press: 0.99;
   --effect-backdrop-blur-surface-radius: 18px;
-  --effect-backdrop-blur-popup-radius: 14px;
-  --effect-backdrop-blur-surface-background: #151320e6;
-  --effect-backdrop-blur-popup-background: #211e2e47;
-  --base16-base00: #0b0a10;
-  --base16-base01: #211e2e;
-  --base16-base02: #353050;
-  --base16-base03: #625d78;
-  --base16-base04: #a7a3b8;
-  --base16-base05: #d9d6e6;
-  --base16-base06: #f0eef8;
-  --base16-base07: #ffffff;
-  --base16-base08: #f28b9a;
-  --base16-base09: #f4a572;
-  --base16-base0A: #f2d479;
-  --base16-base0B: #8ee0ad;
-  --base16-base0C: #7fd8e8;
-  --base16-base0D: #8b7cf6;
-  --base16-base0E: #b79cf7;
-  --base16-base0F: #f4a572;
+  --effect-backdrop-blur-popup-radius: 18px;
+  --effect-backdrop-blur-surface-background: #0d1222;
+  --effect-backdrop-blur-popup-background: #0d1222;
+  --base16-base00: #05070d;
+  --base16-base01: #0a0f1c;
+  --base16-base02: #141a2d;
+  --base16-base03: #232a42;
+  --base16-base04: #6d7697;
+  --base16-base05: #a9b1cc;
+  --base16-base06: #a9b1cc;
+  --base16-base07: #070a14;
+  --base16-base08: #c98a86;
+  --base16-base09: #8fb3b0;
+  --base16-base0A: #c9a86e;
+  --base16-base0B: #8fb39a;
+  --base16-base0C: #7d8cc0;
+  --base16-base0D: #c9bb92;
+  --base16-base0E: #8fb3b0;
+  --base16-base0F: #2d2a20;
   --border-style-default: solid;
   --border-width-hairline: 1;
   --border-width-medium: 2;
   --border-width-none: 0;
   --border-width-thick: 3;
   --border-width-thin: 1;
-  --color-background: #0b0a10;
-  --color-border: #2e2a42;
-  --color-border-muted: #2e2a42;
-  --color-disabled: #7a7590;
-  --color-error: #f28b9a;
-  --color-error-container: #5a2230;
-  --color-info: #7fd8e8;
-  --color-info-container: #484365;
-  --color-inverse-on-surface: #0b0a10;
-  --color-inverse-primary: #5546c9;
-  --color-inverse-surface: #ece9f7;
-  --color-link: #7fd8e8;
-  --color-on-background: #ece9f7;
-  --color-on-disabled: #2b2738;
-  --color-on-error: #2b0a10;
-  --color-on-error-container: #fce5e9;
-  --color-on-info: #201e2e;
-  --color-on-info-container: #eeecff;
-  --color-on-link: #0b0a10;
-  --color-on-primary: #120f2b;
-  --color-on-primary-container: #e0dbff;
-  --color-on-primary-fixed: #1c1931;
-  --color-on-primary-fixed-variant: #3f386f;
-  --color-on-secondary: #08261a;
-  --color-on-secondary-container: #c9f5dc;
-  --color-on-secondary-fixed: #1c2f25;
-  --color-on-secondary-fixed-variant: #3f6a53;
-  --color-on-success: #1a281f;
-  --color-on-success-container: #e6f8ed;
-  --color-on-surface: #ece9f7;
-  --color-on-surface-variant: #aaa5c2;
-  --color-on-tertiary: #2e1708;
-  --color-on-tertiary-container: #ffe3cf;
-  --color-on-tertiary-fixed: #2e1d2a;
-  --color-on-tertiary-fixed-variant: #67405e;
-  --color-on-warning: #2c2616;
-  --color-on-warning-container: #fcf6e2;
-  --color-outline: #a39ebd;
-  --color-outline-variant: #2e2a42;
-  --color-primary: #8b7cf6;
-  --color-primary-container: #332e6e;
-  --color-primary-fixed: #e8e5fd;
-  --color-primary-fixed-dim: #8b7cf6;
+  --color-background: #05070d;
+  --color-border: #3a4361;
+  --color-border-muted: #232a42;
+  --color-disabled: #3a4361;
+  --color-error: #c98a86;
+  --color-error-container: #3a1f22;
+  --color-info: #c9bb92;
+  --color-info-container: #2d2a20;
+  --color-inverse-on-surface: #0d1222;
+  --color-inverse-primary: #c9bb92;
+  --color-inverse-surface: #a9b1cc;
+  --color-link: #c9bb92;
+  --color-on-background: #a9b1cc;
+  --color-on-disabled: #141a2d;
+  --color-on-error: #1a0b0c;
+  --color-on-error-container: #a9b1cc;
+  --color-on-info: #14120b;
+  --color-on-info-container: #e0d4b0;
+  --color-on-link: #14120b;
+  --color-on-primary: #14120b;
+  --color-on-primary-container: #e0d4b0;
+  --color-on-primary-fixed: #14120b;
+  --color-on-primary-fixed-variant: #e0d4b0;
+  --color-on-secondary: #c7cfee;
+  --color-on-secondary-container: #c7cfee;
+  --color-on-secondary-fixed: #c7cfee;
+  --color-on-secondary-fixed-variant: #7d8cc0;
+  --color-on-success: #1a0b0c;
+  --color-on-success-container: #a9b1cc;
+  --color-on-surface: #a9b1cc;
+  --color-on-surface-variant: #6d7697;
+  --color-on-tertiary: #cfe3e1;
+  --color-on-tertiary-container: #cfe3e1;
+  --color-on-tertiary-fixed: #cfe3e1;
+  --color-on-tertiary-fixed-variant: #8fb3b0;
+  --color-on-warning: #1a0b0c;
+  --color-on-warning-container: #a9b1cc;
+  --color-outline: #3a4361;
+  --color-outline-variant: #232a42;
+  --color-primary: #c9bb92;
+  --color-primary-container: #2d2a20;
+  --color-primary-fixed: #c9bb92;
+  --color-primary-fixed-dim: #c9bb92;
   --color-scrim: #000000;
-  --color-secondary: #8ee0ad;
-  --color-secondary-container: #1f4a35;
-  --color-secondary-fixed: #e8fbf1;
-  --color-secondary-fixed-dim: #8ee0ad;
-  --color-selection-background: #8b7cf6;
-  --color-selection-foreground: #120f2b;
-  --color-shadow: #05030f;
-  --color-success: #8ee0ad;
-  --color-success-container: #3c554b;
-  --color-surface: #151320;
-  --color-surface-bright: #403a5c;
-  --color-surface-container: #211e2e;
-  --color-surface-container-high: #2a2639;
-  --color-surface-container-highest: #353050;
-  --color-surface-container-low: #1a1824;
-  --color-surface-container-lowest: #0b0a10;
-  --color-surface-dim: #0b0a10;
-  --color-surface-tint: #8b7cf6;
-  --color-surface-variant: #2a2639;
-  --color-tertiary: #f4a572;
-  --color-tertiary-container: #5c3a22;
-  --color-tertiary-fixed: #fae9f6;
-  --color-tertiary-fixed-dim: #f4a572;
-  --color-warning: #f2d479;
-  --color-warning-container: #5c513a;
+  --color-secondary: #7d8cc0;
+  --color-secondary-container: #1d2440;
+  --color-secondary-fixed: #1d2440;
+  --color-secondary-fixed-dim: #7d8cc0;
+  --color-shadow: #000000;
+  --color-success: #8fb39a;
+  --color-success-container: #1a2b20;
+  --color-surface: #0d1222;
+  --color-surface-bright: #1b2238;
+  --color-surface-container: #0d1222;
+  --color-surface-container-high: #141a2d;
+  --color-surface-container-highest: #1b2238;
+  --color-surface-container-low: #0a0f1c;
+  --color-surface-container-lowest: #070a14;
+  --color-surface-dim: #05070d;
+  --color-surface-tint: #c9bb92;
+  --color-surface-variant: #141a2d;
+  --color-tertiary: #8fb3b0;
+  --color-tertiary-container: #1a2b2d;
+  --color-tertiary-fixed: #1a2b2d;
+  --color-tertiary-fixed-dim: #8fb3b0;
+  --color-warning: #c9a86e;
+  --color-warning-container: #33291a;
   --elevation-2xl: 12;
   --elevation-lg: 6;
   --elevation-md: 3;
   --elevation-none: 0;
   --elevation-sm: 1;
   --elevation-xl: 8;
-  --radius-2xl: 28;
+  --radius-2xl: 26;
   --radius-full: 9999;
   --radius-lg: 18;
   --radius-md: 12;
   --radius-none: 0;
-  --radius-sm: 8;
+  --radius-sm: 6;
   --radius-xl: 26;
-  --shadow-colored-primary: 0 0 0 1px rgba(139, 124, 246, 0.22);
-  --shadow-umbra-lg: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-umbra-md: 0 2px 6px rgba(0, 0, 0, 0.36);
-  --shadow-umbra-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --shape-corner-extra-large: 28;
-  --shape-corner-extra-small: 4;
+  --shadow-colored-primary: 0 0 0 1px #c9bb92;
+  --shadow-umbra-lg: 0 24px 60px rgba(0,0,0,0.6);
+  --shadow-umbra-md: 0 10px 24px rgba(0,0,0,0.55);
+  --shadow-umbra-sm: 0 2px 6px rgba(0,0,0,0.5);
+  --shape-corner-extra-large: 26;
+  --shape-corner-extra-small: 6;
   --shape-corner-full: 9999;
   --shape-corner-large: 18;
   --shape-corner-medium: 12;
-  --shape-corner-small: 8;
+  --shape-corner-small: 6;
   --spacing-2xl: 40;
   --spacing-3xl: 48;
   --spacing-4xl: 64;
@@ -152,9 +152,9 @@
   --state-focus-opacity: 0.12;
   --state-hover-opacity: 0.08;
   --state-pressed-opacity: 0.12;
-  --typography-family: Inter;
-  --typography-family-brand: Inter;
-  --typography-family-plain: Inter;
+  --typography-family: TeX Gyre Pagella;
+  --typography-family-brand: TeX Gyre Pagella;
+  --typography-family-plain: TeX Gyre Pagella;
   --typography-line-height-normal: 1.4;
   --typography-line-height-relaxed: 1.6;
   --typography-line-height-tight: 1.15;
@@ -249,23 +249,23 @@ button {
   padding: 10;
   gap: 8;
   border-radius: 12;
-  background: #2a2639;
+  background: #141a2d;
 }
 
 input {
   flex-direction: row;
-  height: 44;
+  height: 40;
   padding: 10;
   gap: 8;
   border-width: 1;
-  border-color: var(--color-outline);
-  border-radius: 10;
-  background: #0b0a10;
+  border-color: #232a42;
+  border-radius: 12;
+  background: #070a14;
 }
 
 slider {
   flex-direction: row;
-  height: 36;
+  height: 32;
   padding: 8;
   gap: 8;
 }
@@ -332,21 +332,19 @@ node {
   align-items: stretch;
   align-self: auto;
   justify-content: start;
-  transition:
-    background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
-    color var(--animation-duration-short) var(--animation-curves-bezier-standard),
-    border-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
-    opacity var(--animation-duration-medium) var(--animation-curves-bezier-standard),
-    border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate),
-    border-width var(--animation-duration-medium) var(--animation-curves-bezier-standard),
-    width var(--animation-duration-medium) var(--animation-curves-bezier-standard),
-    height var(--animation-duration-medium) var(--animation-curves-bezier-standard),
-    padding var(--animation-duration-medium) var(--animation-curves-bezier-standard),
-    margin var(--animation-duration-medium) var(--animation-curves-bezier-standard),
-    transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
+  transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), opacity var(--animation-duration-medium) var(--animation-curves-bezier-standard), border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-width var(--animation-duration-medium) var(--animation-curves-bezier-standard), width var(--animation-duration-medium) var(--animation-curves-bezier-standard), height var(--animation-duration-medium) var(--animation-curves-bezier-standard), padding var(--animation-duration-medium) var(--animation-curves-bezier-standard), margin var(--animation-duration-medium) var(--animation-curves-bezier-standard), transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
 }
 
 tooltip {
+  background: #0d1222;
+  color: #c9bb92;
+  border: 1px solid rgba(216, 204, 166, 0.18);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+  padding: 5px 10px;
+  font-style: italic;
+  font-family: var(--typography-family);
+  font-size: 12px;
   animation: tooltip-enter var(--animation-duration-short) ease-out;
   cursor-offset-x: 14;
   cursor-offset-y: 18;
@@ -355,91 +353,196 @@ tooltip {
   position: bottom;
 }
 
-/* Tooltip enter animation: expands outward from the box center while fading
-   in. Stops may declare `opacity` and `transform` (scale/translate). */
+slider::track {
+  height: 6px;
+  margin-left: 6px;
+  margin-right: 6px;
+  border-radius: 9999px;
+  background-color: #1b2238;
+}
+
+slider::fill {
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+}
+
+slider::thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border-width: 2px;
+  border-color: var(--color-primary);
+  background-color: #070a14;
+  transition: none;
+}
+
+slider:focus-visible { outline: none; }
+slider:focus-visible::thumb { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+slider:disabled::fill { background-color: var(--color-outline-variant); }
+
+progress::track,
+meter::track {
+  border-radius: 9999px;
+  background-color: #1b2238;
+}
+
+progress::fill,
+meter::fill {
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+}
+
+checkbox::indicator,
+radio::indicator {
+  width: 16px;
+  height: 16px;
+  border-radius: 6px;
+  border-width: 1px;
+  border-color: var(--color-outline);
+  background-color: #070a14;
+  color: var(--color-on-primary);
+}
+
+checkbox:checked::indicator,
+radio:checked::indicator {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+switch::track {
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 9999px;
+  background-color: #1b2238;
+}
+
+switch:checked::track { background-color: var(--color-primary); }
+
+switch::thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: #070a14;
+  transition: margin var(--animation-duration-fast) var(--animation-curves-bezier-standard);
+}
+
 @keyframes tooltip-enter {
-  from {
+  0% {
     opacity: 0;
-    transform: scale(0.85);
+    transform: scale(0.9);
   }
-  to {
+  100% {
     opacity: 1;
     transform: scale(1);
   }
 }
 
-/* Material is solid and tonal: the shared glass family keeps its role colours
-   but draws opaque tonal fills and no backdrop blur, refraction or compositor
-   blur region. */
 @module "@mesh/glass-material" {
   :root {
-    --glass-shadow-card: 0 24px 60px #000000aa;
+    --glass-shadow-dock: 0 20px 50px rgba(0,0,0,0.6);
+    --glass-shadow-group: none;
+    --glass-shadow-card: 0 20px 50px rgba(0,0,0,0.6);
+    --glass-shadow-artwork: 0 20px 50px rgba(0,0,0,0.6);
+    --glass-shadow-pill: none;
+    --glass-shadow-lens: none;
     --glass-control-shadow: none;
-    --glass-control-rim: #2e2a42;
-    --glass-rim: #2e2a42;
-    --glass-settings-selected-text: #e0dbff;
-    --glass-settings-divider: #2e2a42;
-    --glass-settings-rim: #2e2a42;
-    --glass-settings-toolbar: #151320;
-    --glass-settings-sidebar: #1a1824;
-    --glass-settings-row-padding: 13px;
-    --glass-settings-heading-weight: 650;
-    --glass-settings-heading-size: 26px;
+    --glass-settings-toolbar-text: #a9b1cc;
+    --glass-settings-toolbar-height: 36px;
+    --glass-settings-toolbar-control-size: 26px;
+    --glass-settings-toolbar-image: linear-gradient(#0a0f1c, #0a0f1c);
+    --glass-control-rim: #232a42;
+    --glass-rim: rgba(216, 204, 166, 0.18);
+    --glass-rim-inset: rgba(216, 204, 166, 0.16);
+    --glass-settings-selected-text: #14120b;
+    --glass-settings-divider: #232a42;
+    --glass-settings-rim: rgba(216, 204, 166, 0.18);
+    --glass-settings-toolbar: #0a0f1c;
+    --glass-settings-sidebar: #0a0f1c;
+    --glass-settings-row-padding: 10px;
+    --glass-settings-heading-weight: 700;
+    --glass-settings-heading-size: 20px;
     --glass-border-width: 1px;
-    --glass-radius-bar: 16px;
-    --glass-radius-switch: 99px;
-    --glass-radius-control: 10px;
-    --glass-radius-card: 16px;
-    --glass-radius-window: 20px;
-    --glass-surface-pill: linear-gradient(#2a2639, #2a2639);
-    --glass-surface-recording: linear-gradient(#5a2230, #5a2230);
-    --glass-surface-weather: linear-gradient(#211e2e, #211e2e);
-    --glass-surface-media: linear-gradient(#2a2639, #2a2639);
-    --glass-surface-dock: linear-gradient(#2a2639, #2a2639);
-    --glass-surface-flare: linear-gradient(#353050, #353050);
-    --glass-surface-lens: linear-gradient(#353050, #353050);
-    --glass-surface-panel: linear-gradient(#151320, #151320);
-    --glass-surface-focused: linear-gradient(#332e6e, #332e6e);
-    --glass-surface-battery: linear-gradient(#332e6e, #332e6e);
-    --glass-surface-battery-low: linear-gradient(#5a2230, #5a2230);
-    --glass-surface-control: linear-gradient(#2a2639, #2a2639);
-    --glass-surface-active: linear-gradient(#8b7cf6, #8b7cf6);
-    --glass-fill-subtle: #353050;
-    --glass-fill-occupied: #1f4a35;
-    --glass-fill-inset: #1a1824;
-    --glass-fill-artwork: #353050;
-    --glass-meter-track: #353050;
-    --glass-settings-surface: linear-gradient(#151320, #151320);
-    --glass-settings-inset: #211e2e;
-    --glass-settings-selected: linear-gradient(#332e6e, #332e6e);
-    --glass-control-fill-selected: linear-gradient(#332e6e, #332e6e);
-    --glass-control-fill-primary: linear-gradient(#8b7cf6, #8b7cf6);
-    --glass-control-fill-danger: linear-gradient(#5a2230, #5a2230);
-    --glass-text: #ece9f7;
-    --glass-rim-inset: #2e2a42;
+    --glass-radius-bar: 18px;
+    --glass-radius-switch: 9999px;
+    --glass-radius-control: 12px;
+    --glass-radius-card: 18px;
+    --glass-radius-window: 26px;
+    --glass-radius-round: 9999px;
+    --glass-control-text-selected: #14120b;
+    --glass-meter-cpu: linear-gradient(#c9bb92, #c9bb92);
+    --glass-meter-memory: linear-gradient(#7d8cc0, #7d8cc0);
+    --glass-meter-disk: linear-gradient(#8fb3b0, #8fb3b0);
+    --glass-meter-temperature: linear-gradient(#c98a86, #c98a86);
+    --glass-meter-bar: linear-gradient(#c9bb92, #c9bb92);
+    --glass-surface-pill: linear-gradient(to bottom, #10162a, #0b1020);
+    --glass-surface-recording: linear-gradient(#3a1f22, #3a1f22);
+    --glass-surface-weather: linear-gradient(#0d1222, #0d1222);
+    --glass-surface-media: linear-gradient(#141a2d, #141a2d);
+    --glass-surface-dock: linear-gradient(#0d1222, #0d1222);
+    --glass-surface-flare: linear-gradient(#1b2238, #1b2238);
+    --glass-surface-lens: linear-gradient(#1b2238, #1b2238);
+    --glass-surface-panel: linear-gradient(to bottom, #0f1527, #0a0f1d);
+    --glass-surface-focused: linear-gradient(#c9bb92, #c9bb92);
+    --glass-surface-battery: linear-gradient(#c9bb92, #c9bb92);
+    --glass-surface-battery-low: linear-gradient(#3a1f22, #3a1f22);
+    --glass-surface-control: linear-gradient(#141a2d, #141a2d);
+    --glass-surface-active: linear-gradient(#c9bb92, #c9bb92);
+    --glass-fill-subtle: #141a2d;
+    --glass-fill-occupied: #1d2440;
+    --glass-fill-inset: #0a0f1c;
+    --glass-fill-artwork: #141a2d;
+    --glass-meter-track: #1b2238;
+    --glass-settings-surface: linear-gradient(to bottom, #0f1527, #0a0f1d);
+    --glass-settings-inset: #0a0f1c;
+    --glass-settings-navigation-selected: linear-gradient(#c9bb92, #c9bb92);
+    --glass-control-fill-selected: linear-gradient(#c9bb92, #c9bb92);
+    --glass-control-fill-primary: linear-gradient(#c9bb92, #c9bb92);
+    --glass-control-fill-danger: linear-gradient(#3a1f22, #3a1f22);
+    --glass-text: #a9b1cc;
+    --glass-text-heading: #a9b1cc;
+    --glass-text-strong: #a9b1cc;
+    --glass-text-muted: #6d7697;
+    --glass-text-caption: #6d7697;
+    --glass-rim-control: #232a42;
+    --glass-rim-hover: #3a4361;
+    --glass-hover: #141a2d;
     --glass-backdrop-pill: none;
     --glass-backdrop-card: none;
     --glass-backdrop-dock: none;
     --glass-backdrop-panel: none;
     --glass-backdrop-flare: none;
     --glass-backdrop-lens: none;
-    --glass-shadow-pill: none;
-    --glass-shadow-lens: none;
   }
 }
 
 @module "@mesh/glass-wallpaper" {
   :root {
-    --wallpaper-base: linear-gradient(160deg, #120f24, #0a0a12);
-    --wallpaper-glow-primary: radial-gradient(ellipse at 18% 20%, #3a2f8a, transparent 60%);
-    --wallpaper-glow-secondary: radial-gradient(ellipse at 85% 80%, #1c5a58, transparent 55%);
+    --wallpaper-base: linear-gradient(to bottom, #04060c, #0c1326);
+    --wallpaper-glow-primary: none;
+    --wallpaper-glow-secondary: none;
   }
 }
 
-@module "@mesh/navigation-bar" {
+@module "@mesh/glass-notifications" {
   :root {
-    --navigation-frame-height: 46px;
-    --navigation-frame-margin: 12px 14px 0;
-    --navigation-frame-radius: 16px;
+    --toast-radius: 18px;
+  }
+}
+
+@module "@mesh/keybind-help" {
+  :root {
+    --keybind-radius-panel: 18px;
+    --keybind-radius-search: 12px;
+    --keybind-radius-row: 12px;
+    --keybind-radius-keycap: 6px;
+    --keybind-radius-round: 9999px;
+  }
+}
+
+@module "@mesh/glass-bar" {
+  :root {
+    --date-panel-radius: 18px;
+    --controls-link-radius: 12px;
   }
 }

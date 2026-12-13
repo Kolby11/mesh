@@ -1,0 +1,428 @@
+<props>
+{
+    phases = { type = "number", default = 6, min = 1, max = 10, step = 1, label = t("var.phases", "Workspace phases") },
+}
+</props>
+
+<template>
+    <box class="moon" aria-label={t("moon.label")}>
+        <shape class="moon-halo" type="path" view-box="0 0 460 420" d={CRESCENT} aria-hidden="true" />
+        <box class="moon-disk" aria-hidden="true">
+            <box class="moon-crater moon-crater-a" />
+            <box class="moon-crater moon-crater-b" />
+            <box class="moon-crater moon-crater-c" />
+        </box>
+        <shape class="moon-crescent" type="path" view-box="0 0 460 420" d={CRESCENT} aria-hidden="true" />
+
+        <text class="moon-rim-text" text-path={RIM_PATH} view-box="0 0 460 420" hidden={rim_text == ""} aria-label={rim_text}>{rim_text}</text>
+
+        {#for phase in phases key={phase.id}}
+            <button class="moon-phase" style:left={phase.x} style:top={phase.y} onclick={onWorkspace(phase.id)} title={phase.label} aria-label={phase.label} aria-pressed={phase.active}>
+                <box class="moon-phase-orb" class:moon-phase-full={phase.active} class:moon-phase-half={phase.occupied and not phase.active} />
+            </button>
+        {/for}
+
+        <column class="moon-face">
+            <button class="moon-time" ref="nocturneMoon" aria-haspopup="true" title={t("moon.open_panel")} aria-label={time_label}>
+                <text class="moon-hour">{clock}</text>
+            </button>
+            <text class="moon-date">{date_text}</text>
+            <row class="moon-status">
+                <row class="moon-stat" title={battery_label} aria-label={battery_label} hidden={not battery_present}>
+                    <icon class="moon-stat-glyph" name={battery_glyph} size="13" />
+                    <text class="moon-stat-text">{battery_text}</text>
+                </row>
+                <row class="moon-stat" title={network_label} aria-label={network_label}>
+                    <icon class="moon-stat-glyph" name={network_glyph} size="13" />
+                </row>
+                <row class="moon-stat" title={volume_label} aria-label={volume_label}>
+                    <icon class="moon-stat-glyph" name={volume_glyph} size="13" />
+                    <text class="moon-stat-text">{volume_text}</text>
+                </row>
+                <row class="moon-stat" title={notes_label} aria-label={notes_label} hidden={note_count == 0}>
+                    <box class="moon-note-dot" />
+                    <text class="moon-stat-text">{note_count_text}</text>
+                </row>
+            </row>
+            <row class="moon-actions">
+                <button class="moon-action" ref="glassLauncher" aria-haspopup="true" title={t("moon.apps")} aria-label={t("moon.apps")}>
+                    <icon class="moon-action-glyph" name="applications-all" size="15" />
+                    <Launcher side="left" />
+                </button>
+                <button class="moon-action" onclick={onSettings} title={t("moon.settings")} aria-label={t("moon.settings")}>
+                    <icon class="moon-action-glyph" name="settings" size="15" />
+                </button>
+                <box class="moon-action moon-switcher">
+                    <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface-variant)" trigger_hover="transparent" />
+                </box>
+            </row>
+        </column>
+        <NightPanel />
+    </box>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local NightPanel = require("./components/night-panel.mesh")
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local media = optional("mesh.media")
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+local notifications = optional("mesh.notifications")
+
+-- The moon is a disk of radius 170 centred at (290, 140) in the 460x420
+-- surface; the lit crescent is that disk minus the same disk shifted by
+-- (36, -32), so its horns meet at the two circle intersections.
+local CX, CY, R = 290, 140, 170
+CRESCENT = "M 419.8 249.8 A 170 170 0 1 1 196.2 -1.8 A 170 170 0 0 0 419.8 249.8 Z"
+
+local function arc_point(radius, degrees)
+    local a = math.rad(degrees)
+    return CX + radius * math.cos(a), CY + radius * math.sin(a)
+end
+
+-- The rim text runs counter-clockwise from the upper left down past the
+-- lowest point of the crescent, outside the phase ring.
+local function rim_path()
+    local x1, y1 = arc_point(R + 58, 196)
+    local x2, y2 = arc_point(R + 58, 78)
+    return string.format("M %.1f %.1f A %d %d 0 0 0 %.1f %.1f", x1, y1, R + 58, R + 58, x2, y2)
+end
+RIM_PATH = rim_path()
+
+phases = {}
+clock = "00:00"
+date_text = ""
+time_label = ""
+rim_text = ""
+battery_present = false
+battery_glyph = "battery-full"
+battery_text = ""
+battery_label = ""
+network_glyph = "network-wireless-offline"
+network_label = t("net.offline")
+volume_glyph = "audio-volume-muted"
+volume_text = ""
+volume_label = ""
+note_count = 0
+note_count_text = ""
+notes_label = ""
+
+effect(function()
+    local count = math.clamp(math.floor(tonumber(props.phases) or 6), 1, 10)
+    local occupied = {}
+    local active = 1
+    if wm and wm.available then
+        active = wm.active_workspace or 1
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                count = math.max(count, math.min(workspace.id, 10))
+            end
+        end
+    end
+    -- Phases sit on a ring just outside the crescent, spread across its
+    -- lit lower-left quarter.
+    local first, last = 98, 192
+    local step = count > 1 and (last - first) / (count - 1) or 0
+    local list = {}
+    for id = 1, count do
+        local x, y = arc_point(R + 26, last - (id - 1) * step)
+        list[id] = {
+            id = id,
+            x = string.format("%dpx", math.floor(x - 13)),
+            y = string.format("%dpx", math.floor(y - 13)),
+            label = t("moon.workspace", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    phases = list
+end)
+
+effect(function()
+    local present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    if not present then
+        rim_text = ""
+        return
+    end
+    local artist = media.artist or ""
+    local playing = media.state.state == "playing"
+    local mark = playing and "♪  " or "‖  "
+    rim_text = mark .. media.title .. (artist ~= "" and ("  ·  " .. artist) or "")
+end)
+
+effect(function()
+    battery_present = power ~= nil and power.available == true
+    if not battery_present then return end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_glyph = power.charging and "battery-full-charging"
+        or level >= 90 and "battery-full"
+        or level >= 50 and "battery-good"
+        or level >= 20 and "battery-low"
+        or "battery-caution"
+    battery_text = string.format("%d%%", level)
+    battery_label = t(power.charging and "moon.battery_charging" or "moon.battery", { value = tostring(level) })
+end)
+
+effect(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        network_glyph = "network-wireless-offline"
+        network_label = t("net.offline")
+    elseif network.kind == "ethernet" then
+        network_glyph = "network-wired"
+        network_label = t("net.wired")
+    else
+        local signal = network.signal or 0
+        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
+            or signal >= 33 and "network-wireless-signal-ok"
+            or "network-wireless-signal-weak"
+        local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
+        network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
+    end
+end)
+
+effect(function()
+    local present = audio ~= nil and audio.available == true
+    local percent = present and math.floor((audio.percent or 0) + 0.5) or 0
+    local muted = present and audio.muted == true
+    volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
+        or percent < 34 and "audio-volume-low"
+        or percent < 67 and "audio-volume-medium"
+        or "audio-volume-high"
+    volume_text = present and (muted and t("moon.muted") or string.format("%d%%", percent)) or ""
+    volume_label = not present and t("moon.audio_unavailable")
+        or muted and t("moon.muted")
+        or t("moon.volume", { value = tostring(percent) })
+end)
+
+effect(function()
+    local count = 0
+    if notifications and notifications.available then
+        count = #(notifications.notifications or {})
+    end
+    note_count = count
+    note_count_text = tostring(count)
+    notes_label = t("moon.notes", { count = tostring(count) })
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        clock = string.format("%02d:%02d", parts.hour, parts.min)
+    end
+    date_text = string.lower(os.date("%A · %d %B", now))
+    time_label = t("moon.time", { time = clock, date = mesh.locale.format_date(now, "full") })
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onWorkspace(id)
+    if wm and wm.available then wm.focus_workspace(id) end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    .moon {
+        width: 460px;
+        height: 420px;
+        exclusive-zone: none;
+        overflow: hidden;
+        background: transparent;
+        color: var(--moon-ink);
+        font-family: "TeX Gyre Pagella";
+    }
+
+    .moon-halo {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 460px;
+        height: 420px;
+        background: var(--moon-glow);
+        filter: blur(14px);
+    }
+
+    .moon-disk {
+        position: absolute;
+        left: 120px;
+        top: -30px;
+        width: 340px;
+        height: 340px;
+        border-radius: 9999px;
+        background: var(--moon-shade);
+        box-shadow: 0 0 60px rgba(120, 140, 200, 0.08);
+    }
+
+    .moon-crater {
+        position: absolute;
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.025);
+        box-shadow: inset 2px 2px 4px rgba(0, 0, 0, 0.25);
+    }
+
+    .moon-crater-a { left: 70px; top: 230px; width: 46px; height: 46px; }
+    .moon-crater-b { left: 214px; top: 262px; width: 26px; height: 26px; }
+    .moon-crater-c { left: 250px; top: 70px; width: 34px; height: 34px; }
+
+    .moon-crescent {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 460px;
+        height: 420px;
+        background: radial-gradient(circle at 20% 80%, #efe5c4, #d8cca6 45%, #a99e7d); /* mesh-allow-literal */
+        opacity: 0.82;
+    }
+
+    .moon-rim-text {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 460px;
+        height: 420px;
+        font-size: 13px;
+        font-style: italic;
+        letter-spacing: 1.5px;
+        color: var(--moon-ink-dim);
+    }
+
+    .moon-phase {
+        position: absolute;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        transition: background-color 400ms ease-out;
+    }
+
+    .moon-phase:hover { background: rgba(216, 204, 166, 0.10); }
+
+    .moon-phase-orb {
+        width: 11px;
+        height: 11px;
+        border-radius: 9999px;
+        border-width: 1px;
+        border-color: var(--moon-light-soft);
+        background: transparent;
+        transition: width 600ms cubic-bezier(0.3, 1.3, 0.5, 1), height 600ms cubic-bezier(0.3, 1.3, 0.5, 1), background-color 600ms ease-out;
+    }
+
+    .moon-phase-half {
+        background: linear-gradient(to right, transparent, transparent 50%, #d8cca6 50%, #d8cca6); /* mesh-allow-literal */
+    }
+
+    .moon-phase-full {
+        width: 15px;
+        height: 15px;
+        background: var(--moon-light);
+        box-shadow: 0 0 12px var(--moon-glow);
+    }
+
+    .moon-face {
+        position: absolute;
+        left: 168px;
+        top: 52px;
+        width: 250px;
+        gap: 2px;
+        align-items: center;
+    }
+
+    .moon-time {
+        padding: 0 14px;
+        border-radius: 16px;
+        background: transparent;
+        transition: background-color 500ms ease-out;
+    }
+
+    .moon-time:hover { background: var(--moon-well); }
+    .moon-time:expanded { background: var(--moon-well); }
+
+    .moon-hour {
+        height: 76px;
+        font-size: 64px;
+        font-style: italic;
+        line-height: 1.15;
+        letter-spacing: 1px;
+        color: var(--moon-light);
+        opacity: 0.86;
+    }
+
+    .moon-date {
+        height: 20px;
+        font-size: 14px;
+        font-style: italic;
+        letter-spacing: 1.2px;
+        color: var(--moon-ink);
+    }
+
+    .moon-status {
+        margin-top: 10px;
+        gap: 14px;
+        align-items: center;
+    }
+
+    .moon-stat { gap: 4px; align-items: center; }
+    .moon-stat-glyph { width: 13px; height: 13px; color: var(--moon-ink-dim); }
+
+    .moon-stat-text {
+        height: 16px;
+        font-size: 12px;
+        letter-spacing: 0.6px;
+        color: var(--moon-ink-dim);
+    }
+
+    .moon-note-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 9999px;
+        background: var(--moon-light);
+        box-shadow: 0 0 8px var(--moon-glow);
+    }
+
+    .moon-actions {
+        margin-top: 12px;
+        gap: 6px;
+    }
+
+    .moon-action {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--moon-ink-dim);
+        transition: background-color 400ms ease-out, color 400ms ease-out;
+    }
+
+    .moon-action:hover { background: var(--moon-well); color: var(--moon-light); }
+    .moon-action:expanded { background: var(--moon-well); color: var(--moon-light); }
+    .moon-action-glyph { width: 15px; height: 15px; color: inherit; }
+    .moon-switcher:hover { background: var(--moon-well); }
+</style>

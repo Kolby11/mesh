@@ -1,0 +1,579 @@
+<props>
+{
+    frames = { type = "number", default = 6, min = 1, max = 10, step = 1, label = t("var.frames", "Workspace frames") },
+}
+</props>
+
+<template>
+    <row class="strip" aria-label={t("strip.label")}>
+        <box class="strip-perfs" material={PERFORATIONS} aria-hidden="true" />
+
+        <button class="strip-timecode" onclick={onTimecode} title={date_label} aria-label={timecode_label}>
+            <text class="strip-timecode-label">{timecode_caption}</text>
+            <text class="strip-timecode-value">{timecode}</text>
+        </button>
+
+
+
+        <column class="strip-reel-body">
+            <text class="strip-edge">{edge_top}</text>
+            <row class="strip-frames" aria-label={t("strip.workspaces")}>
+                {#for frame in frames key={frame.id}}
+                    <button class="strip-frame" class:strip-frame-lit={frame.active} onclick={onWorkspace(frame.id)} title={frame.label} aria-label={frame.label} aria-pressed={frame.active}>
+                        <text class="strip-frame-title" hidden={frame.title == ""}>{frame.title}</text>
+                        <row class="strip-thumbs" hidden={frame.title ~= ""} aria-hidden="true">
+                            {#for thumb in frame.thumbs key={thumb.id}}
+                                <box class="strip-thumb" class:strip-thumb-lit={frame.active} style:height={thumb.height} />
+                            {/for}
+                        </row>
+                        <text class="strip-frame-number" class:strip-frame-number-lit={frame.active}>{frame.number}</text>
+                    </button>
+                {/for}
+            </row>
+            <text class="strip-edge">{edge_bottom}</text>
+        </column>
+
+        <button class="strip-slate" ref="glassLauncher" aria-haspopup="true" title={t("strip.apps")} aria-label={t("strip.apps")}>
+            <row class="strip-slate-clapper" aria-hidden="true">
+                {#for stripe in STRIPES key={stripe}}
+                    <box class="strip-slate-stripe" />
+                {/for}
+            </row>
+            <column class="strip-slate-board">
+                <text class="strip-slate-label">{t("strip.take")}</text>
+                <text class="strip-slate-title">{t("strip.apps_short")}</text>
+            </column>
+            <Launcher side="bottom" />
+        </button>
+
+        <box class="strip-fill" />
+
+        <column class="strip-showing">
+            <text class="strip-showing-label">{showing_label}</text>
+            <text class="strip-showing-title">{track_title}</text>
+            <text class="strip-showing-artist">{track_artist}</text>
+            <row class="strip-skip">
+                <button class="strip-skip-key" onclick={onPrevious} disabled={not media_present} title={t("strip.previous")} aria-label={t("strip.previous")}>
+                    <icon class="strip-skip-glyph" name="media-skip-backward" size="14" />
+                </button>
+                <button class="strip-skip-key" onclick={onNext} disabled={not media_present} title={t("strip.next")} aria-label={t("strip.next")}>
+                    <icon class="strip-skip-glyph" name="media-skip-forward" size="14" />
+                </button>
+            </row>
+        </column>
+
+        <button class="strip-reel" onclick={onPlayPause} disabled={not media_present} title={playing and t("strip.pause") or t("strip.play")} aria-label={playing and t("strip.pause") or t("strip.play")} aria-pressed={playing}>
+            <box class="strip-reel-film" style:width={reel_film} style:height={reel_film} aria-hidden="true" />
+            <shape class="strip-reel-wheel" class:strip-reel-spin={playing} type="path" fill-rule="evenodd" d={REEL_PATH} aria-hidden="true" />
+            <box class="strip-reel-hub" aria-hidden="true">
+                <icon class="strip-reel-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="16" />
+            </box>
+        </button>
+
+        <column class="strip-tail">
+            <button class="strip-key" onclick={onSettings} title={t("strip.settings")} aria-label={t("strip.settings")}>
+                <icon class="strip-key-glyph" name="settings" size="15" />
+            </button>
+            <box class="strip-key strip-switcher">
+                <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface-variant)" trigger_hover="transparent" />
+            </box>
+            <button class="strip-key" ref="spoolPower" aria-haspopup="true" title={t("strip.power")} aria-label={t("strip.power")}>
+                <icon class="strip-key-glyph" name="system-shutdown" size="15" />
+            </button>
+        </column>
+        <EndCard />
+    </row>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local EndCard = require("./components/end-card.mesh")
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local media = optional("mesh.media")
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+
+-- Rounded perforations along both edges of the film, one every 22 logical
+-- pixels; the scale comes from the strip height so the pitch is stable.
+PERFORATIONS = [[
+    half4 c = source.eval(p);
+    float unit = bounds.w / 124.0;
+    float2 local_p = (p - bounds.xy) / unit;
+    float x = fract(local_p.x / 22.0) * 22.0;
+    float yTop = local_p.y - 5.0;
+    float yBottom = 124.0 - 5.0 - local_p.y;
+    float y = min(yTop, yBottom);
+    float2 d = abs(float2(x - 11.0, y - 4.0)) - float2(5.0, 2.5);
+    float box = length(max(d, 0.0)) - 1.5;
+    float hole = 1.0 - smoothstep(-0.5, 0.5, box);
+    return half4(mix(c.rgb, half3(0.0, 0.0, 0.0), half(hole)), 1.0);
+]]
+
+-- Five round cut-outs around a hub in a 100x100 view box.
+REEL_PATH = "M 2 50 A 48 48 0 1 0 98 50 A 48 48 0 1 0 2 50 Z "
+    .. "M 39 22 A 11 11 0 1 0 61 22 A 11 11 0 1 0 39 22 Z "
+    .. "M 65 42 A 11 11 0 1 0 87 42 A 11 11 0 1 0 65 42 Z "
+    .. "M 56 72 A 11 11 0 1 0 78 72 A 11 11 0 1 0 56 72 Z "
+    .. "M 22 72 A 11 11 0 1 0 44 72 A 11 11 0 1 0 22 72 Z "
+    .. "M 13 42 A 11 11 0 1 0 35 42 A 11 11 0 1 0 13 42 Z"
+
+STRIPES = { 1, 2, 3, 4, 5 }
+
+frames = {}
+timecode = "00:00"
+timecode_caption = ""
+timecode_label = ""
+date_label = ""
+show_date = false
+edge_top = ""
+edge_bottom = ""
+media_present = false
+playing = false
+showing_label = ""
+track_title = ""
+track_artist = ""
+reel_film = "70px"
+
+effect(function()
+    local count = math.clamp(math.floor(tonumber(props.frames) or 6), 1, 10)
+    local windows = {}
+    local active = 1
+    local focused = wm and wm.available and wm.active_window or nil
+    local focused_title = focused and (focused.title or focused.class or "") or ""
+    if wm and wm.available then
+        active = wm.active_workspace or 1
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                windows[workspace.id] = workspace.windows or 0
+                count = math.max(count, math.min(workspace.id, 10))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, count do
+        -- Each open window is exposed as one light bar in the frame, up to
+        -- four, so a frame reads as a tiny contact print of its workspace.
+        local thumbs = {}
+        for n = 1, math.min(windows[id] or 0, 4) do
+            thumbs[n] = { id = n, height = string.format("%dpx", 22 + ((id * 7 + n * 13) % 4) * 6) }
+        end
+        list[id] = {
+            id = id,
+            number = string.format("%dA", id),
+            label = t("strip.workspace", { id = tostring(id) }),
+            active = active == id,
+            title = active == id and focused_title or "",
+            thumbs = thumbs,
+        }
+    end
+    frames = list
+end)
+
+effect(function()
+    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    playing = media_present and media.state.state == "playing"
+    if media_present then
+        showing_label = playing and t("strip.now_showing") or t("strip.intermission")
+        track_title = media.title
+        track_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+        local length = tonumber(media.length) or 0
+        local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.5
+        reel_film = string.format("%dpx", math.floor(104 - 40 * progress))
+    else
+        showing_label = t("strip.dark")
+        track_title = t("strip.no_feature")
+        track_artist = ""
+        reel_film = "64px"
+    end
+end)
+
+effect(function()
+    local parts = {}
+    if power ~= nil and power.available == true then
+        local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+        parts[#parts + 1] = (power.charging and "CHG " or "BAT ") .. tostring(level) .. "%"
+    else
+        parts[#parts + 1] = "AC"
+    end
+    if network ~= nil and network.available == true and network.kind ~= "none" then
+        parts[#parts + 1] = network.kind == "ethernet" and "LAN"
+            or ("WIFI " .. string.upper((network.ssid or "") ~= "" and network.ssid or "") .. " " .. tostring(network.signal or 0))
+    else
+        parts[#parts + 1] = "NO SIGNAL"
+    end
+    if audio ~= nil and audio.available == true then
+        parts[#parts + 1] = audio.muted and "VOL MUTE" or ("VOL " .. tostring(math.floor((audio.percent or 0) + 0.5)))
+    else
+        parts[#parts + 1] = "VOL --"
+    end
+    edge_top = "MESH 500T  ▸  " .. table.concat(parts, "  ▸  ")
+    edge_bottom = "◂  SAFETY FILM  ◂  " .. table.concat(parts, "  ◂  ")
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    date_label = mesh.locale.format_date(now, "full")
+    if show_date then
+        timecode = string.upper(os.date("%d·%m", now))
+        timecode_caption = string.upper(os.date("%A", now))
+        timecode_label = t("strip.date_label", { date = date_label })
+    else
+        timecode = os.date("%H:%M", now)
+        timecode_caption = t("strip.reel_time")
+        timecode_label = t("strip.time_label", { time = timecode, date = date_label })
+    end
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onTimecode()
+    show_date = not show_date
+    tick()
+end
+
+function onWorkspace(id)
+    if wm and wm.available then wm.focus_workspace(id) end
+end
+
+function onPlayPause() if media then media.play_pause() end end
+function onPrevious() if media then media.previous() end end
+function onNext() if media then media.next() end end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    .strip {
+        width: 100%;
+        height: 124px;
+        padding: 0 16px;
+        gap: 14px;
+        align-items: center;
+        background: var(--film-base);
+        color: var(--film-title);
+        font-family: "Gabarito";
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+    }
+
+    .strip-perfs {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        background: var(--film-base);
+    }
+
+    /* Clapperboard launcher */
+    .strip-slate {
+        width: 112px;
+        height: 76px;
+        padding: 0;
+        flex-direction: column;
+        gap: 0;
+        border-radius: 4px;
+        background: var(--film-slate);
+        border-width: 1px;
+        border-color: rgba(255, 255, 255, 0.18);
+        overflow: hidden;
+        transform: rotate(0deg);
+        transform-origin: 0% 100%;
+        transition: transform 160ms cubic-bezier(0.3, 1.5, 0.5, 1), border-color 150ms ease-out;
+    }
+
+    .strip-slate:hover { border-color: var(--film-edge); transform: rotate(-2deg); }
+    .strip-slate:expanded { border-color: var(--film-edge); }
+
+    .strip-slate-clapper {
+        width: 100%;
+        height: 18px;
+        gap: 6px;
+        padding: 0 4px;
+        background: #1d1d1f; /* mesh-allow-literal */
+        border-bottom-width: 2px;
+        border-color: #000000; /* mesh-allow-literal */
+        overflow: hidden;
+    }
+
+    .strip-slate-stripe {
+        width: 12px;
+        height: 28px;
+        margin-top: -4px;
+        background: var(--film-slate-stripe);
+        transform: skewX(-30deg);
+    }
+
+    .strip-slate-board { padding: 6px 10px; gap: 0; }
+
+    .strip-slate-label {
+        height: 13px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 9px;
+        letter-spacing: 2px;
+        color: var(--film-edge-dim);
+    }
+
+    .strip-slate-title {
+        height: 26px;
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        line-height: 1.2;
+        color: var(--film-slate-stripe);
+    }
+
+    /* Timecode clock */
+    .strip-timecode {
+        height: 76px;
+        padding: 6px 14px;
+        flex-direction: column;
+        gap: 0;
+        justify-content: center;
+        border-radius: 4px;
+        background: transparent;
+        border-width: 1px;
+        border-color: rgba(255, 178, 62, 0.25);
+        transition: border-color 150ms ease-out, background-color 150ms ease-out;
+    }
+
+    .strip-timecode:hover { border-color: var(--film-edge); background: rgba(255, 178, 62, 0.06); }
+
+    .strip-timecode-label {
+        height: 13px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 9px;
+        letter-spacing: 2px;
+        color: var(--film-edge-dim);
+    }
+
+    .strip-timecode-value {
+        height: 46px;
+        font-size: 40px;
+        font-weight: 800;
+        letter-spacing: 1px;
+        line-height: 1.15;
+        color: var(--film-edge);
+    }
+
+    /* Frames */
+    .strip-reel-body { gap: 3px; align-items: start; }
+
+    .strip-edge {
+        height: 12px;
+        padding-left: 6px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        line-height: 1.3;
+        color: var(--film-edge);
+        opacity: 0.85;
+    }
+
+    .strip-frames { gap: 10px; }
+
+    .strip-frame {
+        width: 150px;
+        height: 66px;
+        padding: 6px;
+        flex-direction: column;
+        gap: 0;
+        justify-content: space-between;
+        border-radius: 6px;
+        background: var(--film-frame);
+        border-width: 1px;
+        border-color: rgba(255, 232, 190, 0.08);
+        transition: background-color 300ms ease-out, border-color 200ms ease-out;
+    }
+
+    .strip-frame:hover { border-color: var(--film-edge); }
+
+    .strip-frame-lit {
+        background: var(--film-frame-lit);
+        border-color: transparent;
+        box-shadow: 0 0 18px rgba(255, 200, 120, 0.45);
+    }
+
+    .strip-frame-title {
+        height: 34px;
+        max-width: 136px;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.25;
+        text-overflow: ellipsis;
+        color: var(--film-frame-ink);
+    }
+
+    .strip-thumbs { gap: 4px; align-items: end; height: 36px; }
+
+    .strip-thumb {
+        width: 18px;
+        border-radius: 2px;
+        background: var(--film-thumb);
+    }
+
+    .strip-thumb-lit { background: var(--film-thumb-lit); }
+
+    .strip-frame-number {
+        height: 14px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 10px;
+        font-weight: 700;
+        color: var(--film-edge-dim);
+    }
+
+    .strip-frame-number-lit { color: var(--film-frame-ink); }
+
+    .strip-fill { flex-grow: 1; }
+
+    @container (max-width: 1780px) {
+        .strip-frame { width: 100px; }
+        .strip-frame-title { max-width: 86px; }
+        .strip-showing { width: 190px; }
+    }
+
+    /* Now showing */
+    .strip-showing { width: 230px; gap: 0; align-items: end; }
+
+    .strip-showing-label {
+        height: 13px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 9px;
+        letter-spacing: 2.5px;
+        color: var(--film-edge);
+    }
+
+    .strip-showing-title {
+        height: 26px;
+        max-width: 230px;
+        font-size: 19px;
+        font-weight: 800;
+        line-height: 1.25;
+        text-align: right;
+        text-overflow: ellipsis;
+        color: var(--film-title);
+    }
+
+    .strip-showing-artist {
+        height: 17px;
+        max-width: 230px;
+        font-size: 13px;
+        text-align: right;
+        text-overflow: ellipsis;
+        color: var(--film-edge-dim);
+    }
+
+    .strip-skip { gap: 6px; margin-top: 2px; }
+
+    .strip-skip-key {
+        width: 28px;
+        height: 22px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--film-title);
+        transition: background-color 150ms ease-out, color 150ms ease-out;
+    }
+
+    .strip-skip-key:hover { background: var(--film-edge); color: var(--film-frame-ink); }
+    .strip-skip-key:disabled { opacity: 0.4; }
+    .strip-skip-glyph { width: 14px; height: 14px; color: inherit; }
+
+    /* Reel */
+    .strip-reel {
+        width: 112px;
+        height: 112px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        transform: scale(1);
+        transition: transform 200ms cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+
+    .strip-reel:hover { transform: scale(1.04); }
+    .strip-reel:active { transform: scale(0.97); }
+
+    .strip-reel-film {
+        position: absolute;
+        border-radius: 9999px;
+        background: radial-gradient(circle, #3a2a1a, #1a120a 70%, #2e2114); /* mesh-allow-literal */
+        transition: width 800ms ease-out, height 800ms ease-out;
+    }
+
+    .strip-reel-wheel {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 112px;
+        height: 112px;
+        background: var(--film-reel);
+        opacity: 0.92;
+        transform: rotate(0deg);
+    }
+
+    .strip-reel-spin { animation: strip-spin 3200ms steps(32) infinite; }
+
+    @keyframes strip-spin {
+        0% { transform: rotate(0deg); }
+        25% { transform: rotate(90deg); }
+        50% { transform: rotate(180deg); }
+        75% { transform: rotate(270deg); }
+        100% { transform: rotate(360deg); }
+    }
+
+    .strip-reel-hub {
+        width: 34px;
+        height: 34px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--film-reel-hub);
+        border-width: 2px;
+        border-color: var(--film-edge);
+        color: var(--film-edge);
+    }
+
+    .strip-reel-glyph { width: 16px; height: 16px; color: inherit; }
+
+    /* Tail keys */
+    .strip-tail { gap: 4px; }
+
+    .strip-key {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--film-title);
+        transition: background-color 150ms ease-out, color 150ms ease-out;
+    }
+
+    .strip-key:hover { background: var(--film-edge); color: var(--film-frame-ink); }
+    .strip-key:expanded { background: var(--film-edge); color: var(--film-frame-ink); }
+    .strip-key-glyph { width: 15px; height: 15px; color: inherit; }
+</style>

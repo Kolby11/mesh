@@ -19,13 +19,13 @@
     },
     "shell": {
       "fonts": {
-        "ui_family": "Noto Sans"
+        "ui_family": "Gabarito"
       },
       "icons": {
         "default_pack": "Papirus"
       },
       "theme": {
-        "active": "@mesh/tapedeck:tapedeck"
+        "active": "@mesh/spool:spool"
       }
     }
   }

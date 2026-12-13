@@ -1,0 +1,34 @@
+{
+  "name": "@mesh/spool-theater",
+  "version": "0.1.0",
+  "description": "Full-output wallpaper for the spool desktop: a dark picture house with red velvet curtains drawn to the sides, a softly lit silver screen and a row of seat backs in silhouette.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "capabilities": ["shell.surface", "theme.read"]
+    },
+    "theme": {
+      "tokens": {
+        "theater.dark": "linear-gradient(to bottom, #0a0806, #120d0a 60%, #0a0806)",
+        "theater.velvet": "linear-gradient(to bottom, #5e0d16, #8a1622 35%, #6d101a 80%, #3e0810)",
+        "theater.screen": "radial-gradient(ellipse at 50% 40%, #3b3a38, #26251f 55%, #17150f)",
+        "theater.beam": "radial-gradient(ellipse at 50% 0%, rgba(255, 228, 170, 0.10), transparent 70%)",
+        "theater.seat": "#050404"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Picture house" }
+      ]
+    },
+    "accessibility": { "role": "presentation" }
+  }
+}

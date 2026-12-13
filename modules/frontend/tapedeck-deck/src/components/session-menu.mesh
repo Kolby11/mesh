@@ -1,0 +1,43 @@
+<template>
+    <popover class="deck-session-pop" open={session_open} anchor-ref="deckPower" anchor="top" gravity="top" offset-y={-10} open-on="click" grab="click" aria-label={t("deck.power")}>
+        <column class="deck-session">
+            <text class="deck-session-title">{t("session.title")}</text>
+            <row class="deck-session-keys">
+                <button class="deck-session-key" onclick={onSuspend} disabled={not session_available} aria-label={t("session.suspend")}>
+                    <icon class="deck-session-glyph" name="system-suspend" size="18" />
+                    <text class="deck-session-label">{t("session.suspend")}</text>
+                </button>
+                <button class="deck-session-key" onclick={onReboot} disabled={not session_available} aria-label={t("session.reboot")}>
+                    <icon class="deck-session-glyph" name="system-reboot" size="18" />
+                    <text class="deck-session-label">{t("session.reboot")}</text>
+                </button>
+                <button class="deck-session-key deck-session-key-off" onclick={onPoweroff} disabled={not session_available} aria-label={t("session.poweroff")}>
+                    <icon class="deck-session-glyph" name="system-shutdown" size="18" />
+                    <text class="deck-session-label">{t("session.poweroff")}</text>
+                </button>
+            </row>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, session = pcall(require, "mesh.session")
+if not ok then session = nil end
+
+session_open = false
+session_available = false
+
+effect(function()
+    session_available = session ~= nil and session.available == true
+end)
+
+local function run(action)
+    session_open = false
+    if session_available and action then action() end
+end
+
+function onSuspend() run(session and session.suspend) end
+function onReboot() run(session and session.reboot) end
+function onPoweroff() run(session and session.poweroff) end
+</script>

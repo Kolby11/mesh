@@ -1,0 +1,153 @@
+<template>
+    <column class="tape-tool" title={label} aria-label={label}>
+        <row class="peg-hooks tape-hooks" aria-hidden="true">
+            <box class="peg-pin" />
+        </row>
+        <row class="tape-row">
+            <stack class="tape-case">
+                <box class="tape-case-ring" />
+                <column class="tape-case-label">
+                    <text class="tape-case-brand">{t("tape.brand")}</text>
+                    <text class="tape-case-value">{value_text}</text>
+                </column>
+                <box class="tape-lock" class:tape-lock-on={charging} />
+            </stack>
+            <box class="tape-blade" style:width={blade} material={RULER} aria-hidden="true">
+                <box class="tape-hook-end" />
+            </box>
+        </row>
+        <box class="peg-tape peg-tilt-right tape-label">
+            <text class="peg-tape-text">{tape_text}</text>
+        </box>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, power = pcall(require, "mesh.power")
+if not ok then power = nil end
+
+-- Ruler markings in blade pixels: a tick every 8 px, longer every 40 px.
+RULER = [[
+    half4 c = source.eval(p);
+    float x = (p.x - bounds.x) / bounds.w * 36.0;
+    float y = (p.y - bounds.y) / bounds.w;
+    float minor = 1.0 - step(0.12, fract(x / 8.0));
+    float major = 1.0 - step(0.025, fract(x / 40.0));
+    float tick = max(minor * step(y, 0.28), major * step(y, 0.55));
+    float edge = step(0.92, y);
+    return half4(mix(c.rgb, half3(0.1, 0.08, 0.05), half(max(tick, edge * 0.4)) * c.a), c.a);
+]]
+
+-- The blade runs out from 30 px (empty) to 300 px (full).
+local MIN, SPAN = 30, 270
+
+blade = "300px"
+value_text = "--"
+tape_text = ""
+label = ""
+charging = false
+
+effect(function()
+    local present = power ~= nil and power.available == true
+    if not present then
+        blade = string.format("%dpx", MIN + SPAN)
+        value_text = "AC"
+        tape_text = t("tape.mains")
+        label = t("tape.mains")
+        charging = false
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    charging = power.charging == true
+    blade = string.format("%dpx", MIN + math.floor(SPAN * level / 100))
+    value_text = string.format("%d", level)
+    tape_text = t(charging and "tape.charging" or "tape.battery", { value = tostring(level) })
+    label = tape_text
+end)
+</script>
+
+<style>
+    .tape-tool { gap: 0; align-items: start; transform: rotate(1deg); }
+    .tape-hooks { width: 120px; }
+    .tape-row { gap: 0; align-items: end; }
+
+    .tape-case {
+        width: 120px;
+        height: 120px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 26px;
+        background: var(--peg-yellow);
+        border-width: 2px;
+        border-color: var(--peg-yellow-dark);
+        box-shadow: 4px 10px 12px rgba(50, 25, 5, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .tape-case-ring {
+        position: absolute;
+        left: 14px;
+        top: 14px;
+        width: 88px;
+        height: 88px;
+        border-radius: 9999px;
+        background: #26231f; /* mesh-allow-literal */
+        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
+    }
+
+    .tape-case-label { gap: 0; align-items: center; }
+
+    .tape-case-brand {
+        height: 14px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: #ffd23d; /* mesh-allow-literal */
+    }
+
+    .tape-case-value {
+        height: 34px;
+        font-family: "TeX Gyre Heros";
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: #fff6d8; /* mesh-allow-literal */
+    }
+
+    .tape-lock {
+        position: absolute;
+        left: 50px;
+        top: -6px;
+        width: 20px;
+        height: 12px;
+        border-radius: 3px;
+        background: #26231f; /* mesh-allow-literal */
+    }
+
+    .tape-lock-on { background: #3aa04a; /* mesh-allow-literal */ }
+
+    .tape-blade {
+        height: 36px;
+        margin-bottom: 8px;
+        margin-left: -6px;
+        background: linear-gradient(to bottom, #ffe36b, #f6cf2c); /* mesh-allow-literal */
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        border-color: #b88a05; /* mesh-allow-literal */
+        box-shadow: 2px 5px 5px rgba(50, 25, 5, 0.35);
+        transition: width 900ms cubic-bezier(0.25, 1.2, 0.4, 1);
+    }
+
+    .tape-hook-end {
+        position: absolute;
+        right: -5px;
+        top: -4px;
+        width: 7px;
+        height: 44px;
+        border-radius: 2px;
+        background: linear-gradient(to right, #8e9298, #e4e6e8, #8e9298); /* mesh-allow-literal */
+    }
+
+    .tape-label { margin-top: 8px; margin-left: 20px; }
+</style>

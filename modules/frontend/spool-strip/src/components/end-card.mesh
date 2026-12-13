@@ -1,0 +1,129 @@
+<template>
+    <popover class="endcard-pop" open={open} anchor-ref="spoolPower" anchor="bottom" gravity="bottom-left" offset-y={12} open-on="click" grab="click" aria-label={t("end.title")}>
+        <column class="endcard">
+            <text class="endcard-title">{t("end.title")}</text>
+            {#if pending == ""}
+                <button class="endcard-row" onclick={onAsk("suspend")} disabled={not ready} aria-label={t("end.suspend")}>
+                    <icon class="endcard-glyph" name="system-suspend" size="16" />
+                    <text class="endcard-text">{t("end.suspend")}</text>
+                </button>
+                <button class="endcard-row" onclick={onAsk("reboot")} disabled={not ready} aria-label={t("end.reboot")}>
+                    <icon class="endcard-glyph" name="system-reboot" size="16" />
+                    <text class="endcard-text">{t("end.reboot")}</text>
+                </button>
+                <button class="endcard-row breaker-row-danger" onclick={onAsk("poweroff")} disabled={not ready} aria-label={t("end.poweroff")}>
+                    <icon class="endcard-glyph" name="system-shutdown" size="16" />
+                    <text class="endcard-text">{t("end.poweroff")}</text>
+                </button>
+            {:else}
+                <text class="endcard-ask">{ask_text}</text>
+                <row class="endcard-confirm">
+                    <button class="endcard-row" onclick={onCancel} aria-label={t("end.cancel")}>
+                        <text class="endcard-text">{t("end.cancel")}</text>
+                    </button>
+                    <button class="endcard-row breaker-row-danger" onclick={onConfirm} aria-label={ask_text}>
+                        <text class="endcard-text">{t("end.confirm")}</text>
+                    </button>
+                </row>
+            {/if}
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, session = pcall(require, "mesh.session")
+if not ok then session = nil end
+
+open = false
+ready = false
+pending = ""
+ask_text = ""
+
+effect(function()
+    ready = session ~= nil and session.available == true
+end)
+
+effect(function()
+    if not open then pending = "" end
+end)
+
+function onAsk(action)
+    pending = action
+    ask_text = t("end.ask_" .. action)
+end
+
+function onCancel() pending = "" end
+
+function onConfirm()
+    local action = pending
+    pending = ""
+    open = false
+    if ready and session[action] then session[action]() end
+end
+</script>
+
+<style>
+    .endcard-pop {
+        width: fit;
+        height: fit;
+        background: transparent;
+        opacity: 1;
+        transform: translateY(0px) rotate(0deg);
+        transition: transform 260ms cubic-bezier(0.3, 1.4, 0.5, 1), opacity 160ms ease-out;
+    }
+
+    .endcard-pop.mesh-surface-entering { opacity: 0; transform: translateY(-10px) rotate(-2deg); }
+    .endcard-pop.mesh-surface-exiting { opacity: 0; transform: translateY(-6px); }
+
+    .endcard {
+        width: 230px;
+        padding: 16px;
+        gap: 8px;
+        border-radius: 4px;
+        background: #0c0a08; /* mesh-allow-literal */
+        border-width: 1px;
+        border-color: #ffb23e; /* mesh-allow-literal */
+        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.7);
+        font-family: "Gabarito";
+    }
+
+    .endcard-title {
+        height: 18px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: #ffb23e; /* mesh-allow-literal */
+    }
+
+    .endcard-row {
+        padding: 8px 12px;
+        gap: 10px;
+        align-items: center;
+        border-radius: 4px;
+        background: #1d1a16; /* mesh-allow-literal */
+        color: #f6ead2; /* mesh-allow-literal */
+        transition: background-color 120ms ease-out;
+    }
+
+    .endcard-row:hover { background: #4a4a4e; /* mesh-allow-literal */ }
+    .endcard-row:disabled { opacity: 0.5; }
+    .endcard-row-danger { background: #a8341f; /* mesh-allow-literal */ }
+    .endcard-row-danger:hover { background: #c9472f; /* mesh-allow-literal */ }
+    .endcard-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .endcard-text {
+        height: 18px;
+        font-size: 14px;
+        font-weight: 700;
+        color: inherit;
+    }
+
+    .endcard-ask {
+        height: 20px;
+        font-size: 15px;
+        color: #f1ead8; /* mesh-allow-literal */
+    }
+
+    .endcard-confirm { gap: 8px; }
+</style>

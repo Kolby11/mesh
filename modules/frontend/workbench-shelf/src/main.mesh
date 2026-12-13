@@ -1,0 +1,381 @@
+<props>
+{
+    bins = { type = "number", default = 6, min = 1, max = 10, step = 1, label = t("var.bins", "Workspace bins") },
+}
+</props>
+
+<template>
+    <column class="shelf" aria-label={t("shelf.label")}>
+        <row class="shelf-plank">
+
+            <row class="shelf-bins" aria-label={t("shelf.workspaces")}>
+                {#for bin in bins key={bin.id}}
+                    <button class="shelf-bin" class:shelf-bin-busy={bin.occupied and not bin.active} class:shelf-bin-active={bin.active} onclick={onWorkspace(bin.id)} title={bin.label} aria-label={bin.label} aria-pressed={bin.active}>
+                        <box class="shelf-bin-label">
+                            <text class="shelf-bin-number">{bin.number}</text>
+                        </box>
+                    </button>
+                {/for}
+            </row>
+
+            <button class="shelf-toolbox" ref="glassLauncher" aria-haspopup="true" title={t("shelf.apps")} aria-label={t("shelf.apps")}>
+                <box class="shelf-toolbox-handle" aria-hidden="true" />
+                <box class="shelf-toolbox-body">
+                    <text class="shelf-toolbox-text">{t("shelf.tools")}</text>
+                </box>
+                <Launcher side="bottom" />
+            </button>
+
+            <box class="shelf-fill" />
+
+            <box class="shelf-clock" title={date_label} aria-label={clock_label}>
+                <text class="shelf-clock-text">{clock_text}</text>
+            </box>
+
+            <box class="shelf-fill" />
+
+            <row class="shelf-tags">
+                <row class="shelf-tag" title={battery_label} aria-label={battery_label}>
+                    <icon class="shelf-tag-glyph" name={battery_glyph} size="15" />
+                    <text class="shelf-tag-text">{battery_text}</text>
+                </row>
+                <row class="shelf-tag" title={network_label} aria-label={network_label}>
+                    <icon class="shelf-tag-glyph" name={network_glyph} size="15" />
+                </row>
+                <row class="shelf-tag" title={volume_label} aria-label={volume_label}>
+                    <icon class="shelf-tag-glyph" name={volume_glyph} size="15" />
+                    <text class="shelf-tag-text">{volume_text}</text>
+                </row>
+            </row>
+
+            <button class="shelf-key" onclick={onSettings} title={t("shelf.settings")} aria-label={t("shelf.settings")}>
+                <icon class="shelf-key-glyph" name="settings" size="16" />
+            </button>
+            <box class="shelf-key shelf-switcher">
+                <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+            </box>
+            <button class="shelf-breaker" ref="shelfBreaker" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
+                <box class="shelf-breaker-lever" aria-hidden="true" />
+            </button>
+            <Breaker />
+        </row>
+        <box class="shelf-shadow" aria-hidden="true" />
+    </column>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local Breaker = require("./components/breaker.mesh")
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+
+bins = {}
+clock_text = ""
+clock_label = ""
+date_label = ""
+battery_glyph = "battery-full"
+battery_text = ""
+battery_label = ""
+network_glyph = "network-wireless-offline"
+network_label = ""
+volume_glyph = "audio-volume-muted"
+volume_text = ""
+volume_label = ""
+
+effect(function()
+    local count = math.clamp(math.floor(tonumber(props.bins) or 6), 1, 10)
+    local occupied = {}
+    local active = 1
+    if wm and wm.available then
+        active = wm.active_workspace or 1
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                count = math.max(count, math.min(workspace.id, 10))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, count do
+        list[id] = {
+            id = id,
+            number = tostring(id),
+            label = t("shelf.workspace", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    bins = list
+end)
+
+effect(function()
+    if power == nil or power.available ~= true then
+        battery_glyph = "battery-full-charging"
+        battery_text = t("shelf.ac")
+        battery_label = t("shelf.mains")
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_glyph = power.charging and "battery-full-charging"
+        or level >= 90 and "battery-full"
+        or level >= 50 and "battery-good"
+        or level >= 20 and "battery-low"
+        or "battery-caution"
+    battery_text = string.format("%d%%", level)
+    battery_label = t(power.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
+end)
+
+effect(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        network_glyph = "network-wireless-offline"
+        network_label = t("shelf.offline")
+    elseif network.kind == "ethernet" then
+        network_glyph = "network-wired"
+        network_label = t("shelf.wired")
+    else
+        local signal = network.signal or 0
+        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
+            or signal >= 33 and "network-wireless-signal-ok"
+            or "network-wireless-signal-weak"
+        network_label = t("shelf.wifi", { name = network.ssid or "", signal = tostring(signal) })
+    end
+end)
+
+effect(function()
+    local present = audio ~= nil and audio.available == true
+    local percent = present and math.floor((audio.percent or 0) + 0.5) or 0
+    local muted = present and audio.muted == true
+    volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
+        or percent < 50 and "audio-volume-low"
+        or "audio-volume-high"
+    volume_text = present and (muted and t("shelf.muted") or string.format("%d%%", percent)) or "—"
+    volume_label = present and (muted and t("shelf.muted") or t("shelf.volume", { value = tostring(percent) })) or t("shelf.no_audio")
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    clock_text = string.upper(os.date("%a %d %b   %H:%M", now))
+    date_label = mesh.locale.format_date(now, "full")
+    clock_label = clock_text
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onWorkspace(id)
+    if wm and wm.available then wm.focus_workspace(id) end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    .shelf {
+        width: 100%;
+        gap: 0;
+        background: transparent;
+        color: var(--shelf-marker);
+        font-family: "FantasqueSansM Nerd Font";
+    }
+
+    .shelf-plank {
+        width: 100%;
+        height: 58px;
+        padding: 0 18px;
+        gap: 14px;
+        align-items: center;
+        background: var(--shelf-plank);
+        border-bottom-width: 5px;
+        border-color: var(--shelf-edge);
+    }
+
+    .shelf-shadow {
+        width: 100%;
+        height: 12px;
+        background: linear-gradient(to bottom, rgba(40, 22, 8, 0.45), transparent);
+    }
+
+    .shelf-toolbox {
+        width: 92px;
+        height: 46px;
+        padding: 0;
+        flex-direction: column;
+        gap: 0;
+        align-items: center;
+        justify-content: end;
+        background: transparent;
+        transform: translate(0px, 0px);
+        transition: transform 120ms ease-out;
+    }
+
+    .shelf-toolbox:hover { transform: translate(0px, -2px); }
+    .shelf-toolbox:active { transform: translate(0px, 1px); }
+    .shelf-toolbox:expanded { transform: translate(0px, -3px); }
+
+    .shelf-toolbox-handle {
+        width: 40px;
+        height: 10px;
+        border-width: 4px;
+        border-bottom-width: 0;
+        border-color: #3a3a3a; /* mesh-allow-literal */
+        border-radius: 6px 6px 0 0;
+    }
+
+    .shelf-toolbox-body {
+        width: 92px;
+        height: 32px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 4px;
+        background: var(--shelf-toolbox);
+        box-shadow: 0 3px 4px rgba(40, 20, 0, 0.45), inset 0 -6px 0 rgba(0, 0, 0, 0.15);
+    }
+
+    .shelf-toolbox-text {
+        height: 20px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: #fff4e0; /* mesh-allow-literal */
+    }
+
+    .shelf-bins { gap: 6px; align-items: end; height: 50px; }
+
+    .shelf-bin {
+        width: 46px;
+        height: 38px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 3px 3px 7px 7px;
+        background: var(--shelf-bin);
+        box-shadow: 0 3px 3px rgba(40, 20, 0, 0.4), inset 0 3px 0 rgba(255, 255, 255, 0.2);
+        transform: translate(0px, 0px);
+        transition: transform 220ms cubic-bezier(0.3, 1.4, 0.5, 1), background-color 200ms ease-out;
+    }
+
+    .shelf-bin:hover { transform: translate(0px, 3px); }
+    .shelf-bin-busy { background: var(--shelf-bin-busy); }
+
+    .shelf-bin-active {
+        background: var(--shelf-bin-active);
+        transform: translate(0px, 6px);
+    }
+
+    .shelf-bin-label {
+        padding: 1px 7px;
+        background: var(--shelf-tape);
+        transform: rotate(-3deg);
+    }
+
+    .shelf-bin-number {
+        height: 18px;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: var(--shelf-marker);
+    }
+
+    .shelf-fill { flex-grow: 1; }
+
+    .shelf-clock {
+        padding: 6px 22px;
+        background: var(--shelf-tape);
+        border-left-width: 3px;
+        border-right-width: 3px;
+        border-color: #d9c88c; /* mesh-allow-literal */
+        box-shadow: 0 1px 2px rgba(60, 40, 10, 0.3);
+        transform: rotate(-1deg);
+    }
+
+    .shelf-clock-text {
+        height: 26px;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        line-height: 1.25;
+        color: var(--shelf-marker);
+    }
+
+    .shelf-tags { gap: 8px; align-items: center; }
+
+    .shelf-tag {
+        padding: 4px 8px;
+        gap: 5px;
+        align-items: center;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.35);
+        border-width: 1px;
+        border-color: rgba(90, 60, 20, 0.35);
+    }
+
+    .shelf-tag-glyph { width: 15px; height: 15px; color: var(--shelf-marker); }
+
+    .shelf-tag-text {
+        height: 18px;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--shelf-marker);
+    }
+
+    .shelf-key {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--shelf-metal);
+        box-shadow: 0 2px 0 #6e7277, 0 3px 4px rgba(40, 20, 0, 0.35); /* mesh-allow-literal */
+        color: var(--shelf-marker);
+        transform: translate(0px, 0px);
+        transition: transform 90ms ease-out;
+    }
+
+    .shelf-key:hover { transform: translate(0px, -1px); }
+    .shelf-key:active { transform: translate(0px, 2px); }
+    .shelf-key-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .shelf-breaker {
+        width: 34px;
+        height: 44px;
+        padding: 5px 0;
+        flex-direction: column;
+        align-items: center;
+        justify-content: start;
+        border-radius: 4px;
+        background: #2a2a2c; /* mesh-allow-literal */
+        box-shadow: 0 3px 4px rgba(40, 20, 0, 0.45);
+    }
+
+    .shelf-breaker-lever {
+        width: 16px;
+        height: 18px;
+        border-radius: 3px;
+        background: #e0533a; /* mesh-allow-literal */
+        transform: translate(0px, 0px);
+        transition: transform 160ms cubic-bezier(0.3, 1.4, 0.5, 1);
+    }
+
+    .shelf-breaker:hover { background: #3a3a3c; /* mesh-allow-literal */ }
+    .shelf-breaker:expanded { background: #3a3a3c; /* mesh-allow-literal */ }
+</style>

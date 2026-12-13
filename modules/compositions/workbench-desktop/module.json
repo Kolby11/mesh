@@ -1,15 +1,20 @@
 {
   "name": "@mesh/workbench-desktop",
   "version": "0.1.0",
-  "description": "A beveled workstation drawer with a machine plate, processor inventory, memory banks, disk reserve and swap meter.",
+  "description": "Workbench desktop: the whole screen is a maker's pegboard with tools hung on pegs as widgets \u2014 a shop clock, a tape measure reading the battery, a spirit level for the volume, a work radio for media, a notifications clipboard and a network tag \u2014 under a plywood shelf of workspace bins, a toolbox launcher and a masking-tape clock.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "extends": "@mesh/prism-desktop",
     "uses": {
       "modules": {
+        "@mesh/workbench": ">=0.1.0",
         "@mesh/workbench-workspace": ">=0.1.0",
-        "@mesh/workbench": ">=0.1.0"
+        "@mesh/workbench-shelf": ">=0.1.0",
+        "@mesh/glass-material": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/level-osd": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0"
       }
     },
     "compose": {
@@ -17,29 +22,96 @@
         "@mesh/workbench-workspace#default": {
           "module": "@mesh/workbench-workspace",
           "entrypoint": "main",
+          "active": true,
           "surface": {
             "anchor": "top",
             "layer": "bottom",
             "keyboard_mode": "on_demand",
             "visible_on_start": true
           }
+        },
+        "@mesh/workbench-shelf#default": {
+          "module": "@mesh/workbench-shelf",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right"
+          }
+        },
+        "@mesh/level-osd#default": {
+          "module": "@mesh/level-osd",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "right_aligned": true,
+              "right_inset": "22px"
+            }
+          }
+        },
+        "shell": {
+          "fonts": {
+            "ui_family": "FantasqueSansM Nerd Font"
+          }
         }
       },
       "providers": {
-        "mesh.device": "@mesh/device-info",
-        "mesh.hardware": "@mesh/sysfs-hardware",
-        "mesh.system": "@mesh/proc-system"
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.wallpapers": "@mesh/wallpaper-directory"
       },
       "resources": {
-        "theme": "@mesh/workbench"
+        "theme": "@mesh/workbench",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
       },
-      "settings": {
-        "shell": {
-          "fonts": {
-            "ui_family": "Noto Sans"
-          }
-        }
-      }
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ]
     }
   }
 }

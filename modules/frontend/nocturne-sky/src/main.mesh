@@ -1,0 +1,109 @@
+<template>
+    <box class="sky" aria-hidden="true">
+        <row class="sky-stars">
+            <box class="sky-half" material={STARS} material-values="0" />
+            <box class="sky-half" material={STARS} material-values="1" />
+        </row>
+        <box class="sky-haze" />
+        {#for star in TWINKLES key={star.id}}
+            <box class="sky-twinkle" style:left={star.x} style:top={star.y} style:animation-delay={star.delay} />
+        {/for}
+        <shape class="sky-ridge sky-ridge-far" type="path" view-box="0 0 1000 100" d={FAR_RIDGE} />
+        <shape class="sky-ridge" type="path" view-box="0 0 1000 100" d={NEAR_RIDGE} />
+    </box>
+</template>
+
+<script lang="luau">
+-- A sparse starfield: each cell of a 48x54 grid per half holds at most one
+-- star at a hashed position and brightness, fading towards the horizon.
+-- `values.x` names the half so the two halves do not repeat each other.
+-- The sky is two half-width boxes: a material box that covers the whole
+-- surface leaves the surface blank.
+STARS = [[
+    half4 c = source.eval(p);
+    float2 q = (p - bounds.xy) / bounds.zw;
+    float2 grid = float2(48.0, 54.0);
+    float2 cell = floor(q * grid);
+    float seed = cell.x * 17.0 + cell.y * 131.0 + values.x * 7919.0;
+    float h1 = fract(sin(seed) * 43758.5453);
+    float h2 = fract(sin(seed * 1.37 + 3.1) * 24634.6345);
+    float h3 = fract(sin(seed * 2.11 + 9.7) * 15731.7431);
+    float2 star = (cell + 0.2 + 0.6 * float2(h2, h3)) / grid;
+    float2 delta = (q - star) * bounds.zw;
+    float radius = bounds.z * (0.0006 + 0.0012 * h3);
+    float glow = 1.0 - smoothstep(0.0, radius, length(delta));
+    float shown = step(0.62, h1) * (1.0 - smoothstep(0.55, 0.95, q.y));
+    float light = glow * shown * (0.35 + 0.65 * h2);
+    half3 tint = mix(half3(0.80, 0.84, 1.0), half3(1.0, 0.92, 0.80), half(h3));
+    return half4(c.rgb + tint * half(light * 0.75), 1.0);
+]]
+
+FAR_RIDGE = "M 0 62 C 80 50 140 58 220 48 C 300 38 360 56 440 52 C 520 48 560 30 640 36 C 720 42 780 58 860 50 C 920 44 960 52 1000 46 L 1000 100 L 0 100 Z"
+NEAR_RIDGE = "M 0 80 C 60 72 120 84 200 76 C 280 68 330 82 410 78 C 500 74 540 62 620 68 C 700 74 760 86 840 80 C 900 76 950 70 1000 74 L 1000 100 L 0 100 Z"
+
+TWINKLES = {
+    { id = 1, x = "212px", y = "128px", delay = "0ms" },
+    { id = 2, x = "598px", y = "286px", delay = "2600ms" },
+    { id = 3, x = "902px", y = "96px", delay = "5200ms" },
+    { id = 4, x = "1188px", y = "352px", delay = "1300ms" },
+    { id = 5, x = "148px", y = "441px", delay = "3900ms" },
+    { id = 6, x = "1067px", y = "190px", delay = "7100ms" },
+}
+</script>
+
+<style>
+    .sky {
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        background: var(--sky-gradient);
+    }
+
+    .sky-stars,
+    .sky-haze {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        gap: 0;
+    }
+
+    .sky-half {
+        flex-grow: 1;
+        flex-basis: 0;
+        height: 100%;
+        background: var(--sky-gradient);
+    }
+
+    .sky-haze { background: var(--sky-haze); }
+
+    .sky-twinkle {
+        position: absolute;
+        width: 3px;
+        height: 3px;
+        border-radius: 9999px;
+        background: var(--sky-twinkle);
+        box-shadow: 0 0 6px var(--sky-twinkle);
+        opacity: 0.2;
+        animation: sky-twinkle 9000ms steps(8) infinite;
+    }
+
+    @keyframes sky-twinkle {
+        0% { opacity: 0.15; }
+        40% { opacity: 0.9; }
+        60% { opacity: 0.6; }
+        100% { opacity: 0.15; }
+    }
+
+    .sky-ridge {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 100%;
+        height: 16%;
+        background: var(--sky-ridge);
+    }
+
+    .sky-ridge-far { height: 19%; background: var(--sky-ridge-far); }
+</style>

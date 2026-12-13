@@ -1,7 +1,7 @@
 {
   "name": "@mesh/workbench",
   "version": "0.1.0",
-  "description": "A beveled workstation drawer with a machine plate, processor inventory, memory banks, disk reserve and swap meter.",
+  "description": "Workbench: hardboard pegboard browns, plywood, masking tape and marker ink with safety red and tape-measure yellow; a casual marker face.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -24,11 +24,11 @@
           "recommends": {
             "composition": "@mesh/workbench-desktop",
             "fonts": [
-              "Noto Sans",
-              "sans-serif"
+              "FantasqueSansM Nerd Font",
+              "Noto Sans"
             ],
             "icons": [
-              "Papirus-Dark"
+              "Papirus"
             ],
             "compositor_glass": false
           }
