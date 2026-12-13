@@ -12322,3 +12322,26 @@ bubblegum 1.6, kiln 1.6, pocket 1.6, switchyard 1.6, zenith 1.6, gruvbox-folio
 1.8, liquid-glass 2.1, ledger 2.2, amber-crt 2.5, glass 2.8, prism 4.6,
 workbench 5.5, material 6.2, nocturne 6.4, cyanotype 6.6, observatory 6.7,
 phosphor 21.6 (6.4 after the change above). RSS 244–360 MB over one session.
+
+### 2026-12-13 — Wallpaper picker memory after it closes
+
+Release build, headless Glass at 2880×1800 scale 1, RssAnon. Open the wallpaper
+picker, step right eight times, close, wait 8 s (idle reclaim has run).
+Baseline: start 176–184 MB, picker open 263–273 MB, closed 246–255 MB, so about
+70 MB stays after closing.
+
+- GPU image residency released with the removed surface (shipped; each
+  surface's latest scene records the image ids it drew): closed 246.7 MB
+  against 249.7, about 3 MB.
+- Clearing the CPU image (96 MiB) and raster (48 MiB) caches during idle
+  reclaim, which reported 34.6 MB and 12–35 MB cleared: closed 227–239 MB,
+  20–22 MB less. Not shipped: a later re-record of an on-screen image would
+  miss the cache and paint nothing until its decode publishes.
+- `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=1048576` (fixed threshold, two
+  pairs): picker open 247/253 MB against 271/273, closed 247/252 against
+  253/255. Peak only; not adopted without a CPU measurement.
+
+heaptrack cannot drive this workload: under it every Luau backend exceeds its
+sandbox frame-time budget at start, so the wallpaper backend fails and the
+picker reports that the folder cannot be read. The remaining ~45 MB is
+unattributed.

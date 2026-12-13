@@ -120,6 +120,9 @@ impl std::fmt::Display for GpuSceneError {
 struct ImageResidency {
     revision: u64,
     images: mesh_core_elements::lru::ByteLruCache<u32, skia_safe::Image>,
+    /// The images each surface's latest scene drew, so a removed surface's
+    /// uploads leave residency with it instead of waiting for byte pressure.
+    owners: std::collections::HashMap<SceneSurface, Vec<u32>>,
     admissions: usize,
 }
 
@@ -130,11 +133,12 @@ impl ImageResidency {
         Self {
             revision: 0,
             images: mesh_core_elements::lru::ByteLruCache::new(2048, bytes),
+            owners: std::collections::HashMap::new(),
             admissions: 0,
         }
     }
 
-    fn prepare(&mut self, revision: u64, images: &[skia_safe::Image]) {
+    fn prepare(&mut self, surface: SceneSurface, revision: u64, images: &[skia_safe::Image]) {
         // Queued pictures own their inputs. Replaying a late frame must not
         // evict the new profile's uploads or re-pin retired wallpaper rasters.
         if revision < self.revision {
@@ -142,8 +146,11 @@ impl ImageResidency {
         }
         if revision != self.revision {
             self.images.clear();
+            self.owners.clear();
             self.revision = revision;
         }
+        self.owners
+            .insert(surface, images.iter().map(skia_safe::Image::unique_id).collect());
         for image in images {
             if self.images.get(&image.unique_id()).is_some() {
                 continue;
@@ -151,6 +158,19 @@ impl ImageResidency {
             let bytes = crate::surface::rgba_residency_bytes(image);
             if self.images.insert(image.unique_id(), image.clone(), bytes) {
                 self.admissions += 1;
+            }
+        }
+    }
+
+    /// Drop the uploads only `surface` drew; images another surface still
+    /// shows stay resident.
+    fn release(&mut self, surface: SceneSurface) {
+        let Some(released) = self.owners.remove(&surface) else {
+            return;
+        };
+        for id in released {
+            if !self.owners.values().any(|ids| ids.contains(&id)) {
+                self.images.remove(&id);
             }
         }
     }
@@ -294,6 +314,7 @@ impl SceneRenderer for GpuSceneRenderer {
     ) -> Result<GpuSceneOutput, GpuSceneError> {
         let snapshot = frame.snapshot();
         self.residency.prepare(
+            snapshot.surface(),
             snapshot.plan().inputs.resource_revision,
             &snapshot.resources().images,
         );
@@ -417,6 +438,7 @@ impl SceneRenderer for GpuSceneRenderer {
     }
 
     fn remove_surface(&mut self, surface: SceneSurface) {
+        self.residency.release(surface);
         if let Some(mut state) = self.surfaces.remove(&surface) {
             state
                 .slots
@@ -512,19 +534,42 @@ mod tests {
         surface.image_snapshot()
     }
 
+    const SURFACE: SceneSurface = SceneSurface {
+        id: 1,
+        incarnation: 1,
+    };
+
+    #[test]
+    fn removed_surfaces_release_only_their_own_uploads() {
+        let mut residency = ImageResidency::new(64 * 1024);
+        let shared = raster_image(skia_safe::Color::RED);
+        let picker = raster_image(skia_safe::Color::BLUE);
+        let other = SceneSurface {
+            id: 2,
+            incarnation: 1,
+        };
+        residency.prepare(SURFACE, 1, &[shared.clone()]);
+        residency.prepare(other, 1, &[shared.clone(), picker.clone()]);
+        residency.release(other);
+        assert!(residency.images.contains_key(&shared.unique_id()));
+        assert!(!residency.images.contains_key(&picker.unique_id()));
+        residency.release(SURFACE);
+        assert_eq!(residency.images.bytes(), 0);
+    }
+
     #[test]
     fn retired_images_leave_residency_even_if_an_old_scene_replays() {
         let mut residency = ImageResidency::new(4096);
         let old = raster_image(skia_safe::Color::RED);
         let new = raster_image(skia_safe::Color::BLUE);
-        residency.prepare(7, std::slice::from_ref(&old));
-        residency.prepare(8, std::slice::from_ref(&new));
-        residency.prepare(7, std::slice::from_ref(&old));
+        residency.prepare(SURFACE, 7, std::slice::from_ref(&old));
+        residency.prepare(SURFACE, 8, std::slice::from_ref(&new));
+        residency.prepare(SURFACE, 7, std::slice::from_ref(&old));
         assert_eq!(residency.admissions, 2);
         assert!(residency.images.contains_key(&new.unique_id()));
         assert!(!residency.images.contains_key(&old.unique_id()));
         assert!(old.peek_pixels().is_some());
-        residency.prepare(9, &[]);
+        residency.prepare(SURFACE, 9, &[]);
         assert_eq!(residency.images.bytes(), 0);
     }
 
@@ -533,21 +578,21 @@ mod tests {
         let mut residency = ImageResidency::new(16 * 16 * 4);
         let red = raster_image(skia_safe::Color::RED);
         let blue = raster_image(skia_safe::Color::BLUE);
-        residency.prepare(1, &[red.clone()]);
-        residency.prepare(1, &[red.clone()]);
+        residency.prepare(SURFACE, 1, &[red.clone()]);
+        residency.prepare(SURFACE, 1, &[red.clone()]);
         assert_eq!(residency.admissions, 1);
         assert_eq!(
             residency.images.get(&red.unique_id()).unwrap().unique_id(),
             red.unique_id()
         );
-        residency.prepare(1, &[blue]);
+        residency.prepare(SURFACE, 1, &[blue]);
         assert_eq!(residency.images.len(), 1);
         assert!(!residency.images.contains_key(&red.unique_id()));
-        residency.prepare(1, &[red]);
+        residency.prepare(SURFACE, 1, &[red]);
         assert_eq!(residency.admissions, 3);
         assert!(residency.images.bytes() <= residency.images.max_bytes());
         let mut disabled = ImageResidency::new(0);
-        disabled.prepare(1, &[raster_image(skia_safe::Color::RED)]);
+        disabled.prepare(SURFACE, 1, &[raster_image(skia_safe::Color::RED)]);
         assert_eq!(disabled.admissions, 0);
     }
 
