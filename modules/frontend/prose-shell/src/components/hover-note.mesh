@@ -6,7 +6,7 @@
         anchor="top-left"
         gravity="top-right"
         offset-x={-38}
-        offset-y={-6}
+        offset-y={-6 - lift}
         open-on="hover"
         onopenchange={onOpenChange}
         aria-label={heading}
@@ -34,11 +34,12 @@
 
 <script lang="luau">
 -- The hover-open variant of the marginal note, for a phrase whose click is
--- already an action of its own.
+-- already an action of its own; `lift` works as in note.mesh.
 local Line = require("./line.mesh")
 
 open = false
 anchor = ""
+lift = 0
 heading = ""
 lines = {}
 cells = {}

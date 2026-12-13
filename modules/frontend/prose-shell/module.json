@@ -1,7 +1,7 @@
 {
   "name": "@mesh/prose-shell",
   "version": "0.1.0",
-  "description": "The whole desktop as one living paragraph set along the bottom of the screen. Every noun phrase is a control: the time and day open the sun and the calendar, the weather opens the forecast, the workspace and the song switch, pause and skip, the volume scrolls, the network and battery open their notes, and \"Open…\" turns into a sentence-shaped launcher.",
+  "description": "The whole desktop as one living paragraph set along the bottom of the screen. Every noun phrase is a control: the time and day open the sun and the calendar, the weather opens the forecast, the workspace and the song switch, pause and skip, the volume scrolls, the network and battery open their notes, a closing sentence reaches the notifications, the settings and the other desks, and \"Launch an app…\" turns into a sentence-shaped launcher.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",

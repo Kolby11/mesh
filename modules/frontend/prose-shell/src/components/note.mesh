@@ -6,7 +6,7 @@
         anchor="top-left"
         gravity="top-right"
         offset-x={-38}
-        offset-y={-6}
+        offset-y={-6 - lift}
         open-on="click"
         grab="click"
         onopenchange={onOpenChange}
@@ -36,10 +36,13 @@
 <script lang="luau">
 -- A marginal note: a click-open popover anchored to one phrase of the
 -- paragraph. The paragraph owns the sentences; this only lays them out.
+-- `lift` is how far the phrase sits below the paragraph's first line, so the
+-- note opens above the whole paragraph instead of over its earlier lines.
 local Line = require("./line.mesh")
 
 open = false
 anchor = ""
+lift = 0
 heading = ""
 lines = {}
 cells = {}

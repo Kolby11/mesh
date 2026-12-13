@@ -7,7 +7,7 @@
 
 <template>
     <column class="prose-root">
-        <row class="prose" aria-label={t("shell.label")}>
+        <row class="prose" ref="prose_para" aria-label={t("shell.label")}>
             {#for tok in tokens key={tok.id}}
                 <row class="prose-tok">
                     <text class="prose-punct" hidden={tok.pre == ""}>{tok.pre}</text>
@@ -38,6 +38,7 @@
                 oninput={onAsk}
                 onkeydown={onAskKey}
                 onblur={onAskBlur}
+                onfocus={onAskFocus}
                 placeholder={t("open.placeholder")}
                 aria-label={t("hint.open")}
             />
@@ -51,15 +52,16 @@
         </row>
 
         <box class="prose-notes">
-        <Note anchor="prose_time" heading={t("sun.heading")} lines={sun_lines} />
-        <Note anchor="prose_day" heading={cal_title} cells={cal_cells} lines={cal_lines} />
-        <Note anchor="prose_weather" heading={weather_head} lines={weather_lines} onpick={onWeatherPick} />
-        <Note anchor="prose_ws" heading={t("ws.heading")} lines={ws_lines} onpick={onWorkspacePick} bind:this={ws_note} />
-        <HoverNote anchor="prose_track" heading={t("media.heading")} lines={media_lines} onpick={onMediaPick} ontoggle={onMediaToggle} />
-        <Note anchor="prose_volume" heading={t("sound.heading")} lines={sound_lines} onpick={onSoundPick} />
-        <Note anchor="prose_net" heading={t("net.heading")} lines={net_lines} onpick={onNetPick} bind:this={net_note} />
-        <Note anchor="prose_battery" heading={t("power.heading")} lines={power_lines} onpick={onPowerPick} ontoggle={onPowerToggle} bind:this={power_note} />
-        <Note anchor="prose_notes" heading={t("notes.heading")} lines={notes_lines} onpick={onNotePick} bind:this={notes_note} />
+        <Note anchor="prose_time" lift={lifts.prose_time or 0} heading={t("sun.heading")} lines={sun_lines} />
+        <Note anchor="prose_day" lift={lifts.prose_day or 0} heading={cal_title} cells={cal_cells} lines={cal_lines} />
+        <Note anchor="prose_weather" lift={lifts.prose_weather or 0} heading={weather_head} lines={weather_lines} onpick={onWeatherPick} />
+        <Note anchor="prose_ws" lift={lifts.prose_ws or 0} heading={t("ws.heading")} lines={ws_lines} onpick={onWorkspacePick} bind:this={ws_note} />
+        <HoverNote anchor="prose_track" lift={lifts.prose_track or 0} heading={t("media.heading")} lines={media_lines} onpick={onMediaPick} ontoggle={onMediaToggle} />
+        <Note anchor="prose_volume" lift={lifts.prose_volume or 0} heading={t("sound.heading")} lines={sound_lines} onpick={onSoundPick} />
+        <Note anchor="prose_net" lift={lifts.prose_net or 0} heading={t("net.heading")} lines={net_lines} onpick={onNetPick} bind:this={net_note} />
+        <Note anchor="prose_battery" lift={lifts.prose_battery or 0} heading={t("power.heading")} lines={power_lines} onpick={onPowerPick} ontoggle={onPowerToggle} bind:this={power_note} />
+        <Note anchor="prose_notes" lift={lifts.prose_notes or 0} heading={t("notes.heading")} lines={notes_lines} onpick={onNotePick} bind:this={notes_note} />
+        <Note anchor="prose_desk" lift={lifts.prose_desk or 0} heading={t("desk.heading")} lines={desk_lines} onpick={onDeskPick} bind:this={desk_note} />
         </box>
     </column>
 </template>
@@ -93,6 +95,8 @@ ws_note = nil
 net_note = nil
 power_note = nil
 notes_note = nil
+desk_note = nil
+lifts = {}
 
 clock = os.time()
 tokens = {}
@@ -113,6 +117,7 @@ sound_lines = {}
 net_lines = {}
 power_lines = {}
 notes_lines = {}
+desk_lines = {}
 confirming = ""
 
 -- A sentence template is ordinary text with `[name]` markers; each marker
@@ -463,15 +468,64 @@ local function sentence_notes()
         return expand("notes", t("notes.hushed"), {
             hushed = { text = t("notes.hushed_word"), hint = t("hint.hushed"), click = true },
         })
-    else
-        return {}
     end
+    return expand("notes", t("notes.sentence_none"), {
+        notes = { text = t("notes.zero"), hint = t("hint.notes"), popup = true },
+    })
+end
+
+local function desk_choices()
+    if not packages then return {} end
+    return packages.profiles or {}
+end
+
+local function sentence_shell()
+    local settings = { text = t("shell.settings"), hint = t("hint.settings"), click = true }
+    if #desk_choices() > 1 then
+        return expand("shell", t("shell.sentence"), {
+            desk = { text = t("shell.desk"), hint = t("hint.desk"), popup = true },
+            settings = settings,
+        })
+    end
+    return expand("shell", t("shell.sentence_settings"), { settings = settings })
 end
 
 -- Built in one effect: a sentence one effect wrote and another concatenated
 -- was not re-read when only that sentence changed.
 effect(function()
-    tokens = concat(sentence_time(), sentence_weather(), sentence_desk(), sentence_apps(), sentence_status(), sentence_notes())
+    tokens = concat(sentence_time(), sentence_weather(), sentence_desk(), sentence_apps(), sentence_status(), sentence_notes(), sentence_shell())
+end)
+
+local NOTE_ANCHORS = {
+    "prose_time", "prose_day", "prose_weather", "prose_ws", "prose_track",
+    "prose_volume", "prose_net", "prose_battery", "prose_notes", "prose_desk",
+}
+
+-- Geometry is only known after the paragraph is laid out, so the lifts are
+-- read on a later tick each time the sentences or the launcher change.
+local function measure_lifts()
+    local para = refs.prose_para
+    if not (para and para.present) then return end
+    local top = tonumber(para.top) or 0
+    local measured = {}
+    local changed = false
+    for _, name in NOTE_ANCHORS do
+        local ref = refs[name]
+        local lift = 0
+        if ref and ref.present then
+            lift = math.max(0, math.floor((tonumber(ref.top) or top) - top + 0.5))
+        end
+        measured[name] = lift
+        if lift ~= (lifts[name] or 0) then changed = true end
+    end
+    if changed then lifts = measured end
+end
+
+effect(function()
+    local _ = tokens
+    local _ = asking
+    task.delay(80, measure_lifts)
+    task.delay(700, measure_lifts)
 end)
 
 function onPhrase(key, event)
@@ -479,6 +533,8 @@ function onPhrase(key, event)
         if media and media.available == true then media.play_pause() end
     elseif key == "hushed" then
         if notifications then notifications.set_dnd(false) end
+    elseif key == "settings" then
+        pcall(mesh.shell.show_surface, "@mesh/settings")
     elseif string.sub(key, 1, 4) == "app:" then
         if apps and apps.available == true then apps.activate(string.sub(key, 5)) end
     end
@@ -523,7 +579,7 @@ end
 
 local function catalog()
     local rows = {}
-    if apps and apps.available == true then
+    if apps then
         local installed = apps.installed or {}
         local source = #installed > 0 and installed or apps.apps or {}
         for _, app in source do
@@ -572,31 +628,55 @@ local function first_match(text)
     return ranked(text, 1)[1]
 end
 
-effect(function()
-    if normalized(query) == "" then
-        ask_tokens = { word("ask:empty", t("open.empty"), true) }
-        return
+local function quiet_words(id, text)
+    local out = {}
+    for chunk in string.gmatch(text, "%S+") do
+        out[#out + 1] = word(id .. ":" .. #out, chunk, true)
     end
-    local best = ranked(query, 4)
+    return out
+end
+
+local function by_name(limit)
+    local rows = catalog()
+    table.sort(rows, function(a, b) return a.key < b.key end)
+    local first = {}
+    for index = 1, math.min(#rows, limit) do first[index] = rows[index] end
+    return first
+end
+
+-- The results read as the end of the sentence: a few apps by name before
+-- anything is typed, then the best matches, the first of which Enter opens.
+effect(function()
+    local typed_any = normalized(query) ~= ""
+    local best = typed_any and ranked(query, 6) or by_name(5)
     if #best == 0 then
-        local none = {}
-        for chunk in string.gmatch(t("open.none"), "%S+") do
-            none[#none + 1] = word("ask:none:" .. #none, chunk, true)
-        end
-        ask_tokens = none
+        ask_tokens = quiet_words("ask:none", t(typed_any and "open.none" or "open.empty"))
         return
     end
     local names, phrases = {}, {}
     for index, entry in best do
         local name = "a" .. index
         names[#names + 1] = name
-        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = index == 1 }
+        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = typed_any and index == 1 }
     end
-    local suggestion = string.gsub(t("open.suggest"), "%[first%]", function() return list_template(names, t("list.or")) end)
+    local template = t(typed_any and "open.suggest" or "open.browse")
+    local suggestion = string.gsub(template, "%[first%]", function() return list_template(names, t("list.or")) end)
     ask_tokens = expand("ask", suggestion, phrases)
 end)
 
+local typed = ""
+local settle = nil
+local closing = nil
+
+local function cancel_closing()
+    if closing then
+        closing:cancel()
+        closing = nil
+    end
+end
+
 function onOpen()
+    cancel_closing()
     query = ""
     typed = ""
     if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:set_value("") end
@@ -607,13 +687,16 @@ function onOpen()
 end
 
 local function close_ask()
+    cancel_closing()
+    if settle then
+        settle:cancel()
+        settle = nil
+    end
     asking = false
     query = ""
     typed = ""
+    if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:set_value("") end
 end
-
-local typed = ""
-local settle = nil
 
 -- Suggestions follow a pause in typing rather than every key, so a fast typist
 -- is not answered with a relayout per letter.
@@ -641,12 +724,23 @@ function onAskKey(event)
     end
 end
 
+-- Leaving an empty field closes the launcher, but only after a press on one
+-- of the listed apps (which blurs the field first) has had its click.
 function onAskBlur()
-    if typed == "" then close_ask() end
+    cancel_closing()
+    if typed ~= "" then return end
+    closing = task.delay(400, function()
+        closing = nil
+        close_ask()
+    end)
+end
+
+function onAskFocus()
+    cancel_closing()
 end
 
 function onLaunch(id)
-    if apps and apps.available == true and id then apps.activate(id) end
+    if apps and id then pcall(apps.activate, id) end
     close_ask()
 end
 
@@ -969,21 +1063,28 @@ effect(function()
             })
         end
     end
-    if packages then
-        local active = packages.active_profile or ""
-        local names, phrases = {}, {}
-        for _, id in packages.profiles or {} do
-            local name = "d" .. (#names + 1)
-            names[#names + 1] = name
-            phrases[name] = { text = id, key = "desk:" .. id, active = id == active }
-        end
-        if #names > 1 then
-            lines[#lines + 1] = sentence("p4", t("power.desks") .. " " .. list_template(names, t("list.or")) .. ".", phrases)
-        end
-    end
-    lines[#lines + 1] = sentence("p5", t("power.settings"), { settings = { text = t("power.settings_word"), key = "settings" } })
     power_lines = paragraphs(lines)
 end)
+
+effect(function()
+    local active = packages and packages.active_profile or ""
+    local names, phrases = {}, {}
+    for _, id in desk_choices() do
+        local name = "d" .. (#names + 1)
+        names[#names + 1] = name
+        phrases[name] = { text = id, key = id, active = id == active }
+    end
+    if #names == 0 then
+        desk_lines = {}
+        return
+    end
+    desk_lines = paragraphs({ sentence("desk", t("desk.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
+end)
+
+function onDeskPick(id)
+    close_note(desk_note)
+    if packages and id ~= packages.active_profile then packages.switch_profile(id) end
+end
 
 function onPowerPick(key)
     if string.sub(key, 1, 8) == "profile:" then
@@ -1001,13 +1102,6 @@ function onPowerPick(key)
             elseif action == "reboot" then session.reboot()
             elseif action == "poweroff" then session.poweroff() end
         end
-    elseif string.sub(key, 1, 5) == "desk:" then
-        local id = string.sub(key, 6)
-        close_note(power_note)
-        if packages and id ~= packages.active_profile then packages.switch_profile(id) end
-    elseif key == "settings" then
-        close_note(power_note)
-        pcall(mesh.shell.show_surface, "@mesh/settings")
     end
 end
 
@@ -1111,6 +1205,7 @@ end
         background: transparent;
         color: var(--color-primary);
         font-style: italic;
+        border-bottom: 3px solid transparent;
         cursor: pointer;
         transition: color var(--animation-duration-short) var(--animation-curves-bezier-standard),
             background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
@@ -1142,15 +1237,22 @@ end
     }
 
     .prose-phrase:hover,
-    .prose-phrase:focus-visible,
-    .prose-phrase:expanded {
+    .prose-phrase:focus-visible {
         color: var(--color-on-primary-container);
-        background: var(--color-primary-container);
+        background: var(--color-surface-container-high);
+    }
+
+    /* An open phrase is marked like an annotated word, with a rule beneath
+    it, so it does not read as selected text. */
+    .prose-phrase:expanded {
+        color: var(--color-on-background);
+        background: transparent;
+        border-bottom-color: var(--color-primary);
     }
 
     .prose-phrase:active {
-        background: var(--color-primary);
-        color: var(--color-on-primary);
+        color: var(--color-on-background);
+        background: transparent;
     }
 
     .prose-phrase-alert {
