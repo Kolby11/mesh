@@ -59,21 +59,12 @@ impl Interpolate for Transform2D {
             translate_y: self.translate_y.lerp(other.translate_y, progress),
             scale_x: self.scale_x.lerp(other.scale_x, progress),
             scale_y: self.scale_y.lerp(other.scale_y, progress),
-            // Take the shortest angular path so a hover-out reverses the
-            // way it came rather than spinning the long way around.
-            rotation: lerp_angle(self.rotation, other.rotation, progress),
+            // Parsed transforms keep each function's own angle, so this is
+            // CSS's per-function interpolation: `rotate(0)` to
+            // `rotate(360deg)` makes a full turn instead of standing still.
+            rotation: self.rotation.lerp(other.rotation, progress),
             skew_x: self.skew_x.lerp(other.skew_x, progress),
             skew_y: self.skew_y.lerp(other.skew_y, progress),
         }
     }
-}
-
-fn lerp_angle(from: f32, to: f32, progress: f32) -> f32 {
-    let diff = (to - from).rem_euclid(std::f32::consts::TAU);
-    let shortest = if diff > std::f32::consts::PI {
-        diff - std::f32::consts::TAU
-    } else {
-        diff
-    };
-    from + shortest * progress
 }

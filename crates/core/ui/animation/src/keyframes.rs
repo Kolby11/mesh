@@ -530,6 +530,52 @@ mod tests {
     }
 
     #[test]
+    fn a_full_turn_rotation_interpolates_through_every_angle() {
+        let turn = |rotation: f32| {
+            let mut stop = style(1.0, 0.0);
+            stop.transform.rotation = rotation;
+            stop
+        };
+        let transform = TransitionProperties {
+            transform: true,
+            ..TransitionProperties::none()
+        };
+        let mut registry = KeyframeRegistry::new();
+        registry.insert(KeyframeRule {
+            name: "pulse".into(),
+            stops: vec![
+                KeyframeStop {
+                    offset: 0.0,
+                    style: turn(0.0),
+                    easing: None,
+                    properties: transform,
+                },
+                KeyframeStop {
+                    offset: 1.0,
+                    style: turn(std::f32::consts::TAU),
+                    easing: None,
+                    properties: transform,
+                },
+            ],
+        });
+        let animation = animation();
+        let rotation_at = |ms| {
+            animation
+                .current(
+                    &registry,
+                    turn(0.0),
+                    animation.started_at + Duration::from_millis(ms),
+                )
+                .expect("current style")
+                .transform
+                .rotation
+        };
+
+        assert!((rotation_at(250) - std::f32::consts::FRAC_PI_2).abs() < 0.001);
+        assert!((rotation_at(750) - 3.0 * std::f32::consts::FRAC_PI_2).abs() < 0.001);
+    }
+
+    #[test]
     fn a_property_skips_stops_that_do_not_declare_it() {
         let mut registry = registry();
         registry
