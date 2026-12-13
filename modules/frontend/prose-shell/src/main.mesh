@@ -1310,9 +1310,12 @@ end
         cursor: pointer;
     }
 
-    .prose-link:hover,
-    .prose-link:focus-visible {
+    .prose-link:hover {
         border-bottom-color: var(--color-primary);
+        background: var(--color-primary-container);
+        color: var(--color-on-primary-container);
+    }
+    .prose-link:focus-visible {
         background: var(--color-primary-container);
         color: var(--color-on-primary-container);
     }

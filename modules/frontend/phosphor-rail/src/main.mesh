@@ -372,9 +372,11 @@ end
     }
 
     .pr-dial-button:hover,
-    .pr-dial-button:focus-visible,
     .pr-dial-button:expanded {
         border-color: var(--crt-phosphor-dim);
+        transform: scale(var(--animation-scale-hover));
+    }
+    .pr-dial-button:focus-visible {
         transform: scale(var(--animation-scale-hover));
     }
 
@@ -459,9 +461,11 @@ end
     .pr-channel-busy { color: var(--crt-phosphor); }
     .pr-channel-on { color: var(--crt-phosphor-bright); border-color: var(--crt-phosphor-dim); background: var(--crt-screen-glow); }
 
-    .pr-channel:hover,
-    .pr-channel:focus-visible {
+    .pr-channel:hover {
         border-color: var(--crt-phosphor);
+        color: var(--crt-phosphor-bright);
+    }
+    .pr-channel:focus-visible {
         color: var(--crt-phosphor-bright);
     }
 
@@ -524,9 +528,13 @@ end
     }
 
     .pr-key:hover,
-    .pr-key:focus-visible,
     .pr-key:expanded {
         border-color: var(--crt-phosphor-bright);
+        color: var(--crt-phosphor-bright);
+        box-shadow: 0 0 12px 2px var(--crt-halo);
+        transform: scale(var(--animation-scale-hover));
+    }
+    .pr-key:focus-visible {
         color: var(--crt-phosphor-bright);
         box-shadow: 0 0 12px 2px var(--crt-halo);
         transform: scale(var(--animation-scale-hover));

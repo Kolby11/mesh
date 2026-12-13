@@ -515,9 +515,12 @@ function onPrevious() if media_ready then media.previous() end end
         transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
-    .ps-blip:hover,
-    .ps-blip:focus-visible {
+    .ps-blip:hover {
         border-color: var(--crt-phosphor);
+        background: var(--crt-halo);
+        transform: scale(1.15);
+    }
+    .ps-blip:focus-visible {
         background: var(--crt-halo);
         transform: scale(1.15);
     }
@@ -790,9 +793,13 @@ function onPrevious() if media_ready then media.previous() end end
 
     .ps-knob-main { width: 48px; height: 48px; border-color: var(--crt-phosphor); }
 
-    .ps-knob:hover,
-    .ps-knob:focus-visible {
+    .ps-knob:hover {
         border-color: var(--crt-phosphor-bright);
+        color: var(--crt-phosphor-bright);
+        box-shadow: 0 0 12px 2px var(--crt-halo);
+        transform: scale(var(--animation-scale-hover));
+    }
+    .ps-knob:focus-visible {
         color: var(--crt-phosphor-bright);
         box-shadow: 0 0 12px 2px var(--crt-halo);
         transform: scale(var(--animation-scale-hover));

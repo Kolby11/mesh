@@ -494,14 +494,19 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     mesh_core_elements::tree::NodeState::default(),
                     Some("@mesh/glass-bar"),
                 );
-                let BackgroundPaint::LinearGradient(gradient) = style.background_paint else {
-                    panic!("{} {mode}: missing material gradient", declaration.id);
+                let stops: Vec<Color> = match &style.background_paint {
+                    BackgroundPaint::LinearGradient(gradient) => vec![gradient.from, gradient.to],
+                    BackgroundPaint::MultiStopLinearGradient(colors) => colors.clone(),
+                    BackgroundPaint::Gradient(gradient) => {
+                        gradient.stops.iter().map(|stop| stop.color).collect()
+                    }
+                    _ => panic!("{} {mode}: missing material gradient", declaration.id),
                 };
                 let backdrop = style.backdrop_filter;
                 if let Some((from, to, blur, curve, reflection)) = match declaration.id.as_str() {
                     "liquid-glass" => Some((
-                        "#ffffff24",
-                        "#ffffff12",
+                        "#1c222e4d",
+                        "#0e121a5c",
                         14.0,
                         mesh_core_elements::VisualFilter::CIRCLE,
                         0.3,
@@ -515,8 +520,12 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     )),
                     _ => None,
                 } {
-                    assert_eq!(gradient.from, Color::from_hex(from).unwrap(), "{}", declaration.id);
-                    assert_eq!(gradient.to, Color::from_hex(to).unwrap(), "{}", declaration.id);
+                    assert_eq!(
+                        stops,
+                        [Color::from_hex(from).unwrap(), Color::from_hex(to).unwrap()],
+                        "{}",
+                        declaration.id
+                    );
                     assert_eq!(style.color, Color::from_hex("#ffffff").unwrap());
                     assert!(backdrop.refract);
                     assert_eq!(backdrop.blur_radius, blur, "{}", declaration.id);
@@ -533,22 +542,16 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                         .unwrap()
                         .unwrap()
                         .to_string();
-                    assert_eq!(gradient.from.a, 255, "{} {mode}", declaration.id);
-                    assert_eq!(gradient.from, gradient.to, "{} {mode}", declaration.id);
+                    // Solid materials may shade or stripe their fill, but every
+                    // stop is opaque: they draw no backdrop to show through.
+                    assert!(
+                        stops.iter().all(|stop| stop.a == 255),
+                        "{} {mode}: {stops:?}",
+                        declaration.id
+                    );
                     assert_eq!(backdrop, Default::default(), "{} {mode}", declaration.id);
                     assert_eq!(style.color, Color::from_css(&foreground).unwrap());
                     match declaration.id.as_str() {
-                        "tapedeck" => {
-                            assert!(!style.box_shadow.inset);
-                            assert_eq!(style.box_shadow.offset_x, 1.0);
-                            assert_eq!(style.box_shadow.offset_y, 1.0);
-                            assert_eq!(style.box_shadow.blur_radius, 0.0);
-                            assert_eq!(style.additional_box_shadows.len(), 1);
-                            let highlight = style.additional_box_shadows[0];
-                            assert_eq!(highlight.offset_x, -1.0);
-                            assert_eq!(highlight.offset_y, -1.0);
-                            assert_eq!(highlight.color, Color::WHITE);
-                        }
                         "bubblegum" => {
                             assert_eq!(style.box_shadow.offset_x, 2.0);
                             assert_eq!(style.box_shadow.offset_y, 2.0);

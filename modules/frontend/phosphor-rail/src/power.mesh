@@ -68,8 +68,8 @@ function onPoweroff() run(session and session.poweroff) end
         transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
-    .pp-power-key:hover,
-    .pp-power-key:focus-visible { border-color: var(--crt-phosphor-bright); color: var(--crt-phosphor-bright); box-shadow: 0 0 14px 2px var(--crt-halo); transform: scale(var(--animation-scale-hover)); }
+    .pp-power-key:hover { border-color: var(--crt-phosphor-bright); color: var(--crt-phosphor-bright); box-shadow: 0 0 14px 2px var(--crt-halo); transform: scale(var(--animation-scale-hover)); }
+    .pp-power-key:focus-visible { color: var(--crt-phosphor-bright); box-shadow: 0 0 14px 2px var(--crt-halo); transform: scale(var(--animation-scale-hover)); }
     .pp-power-key:active { transform: scale(var(--animation-scale-press)); }
     .pp-power-key:disabled { color: var(--crt-phosphor-dim); border-color: var(--crt-bezel-edge); box-shadow: none; }
     .pp-power-off { color: var(--crt-alarm); }

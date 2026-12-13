@@ -386,3 +386,44 @@ tooltip {
     --crt-alarm: #ff5f5f;
   }
 }
+
+/* The shared glass family draws solid phosphor-tube fills: no translucency,
+   backdrop blur, refraction or compositor blur region. */
+@module "@mesh/glass-material" {
+  :root {
+    --glass-surface-pill: linear-gradient(#0a2615, #0a2615);
+    --glass-surface-recording: linear-gradient(#7a2020, #7a2020);
+    --glass-surface-weather: linear-gradient(#06190e, #06190e);
+    --glass-surface-media: linear-gradient(#0a2615, #0a2615);
+    --glass-surface-dock: linear-gradient(#0a2615, #0a2615);
+    --glass-surface-flare: linear-gradient(#0f3520, #0f3520);
+    --glass-surface-lens: linear-gradient(#0f3520, #0f3520);
+    --glass-surface-panel: linear-gradient(#06190e, #06190e);
+    --glass-surface-focused: linear-gradient(#1f6b40, #1f6b40);
+    --glass-surface-battery: linear-gradient(#1f6b40, #1f6b40);
+    --glass-surface-battery-low: linear-gradient(#7a2020, #7a2020);
+    --glass-surface-control: linear-gradient(#0f3520, #0f3520);
+    --glass-surface-active: linear-gradient(#1f6b40, #1f6b40);
+    --glass-fill-subtle: #0f3520;
+    --glass-fill-occupied: #1f6b40;
+    --glass-fill-inset: #04120a;
+    --glass-fill-artwork: #0f3520;
+    --glass-meter-track: #0f3520;
+    --glass-settings-surface: linear-gradient(#06190e, #06190e);
+    --glass-settings-inset: #04120a;
+    --glass-settings-selected: linear-gradient(#1f6b40, #1f6b40);
+    --glass-control-fill-selected: linear-gradient(#1f6b40, #1f6b40);
+    --glass-control-fill-primary: linear-gradient(#1f6b40, #1f6b40);
+    --glass-control-fill-danger: linear-gradient(#7a2020, #7a2020);
+    --glass-text: #b6ffd2;
+    --glass-rim-inset: #1f6b40;
+    --glass-backdrop-pill: none;
+    --glass-backdrop-card: none;
+    --glass-backdrop-dock: none;
+    --glass-backdrop-panel: none;
+    --glass-backdrop-flare: none;
+    --glass-backdrop-lens: none;
+    --glass-shadow-pill: none;
+    --glass-shadow-lens: none;
+  }
+}

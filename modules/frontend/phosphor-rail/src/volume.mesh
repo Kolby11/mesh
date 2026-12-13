@@ -72,13 +72,13 @@ end
         transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
-    .pp-chip:hover,
-    .pp-chip:focus-visible { border-color: var(--crt-phosphor); background: var(--crt-screen-glow); color: var(--crt-phosphor-bright); }
+    .pp-chip:hover { border-color: var(--crt-phosphor); background: var(--crt-screen-glow); color: var(--crt-phosphor-bright); }
+    .pp-chip:focus-visible { background: var(--crt-screen-glow); color: var(--crt-phosphor-bright); }
     .pp-chip:active { background: var(--crt-halo); }
     .pp-chip:disabled { color: var(--crt-phosphor-dim); border-color: var(--crt-bezel-edge); background: transparent; }
     .pp-chip-on,
-    .pp-chip-on:hover,
-    .pp-chip-on:focus-visible { background: var(--crt-phosphor); border-color: var(--crt-phosphor-bright); color: var(--crt-inverse); }
+    .pp-chip-on:hover { background: var(--crt-phosphor); border-color: var(--crt-phosphor-bright); color: var(--crt-inverse); }
+    .pp-chip-on:focus-visible { background: var(--crt-phosphor); color: var(--crt-inverse); }
 
     .pp-chip-glyph { width: 16px; height: 16px; color: inherit; }
 

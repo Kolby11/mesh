@@ -68,12 +68,14 @@ end
 .lab-led { width: 8px; height: 8px; border-radius: 9999px; background: var(--crt-phosphor); box-shadow: 0 0 8px 2px var(--crt-halo); }
 .lab-title { height: 18px; font-size: 12px; font-weight: 700; letter-spacing: 3px; color: var(--crt-phosphor-bright); }
 .lab-close { width: 30px; height: 30px; padding: 0; justify-content: center; align-items: center; border-radius: 9999px; border: 1px solid var(--crt-phosphor-dim); background: transparent; color: var(--crt-phosphor); }
-.lab-close:hover, .lab-close:focus-visible { border-color: var(--crt-phosphor-bright); color: var(--crt-phosphor-bright); box-shadow: 0 0 10px 1px var(--crt-halo); }
+.lab-close:hover { border-color: var(--crt-phosphor-bright); color: var(--crt-phosphor-bright); box-shadow: 0 0 10px 1px var(--crt-halo); }
+.lab-close:focus-visible { color: var(--crt-phosphor-bright); box-shadow: 0 0 10px 1px var(--crt-halo); }
 .lab-close-glyph { width: 16px; height: 16px; color: inherit; }
 .panel-scroll { width: 100%; height: 860px; overflow-y: auto; }
 .terminal { width: 100%; gap: 12px; }
 .tool-toggle { align-self: flex-start; height: 32px; padding: 0 14px; border-radius: 9999px; border: 1px solid var(--crt-phosphor-dim); background: transparent; color: var(--crt-phosphor); }
-.tool-toggle:hover, .tool-toggle:focus-visible { border-color: var(--crt-phosphor); background: var(--crt-screen-glow); }
+.tool-toggle:hover { border-color: var(--crt-phosphor); background: var(--crt-screen-glow); }
+.tool-toggle:focus-visible { background: var(--crt-screen-glow); }
 .tool-toggle:pressed { background: var(--crt-phosphor); color: var(--crt-inverse); }
 .split { gap: 14px; }
 .fill { flex-grow: 1; min-width: 0; }

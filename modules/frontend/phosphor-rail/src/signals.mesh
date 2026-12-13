@@ -122,8 +122,8 @@ function onDnd() if ready then notifications.set_dnd(not dnd) end end
         color: var(--crt-phosphor-dim);
     }
 
-    .pp-x:hover,
-    .pp-x:focus-visible { border-color: var(--crt-phosphor); color: var(--crt-phosphor-bright); }
+    .pp-x:hover { border-color: var(--crt-phosphor); color: var(--crt-phosphor-bright); }
+    .pp-x:focus-visible { color: var(--crt-phosphor-bright); }
 
     .pp-x-glyph { width: 14px; height: 14px; color: inherit; }
 </style>

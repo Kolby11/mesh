@@ -436,7 +436,7 @@ end
     }
 
     .pp-input:focus { border-color: var(--page-ink); }
-    .pp-input:focus-visible { outline: none; border-color: var(--page-ink); }
+    .pp-input:focus-visible { outline: none; }
 
     .pp-actions { width: 100%; height: 30px; margin-top: 6px; }
 

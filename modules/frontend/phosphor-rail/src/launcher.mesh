@@ -201,9 +201,12 @@ end
 
     .pp-row-first { border-color: var(--crt-phosphor-dim); }
 
-    .pp-row:hover,
-    .pp-row:focus-visible {
+    .pp-row:hover {
         border-color: var(--crt-phosphor);
+        background: var(--crt-screen-glow);
+        color: var(--crt-phosphor-bright);
+    }
+    .pp-row:focus-visible {
         background: var(--crt-screen-glow);
         color: var(--crt-phosphor-bright);
     }
