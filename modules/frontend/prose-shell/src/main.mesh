@@ -31,17 +31,19 @@
                 </row>
             {/for}
             <row class="prose-tok" hidden={not asking}><text class="prose-word">{t("open.lead")}</text></row>
-            <input
-                class="prose-ask"
-                ref="prose_ask"
-                hidden={not asking}
-                oninput={onAsk}
-                onkeydown={onAskKey}
-                onblur={onAskBlur}
-                onfocus={onAskFocus}
-                placeholder={t("open.placeholder")}
-                aria-label={t("hint.open")}
-            />
+            {#for field in ask_field key={field.id}}
+                <input
+                    class="prose-ask"
+                    ref="prose_ask"
+                    hidden={not asking}
+                    oninput={onAsk}
+                    onkeydown={onAskKey}
+                    onblur={onAskBlur}
+                    onfocus={onAskFocus}
+                    placeholder={t("open.placeholder")}
+                    aria-label={t("hint.open")}
+                />
+            {/for}
             <row class="prose-tok" hidden={not asking}><Line tokens={ask_tokens} onpick={onLaunch} /></row>
             <row class="prose-tok" hidden={asking}>
                 <button class="prose-phrase prose-opener" ref="prose_open" title={t("hint.open")} aria-label={t("hint.open")} onclick={onOpen}>
@@ -668,6 +670,10 @@ local typed = ""
 local settle = nil
 local closing = nil
 
+-- Each opening gets a new field, so no text typed last time is left in it.
+ask_field = { { id = 1 } }
+local ask_generation = 1
+
 local function cancel_closing()
     if closing then
         closing:cancel()
@@ -679,7 +685,6 @@ function onOpen()
     cancel_closing()
     query = ""
     typed = ""
-    if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:set_value("") end
     asking = true
     task.delay(40, function()
         if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:focus() end
@@ -695,7 +700,8 @@ local function close_ask()
     asking = false
     query = ""
     typed = ""
-    if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:set_value("") end
+    ask_generation += 1
+    ask_field = { { id = ask_generation } }
 end
 
 -- Suggestions follow a pause in typing rather than every key, so a fast typist
