@@ -29,7 +29,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Document or lift the rule that function props must be named `on…` (`pick={fn}` fails with "unsupported value type function"), and stop `{#name` inside an attribute expression from parsing as a control-flow tag.
 - [ ] Icons named `*-symbolic` do not draw on the GPU render path (they do on CPU); Glass pins Material Symbols overrides as a workaround.
 - [ ] A click-opened popover stays open, and Escape and desktop clicks stop reaching it, once another MESH surface is clicked; only its own trigger closes it.
-- [ ] A backend's `available=false` is overwritten with `true` when it starts (`crates/core/shell/src/shell/backend/lifecycle.rs`), so missing power or audio reads as available with zero values.
 - [ ] Tooltips stay visible after a click opens another surface, and a pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind.
 - [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row); percentage insets (`left: 50%`) are ignored.
 - [ ] A component root's `width/height: 100%` does not resolve against the parent component, and material layers above 4 MP (`MAX_LAYER_PIXELS`) silently drop the effect at 2880×1800.
