@@ -375,6 +375,46 @@ fn scene_cache_preserves_effects_scroll_and_tooltip_inputs() {
     assert_ne!(pixels[0].data(), pixels[1].data());
 }
 
+/// Scroll content records in content coordinates. Scrolled past the surface
+/// height, its recordings must still draw: a cull rect taken from the surface
+/// rejected every one of them under the scroll translation.
+#[test]
+fn scene_draws_scroll_content_recorded_beyond_the_surface() {
+    use mesh_core_elements::style::Overflow;
+    let _guard = crate::resource_state_test_lock();
+    let engine = FrontendRenderEngine::new();
+    let mut root = node(1, 0., 0.);
+    root.layout.width = 256.;
+    root.layout.height = 256.;
+    let mut scroll = node(200, 50., 170.);
+    scroll.layout.width = 100.;
+    scroll.layout.height = 50.;
+    scroll.computed_style.overflow_y = Overflow::Hidden;
+    scroll.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+        y: 500.,
+        max_y: 500.,
+        content_height: 550.,
+        content_width: 100.,
+        ..Default::default()
+    });
+    let mut item = node(201, 60., 675.);
+    item.layout.width = 20.;
+    item.layout.height = 20.;
+    item.computed_style.background_color = Color::WHITE;
+    scroll.children.push(item);
+    root.children.push(scroll);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 256, 256, false, true);
+    let mut scene = SceneCanvas::new(256, 256).unwrap();
+    let pixels = raster(&record(&engine, &list, &mut scene, 1.0, None));
+    let at = |x: usize, y: usize| {
+        let offset = (y * pixels.width() as usize + x) * 4;
+        pixels.data()[offset..offset + 4].to_vec()
+    };
+    // The item sits 175 px below the viewport's top edge in content space.
+    assert_eq!(at(70, 185), vec![255, 255, 255, 255]);
+}
+
 #[test]
 #[ignore = "release scene-preparation comparison"]
 fn scene_preparation_profile() {

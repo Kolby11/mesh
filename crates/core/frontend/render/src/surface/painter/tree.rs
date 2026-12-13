@@ -1194,14 +1194,25 @@ impl FrontendRenderEngine {
                             crate::prepared_scene::resource_completion_epoch(),
                             crate::surface::completion_snapshot(),
                         );
-                        let mut recorder = skia_safe::PictureRecorder::new();
-                        let canvas = recorder.begin_recording(
+                        // Playback culls a picture by its bounds under the
+                        // current matrix. Scroll content records in content
+                        // coordinates, beyond the surface rectangle, so its
+                        // bounds are the content-space clip it was painted to.
+                        let bounds = if command.node.in_scroll_content {
+                            skia_safe::Rect::from_xywh(
+                                clip.x as f32,
+                                clip.y as f32,
+                                clip.width as f32,
+                                clip.height as f32,
+                            )
+                        } else {
                             skia_safe::Rect::from_wh(
                                 session.width() as f32,
                                 session.height() as f32,
-                            ),
-                            false,
-                        );
+                            )
+                        };
+                        let mut recorder = skia_safe::PictureRecorder::new();
+                        let canvas = recorder.begin_recording(bounds, false);
                         let images = crate::prepared_scene::SceneImages::default();
                         self.render_display_node_self(
                             &command.node,
