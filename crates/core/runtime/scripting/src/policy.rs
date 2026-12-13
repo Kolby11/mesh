@@ -499,6 +499,7 @@ impl RuntimePolicy {
         let globals = lua.globals();
         globals.raw_remove("getfenv")?;
         globals.raw_remove("setfenv")?;
+        install_os_date(lua)?;
         lua.sandbox(true)?;
         lua.set_memory_limit(self.budget.config().memory_limit as usize)?;
         let budget = self.budget.clone();
@@ -524,10 +525,172 @@ impl RuntimePolicy {
     }
 }
 
+/// Luau's `os.date` accepts only the C89 `strftime` conversions and raises
+/// on the rest. Widely used POSIX conversions are expanded here, from the
+/// native `*t` table, before the native function formats what remains.
+fn install_os_date(lua: &Lua) -> mlua::Result<()> {
+    let os: mlua::Table = lua.globals().get("os")?;
+    let native: mlua::Function = os.get("date")?;
+    let date = lua.create_function(
+        move |_, (format, time): (Option<mlua::String>, mlua::Value)| -> mlua::Result<mlua::Value> {
+            let Some(format) = format else {
+                return native.call((mlua::Value::Nil, time));
+            };
+            let format = format.to_str()?.to_owned();
+            if !has_extended_conversion(&format) {
+                return native.call((format, time));
+            }
+            let (utc, body) = match format.strip_prefix('!') {
+                Some(body) => (true, body),
+                None => (false, format.as_str()),
+            };
+            let fields = match native.call::<mlua::Value>((if utc { "!*t" } else { "*t" }, time.clone()))? {
+                mlua::Value::Table(table) => DateFields::from_table(&table)?,
+                other => return Ok(other),
+            };
+            let mut rewritten = String::with_capacity(body.len() + 1);
+            if utc {
+                rewritten.push('!');
+            }
+            rewritten.push_str(&expand_extended_conversions(body, &fields));
+            native.call((rewritten, time))
+        },
+    )?;
+    os.set("date", date)
+}
+
+const EXTENDED_DATE_CONVERSIONS: &str = "CDFGRTVeghklntu";
+
+fn has_extended_conversion(format: &str) -> bool {
+    let mut chars = format.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '%' {
+            match chars.next() {
+                Some(next) if EXTENDED_DATE_CONVERSIONS.contains(next) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DateFields {
+    year: i64,
+    hour: i64,
+    day: i64,
+    /// 1 = Sunday, as in the native `*t` table.
+    wday: i64,
+    /// 1 = January 1st.
+    yday: i64,
+}
+
+impl DateFields {
+    fn from_table(table: &mlua::Table) -> mlua::Result<Self> {
+        Ok(Self {
+            year: table.get("year")?,
+            hour: table.get("hour")?,
+            day: table.get("day")?,
+            wday: table.get("wday")?,
+            yday: table.get("yday")?,
+        })
+    }
+
+    /// ISO 8601 weekday, 1 = Monday.
+    fn iso_weekday(self) -> i64 {
+        (self.wday + 5) % 7 + 1
+    }
+
+    /// ISO 8601 week-numbering year and week (ISO 8601 §3.2.2).
+    fn iso_week(self) -> (i64, i64) {
+        let week = (self.yday - self.iso_weekday() + 10) / 7;
+        if week < 1 {
+            (self.year - 1, iso_weeks_in_year(self.year - 1))
+        } else if week > iso_weeks_in_year(self.year) {
+            (self.year + 1, 1)
+        } else {
+            (self.year, week)
+        }
+    }
+}
+
+fn iso_weeks_in_year(year: i64) -> i64 {
+    let weekday_of_dec_31 = |year: i64| (year + year / 4 - year / 100 + year / 400).rem_euclid(7);
+    if weekday_of_dec_31(year) == 4 || weekday_of_dec_31(year - 1) == 3 {
+        53
+    } else {
+        52
+    }
+}
+
+fn expand_extended_conversions(format: &str, fields: &DateFields) -> String {
+    let mut out = String::with_capacity(format.len());
+    let mut chars = format.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.push(ch);
+            continue;
+        }
+        let Some(conversion) = chars.next() else {
+            out.push('%');
+            break;
+        };
+        let hour12 = (fields.hour + 11) % 12 + 1;
+        match conversion {
+            'C' => out.push_str(&format!("{:02}", fields.year.div_euclid(100))),
+            'D' => out.push_str("%m/%d/%y"),
+            'F' => out.push_str("%Y-%m-%d"),
+            'G' => out.push_str(&fields.iso_week().0.to_string()),
+            'R' => out.push_str("%H:%M"),
+            'T' => out.push_str("%H:%M:%S"),
+            'V' => out.push_str(&format!("{:02}", fields.iso_week().1)),
+            'e' => out.push_str(&format!("{:>2}", fields.day)),
+            'g' => out.push_str(&format!("{:02}", fields.iso_week().0.rem_euclid(100))),
+            'h' => out.push_str("%b"),
+            'k' => out.push_str(&format!("{:>2}", fields.hour)),
+            'l' => out.push_str(&format!("{hour12:>2}")),
+            'n' => out.push('\n'),
+            't' => out.push('\t'),
+            'u' => out.push_str(&fields.iso_weekday().to_string()),
+            other => {
+                out.push('%');
+                out.push(other);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use mlua::Lua;
+
+    #[test]
+    fn os_date_formats_iso_weeks_and_other_posix_conversions() {
+        let lua = Lua::new();
+        RuntimePolicy::default().install(&lua).unwrap();
+        // 2021-01-03 is a Sunday in ISO week 53 of 2020; 2024-12-30 is a
+        // Monday in week 1 of 2025.
+        let formatted: (String, String, String, String) = lua
+            .load(
+                r#"
+                local sunday = os.time({ year = 2021, month = 1, day = 3, hour = 12 })
+                local monday = os.time({ year = 2024, month = 12, day = 30, hour = 7 })
+                local midyear = os.time({ year = 2026, month = 12, day = 13, hour = 9 })
+                return os.date("!%G-W%V-%u", sunday),
+                    os.date("!%G-W%V-%u %g", monday),
+                    os.date("!%F %T %e|%k|%l %%V", midyear),
+                    os.date("!%V", midyear)
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(formatted.0, "2020-W53-7");
+        assert_eq!(formatted.1, "2025-W01-1 25");
+        assert_eq!(formatted.2, "2026-12-13 09:00:00 13| 9| 9 %V");
+        assert_eq!(formatted.3, "50");
+    }
 
     #[test]
     fn policy_removes_environment_access_from_the_realm() {
