@@ -399,6 +399,60 @@ fn backend_failure_delivers_unavailable_state_and_health_event() {
 }
 
 #[test]
+fn running_backend_keeps_the_providers_own_unavailable_state() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let seen_events = Arc::new(Mutex::new(Vec::new()));
+    shell.register_component(Box::new(RecordingComponent::new(Arc::clone(&seen_events))));
+    let (slot, _rx) = backend_runtime_slot(&runtime, "mesh.audio", "@mesh/pipewire-audio");
+    shell.replace_backend_runtime("mesh.audio".to_string(), slot);
+    shell.record_shell_service_state(&service_update(
+        "mesh.audio",
+        "@mesh/pipewire-audio",
+        serde_json::json!({ "available": false, "percent": 0 }),
+    ));
+
+    shell.record_backend_runtime_status(
+        "mesh.audio".to_string(),
+        "@mesh/pipewire-audio".to_string(),
+        BackendRuntimeStatus::Running,
+        "provider started".to_string(),
+    );
+
+    let events = seen_events.lock().unwrap();
+    assert!(!events.iter().any(|event| {
+        matches!(
+            event,
+            ServiceEvent::Updated { payload, .. }
+                if payload.get("available") == Some(&serde_json::Value::Bool(true))
+        )
+    }));
+    drop(events);
+
+    shell.record_backend_runtime_status(
+        "mesh.audio".to_string(),
+        "@mesh/pipewire-audio".to_string(),
+        BackendRuntimeStatus::Failed,
+        "poll loop stopped".to_string(),
+    );
+    seen_events.lock().unwrap().clear();
+    shell.record_backend_runtime_status(
+        "mesh.audio".to_string(),
+        "@mesh/pipewire-audio".to_string(),
+        BackendRuntimeStatus::Running,
+        "provider recovered".to_string(),
+    );
+    assert!(seen_events.lock().unwrap().iter().any(|event| {
+        matches!(
+            event,
+            ServiceEvent::Updated { payload, .. }
+                if payload.get("available") == Some(&serde_json::Value::Bool(true))
+                    && payload.get("availability_reason").is_none()
+        )
+    }));
+}
+
+#[test]
 fn committed_provider_generation_publishes_recovery_and_rejects_stale_failure() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

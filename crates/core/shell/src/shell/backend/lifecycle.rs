@@ -561,7 +561,15 @@ impl Shell {
             if !payload.is_object() {
                 payload = serde_json::json!({});
             }
-            if let Some(object) = payload.as_object_mut() {
+            // A running backend is not an available service: a provider that
+            // published `available: false` itself (lifecycle-written values
+            // carry a reason) keeps it until it says otherwise.
+            let provider_declined = available
+                && payload.get("available") == Some(&serde_json::Value::Bool(false))
+                && payload.get("availability_reason").is_none();
+            if let Some(object) = payload.as_object_mut()
+                && !provider_declined
+            {
                 object.insert("available".to_string(), serde_json::Value::Bool(available));
                 if !available {
                     object.insert(
