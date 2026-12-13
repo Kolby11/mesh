@@ -1,7 +1,7 @@
 {
   "name": "@mesh/glass-widgets",
   "version": "0.1.0",
-  "description": "Desktop-layer liquid-glass cards: a now-playing player with a live spectrum and a weather forecast.",
+  "description": "Desktop-layer liquid-glass widget board: freely placed media, weather, clock, computer stats and notes widgets with an edit mode and widget library.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -9,7 +9,8 @@
       "optionalInterfaces": {
         "mesh.media": ">=1.0",
         "mesh.weather": ">=1.0",
-        "mesh.visualizer": ">=1.0"
+        "mesh.visualizer": ">=1.0",
+        "mesh.system": ">=1.0"
       },
       "modules": {
         "@mesh/glass-material": ">=0.1.0"
@@ -26,7 +27,8 @@
         "service.media.read",
         "service.media.control",
         "service.weather.read",
-        "service.visualizer.read"
+        "service.visualizer.read",
+        "service.system.read"
       ]
     },
     "icons": {
@@ -36,7 +38,17 @@
         "media-playback-pause": "material-rounded/media-playback-pause",
         "media-skip-backward": "material-rounded/media-skip-backward",
         "media-skip-forward": "material-rounded/media-skip-forward",
-        "audio-x-generic": "material-rounded/audio-x-generic"
+        "audio-x-generic": "material-rounded/audio-x-generic",
+        "list-add": "material-rounded/list-add",
+        "object-select": "material-rounded/object-select",
+        "window-close": "material-rounded/window-close",
+        "view-grid": "material-rounded/view-grid",
+        "view-refresh": "material-rounded/view-refresh",
+        "clock": "material-rounded/clock",
+        "utilities-system-monitor": "material-rounded/utilities-system-monitor",
+        "document-edit": "material-rounded/document-edit",
+        "weather-few-clouds": "material-rounded/weather-few-clouds",
+        "window-restore": "material-rounded/window-restore"
       }
     },
     "entry": "src/main.mesh",
@@ -71,12 +83,6 @@
           "id": "sk"
         }
       ]
-    },
-    "theme": {
-      "tokens": {
-        "desktop.widget.width": "480px",
-        "desktop.widget.height": "186px"
-      }
     }
   }
 }

@@ -1,0 +1,124 @@
+<template>
+    <box class="chrome" style:width={tostring(size_width) .. "px"} style:height={tostring(size_height) .. "px"}>
+        {#if editing}
+            <box class="edit-scrim" onpointerdown={onMoveStart} onpointermove={onMoveDrag} onpointerup={onMoveEnd} onkeydown={onMoveKey} aria-hidden="true" />
+            <button class="edit-grip" ref="moveHandle" onpointerdown={onMoveStart} onpointermove={onMoveDrag} onpointerup={onMoveEnd} onkeydown={onMoveKey} aria-label={t("board.move", { name = widget_name })} title={t("board.move-title", { name = widget_name })}>
+                <icon class="edit-glyph" name="view-grid" size="16" />
+            </button>
+            <text class="edit-name" style:max-width={tostring(math.max(0, (tonumber(size_width) or 0) - 104)) .. "px"}>{widget_name}</text>
+            <button class="edit-remove" onclick={onRemove} aria-label={t("board.remove", { name = widget_name })} title={t("board.remove", { name = widget_name })}>
+                <icon class="edit-glyph" name="window-close" size="16" />
+            </button>
+            <box class="size-host">
+                <SizeControls label={t("resize.label", { name = widget_name })} preset={preset} actual_width={size_width} actual_height={size_height} min_width={min_width} min_height={min_height} max_width={max_width} max_height={max_height} onsize={onResize} onpreset={onPreset} ondone={onDone} />
+            </box>
+        {:else}
+            <button class="widget-edit" ref="editToggle" onclick={onEdit} aria-label={t("board.edit")} title={t("board.edit")}>
+                <icon class="widget-edit-glyph" name="settings" size="14" />
+            </button>
+        {/if}
+    </box>
+</template>
+<script lang="luau">
+local SizeControls = require("./size-controls.mesh")
+local t = import("mesh.i18n", "t")
+
+widget_id = ""
+widget_name = ""
+x = 0
+y = 0
+size_width = 0
+size_height = 0
+min_width = 200
+min_height = 110
+max_width = 720
+max_height = 480
+preset = ""
+editing = false
+-- Board callbacks, each taking widget_id first: onmove(id, x, y, done),
+-- onresize(id, width, height, done), onpreset(id, preset), onremove(id),
+-- onedit(id), ondone(id).
+onmove = nil
+onresize = nil
+onpreset = nil
+onremove = nil
+onedit = nil
+ondone = nil
+local drag
+
+-- Keyboard users land on the move handle when editing starts from this
+-- widget, and back on its edit toggle when they leave with Enter or Escape.
+-- The target only exists once the board has re-rendered, so focus waits for it.
+local function focus_when_present(name, tries)
+    task.delay(50, function()
+        local target = refs[name]
+        if target and target.present then
+            target:focus()
+        elseif tries > 1 then
+            focus_when_present(name, tries - 1)
+        end
+    end)
+end
+
+local function move(left, top, done)
+    if onmove then onmove(widget_id, left, top, done) end
+end
+function onMoveStart(event)
+    drag = { x = event.pointer.x, y = event.pointer.y, left = tonumber(x) or 0, top = tonumber(y) or 0 }
+end
+function onMoveDrag(event, done)
+    if not drag then return end
+    move(drag.left + event.pointer.x - drag.x, drag.top + event.pointer.y - drag.y, done == true)
+end
+function onMoveEnd(event)
+    onMoveDrag(event, true)
+    drag = nil
+end
+function onMoveKey(event)
+    local step = event.modifiers.shift and 1 or 10
+    local left, top = tonumber(x) or 0, tonumber(y) or 0
+    if event.key == "Escape" or event.key == "Enter" then onDone()
+    elseif event.key == "ArrowRight" then move(left + step, top, true)
+    elseif event.key == "ArrowLeft" then move(left - step, top, true)
+    elseif event.key == "ArrowDown" then move(left, top + step, true)
+    elseif event.key == "ArrowUp" then move(left, top - step, true)
+    end
+end
+function onResize(new_width, new_height, done)
+    if onresize then onresize(widget_id, new_width, new_height, done) end
+end
+function onPreset(size) if onpreset then onpreset(widget_id, size) end end
+function onRemove()
+    drag = nil
+    if onremove then onremove(widget_id) end
+end
+function onEdit()
+    if onedit then onedit(widget_id) end
+    focus_when_present("moveHandle", 10)
+end
+function onDone()
+    drag = nil
+    if ondone then ondone(widget_id) end
+    focus_when_present("editToggle", 10)
+end
+</script>
+<style>
+    /* The card's own size: the scrim, controls and edit toggle sit inside
+    its outline. Only they take the pointer, so the card stays usable. */
+    .chrome { position: relative; pointer-events: none; transition: none; }
+    .widget-edit { position: absolute; right: 8px; top: 8px; pointer-events: auto; width: 28px; height: 28px; padding: 7px; border-radius: 14px; background: var(--glass-fill-artwork); transition: none; }
+    .widget-edit-glyph { width: 14px; height: 14px; color: var(--glass-text-muted); }
+    .widget-edit:hover { background: var(--glass-hover); }
+    /* While editing, the card is a move surface: a press anywhere on it
+    that misses the controls drags the whole widget. Focus can settle on it
+    once the edit toggle disappears, so it takes the move keys too. */
+    .edit-scrim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: var(--glass-radius-card); border: 2px solid var(--glass-indicator); background: var(--glass-scrim); cursor: move; pointer-events: auto; transition: none; }
+    .size-host { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; transition: none; }
+    .edit-grip, .edit-remove { position: absolute; top: 10px; width: 32px; height: 32px; padding: 0; justify-content: center; align-items: center; border-radius: 16px; border: 1px solid var(--glass-rim); background-image: var(--glass-surface-control); box-shadow: var(--glass-shadow-card); pointer-events: auto; transition: none; }
+    .edit-grip { left: 10px; cursor: move; }
+    .edit-remove { right: 10px; }
+    .edit-grip:hover, .edit-remove:hover { border-color: var(--glass-rim-hover); }
+    .edit-glyph { width: 16px; height: 16px; color: var(--glass-text-strong); }
+    /* A pill, so the label stays legible over the card's own heading. */
+    .edit-name { position: absolute; left: 48px; top: 14px; height: 24px; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; color: var(--glass-text-heading); background-image: var(--glass-surface-panel); text-overflow: ellipsis; pointer-events: none; transition: none; }
+</style>

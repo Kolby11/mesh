@@ -31,7 +31,7 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | `@mesh/prism-shelf` | surface | `src/main.mesh` | Bottom workspace and status capsule with an app launcher and tiled control center |
 | `@mesh/glass-bar` | surface | `src/main.mesh` | Floating panels, menu strip, taskbar or workspace rail. The clock opens one panel with notifications beside the date, month calendar and day cards; also hosts live audio/brightness controls |
 | `@mesh/observatory-instruments` | surface | `src/main.mesh` | CPU trace, charge estimate, transfer rates, day/year progress, forecast and interactive lunar almanac |
-| `@mesh/glass-widgets` | surface | `src/main.mesh` | Desktop clock, media and weather cards arranged by the composition; each card resizes by edge and corner grips or S/M/L presets and lays its content out for its own size |
+| `@mesh/glass-widgets` | surface | `src/main.mesh` | Desktop widget board: media, weather, clock, computer stats and notes widgets placed freely and saved per instance. Edit mode drags widgets, resizes them by a corner knob or S/M/L presets inside the card, removes them, and adds more from a widget library; other layouts show fixed cards |
 | `@mesh/keybind-help` | surface | `src/main.mesh` | Keyboard shortcuts window opened by `F1`, listing every binding by surface |
 | `@mesh/cheatsheet` | surface | `src/main.mesh` | Dark compositor-shortcut cheatsheet: the window manager's described keybinds in sections and columns of keycaps; reads `mesh.wm-keybinds`; open it with `mesh-shell` IPC `shell:toggle_surface:@mesh/cheatsheet` |
 | `@mesh/radial-launcher` | surface | `src/main.mesh` | Radial overlay with a retained app ring, a clock hub and media wedges |

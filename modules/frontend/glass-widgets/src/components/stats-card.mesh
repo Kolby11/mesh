@@ -1,0 +1,113 @@
+<props>
+{
+    card_width = { type = "size", default = "auto" },
+    card_height = { type = "size", default = "auto" },
+}
+</props>
+
+<template>
+    <column style:width={props.card_width ~= "auto" and props.card_width or nil} style:height={props.card_height ~= "auto" and props.card_height or nil} class="stats-card" class:stats-card-idle={not available}>
+        <row class="stats-head">
+            <icon class="stats-glyph" name="utilities-system-monitor" size="18" />
+            <text class="stats-title">{t("widget.stats")}</text>
+            <text class="stats-status" hidden={available}>{t("stats.unavailable")}</text>
+        </row>
+        <column class="stats-rows">
+            {#for gauge in meters key={gauge.id}}
+                <column class="stats-row" aria-label={gauge.label .. ": " .. gauge.value}>
+                    <row class="stats-line">
+                        <text class="stats-label">{gauge.label}</text>
+                        <text class="stats-value">{gauge.value}</text>
+                    </row>
+                    <box class="stats-track" aria-hidden="true">
+                        <box class={"stats-fill stats-fill-" .. gauge.id} style:transform={gauge.transform} />
+                    </box>
+                </column>
+            {/for}
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+
+available = false
+meters = {}
+
+local GIB = 1073741824
+
+local function fraction(used, total)
+    if type(used) ~= "number" or type(total) ~= "number" or total <= 0 then return 0 end
+    return math.clamp(used / total, 0, 1)
+end
+
+local function amount(used, total, digits)
+    if type(used) ~= "number" or type(total) ~= "number" or total <= 0 then return "—" end
+    local format = digits == 0 and "%.0f / %.0f GiB" or "%.1f / %.1f GiB"
+    return string.format(format, used / GIB, total / GIB)
+end
+
+local function reading(id, label, value, share)
+    return {
+        id = id,
+        label = label,
+        value = value,
+        transform = string.format("scaleX(%.4f)", math.clamp(share, 0, 1)),
+    }
+end
+
+effect(function()
+    available = system.available == true
+    local cpu = available and tonumber(system.cpu) or nil
+    local list = {
+        reading("cpu", t("stats.cpu"), cpu and string.format("%d %%", math.floor(cpu + 0.5)) or "—", cpu and cpu / 100 or 0),
+        reading("memory", t("stats.memory"), available and amount(system.memory_used, system.memory_total, 1) or "—", available and fraction(system.memory_used, system.memory_total) or 0),
+    }
+    if available and type(system.disk_total) == "number" and system.disk_total > 0 then
+        list[#list + 1] = reading("disk", t("stats.disk"), amount(system.disk_used, system.disk_total, 0), fraction(system.disk_used, system.disk_total))
+    end
+    local temperature = available and tonumber(system.temperature) or nil
+    if temperature then
+        list[#list + 1] = reading("temperature", t("stats.temperature"), string.format("%d °C", math.floor(temperature + 0.5)), (temperature - 25) / 75)
+    end
+    meters = list
+end)
+</script>
+
+<style>
+    .stats-card {
+        width: 340px;
+        height: 240px;
+        padding: 18px 20px;
+        gap: 12px;
+        overflow: hidden;
+        border-radius: var(--glass-radius-card);
+        border: 1px solid var(--glass-rim);
+        background-image: var(--glass-surface-media);
+        box-shadow: var(--glass-shadow-card);
+        backdrop-filter: var(--glass-backdrop-card);
+        animation: stats-card-in 520ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+    .stats-card-idle { opacity: 0.88; }
+    /* The right edge stays clear for the widget's edit toggle. */
+    .stats-head { width: 100%; height: 22px; padding-right: 32px; gap: 8px; align-items: center; }
+    .stats-glyph { width: 18px; height: 18px; color: var(--glass-text-muted); }
+    .stats-title { height: 20px; font-size: 14px; font-weight: 600; color: var(--glass-text-heading); }
+    .stats-status { height: 18px; font-size: 12px; color: var(--glass-text-muted); }
+    .stats-rows { width: 100%; flex-grow: 1; justify-content: space-around; }
+    .stats-row { width: 100%; gap: 6px; }
+    .stats-line { width: 100%; justify-content: space-between; align-items: center; }
+    .stats-label { height: 18px; font-size: 12px; font-weight: 500; color: var(--glass-text-muted); }
+    .stats-value { height: 18px; font-size: 13px; font-weight: 600; color: var(--glass-text-strong); }
+    .stats-track { width: 100%; height: 6px; border-radius: var(--glass-radius-round); background: var(--glass-meter-track); overflow: hidden; }
+    .stats-fill { width: 100%; height: 6px; transform-origin: 0% 50%; border-radius: var(--glass-radius-round); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate); }
+    .stats-fill-cpu { background-image: var(--glass-meter-cpu); }
+    .stats-fill-memory { background-image: var(--glass-meter-memory); }
+    .stats-fill-disk { background-image: var(--glass-meter-disk); }
+    .stats-fill-temperature { background-image: var(--glass-meter-temperature); }
+    @keyframes stats-card-in {
+        0% { opacity: 0; transform: translateY(24px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+</style>

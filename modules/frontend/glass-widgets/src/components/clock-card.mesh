@@ -1,0 +1,67 @@
+<props>
+{
+    card_width = { type = "size", default = "auto" },
+    card_height = { type = "size", default = "auto" },
+}
+</props>
+
+<template>
+    <column style:width={props.card_width ~= "auto" and props.card_width or nil} style:height={props.card_height ~= "auto" and props.card_height or nil} class="clock-card" role="timer" aria-label={time .. ", " .. date}>
+        <text class="clock-time" class:clock-time-small={scale(props.card_height) == "small"} class:clock-time-large={scale(props.card_height) == "large"}>{time}</text>
+        <text class="clock-date">{date}</text>
+    </column>
+</template>
+
+<script lang="luau">
+time = ""
+date = ""
+now = os.time()
+
+effect(function()
+    time = mesh.locale.format_time(now, "short")
+    date = mesh.locale.format_date(now, "full")
+end)
+
+-- Wakes once a minute, on the minute, since the time shows no seconds.
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        now = os.time()
+    end
+end)
+
+local function pixels(value)
+    return type(value) == "string" and tonumber(string.match(value, "^(%d+%.?%d*)px$")) or nil
+end
+function scale(card_height)
+    local height = pixels(card_height) or 150
+    if height < 140 then return "small" end
+    if height >= 190 then return "large" end
+    return "medium"
+end
+</script>
+
+<style>
+    .clock-card {
+        width: 320px;
+        height: 150px;
+        padding: 20px 24px;
+        gap: 2px;
+        justify-content: center;
+        overflow: hidden;
+        border-radius: var(--glass-radius-card);
+        border: 1px solid var(--glass-rim);
+        background-image: var(--glass-surface-media);
+        box-shadow: var(--glass-shadow-card);
+        backdrop-filter: var(--glass-backdrop-card);
+        animation: clock-card-in 520ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+    .clock-time { height: 70px; font-size: 58px; font-weight: 700; line-height: 1.15; color: var(--glass-text-strong); font-family: var(--typography-family-brand); transition: none; }
+    .clock-time-small { height: 52px; font-size: 42px; }
+    .clock-time-large { height: 100px; font-size: 84px; }
+    .clock-date { height: 22px; font-size: 15px; font-weight: 500; color: var(--glass-text-muted); text-overflow: ellipsis; }
+    @keyframes clock-card-in {
+        0% { opacity: 0; transform: translateY(24px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+</style>

@@ -689,6 +689,7 @@
         "locale.read",
         "service.media.control",
         "service.media.read",
+        "service.system.read",
         "service.visualizer.read",
         "service.weather.read",
         "shell.surface",

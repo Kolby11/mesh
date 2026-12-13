@@ -1,0 +1,121 @@
+<template>
+    <column style:width={type(card_width) == "string" and card_width or nil} style:height={type(card_height) == "string" and card_height or nil} class="notes-card">
+        <row class="notes-head">
+            <icon class="notes-glyph" name="document-edit" size="18" />
+            <text class="notes-title">{t("widget.notes")}</text>
+        </row>
+        <row class="notes-entry">
+            <input class="notes-input" value={draft} oninput={onDraft} onkeydown={onDraftKey} placeholder={t("notes.placeholder")} aria-label={t("notes.placeholder")} />
+            <button class="notes-add" onclick={onAdd} disabled={draft == ""} aria-label={t("notes.add")} title={t("notes.add")}>
+                <icon class="notes-add-glyph" name="list-add" size="16" />
+            </button>
+        </row>
+        <scroll class="notes-list">
+            {#for note in note_items(notes) key={note.key}}
+                <row class="notes-item">
+                    <text class="notes-text">{note.text}</text>
+                    <button class="notes-remove" onclick={onRemoveNote(note.index)} aria-label={t("notes.remove", { note = note.text })} title={t("notes.remove", { note = note.text })}>
+                        <icon class="notes-remove-glyph" name="window-close" size="12" />
+                    </button>
+                </row>
+            {/for}
+        </scroll>
+        <text class="notes-empty" hidden={note_count(notes) > 0}>{t("notes.empty")}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+card_width = nil
+card_height = nil
+-- The board owns and persists the list; onnotes(list) hands it a new one.
+notes = {}
+onnotes = nil
+draft = ""
+
+local MAX_NOTES = 50
+local MAX_LENGTH = 200
+
+local function strings(value)
+    local list = {}
+    for _, text in type(value) == "table" and value or {} do
+        if type(text) == "string" then list[#list + 1] = text end
+    end
+    return list
+end
+
+-- Read from the template rather than an effect: the board writes `notes`
+-- from outside, and template bindings are what re-evaluate on that write.
+function note_items(value)
+    local list = {}
+    for index, text in strings(value) do
+        list[index] = { key = tostring(index) .. ":" .. text, index = index, text = text }
+    end
+    return list
+end
+function note_count(value)
+    return #strings(value)
+end
+
+function onDraft(value)
+    draft = tostring(type(value) == "table" and value.value or value or "")
+end
+
+function onAdd()
+    local text = string.gsub(string.gsub(draft, "^%s+", ""), "%s+$", "")
+    if text == "" then return end
+    local list = strings(notes)
+    if #list >= MAX_NOTES then return end
+    table.insert(list, 1, string.sub(text, 1, MAX_LENGTH))
+    draft = ""
+    if onnotes then onnotes(list) end
+end
+
+function onDraftKey(event)
+    if event.key == "Enter" or event.key == "Return" then onAdd() end
+end
+
+function onRemoveNote(index)
+    local list = strings(notes)
+    if not list[index] then return end
+    table.remove(list, index)
+    if onnotes then onnotes(list) end
+end
+</script>
+
+<style>
+    .notes-card {
+        width: 320px;
+        height: 280px;
+        padding: 18px 20px;
+        gap: 12px;
+        overflow: hidden;
+        border-radius: var(--glass-radius-card);
+        border: 1px solid var(--glass-rim);
+        background-image: var(--glass-surface-media);
+        box-shadow: var(--glass-shadow-card);
+        backdrop-filter: var(--glass-backdrop-card);
+        animation: notes-card-in 520ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+    .notes-head { width: 100%; height: 22px; padding-right: 32px; gap: 8px; align-items: center; }
+    .notes-glyph { width: 18px; height: 18px; color: var(--glass-text-muted); }
+    .notes-title { height: 20px; font-size: 14px; font-weight: 600; color: var(--glass-text-heading); }
+    .notes-entry { width: 100%; height: 36px; gap: 8px; align-items: center; }
+    .notes-input { flex-grow: 1; min-width: 0; height: 36px; padding: 0 12px; font-size: 13px; border-radius: var(--glass-radius-control); border: 1px solid var(--glass-rim-control); background: var(--glass-fill-subtle); color: var(--glass-text-strong); }
+    .notes-add, .notes-remove { padding: 0; justify-content: center; align-items: center; border-radius: var(--glass-radius-round); transition: none; }
+    .notes-add { width: 36px; height: 36px; flex-shrink: 0; background-image: var(--glass-surface-active); }
+    .notes-add:hover { transform: scale(var(--animation-scale-hover)); }
+    .notes-add-glyph { width: 16px; height: 16px; color: var(--glass-text-on-accent); }
+    .notes-list { width: 100%; flex-grow: 1; min-height: 0; gap: 6px; }
+    .notes-item { width: 100%; padding: 6px 6px 6px 12px; gap: 8px; align-items: flex-start; border-radius: var(--glass-radius-control); background: var(--glass-fill-subtle); }
+    .notes-text { flex-grow: 1; min-width: 0; font-size: 13px; line-height: 1.4; white-space: normal; color: var(--glass-text-heading); }
+    .notes-remove { width: 22px; height: 22px; flex-shrink: 0; background: transparent; }
+    .notes-remove:hover { background: var(--glass-hover); }
+    .notes-remove-glyph { width: 12px; height: 12px; color: var(--glass-text-muted); }
+    .notes-empty { height: 18px; font-size: 12px; color: var(--glass-text-muted); }
+    @keyframes notes-card-in {
+        0% { opacity: 0; transform: translateY(24px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+</style>

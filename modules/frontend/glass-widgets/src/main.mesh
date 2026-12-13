@@ -1,32 +1,47 @@
 <props>
 {
     desktop_layout = { type = "enum", options = { "widgets", "floating", "paper", "tapedeck", "rail" }, default = "widgets" },
-    top_offset = { type = "size", default = "360px", label = "Distance from the top of the screen" },
+    top_offset = { type = "size", default = "180px", label = "Distance of the default widgets from the top of the screen" },
 }
 </props>
 
 <template>
     {#if props.desktop_layout == "widgets"}
-    <row ref="widgetDesktop" class="desk" class:desk-resized={media_width > 0 or weather_width > 0} class:desk-editing={editing ~= ""} class:desk-editing-stacked={editing ~= "" and (media_width > 0 or weather_width > 0)}>
-        <box ref="gapLeft" class="gap-left" class:gap-resized={media_width > 0 or weather_width > 0} />
-        <column class="slot slot-media" class:slot-media-default={media_display_width == 0} style:--desktop-widget-width={media_display_width > 0 and tostring(media_display_width) .. "px" or nil}>
-            <box ref="mediaFrame" class="card-frame" class:media-height-default={media_height == 0} style:--desktop-widget-height={media_height > 0 and tostring(media_height) .. "px" or nil}>
-                <MediaCard card_width={media_display_width > 0 and tostring(media_display_width) .. "px" or nil} card_height={media_height > 0 and tostring(media_height) .. "px" or nil} />
-                <box class="size-host" class:size-host-on={editing == "media"}>
-                <SizeControls label={t("resize.media")} editing={editing == "media"} preset={media_preset} actual_width={media_display_width > 0 and media_display_width or (compact and 360 or 480)} actual_height={media_height > 0 and media_height or (compact and 168 or 186)} onmeasure={measureMedia} onedit={onMediaEdit} onpreset={onMediaPreset} onwidth={onMediaWidth} onheight={onMediaHeight} onreset={onMediaReset} />
+    <column ref="widgetDesktop" class="board" style:height={tostring(board_height) .. "px"} aria-label={t("board.title")}>
+        {#for widget in placed key={widget.id}}
+            <box class="widget-slot" style:left={tostring(widget.left) .. "px"} style:top={tostring(widget.top) .. "px"}>
+                <box class="widget-card">
+                    {#if widget.kind == "media"}
+                        <MediaCard card_width={widget.card_width} card_height={widget.card_height} />
+                    {:else if widget.kind == "weather"}
+                        <WeatherCard card_width={widget.card_width} card_height={widget.card_height} />
+                    {:else if widget.kind == "clock"}
+                        <ClockCard card_width={widget.card_width} card_height={widget.card_height} />
+                    {:else if widget.kind == "stats"}
+                        <StatsCard card_width={widget.card_width} card_height={widget.card_height} />
+                    {:else}
+                        <NotesCard card_width={widget.card_width} card_height={widget.card_height} notes={widget.notes} onnotes={function(list) onNotes(widget.id, list) end} />
+                    {/if}
+                    <box class="chrome-host">
+                        <WidgetChrome widget_id={widget.id} widget_name={widget.name} x={widget.left} y={widget.top} size_width={widget.width} size_height={widget.height} min_width={widget.min_width} min_height={widget.min_height} max_width={widget.max_width} max_height={widget.max_height} preset={widget.preset} editing={editing} onmove={onMove} onresize={onResize} onpreset={onPreset} onremove={onRemove} onedit={onEdit} ondone={onDone} />
+                    </box>
                 </box>
+                {#if widget.kind == "media"}
+                    <Spectrum card_width={widget.card_width} />
+                {/if}
             </box>
-            <Spectrum card_width={media_display_width > 0 and tostring(media_display_width) .. "px" or nil} />
-        </column>
-        <box class="gap-middle" class:gap-resized={media_width > 0 or weather_width > 0} />
-        <box ref="weatherFrame" class="slot slot-weather" class:slot-weather-default={weather_display_width == 0} class:weather-height-default={weather_height == 0} class:weather-resized={media_width > 0 or weather_width > 0} style:--desktop-widget-width={weather_display_width > 0 and tostring(weather_display_width) .. "px" or nil} style:--desktop-widget-height={weather_height > 0 and tostring(weather_height) .. "px" or nil}>
-            <WeatherCard card_width={weather_display_width > 0 and tostring(weather_display_width) .. "px" or nil} card_height={weather_height > 0 and tostring(weather_height) .. "px" or nil} />
-            <box class="size-host" class:size-host-on={editing == "weather"}>
-            <SizeControls label={t("resize.weather")} editing={editing == "weather"} preset={weather_preset} actual_width={weather_display_width > 0 and weather_display_width or (compact and 360 or 384)} actual_height={weather_height > 0 and weather_height or (compact and 248 or 268)} min_width="320" min_height="248" onmeasure={measureWeather} onedit={onWeatherEdit} onpreset={onWeatherPreset} onwidth={onWeatherWidth} onheight={onWeatherHeight} onreset={onWeatherReset} />
+        {/for}
+        {#if editing}
+            <box class="library-host">
+                <WidgetLibrary entries={library} onadd={onAdd} ondone={onDone} onreset={onReset} />
             </box>
-        </box>
-        <box class="gap-right" class:gap-resized={media_width > 0 or weather_width > 0} />
-    </row>
+        {:else if board_empty}
+            <button class="board-empty" style:left={tostring(empty_left) .. "px"} style:top={tostring(home_top) .. "px"} onclick={onOpenLibrary} aria-label={t("board.empty")}>
+                <icon class="board-empty-glyph" name="list-add" size="16" />
+                <text class="board-empty-text">{t("board.empty")}</text>
+            </button>
+        {/if}
+    </column>
     {:else}
         <row class="canvas-surface" class:canvas-paper={props.desktop_layout == "paper"}
             class:canvas-retro={props.desktop_layout == "tapedeck"} class:canvas-rail={props.desktop_layout == "rail"}>
@@ -39,118 +54,401 @@
 local DesktopCards = require("./components/desktop-cards.mesh")
 local MediaCard = require("./components/media-card.mesh")
 local WeatherCard = require("./components/weather-card.mesh")
+local ClockCard = require("./components/clock-card.mesh")
+local StatsCard = require("./components/stats-card.mesh")
+local NotesCard = require("./components/notes-card.mesh")
 local Spectrum = require("./components/spectrum.mesh")
-local SizeControls = require("./components/size-controls.mesh")
-local saved
-media_width = 0
-media_height = 0
-weather_width = 0
-weather_height = 0
+local WidgetChrome = require("./components/widget-chrome.mesh")
+local WidgetLibrary = require("./components/widget-library.mesh")
+local t = import("mesh.i18n", "t")
 
-local function dimension(value, minimum, maximum)
-    value = tonumber(type(value) == "table" and value.value or value)
-    if not value or value ~= value or value <= 0 then return 0 end
-    return math.clamp(math.floor(value + 0.5), minimum, maximum)
-end
-
-local function bounded_width(value)
-    if value <= 0 then return 0 end
-    local available = tonumber(refs.widgetDesktop.width) or 0
-    return available > 0 and math.min(value, math.max(1, available - 64)) or value
-end
-media_display_width = 0
-weather_display_width = 0
--- Matches the stylesheet's compact defaults below 800 px.
-compact = false
-effect(function()
-    media_display_width = bounded_width(media_width)
-    weather_display_width = bounded_width(weather_width)
-    compact = (tonumber(refs.widgetDesktop.width) or 1920) <= 800
-end)
-
--- One card is edited at a time; "" when none is.
-editing = ""
--- Medium is each card's default size, so choosing it resets the card.
-local PRESETS = {
-    media = { small = { 360, 168 }, medium = { 480, 186 }, large = { 640, 320 } },
-    weather = { small = { 320, 248 }, medium = { 384, 268 }, large = { 520, 360 } },
+-- Medium is each kind's default size: a widget without a stored size uses it,
+-- and the media and weather cards then keep their stylesheet defaults.
+-- `extra` is height a widget occupies below its card (the media spectrum).
+local KINDS = {
+    media = { single = true, icon = "media-playback-start", small = { 360, 168 }, medium = { 480, 186 }, large = { 640, 320 }, min = { 360, 168 }, max = { 720, 480 }, extra = 92 },
+    weather = { single = true, icon = "weather-few-clouds", small = { 320, 248 }, medium = { 384, 268 }, large = { 520, 360 }, min = { 320, 248 }, max = { 720, 480 } },
+    clock = { icon = "clock", small = { 240, 124 }, medium = { 320, 150 }, large = { 440, 200 }, min = { 200, 110 }, max = { 640, 320 } },
+    stats = { icon = "utilities-system-monitor", small = { 280, 220 }, medium = { 340, 240 }, large = { 440, 300 }, min = { 260, 200 }, max = { 640, 420 } },
+    notes = { icon = "document-edit", small = { 260, 220 }, medium = { 320, 280 }, large = { 420, 380 }, min = { 240, 200 }, max = { 640, 560 } },
 }
-local function preset_of(kind, width, height)
-    if width == 0 and height == 0 then return "medium" end
-    for name, size in PRESETS[kind] do
-        if size[1] == width and size[2] == height then return name end
+local LIBRARY_ORDER = { "clock", "stats", "notes", "media", "weather" }
+local MAX_WIDGETS = 16
+local MAX_NOTES = 50
+local MAX_NOTE_LENGTH = 200
+local MARGIN = 32
+local GAP = 28
+-- The library panel's place in the board (see widget-library.mesh), which
+-- new widgets avoid.
+local LIBRARY_WIDTH = 320
+local LIBRARY_HEIGHT = 500
+
+local saved
+widgets = {}
+placed = {}
+library = {}
+editing = false
+reserve_height = 0
+board_width = 1920
+home_top = 180
+empty_left = 0
+board_empty = false
+board_height = 0
+
+local function finite(value)
+    value = tonumber(value)
+    if value == nil or value ~= value or value == math.huge or value == -math.huge then return nil end
+    return value
+end
+
+local function size_of(widget)
+    local spec = KINDS[widget.kind]
+    return widget.width or spec.medium[1], widget.height or spec.medium[2]
+end
+
+local function extent_of(widget)
+    local _, height = size_of(widget)
+    return height + (KINDS[widget.kind].extra or 0)
+end
+
+local function preset_of(widget)
+    if widget.width == nil then return "medium" end
+    local spec = KINDS[widget.kind]
+    for _, name in { "small", "medium", "large" } do
+        if spec[name][1] == widget.width and spec[name][2] == widget.height then return name end
     end
     return ""
 end
-media_preset = "medium"
-weather_preset = "medium"
-effect(function()
-    media_preset = preset_of("media", media_width, media_height)
-    weather_preset = preset_of("weather", weather_width, weather_height)
-end)
 
--- How far a card's right edge moves per pixel of width. Stacked cards are
--- centred, so they grow on both sides; side by side, the flexible gaps before
--- a card (flex-grow 515 and 93 of 1081) take their share of its growth.
-local function edge_factor(kind)
-    local stacked = (tonumber(refs.weatherFrame.top) or 0) >= (tonumber(refs.mediaFrame.bottom) or 0) - 1
-    if stacked then return 0.5 end
-    if (tonumber(refs.gapLeft.width) or 0) <= 1 then return 1 end
-    return kind == "media" and 566 / 1081 or 473 / 1081
+local function default_board()
+    return { { id = "media-1", kind = "media" }, { id = "weather-1", kind = "weather" } }
 end
-function measureMedia()
-    return { width = refs.mediaFrame.width, height = refs.mediaFrame.height, factor = edge_factor("media") }
+
+local function clean_notes(value)
+    local list = {}
+    if type(value) ~= "table" then return list end
+    for _, text in value do
+        if #list >= MAX_NOTES then break end
+        if type(text) == "string" and text ~= "" then list[#list + 1] = string.sub(text, 1, MAX_NOTE_LENGTH) end
+    end
+    return list
 end
-function measureWeather()
-    return { width = refs.weatherFrame.width, height = refs.weatherFrame.height, factor = edge_factor("weather") }
+
+-- Stored boards are user data: anything malformed is dropped rather than
+-- trusted, and a missing board means the default one.
+local function restore(value)
+    if type(value) ~= "table" then return default_board() end
+    local list, ids, singles = {}, {}, {}
+    for _, record in value do
+        if #list >= MAX_WIDGETS then break end
+        local spec = type(record) == "table" and KINDS[record.kind] or nil
+        if spec and type(record.id) == "string" and #record.id > 0 and #record.id <= 40
+            and not ids[record.id] and not (spec.single and singles[record.kind]) then
+            local widget = { id = record.id, kind = record.kind }
+            local x, y = finite(record.x), finite(record.y)
+            if x and y then
+                widget.x = math.clamp(math.floor(x), 0, 16384)
+                widget.y = math.clamp(math.floor(y), 0, 16384)
+            end
+            local width, height = finite(record.width), finite(record.height)
+            if width and height then
+                widget.width = math.clamp(math.floor(width), spec.min[1], spec.max[1])
+                widget.height = math.clamp(math.floor(height), spec.min[2], spec.max[2])
+            end
+            if record.kind == "notes" then widget.notes = clean_notes(record.notes) end
+            ids[record.id] = true
+            singles[record.kind] = true
+            list[#list + 1] = widget
+        end
+    end
+    return list
 end
-function onMediaEdit() editing = editing == "media" and "" or "media" end
-function onWeatherEdit() editing = editing == "weather" and "" or "weather" end
 
 function init(self)
     saved = self.storage
-    media_width = dimension(saved.media_width, 360, 720)
-    media_height = dimension(saved.media_height, 168, 480)
-    weather_width = dimension(saved.weather_width, 320, 720)
-    weather_height = dimension(saved.weather_height, 248, 480)
-end
-function onMediaWidth(value)
-    media_width = dimension(value, 360, 720)
-    if saved then saved.media_width = media_width end
-end
-function onMediaHeight(value)
-    media_height = dimension(value, 168, 480)
-    if saved then saved.media_height = media_height end
-end
-function onWeatherWidth(value)
-    weather_width = dimension(value, 320, 720)
-    if saved then saved.weather_width = weather_width end
-end
-function onWeatherHeight(value)
-    weather_height = dimension(value, 248, 480)
-    if saved then saved.weather_height = weather_height end
-end
-function onMediaReset()
-    onMediaWidth(0)
-    onMediaHeight(0)
-end
-function onWeatherReset()
-    onWeatherWidth(0)
-    onWeatherHeight(0)
-end
-function onMediaPreset(name)
-    local size = PRESETS.media[name]
-    if not size or name == "medium" then return onMediaReset() end
-    onMediaWidth(size[1])
-    onMediaHeight(size[2])
-end
-function onWeatherPreset(name)
-    local size = PRESETS.weather[name]
-    if not size or name == "medium" then return onWeatherReset() end
-    onWeatherWidth(size[1])
-    onWeatherHeight(size[2])
+    widgets = restore(saved.widgets)
 end
 
+-- Widgets nobody has placed yet keep the original desk composition: the
+-- player left of centre with the forecast lower and to its right, stacked
+-- and centred when the output is too narrow for both side by side.
+local function home_positions(list, width, top)
+    local positions, media, weather = {}, nil, nil
+    for _, widget in list do
+        if widget.x == nil then
+            if widget.kind == "media" then media = widget elseif widget.kind == "weather" then weather = widget end
+        end
+    end
+    local media_width = media and (size_of(media)) or 0
+    local weather_width = weather and (size_of(weather)) or 0
+    local media_x = math.floor((width - media_width) * 0.32)
+    local weather_x = math.floor((width - weather_width) * 0.72)
+    if media and weather then
+        weather_x = math.max(weather_x, media_x + media_width + GAP)
+        if weather_x + weather_width > width - MARGIN then
+            top = math.min(top, 100)
+            positions[media.id] = { math.floor((width - media_width) / 2), top }
+            positions[weather.id] = { math.floor((width - weather_width) / 2), top + extent_of(media) + GAP }
+            return positions
+        end
+        positions[media.id] = { media_x, top }
+        positions[weather.id] = { weather_x, top + 52 }
+    elseif media then
+        positions[media.id] = { media_x, top }
+    elseif weather then
+        positions[weather.id] = { weather_x, top }
+    end
+    local cascade = 0
+    for _, widget in list do
+        if widget.x == nil and not positions[widget.id] then
+            positions[widget.id] = { MARGIN + cascade * 40, top + cascade * 40 }
+            cascade += 1
+        end
+    end
+    return positions
+end
+
+local function layout(list, width, top)
+    local home = home_positions(list, width, top)
+    local out = {}
+    for _, widget in list do
+        local spec = KINDS[widget.kind]
+        local card_width, card_height = size_of(widget)
+        local x, y = widget.x, widget.y
+        if x == nil then x, y = home[widget.id][1], home[widget.id][2] end
+        out[#out + 1] = {
+            id = widget.id,
+            kind = widget.kind,
+            name = t("widget." .. widget.kind),
+            left = math.clamp(x, 0, math.max(0, width - card_width)),
+            top = math.max(0, y),
+            width = card_width,
+            height = card_height,
+            extent = extent_of(widget),
+            min_width = spec.min[1],
+            min_height = spec.min[2],
+            max_width = spec.max[1],
+            max_height = spec.max[2],
+            card_width = widget.width and tostring(widget.width) .. "px" or nil,
+            card_height = widget.height and tostring(widget.height) .. "px" or nil,
+            preset = preset_of(widget),
+            notes = widget.notes,
+        }
+    end
+    return out
+end
+
+local function offset(value)
+    return type(value) == "string" and tonumber(string.match(value, "^(%d+%.?%d*)px$")) or nil
+end
+
+effect(function()
+    local width = tonumber(refs.widgetDesktop.width) or 0
+    board_width = width > 0 and width or 1920
+    home_top = offset(props.top_offset) or 180
+    placed = layout(widgets, board_width, home_top)
+    board_empty = #placed == 0
+    local bottom = board_empty and home_top + 40 or 0
+    for _, item in placed do bottom = math.max(bottom, item.top + item.extent) end
+    board_height = editing and math.max(bottom, reserve_height) or bottom
+    empty_left = math.max(0, math.floor((board_width - 220) / 2))
+end)
+
+effect(function()
+    local present = {}
+    for _, widget in widgets do present[widget.kind] = true end
+    local entries = {}
+    for _, kind in LIBRARY_ORDER do
+        entries[#entries + 1] = {
+            kind = kind,
+            icon = KINDS[kind].icon,
+            name = t("widget." .. kind),
+            about = t("widget." .. kind .. ".about"),
+            placed = KINDS[kind].single == true and present[kind] == true,
+        }
+    end
+    library = entries
+end)
+
+local function persist()
+    if saved then saved.widgets = widgets end
+end
+
+-- Every edit pins all widgets where they are shown, so changing one never
+-- moves a widget that was still following the default composition.
+local function pinned()
+    local shown = {}
+    for _, item in placed do shown[item.id] = item end
+    local list = {}
+    for _, widget in widgets do
+        local copy = table.clone(widget)
+        local item = shown[widget.id]
+        if item then
+            copy.x = item.left
+            copy.y = item.top
+        end
+        list[#list + 1] = copy
+    end
+    return list
+end
+
+local function index_of(list, id)
+    for index, widget in list do
+        if widget.id == id then return index end
+    end
+    return nil
+end
+
+local function bottom_of(list)
+    local bottom = 0
+    for _, widget in list do
+        bottom = math.max(bottom, (widget.y or home_top) + extent_of(widget))
+    end
+    return bottom
+end
+
+-- Editing holds the surface at a fixed height, so a drag moves widgets
+-- without reconfiguring the full-width layer surface on every frame. It
+-- leaves room below the lowest widget to drag into and grows after a drop.
+local function reserve(list)
+    reserve_height = math.max(960, bottom_of(list) + 240, 16 + LIBRARY_HEIGHT + GAP)
+end
+
+local function overlaps(a, b)
+    return a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]
+end
+
+-- The first gap near the default row that fits the new widget without
+-- touching another widget or the library panel.
+local function free_spot(list, width, height)
+    local taken = { { board_width - MARGIN - LIBRARY_WIDTH - GAP, 0, board_width, 16 + LIBRARY_HEIGHT + GAP } }
+    for _, widget in list do
+        local card_width = size_of(widget)
+        local x, y = widget.x or 0, widget.y or 0
+        taken[#taken + 1] = { x - 16, y - 16, x + card_width + 16, y + extent_of(widget) + 16 }
+    end
+    local rows = {}
+    for y = home_top, math.max(home_top, reserve_height - height), 24 do rows[#rows + 1] = y end
+    for y = home_top - 24, 16, -24 do rows[#rows + 1] = y end
+    for _, y in rows do
+        for x = MARGIN, board_width - width - MARGIN, 24 do
+            local candidate = { x, y, x + width, y + height }
+            local free = true
+            for _, rect in taken do
+                if overlaps(candidate, rect) then
+                    free = false
+                    break
+                end
+            end
+            if free then return x, y end
+        end
+    end
+    return MARGIN, home_top
+end
+
+function onEdit()
+    editing = not editing
+    if editing then reserve(widgets) end
+end
+
+function onOpenLibrary()
+    editing = true
+    reserve(widgets)
+end
+
+function onDone()
+    editing = false
+end
+
+function onMove(id, x, y, done)
+    local list = pinned()
+    local index = index_of(list, id)
+    if not index then return end
+    local widget = list[index]
+    local width = size_of(widget)
+    local lowest = editing and reserve_height - extent_of(widget) or math.huge
+    widget.x = math.clamp(math.floor(x + 0.5), 0, math.max(0, board_width - width))
+    widget.y = math.clamp(math.floor(y + 0.5), 0, math.max(0, lowest))
+    widgets = list
+    if done then
+        persist()
+        reserve(list)
+    end
+end
+
+function onResize(id, width, height, done)
+    local list = pinned()
+    local index = index_of(list, id)
+    if not index then return end
+    local widget = list[index]
+    local spec = KINDS[widget.kind]
+    widget.width = math.clamp(math.floor(width), spec.min[1], spec.max[1])
+    widget.height = math.clamp(math.floor(height), spec.min[2], spec.max[2])
+    widgets = list
+    if done then
+        persist()
+        reserve(list)
+    end
+end
+
+function onPreset(id, name)
+    local list = pinned()
+    local index = index_of(list, id)
+    if not index then return end
+    local widget = list[index]
+    local size = KINDS[widget.kind][name]
+    if name == "medium" or not size then
+        widget.width = nil
+        widget.height = nil
+    else
+        widget.width = size[1]
+        widget.height = size[2]
+    end
+    widgets = list
+    persist()
+    reserve(list)
+end
+
+function onRemove(id)
+    local list = pinned()
+    local index = index_of(list, id)
+    if not index then return end
+    table.remove(list, index)
+    widgets = list
+    persist()
+end
+
+function onAdd(kind)
+    local spec = KINDS[kind]
+    if not spec or #widgets >= MAX_WIDGETS then return end
+    local list = pinned()
+    for _, widget in list do
+        if spec.single and widget.kind == kind then return end
+    end
+    local serial = 1
+    while index_of(list, kind .. "-" .. tostring(serial)) do serial += 1 end
+    local x, y = free_spot(list, spec.medium[1], spec.medium[2] + (spec.extra or 0))
+    list[#list + 1] = { id = kind .. "-" .. tostring(serial), kind = kind, x = x, y = y, notes = kind == "notes" and {} or nil }
+    widgets = list
+    persist()
+    reserve(list)
+end
+
+function onReset()
+    widgets = default_board()
+    persist()
+    reserve(widgets)
+end
+
+function onNotes(id, notes)
+    local list = table.clone(widgets)
+    local index = index_of(list, id)
+    if not index then return end
+    list[index] = table.clone(list[index])
+    list[index].notes = clean_notes(notes)
+    widgets = list
+    persist()
+end
 </script>
 
 <style>
@@ -164,76 +462,23 @@ end
     .canvas-retro { margin-top: 96px; }
     .canvas-rail { margin-top: 30px; }
 
-    /* Flexible outer gaps preserve the reference's off-centre composition
-    while the compact layout stacks the cards before they can overlap. */
-    .desk {
+    /* Widgets are absolutely placed and the script sets the board's height
+    to the lowest one, so the surface is only as tall as the widgets need.
+    A fitted height let the root centre the board while the surface still
+    had its output-sized first configure. */
+    .board {
+        position: relative;
         width: 100%;
-        margin-top: prop(top_offset);
-        align-items: flex-start;
-        gap: 28px;
-        padding-inline: 32px;
         exclusive-zone: none;
         background: transparent;
         transition: none;
     }
-
-    .gap-left {
-        flex-grow: 515;
-        flex-basis: 0;
-    }
-
-    .gap-middle {
-        flex-grow: 93;
-        flex-basis: 0;
-    }
-
-    .gap-right {
-        flex-grow: 473;
-        flex-basis: 0;
-    }
-
-    .slot {
-        flex-shrink: 0;
-        min-width: 0;
-        max-width: 100%;
-        position: relative;
-        transition: none;
-    }
-    /* The size controls: a toggle in the card's corner, covering the card
-    while it is being resized so the grips can sit on its outline. */
-    .size-host { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; overflow: visible; transition: none; }
-    .size-host-on { right: 0; top: 0; width: fit; height: fit; }
-    /* Editing reserves the tallest the cards can grow, so a drag resizes the
-    cards without resizing this full-width surface on every frame. */
-    .desk-editing { min-height: 640px; }
-    .card-frame { --desktop-widget-height: 186px; position: relative; width: 100%; height: var(--desktop-widget-height); max-width: 100%; transition: none; }
-    .slot-media { --desktop-widget-width: 480px; width: var(--desktop-widget-width); }
-    .slot-weather { --desktop-widget-height: 268px; --desktop-widget-width: 384px; width: var(--desktop-widget-width); height: var(--desktop-widget-height); }
-
-    .slot-weather {
-        margin-top: 52px;
-    }
-    @container (max-width: 1600px) {
-        .desk-resized { flex-direction: column; align-items: center; }
-        .desk-editing-stacked { min-height: 1160px; }
-        .gap-resized { display: none; }
-        .weather-resized { margin-top: 0; }
-    }
-    @container (max-width: 1200px) {
-        .desk { gap: 20px; padding-inline: 24px; }
-        .gap-left, .gap-middle, .gap-right { display: none; }
-    }
-    @container (max-width: 800px) {
-        .slot-media-default, .slot-weather-default { --desktop-widget-width: 360px; }
-        .media-height-default { --desktop-widget-height: 168px; }
-        .weather-height-default { --desktop-widget-height: 248px; }
-    }
-    @container (max-height: 900px) {
-        .desk { margin-top: 180px; }
-    }
-    @container (max-width: 960px) {
-        .desk { flex-direction: column; margin-top: 100px; align-items: center; }
-        .desk-editing { min-height: 1160px; }
-        .slot-weather { margin-top: 0; }
-    }
+    .widget-slot { position: absolute; flex-direction: column; transition: none; }
+    .widget-card { position: relative; transition: none; }
+    .chrome-host { position: absolute; left: 0; top: 0; pointer-events: none; transition: none; }
+    .library-host { position: absolute; right: 32px; top: 16px; transition: none; }
+    .board-empty { position: absolute; width: 220px; height: 40px; padding: 0 16px; gap: 8px; justify-content: center; align-items: center; border-radius: 20px; border: 1px solid var(--glass-rim); background-image: var(--glass-surface-panel); box-shadow: var(--glass-shadow-card); backdrop-filter: var(--glass-backdrop-card); transition: none; }
+    .board-empty:hover { border-color: var(--glass-rim-hover); }
+    .board-empty-glyph { width: 16px; height: 16px; color: var(--glass-text-strong); }
+    .board-empty-text { height: 20px; font-size: 14px; font-weight: 600; color: var(--glass-text-heading); }
 </style>

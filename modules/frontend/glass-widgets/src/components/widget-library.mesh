@@ -1,0 +1,76 @@
+<template>
+    <column class="library" role="dialog" aria-label={t("board.library")}>
+        <row class="library-head">
+            <text class="library-title">{t("board.library")}</text>
+            <button class="library-done" ref="libraryDone" onclick={onDoneClick} aria-label={t("board.done")}>
+                <icon class="library-done-glyph" name="object-select" size="14" />
+                <text class="library-done-text">{t("board.done")}</text>
+            </button>
+        </row>
+        <text class="library-hint">{t("board.hint")}</text>
+        {#for entry in entries key={entry.kind}}
+            <row class="library-row">
+                <box class="library-glyph-frame"><icon class="library-glyph" name={entry.icon} size="20" /></box>
+                <column class="library-text">
+                    <text class="library-name">{entry.name}</text>
+                    <text class="library-about">{entry.about}</text>
+                </column>
+                <button class="library-add" class:library-add-placed={entry.placed} disabled={entry.placed} onclick={onAddKind(entry.kind)} aria-label={entry.placed and t("board.placed", { name = entry.name }) or t("board.add", { name = entry.name })} title={entry.placed and t("board.placed", { name = entry.name }) or t("board.add", { name = entry.name })}>
+                    <icon class="library-add-glyph" class:library-add-glyph-placed={entry.placed} name={entry.placed and "object-select" or "list-add"} size="16" />
+                </button>
+            </row>
+        {/for}
+        <button class="library-reset" onclick={onResetClick} aria-label={t("board.reset")}>
+            <icon class="library-reset-glyph" name="view-refresh" size="14" />
+            <text class="library-reset-text">{t("board.reset")}</text>
+        </button>
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+-- { kind, icon, name, about, placed }; placed marks a one-per-board widget
+-- that is already on the board.
+entries = {}
+onadd = nil
+ondone = nil
+onreset = nil
+
+function onAddKind(kind) if onadd then onadd(kind) end end
+function onDoneClick() if ondone then ondone() end end
+function onResetClick() if onreset then onreset() end end
+</script>
+<style>
+    .library {
+        width: 320px;
+        padding: 16px;
+        gap: 10px;
+        border-radius: var(--glass-radius-card);
+        border: 1px solid var(--glass-rim);
+        background-image: var(--glass-surface-panel);
+        box-shadow: var(--glass-shadow-card);
+        backdrop-filter: var(--glass-backdrop-card);
+        transition: none;
+    }
+    .library-head { width: 100%; height: 32px; align-items: center; justify-content: space-between; }
+    .library-title { height: 26px; font-size: 18px; font-weight: 700; color: var(--glass-text-heading); }
+    .library-done, .library-add, .library-reset { padding: 0; gap: 6px; justify-content: center; align-items: center; transition: none; }
+    .library-done { height: 32px; padding: 0 14px; border-radius: 16px; background-image: var(--glass-surface-active); }
+    .library-done-glyph { width: 14px; height: 14px; color: var(--glass-text-on-accent); }
+    .library-done-text { height: 18px; font-size: 13px; font-weight: 600; color: var(--glass-text-on-accent); }
+    .library-hint { width: 100%; font-size: 12px; line-height: 1.4; white-space: normal; color: var(--glass-text-muted); }
+    .library-row { width: 100%; height: 56px; padding: 0 8px; gap: 12px; align-items: center; border-radius: var(--glass-radius-control); border: 1px solid var(--glass-rim-inset); background: var(--glass-fill-subtle); }
+    .library-glyph-frame { width: 36px; height: 36px; flex-shrink: 0; justify-content: center; align-items: center; border-radius: 18px; background: var(--glass-fill-artwork); }
+    .library-glyph { width: 20px; height: 20px; color: var(--glass-text-strong); }
+    .library-text { flex-grow: 1; min-width: 0; gap: 0; }
+    .library-name { height: 20px; font-size: 13px; font-weight: 600; color: var(--glass-text-heading); text-overflow: ellipsis; }
+    .library-about { height: 18px; font-size: 11px; color: var(--glass-text-muted); text-overflow: ellipsis; }
+    .library-add { width: 34px; height: 34px; flex-shrink: 0; border-radius: 17px; background-image: var(--glass-surface-active); }
+    .library-add:hover { transform: scale(var(--animation-scale-hover)); }
+    .library-add-placed { background-image: none; background: var(--glass-fill-artwork); }
+    .library-add-glyph { width: 16px; height: 16px; color: var(--glass-text-on-accent); }
+    .library-add-glyph-placed { color: var(--glass-text-muted); }
+    .library-reset { align-self: flex-start; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--glass-fill-artwork); }
+    .library-reset:hover { background: var(--glass-hover); }
+    .library-reset-glyph { width: 14px; height: 14px; color: var(--glass-text-strong); }
+    .library-reset-text { height: 18px; font-size: 12px; color: var(--glass-text-strong); }
+</style>

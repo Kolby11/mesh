@@ -126,6 +126,22 @@ October log.
 - [ ] Restyle the Glass profile's layout after the liquid-glass desktop reference: one frosted top bar with system readouts, tray and a quick-icons pill, a top-right control center of pill tiles, and a left column of media, clock, weather and calendar widgets. The frosted material and its tokens have landed; the bar, control center and widget layout have not. [Design](../.planning/todos/pending/2026-12-09-liquid-glass-desktop.md).
 - [ ] **Settings theme switch may not repaint:** reported 2026-10-21 as needing a tab change; not
       reproduced on `1d50170a` (layer and window roles, file and click paths). Capture a repro.
+- [ ] **Glass widget board tests:** `widget_resize.rs`, the `liquid_glass_desktop_cards_*` and
+      `desktop_widgets_resize_during_playback_*` tests in `real_surfaces/glass.rs`, and the `live_replay`
+      widget-resize drive still use the removed two-slot API (`onMediaWidth`, `media_width`, `resizeToggle`,
+      `slot`, `card-frame`). Port them to the board's `onResize`/`onPreset` handlers and `editToggle` ref.
+- [ ] **Child effects miss parent field writes:** a component `effect()` that reads a public field set
+      by its parent's markup (a table, as `notes`) ran once with the default and never re-ran; template
+      bindings saw the value. `@mesh/glass-widgets` notes now derive rows in template calls instead.
+- [ ] **Absolute component roots:** `position: absolute` on a component's root element is resolved
+      against an in-flow wrapper, so it lands after its parent's in-flow siblings; hosts wrap it in a
+      positioned box today. Either position the root itself or document the wrapper.
+- [ ] **Layout-animation ghosts on layer surfaces:** absolutely placed component roots whose position
+      fields arrived after mount left stable stale copies of the cards on the live `glass-widgets`
+      surface (headless sway, not with reduced motion). Reproduce with a field-positioned child.
+- [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
+      settings, but `self.storage` still lands in `~/.local/state/mesh/runtime-storage`, so a test board
+      changes the live desktop's saved state. Point the session's state directory at its sandbox.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.
