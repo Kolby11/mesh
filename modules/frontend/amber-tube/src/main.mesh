@@ -445,8 +445,8 @@ function onClear() if notifications ~= nil then notifications.clear() end end
 
     .crt-frame-title {
         position: absolute;
-        left: -4px;
-        top: -32px;
+        left: 14px;
+        top: -11px;
         height: 20px;
         padding: 0 6px;
         font-size: 16px;
