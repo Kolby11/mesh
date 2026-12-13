@@ -11,6 +11,15 @@ pub(super) fn build_positioner(
     reactive: bool,
 ) -> Result<XdgPositioner, PresentationError> {
     let placement = config.positioner_placement();
+    tracing::debug!(
+        anchor_rect = ?placement.anchor_rect,
+        size = ?placement.size,
+        offset = ?placement.offset,
+        anchor = ?placement.anchor,
+        gravity = ?placement.gravity,
+        reactive,
+        "layer_shell: popup positioner"
+    );
     let positioner = XdgPositioner::new(xdg_shell)
         .map_err(|e| PresentationError::SurfaceCreate(format!("xdg_positioner: {e}")))?;
     let (ax, ay, aw, ah) = placement.anchor_rect;

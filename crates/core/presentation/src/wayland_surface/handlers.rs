@@ -1158,6 +1158,14 @@ impl PopupHandler for State {
         else {
             return;
         };
+        tracing::debug!(
+            x = config.position.0,
+            y = config.position.1,
+            width = config.width,
+            height = config.height,
+            reposition = matches!(config.kind, ConfigureKind::Reposition { .. }),
+            "layer_shell: popup configure"
+        );
         // The compositor decides the popup's final size (it may have constrained
         // or resized the positioner request). Adopt it as the authoritative
         // content size; the paint reserve remains outside that geometry.
