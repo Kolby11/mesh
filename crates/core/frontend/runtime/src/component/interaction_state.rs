@@ -4,7 +4,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 impl FrontendSurfaceComponent {
-    /// On stable structure, text content alone may change accessible names
+    /// On stable structure, text content and paint-only attributes may change
     /// without changing target eligibility, scope ownership or anchor references.
     pub(super) fn text_patch_preserves_interaction_targets(&self, tree: &WidgetNode) -> bool {
         let Some(snapshot) = &self.last_frame_snapshot else {
@@ -41,14 +41,20 @@ impl FrontendSurfaceComponent {
                 return false;
             }
             let text_leaf = node.tag == "text" && node.children.is_empty();
+            // Paint-only attributes, including shape geometry, clipping and
+            // scroll offsets, move hit regions but cannot change which nodes
+            // are targets or how focus scopes nest.
+            let compared = |key: &mesh_core_elements::AttrKey| match key.prop() {
+                Some(Prop::Content | Prop::Text) if text_leaf => false,
+                Some(prop) => !(mesh_core_elements::ChangeClass::PAINT
+                    | mesh_core_elements::ChangeClass::HIT)
+                    .contains(prop.change_class()),
+                None => true,
+            };
             node.attributes
                 .iter()
-                .filter(|(key, _)| {
-                    !text_leaf || !matches!(key.prop(), Some(Prop::Content | Prop::Text))
-                })
-                .eq(old.attributes().iter().filter(|(key, _)| {
-                    !text_leaf || !matches!(key.prop(), Some(Prop::Content | Prop::Text))
-                }))
+                .filter(|(key, _)| compared(key))
+                .eq(old.attributes().iter().filter(|(key, _)| compared(key)))
         })
     }
 

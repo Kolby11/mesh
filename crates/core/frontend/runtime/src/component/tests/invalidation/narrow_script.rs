@@ -964,3 +964,67 @@ fn selective_service_fallback_preserves_child_lifecycle() {
     eprintln!("MESH_PERF fallback updates=6 reused_authored_nodes={total_reused}");
     assert!(total_reused >= 128 * 6);
 }
+
+#[test]
+fn shape_value_patches_keep_interaction_targets_and_match_full_paint() {
+    if crate::component::tests::common::isolate_frame_test(
+        "component::tests::invalidation::narrow_script::shape_value_patches_keep_interaction_targets_and_match_full_paint",
+    ) {
+        return;
+    }
+    let theme = default_theme();
+    for siblings in [16, 1024] {
+        let static_nodes = (0..siblings)
+            .map(|index| format!("<button><text>static row {index}</text></button>"))
+            .collect::<String>();
+        let source = format!(
+            r#"
+<template><column><shape type="bars" class="bars" values={{tostring(require('mesh.audio@>=1.0').percent / 100) .. " 0.5 0.25"}} />{static_nodes}</column></template>
+<script lang="luau">function init() end</script>
+<style>.bars {{ width: 120px; height: 40px; gap: 4px; background: #ff3366; }}</style>
+"#
+        );
+        let mut patched = test_frontend_component_with_catalog(
+            &source,
+            audio_network_catalog(),
+            &["service.audio.read"],
+        );
+        let mut full = test_frontend_component_with_catalog(
+            &source,
+            audio_network_catalog(),
+            &["service.audio.read"],
+        );
+        reduce_motion(&mut patched);
+        reduce_motion(&mut full);
+        full.force_full_template_build = true;
+        let mut pixels = PixelBuffer::new(640, 160);
+        let mut expected = PixelBuffer::new(640, 160);
+        prime_audio_component(&mut patched, &theme, &mut pixels);
+        prime_audio_component(&mut full, &theme, &mut expected);
+        patched.set_profiling_enabled(true);
+        for (index, percent) in [30, 70, 20, 90, 40].into_iter().enumerate() {
+            apply_audio_update(&mut patched, percent, false);
+            apply_audio_update(&mut full, percent, false);
+            patched
+                .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut pixels, 1.0)
+                .unwrap();
+            full.paint_raster(
+                &theme,
+                SurfaceExtent::unpadded(640, 160),
+                &mut expected,
+                1.0,
+            )
+            .unwrap();
+            let snapshot = patched.take_invalidation_snapshot().unwrap();
+            assert_eq!(pixels.data(), expected.data(), "{siblings} at {percent}%");
+            // The first patched frame after priming still lays out once.
+            if index == 0 {
+                continue;
+            }
+            assert_eq!(snapshot.patched_node_count, 1, "{siblings}: {snapshot:?}");
+            for pass in ["focus_scope_refresh", "interaction_reconcile"] {
+                assert_eq!(snapshot.node_visits[pass], 0, "{siblings}: {snapshot:?}");
+            }
+        }
+    }
+}
