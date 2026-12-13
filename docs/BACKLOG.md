@@ -140,6 +140,10 @@ October log.
 - [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
       settings, but `self.storage` still lands in `~/.local/state/mesh/runtime-storage`, so a test board
       changes the live desktop's saved state. Point the session's state directory at its sandbox.
+- [ ] **Hot reload after a manifest gains an interface:** merging the widget board (new
+      `mesh.system` read and capability) into a running shell raised a "frontend runtime
+      @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
+      Capture the diagnostic and reload the component's grants with its source.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.
