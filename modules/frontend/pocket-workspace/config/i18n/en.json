@@ -1,6 +1,6 @@
 {
   "var.view": "Surface",
-  "home.hint": "Pull the handle on the right edge for controls",
+  "home.hint": "Use the handle at the right edge to show or tuck away the controls",
   "shade.label": "Pocket shade",
   "shade.open": "Open the shade",
   "shade.tuck": "Tuck the shade away",
@@ -46,5 +46,13 @@
   "day.5": "Thursday",
   "day.6": "Friday",
   "day.7": "Saturday",
-  "home.dock": "Favourite apps"
+  "home.dock": "Favourite apps",
+  "toggle.apps_hint": "Open the app drawer",
+  "shade.desk": "Switch desk",
+  "launcher.title": "Apps",
+  "launcher.search": "Find an app",
+  "launcher.placeholder": "Find an app…",
+  "launcher.close": "Close the app drawer",
+  "launcher.empty": "No apps found",
+  "launcher.no_match": "Nothing matches"
 }

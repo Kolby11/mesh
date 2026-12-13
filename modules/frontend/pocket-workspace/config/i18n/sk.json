@@ -1,6 +1,6 @@
 {
   "var.view": "Plocha",
-  "home.hint": "Ovládanie vytiahnete úchytom na pravom okraji",
+  "home.hint": "Úchytom pri pravom okraji ovládanie zobrazíte alebo schováte",
   "shade.label": "Vreckový panel",
   "shade.open": "Otvoriť panel",
   "shade.tuck": "Schovať panel",
@@ -46,5 +46,13 @@
   "day.5": "Štvrtok",
   "day.6": "Piatok",
   "day.7": "Sobota",
-  "home.dock": "Obľúbené aplikácie"
+  "home.dock": "Obľúbené aplikácie",
+  "toggle.apps_hint": "Otvor zásuvku aplikácií",
+  "shade.desk": "Prepni stôl",
+  "launcher.title": "Aplikácie",
+  "launcher.search": "Nájdi aplikáciu",
+  "launcher.placeholder": "Nájdi aplikáciu…",
+  "launcher.close": "Zatvor zásuvku aplikácií",
+  "launcher.empty": "Žiadne aplikácie",
+  "launcher.no_match": "Nič sa nezhoduje"
 }

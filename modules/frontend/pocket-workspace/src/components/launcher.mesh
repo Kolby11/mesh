@@ -1,0 +1,222 @@
+<template>
+    <popover
+        class="pocket-launch-shell"
+        open={open}
+        anchor-ref={anchor}
+        anchor="top-left"
+        gravity="bottom-left"
+        offset-x={-312}
+        offset-y={-124}
+        open-on="click"
+        grab="click"
+        onopenchange={onOpenChange}
+        aria-label={t("launcher.title")}
+    >
+        <column class="pocket-launch">
+            <row class="pocket-launch-head">
+                <text class="pocket-launch-title">{t("launcher.title")}</text>
+                <text class="pocket-launch-count">{count_label}</text>
+                <box class="pocket-launch-spacer" />
+                <button class="pocket-launch-close" onclick={close} aria-label={t("launcher.close")} title={t("launcher.close")}>
+                    <icon class="pocket-launch-close-glyph" name="window-close" size="20" />
+                </button>
+            </row>
+            {#for field in search_field key={field.id}}
+                <input class="pocket-launch-search" ref="pocketLaunchSearch" oninput={onSearch} onkeydown={onSearchKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
+            {/for}
+            <scroll class="pocket-launch-results">
+                <row class="pocket-launch-grid" role="menu" aria-label={t("launcher.title")}>
+                    {#for app in filtered key={app.id}}
+                        <button class="pocket-launch-cell" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.name} title={app.name}>
+                            {#if app.has_file}
+                                <image class="pocket-launch-art" src={app.icon} alt="" />
+                            {:else}
+                                <box class="pocket-launch-letter"><text class="pocket-launch-letter-text">{app.letter}</text></box>
+                            {/if}
+                            <text class="pocket-launch-name">{app.name}</text>
+                        </button>
+                    {/for}
+                </row>
+                <text class="pocket-launch-empty" hidden={has_results}>{empty_label}</text>
+            </scroll>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+-- The shade's app drawer, opened by its `anchor` button. The offsets carry
+-- it from that button (the last quick toggle, 294 px into the 412 px shade)
+-- past the shade's left edge and up to the toggle card's top, so it opens
+-- beside the shade instead of over the controls it was opened from.
+local t = import("mesh.i18n", "t")
+local apps = require("mesh.apps")
+
+open = false
+anchor = ""
+query = ""
+filtered = {}
+count_label = ""
+has_results = false
+empty_label = ""
+
+local catalog = {}
+local revision = 0
+catalog_revision = 0
+
+effect(function()
+    local installed = apps.installed or {}
+    local source = #installed > 0 and installed or apps.apps or {}
+    local rows = {}
+    for _, app in source do
+        local icon = app.icon or ""
+        rows[#rows + 1] = {
+            key = string.lower(app.name or ""),
+            row = {
+                id = app.id,
+                name = app.name or app.id,
+                icon = icon,
+                has_file = string.sub(icon, 1, 1) == "/",
+                letter = string.upper(string.sub(app.name or "?", 1, 1)),
+            },
+        }
+    end
+    table.sort(rows, function(a, b) return a.key < b.key end)
+    catalog = rows
+    revision += 1
+    catalog_revision = revision
+end)
+
+effect(function()
+    local _ = catalog_revision
+    local needle = string.lower(query)
+    local list = {}
+    for _, entry in catalog do
+        if needle == "" or string.find(entry.key, needle, 1, true) then
+            list[#list + 1] = entry.row
+        end
+    end
+    filtered = list
+    has_results = #list > 0
+    count_label = tostring(#list)
+    empty_label = query == "" and t("launcher.empty") or t("launcher.no_match")
+end)
+
+-- Each opening gets a new search field, so no text typed last time is left
+-- in it.
+search_field = { { id = 1 } }
+local opened = 1
+
+local function clear_search()
+    query = ""
+    opened += 1
+    search_field = { { id = opened } }
+end
+
+function close()
+    open = false
+    clear_search()
+end
+
+function onOpenChange(event)
+    if not event then return end
+    clear_search()
+    if event.open then
+        task.delay(60, function()
+            local field = refs.pocketLaunchSearch
+            if open and field and field.present then field:focus() end
+        end)
+    end
+end
+
+function onSearch(value) query = tostring(type(value) == "table" and value.value or value or "") end
+
+function onSearchKey(event)
+    if not event then return end
+    if event.key == "Escape" then
+        close()
+    elseif event.key == "Enter" and filtered[1] then
+        onLaunch(filtered[1].id)
+    end
+end
+
+function onLaunch(id)
+    pcall(apps.activate, id)
+    close()
+end
+</script>
+
+<style>
+    .pocket-launch-shell {
+        width: fit;
+        height: fit;
+        padding: 18px;
+        background: transparent;
+        opacity: 1;
+        transform: translateX(0px) scale(1);
+        transition: transform 380ms spring(300, 22), opacity 160ms ease-out;
+    }
+    .pocket-launch-shell.mesh-surface-entering { opacity: 0; transform: translateX(24px) scale(0.94); }
+    .pocket-launch-shell.mesh-surface-exiting { opacity: 0; transform: translateX(16px) scale(0.97); transition-duration: 140ms; }
+
+    .pocket-launch {
+        width: 488px;
+        padding: 20px;
+        gap: 14px;
+        border-radius: 34px;
+        background: var(--pocket-night);
+        border: 1px solid var(--pocket-card-edge);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+        font-family: "Rubik", sans-serif;
+        color: var(--pocket-ink);
+    }
+    .pocket-launch-head { width: 100%; gap: 10px; align-items: center; padding-left: 6px; }
+    .pocket-launch-title { height: 32px; font-size: 24px; font-weight: 600; }
+    .pocket-launch-count { height: 20px; font-size: 13px; color: var(--pocket-dim); }
+    .pocket-launch-spacer { flex-grow: 1; }
+    .pocket-launch-close {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--pocket-card-raised);
+        color: var(--pocket-ink);
+        transition: background-color 150ms ease-out;
+    }
+    .pocket-launch-close:hover { background: var(--pocket-card-edge); }
+    .pocket-launch-close:focus-visible { outline: 3px solid var(--pocket-lime); }
+    .pocket-launch-close-glyph { width: 20px; height: 20px; color: inherit; }
+    .pocket-launch-search {
+        width: 100%;
+        height: 50px;
+        padding: 0 20px;
+        border-radius: 25px;
+        border: 1px solid var(--pocket-card-edge);
+        background: var(--pocket-card);
+        color: var(--pocket-ink);
+        font-size: 16px;
+    }
+    .pocket-launch-search:focus { border-color: var(--pocket-lime); }
+    .pocket-launch-results { width: 100%; height: 420px; overflow-y: auto; }
+    .pocket-launch-grid { width: 100%; flex-wrap: wrap; gap: 6px; padding: 4px; }
+    .pocket-launch-cell {
+        flex-direction: column;
+        width: 104px;
+        height: 108px;
+        padding: 12px 4px 8px;
+        gap: 8px;
+        align-items: center;
+        border-radius: 26px;
+        background: transparent;
+        transform: scale(1);
+        transition: transform 260ms spring(380, 16), background-color 150ms ease-out;
+    }
+    .pocket-launch-cell:hover, .pocket-launch-cell:focus-visible { background: var(--pocket-card-raised); transform: scale(1.04); }
+    .pocket-launch-cell:active { transform: scale(0.94); }
+    .pocket-launch-art { width: 44px; height: 44px; flex-shrink: 0; }
+    .pocket-launch-letter { width: 44px; height: 44px; flex-shrink: 0; justify-content: center; align-items: center; border-radius: 22px; background: var(--pocket-card-raised); }
+    .pocket-launch-letter-text { height: 28px; font-size: 22px; font-weight: 600; color: var(--pocket-lime); }
+    .pocket-launch-name { width: 96px; height: 18px; font-size: 12px; text-align: center; color: var(--pocket-ink); text-overflow: ellipsis; }
+    .pocket-launch-empty { width: 100%; height: 60px; font-size: 14px; color: var(--pocket-dim); }
+</style>

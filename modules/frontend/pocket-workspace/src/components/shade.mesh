@@ -32,12 +32,14 @@
                 <button class="pocket-round-small" onclick={openSettings} aria-label={t("shade.settings")} title={t("shade.settings")}>
                     <icon class="pocket-round-glyph" name="settings" size="20" />
                 </button>
-                <box class="pocket-round-small pocket-switch">
-                    <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-highest)" />
-                </box>
+                <button class="pocket-round-small" ref="profileButton" aria-haspopup="true" aria-label={t("shade.desk")} title={t("shade.desk")}>
+                    <icon class="pocket-round-glyph" name="video-display" size="20" />
+                </button>
+                <ProfileMenu side="bottom" />
             </row>
 
             <column class="pocket-card">
+                <Launcher anchor="pocketApps" bind:this={launcher} />
                 <row class="pocket-toggles">
                     <column class="pocket-toggle">
                         <button class="pocket-round" class:pocket-round-on={wifi_on} onclick={toggleWifi} disabled={not network_ready} aria-pressed={wifi_on} aria-label={t("toggle.wifi")}>
@@ -72,9 +74,8 @@
                         <text class="pocket-toggle-label">{t("toggle.night")}</text>
                     </column>
                     <column class="pocket-toggle">
-                        <button class="pocket-round pocket-round-accent" ref="glassLauncher" aria-haspopup="true" aria-label={t("toggle.apps")}>
+                        <button class="pocket-round pocket-round-accent" ref="pocketApps" aria-haspopup="true" aria-label={t("toggle.apps")} title={t("toggle.apps_hint")}>
                             <icon class="pocket-round-glyph" name="applications-all" size="26" />
-                            <Launcher side="left" />
                         </button>
                         <text class="pocket-toggle-label">{t("toggle.apps")}</text>
                     </column>
@@ -85,12 +86,12 @@
                 <row class="pocket-level">
                     <box class="pocket-level-chip"><icon class="pocket-level-glyph" name={volume_icon} size="22" /></box>
                     <slider class="pocket-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("level.volume")} />
-                    <text class="pocket-level-figure">{volume}</text>
+                    <text class="pocket-level-figure">{volume_figure}</text>
                 </row>
                 <row class="pocket-level">
                     <box class="pocket-level-chip"><icon class="pocket-level-glyph" name="display-brightness-high" size="22" /></box>
                     <slider class="pocket-slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("level.brightness")} />
-                    <text class="pocket-level-figure">{light_ready and tostring(light) or "–"}</text>
+                    <text class="pocket-level-figure">{light_figure}</text>
                 </row>
             </column>
 
@@ -153,8 +154,8 @@
 </template>
 
 <script lang="luau">
-local Launcher = require("@mesh/app-launcher")
-local ProfileSwitcher = require("@mesh/profile-switcher")
+local Launcher = require("./launcher.mesh")
+local ProfileMenu = require("@mesh/profile-menu")
 local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
 local audio = require("mesh.audio")
@@ -168,6 +169,7 @@ local display = require("mesh.display")
 
 tucked = false
 pending = ""
+launcher = nil
 clock = "00:00"
 hours = "00"
 minutes = "00"
@@ -218,11 +220,13 @@ effect(function()
     volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
         or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
     volume_label = audio_ready and t("level.volume_value", { value = mesh.locale.format_percent(volume) }) or t("level.no_audio")
+    volume_figure = audio_ready and mesh.locale.format_percent(volume) or "–"
 end)
 
 effect(function()
     light_ready = brightness.available == true
     light = math.floor((brightness.level or 0) + 0.5)
+    light_figure = light_ready and mesh.locale.format_percent(light) or "–"
 end)
 
 effect(function()
@@ -257,7 +261,10 @@ effect(function()
     note_count = #list
 end)
 
-function toggleTucked() tucked = not tucked end
+function toggleTucked()
+    tucked = not tucked
+    if tucked and launcher then pcall(launcher.close) end
+end
 
 function onSwipe(event)
     if event.phase ~= "end" or event.cancelled then return end
@@ -398,7 +405,6 @@ end
         transition: background-color 150ms ease-out;
     }
     .pocket-round-small:hover { background: var(--pocket-card-edge); }
-    .pocket-switch { background: var(--pocket-card-raised); }
 
     .pocket-levels { gap: 10px; padding: 12px; }
     .pocket-level { width: 100%; height: 52px; gap: 10px; align-items: center; }
@@ -407,8 +413,10 @@ end
     .pocket-slider { flex-grow: 1; height: 52px; padding: 0; }
     .pocket-slider::track { height: 52px; border-radius: 26px; background: var(--pocket-card-raised); }
     .pocket-slider::fill { height: 52px; border-radius: 26px; background: var(--pocket-lime); }
-    .pocket-slider::thumb { width: 44px; height: 44px; border-radius: 22px; background: var(--pocket-ink); border: 4px solid var(--pocket-lime); }
-    .pocket-level-figure { width: 34px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
+    /* As tall as the fill, so a short fill at a low level stays hidden behind
+    the thumb instead of showing as a lime rim around it. */
+    .pocket-slider::thumb { width: 52px; height: 52px; border-radius: 26px; background: var(--pocket-ink); border: 5px solid var(--pocket-lime); }
+    .pocket-level-figure { width: 50px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
 
     .pocket-player { flex-direction: row; gap: 10px; align-items: center; padding: 12px; }
     .pocket-art { width: 64px; height: 64px; flex-shrink: 0; overflow: hidden; border-radius: 20px; justify-content: center; align-items: center; background: linear-gradient(135deg, var(--pocket-violet), var(--pocket-ember)); }

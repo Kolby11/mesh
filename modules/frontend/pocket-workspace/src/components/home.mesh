@@ -25,11 +25,14 @@
             <row class="pocket-dock-area" hidden={dock_empty}>
                 <row class="pocket-dock" aria-label={t("home.dock")}>
                     {#for app in dock key={app.id}}
-                        <button class="pocket-app" onclick={launch(app.id)} title={app.name} aria-label={app.name}>
-                            <image class="pocket-app-icon" src={app.icon} alt="" hidden={app.icon == ""} />
-                            <text class="pocket-app-letter" hidden={app.icon ~= ""}>{app.letter}</text>
-                            <box class="pocket-app-dot" hidden={not app.running} />
-                        </button>
+                        <column class="pocket-app-slot">
+                            <button class="pocket-app" onclick={launch(app.id)} title={app.name} aria-label={app.name}>
+                                <image class="pocket-app-icon" src={app.icon} alt="" hidden={app.icon == ""} />
+                                <text class="pocket-app-letter" hidden={app.icon ~= ""}>{app.letter}</text>
+                                <box class="pocket-app-dot" hidden={not app.running} />
+                            </button>
+                            <text class="pocket-app-name" aria-hidden="true">{app.name}</text>
+                        </column>
                     {/for}
                 </row>
             </row>
@@ -167,8 +170,8 @@ end)
 
     .pocket-dock-area { margin-top: 44px; }
     .pocket-dock {
-        padding: 14px 18px;
-        gap: 18px;
+        padding: 14px 16px 10px;
+        gap: 6px;
         border-radius: 44px;
         background: var(--pocket-card);
         border: 1px solid var(--pocket-card-edge);
@@ -190,5 +193,7 @@ end)
     .pocket-app:focus-visible { outline: 3px solid var(--pocket-lime); }
     .pocket-app-icon { width: 38px; height: 38px; }
     .pocket-app-letter { height: 30px; font-size: 24px; font-weight: 600; color: var(--pocket-lime); }
+    .pocket-app-slot { width: 80px; gap: 8px; align-items: center; }
+    .pocket-app-name { max-width: 80px; height: 18px; font-size: 13px; text-align: center; color: var(--pocket-dim); text-overflow: ellipsis; }
     .pocket-app-dot { position: absolute; left: 28px; top: 66px; width: 6px; height: 6px; border-radius: 3px; background: var(--pocket-lime); }
 </style>
