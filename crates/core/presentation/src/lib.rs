@@ -403,11 +403,15 @@ struct TestingBackend {
     text_input_surface: Option<String>,
     text_input_pending: TestingPendingTextInput,
     report_configured_sizes: bool,
+    compositor_sizes: HashMap<String, (u32, u32)>,
     keyboard_focus_requests: Vec<String>,
 }
 
 impl TestingBackend {
     fn configured_size(&self, surface_id: &str) -> Option<(u32, u32)> {
+        if let Some(size) = self.compositor_sizes.get(surface_id) {
+            return Some(*size);
+        }
         (self.report_configured_sizes && !self.unconfigured_surfaces.contains(surface_id))
             .then(|| self.surface_configs.get(surface_id))
             .flatten()
@@ -604,6 +608,15 @@ impl PresentationEngine {
     pub fn testing_report_configured_sizes(&mut self) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.report_configured_sizes = true;
+        }
+    }
+
+    /// Stand in for a configure the compositor sends on its own, such as a
+    /// spanning surface resized when another surface's exclusive zone goes.
+    #[doc(hidden)]
+    pub fn testing_set_compositor_size(&mut self, surface_id: &str, size: (u32, u32)) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.compositor_sizes.insert(surface_id.to_string(), size);
         }
     }
 

@@ -172,6 +172,12 @@ impl Shell {
                     }
                 }
             }
+            // A layer axis that spans the output is sized by the compositor,
+            // which reconfigures it on its own when another surface's
+            // exclusive zone appears or goes — the outgoing profile's dock
+            // retiring after a switch, say. That configure is the only event,
+            // so an idle surface has to observe it here or keep its old size.
+            self.observe_spanning_layer_configure(index);
             let resource_revision = mesh_core_resources::resource_revision();
             let resource_revision_changed = self.components[index].targets().any(|target| {
                 target
@@ -1812,6 +1818,33 @@ impl Shell {
             "prewarmed hidden surface"
         );
         Ok(true)
+    }
+
+    pub(in crate::shell) fn observe_spanning_layer_configure(&mut self, index: usize) {
+        let surface_id = self.components[index].surface_id.as_str();
+        let Some(surface) = self.surfaces.get(surface_id) else {
+            return;
+        };
+        if surface.role != SurfaceRole::Layer || (surface.width != 0 && surface.height != 0) {
+            return;
+        }
+        let spans = (surface.width == 0, surface.height == 0);
+        let Some(known) = self.components[index].parent.known_surface_size else {
+            return;
+        };
+        let Some(configured) = self.presentation_engine.surface_size_if_known(surface_id) else {
+            return;
+        };
+        let content = self.content_size_for_target(index, TargetRef::Parent, configured);
+        let next = (
+            if spans.0 { content.0 } else { known.0 },
+            if spans.1 { content.1 } else { known.1 },
+        );
+        if next != known {
+            let runtime = &mut self.components[index];
+            runtime.parent.known_surface_size = Some(next);
+            runtime.component.surface_size_changed(next.0, next.1);
+        }
     }
 
     fn resolve_dynamic_surface_size(

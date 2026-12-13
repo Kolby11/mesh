@@ -1033,3 +1033,29 @@ fn ready_render_work_without_progress_backs_off_instead_of_spinning() {
         "render work is retried within a frame"
     );
 }
+
+/// After a profile switch the outgoing dock's exclusive zone retires, and the
+/// compositor reconfigures the new side rail taller on its own. An idle rail
+/// has to take that size, or it stays short of the screen edge.
+#[test]
+fn idle_spanning_layer_follows_a_compositor_reconfigure() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState::default()));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    shell.render_components().unwrap();
+    let surface_id = shell.components[0].surface_id.clone();
+    shell.surfaces.get_mut(&surface_id).unwrap().height = 0;
+    shell.components[0].parent.known_surface_size = Some((120, 812));
+    state.lock().unwrap().surface_sizes.clear();
+
+    shell
+        .presentation_engine
+        .testing_set_compositor_size(&surface_id, (120, 900));
+    shell.observe_spanning_layer_configure(0);
+    shell.observe_spanning_layer_configure(0);
+
+    assert_eq!(state.lock().unwrap().surface_sizes, vec![(120, 900)]);
+    assert_eq!(shell.components[0].parent.known_surface_size, Some((120, 900)));
+}
