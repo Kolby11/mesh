@@ -264,102 +264,124 @@ fn click_on_narrow_surface(
 
 #[test]
 fn showcase_workspaces_mount_their_localized_controls() {
-    let cases: &[(&str, &str, &[&str])] = &[
+    // (profile, module, view prop, texts the surface must show)
+    let cases: &[(&str, &str, Option<&str>, &[&str])] = &[
         (
             "switchyard",
             "switchyard-workspace",
-            &[
-                "Active route",
-                "Channel occupancy",
-                "IPv4 subnet calculator",
-                "192.0.2.10/28",
-            ],
+            Some("map"),
+            &["NETWORK MAP", "Workspace line", "Signal branch", "Departure board"],
+        ),
+        (
+            "switchyard",
+            "switchyard-workspace",
+            Some("line"),
+            &["CENTRAL", "HARBOUR", "NET", "SND", "PWR", "MSG", "64%", "No messages on this line."],
+        ),
+        (
+            "switchyard",
+            "switchyard-workspace",
+            Some("board"),
+            &["DEPARTURES", "LOCAL TIME", "DESTINATION", "DEPARTING", "via Studio session", "STUDIO", "ON TIME", "72%", "34%"],
         ),
         (
             "workbench",
             "workbench-workspace",
-            &[
-                "Processor board",
-                "Swap use",
-                "Tools",
-                "25% of 16 GiB in use",
-                "1.5 / 4.0 GiB",
-                "Mean clock · 2.75 GHz",
-                "Maximum · 4.50 GHz",
-                "Integrated adapter",
-                "Discrete adapter",
-            ],
+            None,
+            &["SHOP TIME", "WI-FI", "Studio", "RADIO", "Night train", "VOLUME 64%", "To do", "BATTERY 72%"],
+        ),
+        (
+            "workbench",
+            "workbench-shelf",
+            None,
+            &["TOOLS", "72%", "64%", "BREAKER", "Shut down"],
         ),
         (
             "kiln",
             "kiln-workspace",
-            &[
-                "12h 20m",
-                "Sunrise ",
-                "Sunset ",
-                "Times in your time zone",
-                "Wind scale",
-                "Peak UV",
-                "Bft 3",
-                "Hourly forecast",
-                "0°C",
-                "1 / 2",
-            ],
+            Some("studio"),
+            &["STUDIO WALL", "FIRING", "% CPU", "% RAM", "OUTSIDE", "19°C", "Clear sky", "ON THE WHEEL", "Night train"],
+        ),
+        (
+            "kiln",
+            "kiln-workspace",
+            Some("shelf"),
+            &["Volume", "64%", "Mute", "The shelf is quiet.", "End the session"],
         ),
         (
             "phosphor",
             "phosphor-workspace",
-            &["Epoch decoder", "Owner permissions", "U+03BB"],
+            None,
+            &["INSTRUMENT LAB", "Epoch decoder", "Owner permissions", "U+03BB"],
         ),
+        ("sorbet", "sorbet-workspace", Some("desk"), &[]),
         (
             "sorbet",
             "sorbet-workspace",
-            &["Breathing pacer", "Water log", "Desk reset"],
+            Some("bubbles"),
+            &["Night train", "Studio session", "space", "Battery 72%", "Nothing new — enjoy!", "Take a break"],
         ),
-        ("meridian", "meridian-ribbon", &["Settings"]),
+        ("meridian", "meridian-ribbon", None, &["Settings"]),
         (
             "ledger",
             "ledger-workspace",
-            &["Desk journal", "Margin note", "Focus session", "2h 35m"],
+            None,
+            &["LEDGER", "PARTICULARS", "Discharging", "Processor load", "of 16 GB", "Balance carried down", "NEW ENTRY"],
         ),
         (
             "pocket",
             "pocket-workspace",
-            &["Lights out", "Tally", "Personal best"],
+            Some("home"),
+            &["72%", "Studio", "Night train · Studio session", "Pull the handle on the right edge for controls"],
+        ),
+        (
+            "pocket",
+            "pocket-workspace",
+            Some("shade"),
+            &["Studio", "Bluetooth", "Quiet", "Night light", "Night train", "You're all caught up"],
         ),
         (
             "draftboard",
             "draftboard-workspace",
+            None,
             &["Scale ruler", "Trim allowance", "Pitch gauge"],
         ),
         (
             "spool",
-            "spool-workspace",
-            &["Jog transport", "Tap tempo", "Cue memory", "Night train"],
+            "spool-strip",
+            None,
+            &["REEL TIME", "BAT 72%", "SCENE · TAKE", "NOW SHOWING", "Night train", "Studio session"],
         ),
         (
             "meridian",
             "meridian-console",
+            None,
             &["Workspaces", "Playback", "Energy"],
         ),
     ];
-    let modules: Vec<_> = cases.iter().map(|(_, module, _)| *module).collect();
-    let catalog = GlassCatalog::with_extra_modules(&modules);
-    let art_dir = tempfile::tempdir().unwrap();
-    let cover = art_dir.path().join("cover.svg");
-    std::fs::write(&cover, r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="magenta"/></svg>"#).unwrap();
-    let cover_pixels = |pixels: &PixelBuffer| {
-        pixels
-            .data()
-            .chunks_exact(4)
-            .filter(|p| *p == [255, 0, 255, 255])
-            .count()
+    // Panels from before the per-profile redesigns, kept by profiles that
+    // still use them: a profile switcher and a bounded surface area.
+    let paneled = |module: &str| {
+        matches!(module, "meridian-ribbon" | "meridian-console" | "draftboard-workspace")
     };
-    for &(id, module, expected) in cases {
+    let mut modules: Vec<_> = cases.iter().map(|(_, module, _, _)| *module).collect();
+    modules.push("app-launcher");
+    modules.sort_unstable();
+    modules.dedup();
+    let catalog = GlassCatalog::with_extra_modules(&modules);
+    for &(id, module, view, expected) in cases {
         let mut surface = catalog.mount(module);
         use serde_json::json;
+        if let Some(view) = view {
+            let mut settings = surface.settings.clone();
+            Arc::make_mut(&mut settings).set_namespace(
+                &format!("@mesh/{module}"),
+                json!({"props":{"global":{"view":view}}}),
+            );
+            surface.apply_settings(&settings).unwrap();
+        }
         match id {
-            "meridian" | "pocket" => {
+            "meridian" => {
                 if module == "meridian-console" {
                     let workspaces = (1..=24)
                         .map(|id| json!({"id":id, "name":id.to_string(), "windows":3}))
@@ -373,7 +395,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
                 update(
                     &mut surface,
                     "mesh.apps",
-                    crate::component::testing::glass::glass_apps_payload(if id == "meridian" { 32 } else { 2 }, 32),
+                    crate::component::testing::glass::glass_apps_payload(32, 32),
                 );
                 update(
                     &mut surface,
@@ -381,109 +403,27 @@ fn showcase_workspaces_mount_their_localized_controls() {
                     json!({"available":true,"level":72,"health_percent":94}),
                 );
             }
-            "kiln" => update(
-                &mut surface,
-                "mesh.weather",
-                json!({
-                    "available":true,"location":"Bratislava","condition":"Clear","feels_like":19,"unit":"C",
-                    "humidity":42,"wind_speed":12,"uv_max":4.3,"sunrise":1700028000,"sunset":1700072400,
-                    "updated_at":1700071200,
-                    "hourly":[{"time":1700074800,"temperature":0,"condition":"clear"},
-                              {"time":1700085600,"temperature":-4,"condition":"clear"}]
-                }),
-            ),
-            "spool" => {
-                update(
-                    &mut surface,
-                    "mesh.media",
-                    json!({"available":true,"state":"playing","title":"Night train","artist":"Studio session","album":"Platform four","art_path":cover,"position":92,"length":218}),
-                );
-                update(
-                    &mut surface,
-                    "mesh.visualizer",
-                    json!({"available":true,"active":true,"bars":[0.2,0.5,0.7,0.9,0.8,0.7,0.6,0.8,0.6,0.3,0.5,0.2,0.4,0.3,0.1,0.2]}),
-                );
-            }
-            "workbench" | "ledger" => {
-                update(
-                    &mut surface,
-                    "mesh.system",
-                    json!({"available":true,"uptime":9330,"cpu_frequency_mhz":2750,"swap_total":4294967296_u64,"swap_used":1610612736_u64,"disk_used":32000000000_u64,"disk_total":128000000000_u64}),
-                );
-                update(
-                    &mut surface,
-                    "mesh.device",
-                    json!({"available":true,"hostname":"workstation","os_name":"Linux","os_version":"6.12"}),
-                );
-                update(
-                    &mut surface,
-                    "mesh.hardware",
-                    json!({"available":true,"gpus":["Integrated adapter","Discrete adapter"],"cpu_model":"Desktop processor","cpu_max_mhz":4500,"cpu_cores":8,"cpu_threads":16,"memory_total_bytes":17179869184_u64,"memory_available_bytes":12884901888_u64,"swap_total_bytes":2147483648_u64,"swap_free_bytes":1073741824_u64}),
-                );
-            }
-            "switchyard" => update(
-                &mut surface,
-                "mesh.network-details",
-                json!({"available":true,"connection":{"ip4":"192.0.2.10/28","interface":"wlan0"},"networks":[{"ssid":"Studio","channel":36,"band":"5 GHz"}],"saved":[{"name":"Studio","kind":"Wi-Fi"}]}),
-            ),
-            _ => {}
+            "draftboard" => {}
+            _ => showcase_feed(&mut surface),
         }
-        let source = mesh_core_theme::ThemeSourceHandle::new(
-            root().join("modules/themes").join(id),
-            "theme.css",
-        )
-        .unwrap();
-        let theme = mesh_core_theme::load_theme_from_source(&source, id, id).unwrap();
+        let theme = if paneled(module) {
+            let source = mesh_core_theme::ThemeSourceHandle::new(
+                root().join("modules/themes").join(id),
+                "theme.css",
+            )
+            .unwrap();
+            mesh_core_theme::load_theme_from_source(&source, id, id).unwrap()
+        } else {
+            profile_theme(id, "theme.css", &[module])
+        };
         let resources = mesh_core_render::ResourcePaintConsumer::default();
         let _resource_scope = resources.enter();
         for width in [1280, 640, 390] {
-            let mut pixels = PixelBuffer::new(width, 720);
-            surface.surface_size_changed(width, 720);
-            surface
-                .paint_raster(
-                    &theme,
-                    SurfaceExtent::unpadded(width, 720),
-                    &mut pixels,
-                    1.0,
-                )
-                .unwrap();
+            let pixels = paint_settled(&mut surface, &theme, width, 720);
             assert!(
                 pixels.data().chunks_exact(4).any(|p| p[3] != 0),
                 "{module} rendered an empty surface"
             );
-            if id == "spool" {
-                let tree = surface.last_tree.as_ref().unwrap();
-                let image =
-                    crate::component::testing::first_node_with_class_token(tree, "album-cover")
-                        .unwrap();
-                assert_eq!(
-                    image
-                        .attributes
-                        .get(mesh_core_elements::Prop::Src)
-                        .map(String::as_str),
-                    cover.to_str()
-                );
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-                while cover_pixels(&pixels) < 32 * 32 {
-                    mesh_core_render::poll_icon_raster_jobs();
-                    if resources.take_ready() {
-                        surface.request_paint();
-                        surface
-                            .paint_raster(
-                                &theme,
-                                SurfaceExtent::unpadded(width, 720),
-                                &mut pixels,
-                                1.0,
-                            )
-                            .unwrap();
-                    }
-                    assert!(
-                        std::time::Instant::now() < deadline,
-                        "missing cover at {width}px"
-                    );
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-            }
             let tree = surface.last_tree.as_ref().unwrap();
             let node = |token| {
                 crate::component::testing::first_node_with_class_token(tree, token)
@@ -493,7 +433,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
                 assert!(node("deck-scroll").resolved_scroll_metrics().max_y > 0.0);
                 let energy = node("energy").layout;
                 assert!(energy.y + energy.height <= 720.0);
-            } else {
+            } else if paneled(module) {
                 let profile = node("profile").layout;
                 assert!(profile.x + profile.width <= width as f32, "{module} {width}");
                 if module == "meridian-ribbon" {
@@ -504,7 +444,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
                 } else {
                     let panel = &node("surface-area").children[0];
                     assert!(panel.layout.height <= 720.0, "{module} {width}");
-                    if width == 390 && matches!(id, "draftboard" | "workbench" | "phosphor") {
+                    if width == 390 && id == "draftboard" {
                         assert!(panel.resolved_scroll_metrics().max_y > 0.0, "{module}");
                     }
                 }
@@ -513,7 +453,14 @@ fn showcase_workspaces_mount_their_localized_controls() {
             for heading in expected {
                 assert!(
                     labels.iter().any(|label| label.contains(heading)),
-                    "{id}: missing {heading} in {labels:?}"
+                    "{module}: missing {heading} in {labels:?}"
+                );
+            }
+            if view == Some("desk") {
+                let greetings = ["Good morning!", "Good afternoon!", "Good evening!", "Sweet dreams!"];
+                assert!(
+                    labels.iter().any(|label| greetings.contains(&label.as_str())),
+                    "{module}: no greeting in {labels:?}"
                 );
             }
         }
@@ -584,37 +531,18 @@ fn showcase_workspaces_mount_their_localized_controls() {
                     .any(|label| label == "Pitch gauge")
             );
         }
-        if id == "pocket" {
-            for tile in [0, 4, 7] {
-                click_on_narrow_surface(&mut surface, &theme, "puzzleHint");
-                let hint = format!("Press tile {}", tile + 1);
-                assert!(rendered_text(&surface).contains(&hint));
-                if tile == 4 {
-                    remount(&mut surface, "@mesh/pocket-workspace");
-                    let mut pixels = PixelBuffer::new(390, 720);
-                    surface
-                        .paint_raster(&theme, SurfaceExtent::unpadded(390, 720), &mut pixels, 1.0)
-                        .unwrap();
-                    assert!(rendered_text(&surface).contains(&hint));
-                }
-                click_on_narrow_surface(&mut surface, &theme, &format!("puzzleTile{tile}"));
-            }
-            assert!(
-                rendered_text(&surface)
-                    .iter()
-                    .any(|label| label == "Solved · play again")
-            );
-        }
-        if id == "spool" {
-            assert!(rendered_text(&surface).contains(&"Pause".to_owned()));
+        // The film strip's reel and the workbench radio drive the player.
+        let transport: &[(&str, &str)] = match module {
+            "spool-strip" => &[("Previous track", "previous"), ("Stop the reel", "play_pause"), ("Next track", "next")],
+            "workbench-workspace" => &[("Previous track", "previous"), ("Pause", "play_pause"), ("Next track", "next")],
+            _ => &[],
+        };
+        if !transport.is_empty() {
             let tree = surface.last_tree.take().unwrap();
-            for (reference, method) in [
-                ("previousTrack", "previous"),
-                ("togglePlayback", "play_pause"),
-                ("nextTrack", "next"),
-            ] {
-                let key = first_node_with_ref(&tree, reference)
-                    .unwrap()
+            for &(label, method) in transport {
+                let key = crate::component::testing::first_node_with_attr_prefix(&tree, "aria-label", label)
+                    .filter(|node| node.tag == "button")
+                    .unwrap_or_else(|| panic!("{module}: {label} button"))
                     .mesh_key()
                     .unwrap();
                 let requests = surface.call_node_handler(&tree, key, "click", &[]).unwrap();
@@ -623,58 +551,10 @@ fn showcase_workspaces_mount_their_localized_controls() {
                         CoreRequest::ServiceCall { interface, command, .. }
                         if interface == "mesh.media" && command == method
                     )),
-                    "{reference}: {requests:?}"
+                    "{module} {label}: {requests:?}"
                 );
             }
             surface.last_tree = Some(tree);
-            click_on_narrow_surface(&mut surface, &theme, "toggleTrackTime");
-            assert!(rendered_text(&surface).contains(&"−2:06".to_owned()));
-            click_on_narrow_surface(&mut surface, &theme, "toggleTrackTime");
-            assert!(rendered_text(&surface).contains(&"1:32".to_owned()));
-            update(
-                &mut surface,
-                "mesh.media",
-                json!({"available":true,"state":"paused","title":"Long session","art_path":"","position":3723.8,"length":7500}),
-            );
-            let mut pixels = PixelBuffer::new(390, 720);
-            surface
-                .paint_raster(&theme, SurfaceExtent::unpadded(390, 720), &mut pixels, 1.0)
-                .unwrap();
-            assert_eq!(cover_pixels(&pixels), 0, "previous track artwork remained");
-            assert!(rendered_text(&surface).contains(&"1:02:03".to_owned()));
-            click_on_narrow_surface(&mut surface, &theme, "markCue");
-            click_on_narrow_surface(&mut surface, &theme, "toggleTrackTime");
-            let labels = rendered_text(&surface);
-            assert!(labels.contains(&"−1:02:57".to_owned()));
-            assert!(labels.contains(&"1:02:03".to_owned()));
-            click_on_narrow_surface(&mut surface, &theme, "clearCue");
-            assert!(!rendered_text(&surface).contains(&"1:02:03".to_owned()));
-            assert!(rendered_text(&surface).contains(&"−1:02:57".to_owned()));
-            click_on_narrow_surface(&mut surface, &theme, "tapTempo");
-            assert!(
-                rendered_text(&surface)
-                    .iter()
-                    .any(|label| label == "Tap again")
-            );
-            click_on_narrow_surface(&mut surface, &theme, "resetTempo");
-            assert!(
-                rendered_text(&surface)
-                    .iter()
-                    .any(|label| label.contains("— BPM"))
-            );
-        }
-        if id == "switchyard" {
-            click_on_narrow_surface(&mut surface, &theme, "useActivePrefix");
-            let labels = rendered_text(&surface);
-            for expected in ["192.0.2.0/28", "255.255.255.240", "192.0.2.15"] {
-                assert!(labels.iter().any(|label| label == expected), "{labels:?}");
-            }
-        }
-        if id == "kiln" {
-            click_on_narrow_surface(&mut surface, &theme, "nextForecast");
-            let labels = rendered_text(&surface);
-            assert!(labels.iter().any(|label| label == "-4°C"), "{labels:?}");
-            assert!(labels.iter().any(|label| label == "2 / 2"), "{labels:?}");
         }
     }
 }
@@ -690,147 +570,148 @@ fn remount(surface: &mut FrontendSurfaceComponent, id: &str) {
         .unwrap();
 }
 
-#[test]
-fn sorbet_water_log_keeps_today_while_browsing_history() {
-    let catalog = GlassCatalog::with_extra_modules(&["sorbet-workspace"]);
-    let mut surface = catalog.mount("sorbet-workspace");
-    let theme = default_theme();
-    let mut pixels = PixelBuffer::new(390, 720);
-    let mut paint = |surface: &mut FrontendSurfaceComponent| {
+/// Paints at the size the profile's surfaces use, until transitions settle.
+fn paint_settled(
+    surface: &mut FrontendSurfaceComponent,
+    theme: &mesh_core_theme::Theme,
+    width: u32,
+    height: u32,
+) -> PixelBuffer {
+    surface.surface_size_changed(width, height);
+    let mut pixels = PixelBuffer::new(width, height);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
         surface
-            .paint_raster(&theme, SurfaceExtent::unpadded(390, 720), &mut pixels, 1.0)
+            .paint_raster(theme, SurfaceExtent::unpadded(width, height), &mut pixels, 1.0)
             .unwrap();
-    };
-    paint(&mut surface);
-    for (action, expected) in [
-        ("waterAdd", "1 × 250 ml"),
-        ("waterPrevious", "0 × 250 ml"),
-        ("waterNext", "1 × 250 ml"),
-    ] {
-        click_on_narrow_surface(&mut surface, &theme, action);
-        let labels = rendered_text(&surface);
-        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
-    }
-    remount(&mut surface, "@mesh/sorbet-workspace");
-    paint(&mut surface);
-    assert!(
-        rendered_text(&surface)
-            .iter()
-            .any(|label| label == "1 × 250 ml")
-    );
-}
-
-#[test]
-fn sorbet_stopwatch_restores_running_and_paused_states() {
-    let catalog = GlassCatalog::with_extra_modules(&["sorbet-workspace"]);
-    let mut surface = catalog.mount("sorbet-workspace");
-    let theme = default_theme();
-    let mut pixels = PixelBuffer::new(390, 720);
-    let mut paint = |surface: &mut FrontendSurfaceComponent| {
-        surface
-            .paint_raster(&theme, SurfaceExtent::unpadded(390, 720), &mut pixels, 1.0)
-            .unwrap();
-    };
-    paint(&mut surface);
-    for expected in ["Stop", "Start"] {
-        click_on_narrow_surface(&mut surface, &theme, "stopwatchToggle");
-        if expected == "Stop" {
-            click_on_narrow_surface(&mut surface, &theme, "stopwatchLap");
+        if !surface.wants_render() || std::time::Instant::now() > deadline {
+            return pixels;
         }
-        remount(&mut surface, "@mesh/sorbet-workspace");
-        paint(&mut surface);
-        let tree = surface.last_tree.as_ref().unwrap();
-        assert!(
-            rendered_text(&surface)
-                .iter()
-                .any(|label| label.starts_with("Lap 1 · "))
-        );
-        let button = first_node_with_ref(tree, "stopwatchToggle").unwrap();
-        let mut labels = Vec::new();
-        collect_text_content(button, &mut labels);
-        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+        std::thread::sleep(std::time::Duration::from_millis(16));
     }
 }
 
-#[test]
-fn sorbet_typescript_checklist_restores_and_restarts_across_mounts() {
-    let catalog = GlassCatalog::with_extra_modules(&["sorbet-workspace"]);
-    let mut surface = catalog.mount("sorbet-workspace");
-    let theme = default_theme();
-    let mut pixels = PixelBuffer::new(390, 720);
-    let mut paint = |surface: &mut FrontendSurfaceComponent| {
+fn click_node(
+    surface: &mut FrontendSurfaceComponent,
+    theme: &mesh_core_theme::Theme,
+    (width, height): (u32, u32),
+    find: impl Fn(&WidgetNode) -> Option<&WidgetNode>,
+) {
+    let tree = surface.last_tree.as_ref().unwrap();
+    let node = find(tree).expect("click target");
+    let (left, top, right, bottom) =
+        find_node_bounds_by_key(tree, node.mesh_key().unwrap(), 0.0, 0.0).unwrap();
+    for pressed in [true, false] {
         surface
-            .paint_raster(&theme, SurfaceExtent::unpadded(390, 720), &mut pixels, 1.0)
+            .handle_input(
+                theme,
+                width,
+                height,
+                ComponentInput::PointerButton {
+                    button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
+                    x: (left + right) / 2.0,
+                    y: (top + bottom) / 2.0,
+                    pressed,
+                },
+            )
             .unwrap();
-    };
-    paint(&mut surface);
-    for item in ["desk", "tabs", "plan"] {
-        click_on_narrow_surface(&mut surface, &theme, item);
     }
-    remount(&mut surface, "@mesh/sorbet-workspace");
-    paint(&mut surface);
-    assert!(rendered_text(&surface).contains(&"Start fresh".to_owned()));
-    click_on_narrow_surface(&mut surface, &theme, "newChecklist");
-    remount(&mut surface, "@mesh/sorbet-workspace");
-    paint(&mut surface);
+    paint_settled(surface, theme, width, height);
+}
+
+/// Focuses the field with `reference`, types `text` and submits it with Enter.
+fn submit_text(
+    surface: &mut FrontendSurfaceComponent,
+    theme: &mesh_core_theme::Theme,
+    size: (u32, u32),
+    reference: &str,
+    text: &str,
+) {
+    click_node(surface, theme, size, |tree| first_node_with_ref(tree, reference));
+    for input in [
+        ComponentInput::TextInput { text: text.into() },
+        ComponentInput::KeyPressed {
+            key: "Enter".into(),
+            modifiers: Default::default(),
+        },
+    ] {
+        surface.handle_input(theme, size.0, size.1, input).unwrap();
+    }
+    // Both modules clear the field from a zero-delay task after Enter.
+    surface.tick().unwrap();
+    paint_settled(surface, theme, size.0, size.1);
+}
+
+/// The paper page's agenda keeps its items and their done state in module
+/// storage, so a remount restores both and clearing finished items sticks.
+#[test]
+fn paper_agenda_restores_and_clears_finished_items_across_mounts() {
+    const SIZE: (u32, u32) = (1280, 720);
+    let catalog = GlassCatalog::with_extra_modules(&["paper-page"]);
+    let mut surface = catalog.mount("paper-page");
+    let theme = profile_theme("paper", "theme.css", &["paper-page"]);
+    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
+    assert!(rendered_text(&surface).contains(&"Nothing written down yet.".to_owned()));
+    for item in ["Water the plants", "Post the letter"] {
+        submit_text(&mut surface, &theme, SIZE, "agendaInput", item);
+    }
+    fn watering_check(tree: &WidgetNode) -> Option<&WidgetNode> {
+        crate::component::testing::first_node_with_attr_prefix(tree, "aria-label", "Water the plants")
+            .filter(|node| node.attributes.get(Prop::Class).is_some_and(|class| class.contains("pp-check")))
+    }
+    click_node(&mut surface, &theme, SIZE, watering_check);
+    remount(&mut surface, "@mesh/paper-page");
+    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
     let labels = rendered_text(&surface);
-    assert!(
-        labels.iter().filter(|label| label.as_str() == "○").count() == 3,
-        "{labels:?}"
-    );
-    assert!(!labels.contains(&"Start fresh".to_owned()));
+    for expected in ["Water the plants", "Post the letter", "1 open"] {
+        assert!(labels.iter().any(|label| label == expected), "{expected}: {labels:?}");
+    }
+    let tree = surface.last_tree.as_ref().unwrap();
+    let done = watering_check(tree).unwrap();
+    assert_eq!(done.attributes.get_by_name("aria-checked").map(String::as_str), Some("true"));
+    click_node(&mut surface, &theme, SIZE, |tree| first_node_by_class(tree, "pp-link"));
+    remount(&mut surface, "@mesh/paper-page");
+    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
+    let labels = rendered_text(&surface);
+    assert!(!labels.contains(&"Water the plants".to_owned()), "{labels:?}");
+    assert!(labels.contains(&"Post the letter".to_owned()), "{labels:?}");
 }
 
+/// The drafting table's own notes live in module storage: a remount restores
+/// them newest first, and a removed note stays removed.
 #[test]
-fn pocket_tally_recovers_a_reset_across_remounts() {
-    let catalog = GlassCatalog::with_extra_modules(&["pocket-workspace"]);
-    let mut surface = catalog.mount("pocket-workspace");
-    let theme = default_theme();
-    let mut pixels = PixelBuffer::new(390, 720);
-    let mut paint = |surface: &mut FrontendSurfaceComponent| {
-        surface
-            .paint_raster(&theme, SurfaceExtent::unpadded(390, 720), &mut pixels, 1.0)
-            .unwrap();
+fn draftboard_notes_restore_and_stay_removed_across_mounts() {
+    // The pinned card sits at the right of a desktop-sized table.
+    const SIZE: (u32, u32) = (1920, 1080);
+    let catalog = GlassCatalog::with_extra_modules(&["draftboard-table", "app-launcher"]);
+    let mut surface = catalog.mount("draftboard-table");
+    let theme = profile_theme("draftboard", "theme.css", &["draftboard-table"]);
+    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
+    for note in ["Check the gutter", "Order more vellum"] {
+        submit_text(&mut surface, &theme, SIZE, "dbJot", note);
+    }
+    let notes = |surface: &FrontendSurfaceComponent| {
+        let mut texts = Vec::new();
+        let mut rows = Vec::new();
+        collect_class_token_nodes(
+            surface.last_tree.as_ref().unwrap(),
+            "db-jot-text",
+            &mut rows,
+        );
+        for row in rows {
+            collect_text_content(row, &mut texts);
+        }
+        texts
     };
-    paint(&mut surface);
-    for _ in 0..3 {
-        click_on_narrow_surface(&mut surface, &theme, "tallyPlus");
-    }
-    for (action, expected) in [("tallyReset", "Undo reset"), ("tallyUndo", "3")] {
-        click_on_narrow_surface(&mut surface, &theme, action);
-        remount(&mut surface, "@mesh/pocket-workspace");
-        paint(&mut surface);
-        let labels = rendered_text(&surface);
-        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
-    }
-}
-
-#[test]
-fn ledger_focus_timer_restores_its_deadline_and_cancellation_across_mounts() {
-    let catalog = GlassCatalog::with_extra_modules(&["ledger-workspace"]);
-    let mut surface = catalog.mount("ledger-workspace");
-    let theme = default_theme();
-    let mut pixels = PixelBuffer::new(390, 720);
-    let mut paint = |surface: &mut FrontendSurfaceComponent| {
-        surface
-            .paint_raster(&theme, SurfaceExtent::unpadded(390, 720), &mut pixels, 1.0)
-            .unwrap();
-    };
-    paint(&mut surface);
-    assert!(
-        rendered_text(&surface)
-            .iter()
-            .any(|label| label == "Start 25 min")
-    );
-    click_on_narrow_surface(&mut surface, &theme, "focusPreset50");
-    assert!(rendered_text(&surface).iter().any(|label| label == "50:00"));
-    for expected in ["Cancel", "Start 50 min"] {
-        click_on_narrow_surface(&mut surface, &theme, "focusToggle");
-        remount(&mut surface, "@mesh/ledger-workspace");
-        paint(&mut surface);
-        let labels = rendered_text(&surface);
-        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
-    }
+    remount(&mut surface, "@mesh/draftboard-table");
+    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
+    assert_eq!(notes(&surface), ["Order more vellum", "Check the gutter"]);
+    click_node(&mut surface, &theme, SIZE, |tree| {
+        crate::component::testing::first_node_with_attr_prefix(tree, "aria-label", "Remove this note")
+    });
+    remount(&mut surface, "@mesh/draftboard-table");
+    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
+    assert_eq!(notes(&surface), ["Check the gutter"]);
 }
 
 #[test]
@@ -872,4 +753,62 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
         .unwrap();
     paint(&mut surface);
     assert!(runtime_bool(&surface, "empty"));
+}
+
+fn profile_theme(id: &str, file: &str, modules: &[&str]) -> mesh_core_theme::Theme {
+    use mesh_core_theme::{ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+    let pack = mesh_core_theme::load_theme_from_source(
+        &ThemeSourceHandle::new(root().join("modules/themes").join(id), file).unwrap(),
+        id,
+        id,
+    )
+    .unwrap();
+    let read = |dir: PathBuf| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join("module.json")).unwrap()).unwrap()
+    };
+    let mut layers = Vec::new();
+    let mut libraries = Vec::new();
+    for module in modules {
+        let json = read(root().join("modules/frontend").join(module));
+        let families: Vec<String> = json["mesh"]["uses"]["modules"]
+            .as_object()
+            .into_iter()
+            .flat_map(|uses| uses.keys())
+            .filter(|name| root().join("modules/libraries").join(name.trim_start_matches("@mesh/")).is_dir())
+            .cloned()
+            .collect();
+        for library in &families {
+            if !libraries.contains(library) {
+                libraries.push(library.clone());
+                let lib = read(root().join("modules/libraries").join(library.trim_start_matches("@mesh/")));
+                layers.insert(0, ThemeModuleLayer {
+                    module_id: library.clone(),
+                    module: lib["mesh"].get("theme").map(|t| serde_json::from_value::<ThemeModule>(t.clone()).unwrap()).unwrap_or_default(),
+                    families: Vec::new(),
+                });
+            }
+        }
+        layers.push(ThemeModuleLayer {
+            module_id: format!("@mesh/{module}"),
+            module: json["mesh"].get("theme").map(|t| serde_json::from_value::<ThemeModule>(t.clone()).unwrap()).unwrap_or_default(),
+            families,
+        });
+    }
+    mesh_core_theme::Theme::compose_layers(&default_theme(), &pack, &format!("@mesh/{id}"), "dark", layers, &std::collections::HashMap::new()).unwrap()
+}
+
+/// The live readings every redesigned showcase surface reads.
+fn showcase_feed(surface: &mut FrontendSurfaceComponent) {
+    use serde_json::json;
+    for (service, payload) in [
+        ("mesh.wm", json!({"available":true,"active_workspace":2,"workspaces":[{"id":1,"name":"1","windows":2},{"id":2,"name":"2","windows":1},{"id":4,"name":"4","windows":3}]})),
+        ("mesh.network", json!({"available":true,"connectivity":"full","kind":"wifi","wifi_enabled":true,"ssid":"Studio","signal":78,"interface_name":"wlan0","networks":[]})),
+        ("mesh.power", json!({"available":true,"level":72,"charging":false,"energy_full_watt_hours":50.0})),
+        ("mesh.system", json!({"available":true,"cpu":34,"memory_used":6442450944_u64,"memory_total":17179869184_u64,"uptime":9330})),
+        ("mesh.weather", json!({"available":true,"location":"Bratislava","temperature":19,"feels_like":18,"unit":"C","condition":"clear","is_day":true})),
+        ("mesh.media", json!({"available":true,"state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218})),
+        ("mesh.audio", json!({"available":true,"percent":64,"muted":false})),
+    ] {
+        update(surface, service, payload);
+    }
 }
