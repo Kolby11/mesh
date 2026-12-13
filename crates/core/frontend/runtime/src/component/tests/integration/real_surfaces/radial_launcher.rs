@@ -213,7 +213,10 @@ fn app_wedges_highlight_under_the_pointer() {
         assert_eq!(wedge.state.contains(mesh_core_elements::NodeState::HOVERED), expected_hover);
         let mut hint = Vec::new();
         collect_text_content(first_node_by_class(tree, "hub-hint").unwrap(), &mut hint);
-        assert_eq!(hint.concat(), if expected_hover { "Alpha" } else { "" });
+        assert_eq!(
+            hint.concat(),
+            if expected_hover { "Alpha" } else { "Press F to search apps" }
+        );
         pixels.get_pixel(x as u32, y as u32)
     };
     let highlight = settled_fill(ComponentInput::PointerMove { x, y }, true);

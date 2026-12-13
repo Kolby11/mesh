@@ -106,7 +106,8 @@ fn glass_dock_shelf_is_one_slab_with_launchers_at_the_right_end() {
     assert!(bounds(tiles[2]).2 < divider_left && divider_right < lefts[3]);
 }
 
-/// Only running apps carry the white indicator dot under their icon.
+/// Only running apps carry the white indicator dot under their icon; the
+/// others show the shelf's smoky tint.
 #[test]
 fn glass_dock_shelf_marks_running_apps_with_a_dot() {
     let (component, pixels) = shelf_with_apps();
@@ -123,7 +124,7 @@ fn glass_dock_shelf_marks_running_apps_with_a_dot() {
         if running {
             assert!(pixel.a > 200 && pixel.r > 200, "{pixel:?}");
         } else {
-            assert!(pixel.a < 100, "{pixel:?}");
+            assert!(pixel.r < 100 || pixel.a < 100, "{pixel:?}");
         }
     }
     assert_eq!(dots.len(), 5);

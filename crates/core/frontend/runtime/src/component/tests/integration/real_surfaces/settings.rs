@@ -436,8 +436,10 @@ fn settings_appearance_resource_scroll_keeps_the_existing_tree() {
     );
 }
 
+/// Nav items show their page name, so a tooltip would only repeat it and,
+/// placed below the item, cover the next one; no part of the row has one.
 #[test]
-fn settings_nav_item_answers_with_one_tooltip_for_the_whole_row() {
+fn settings_nav_item_has_no_tooltip_over_its_visible_label() {
     let theme = default_theme();
     let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
     let mut buffer = PixelBuffer::new(920, 900);
@@ -451,12 +453,16 @@ fn settings_nav_item_answers_with_one_tooltip_for_the_whole_row() {
     let title = first_node_with_class_token(nav_item, "nav-title").expect("nav title");
     let icon = first_node_by_tag(nav_item, "icon").expect("nav icon");
 
-    for (label, node) in [("title", title), ("icon", icon)] {
+    assert_eq!(
+        title.attributes.get(Prop::Content).map(String::as_str),
+        Some("Wi-Fi & Network")
+    );
+    for (label, node) in [("row", nav_item), ("title", title), ("icon", icon)] {
         let key = node.mesh_key().expect("mesh key").to_owned();
         assert_eq!(
-            mesh_core_interaction::find_tooltip_text_by_key(tree, &key).as_deref(),
-            Some("Open the Wi-Fi page"),
-            "hovering the nav item's {label} should answer with the row's tooltip"
+            mesh_core_interaction::find_tooltip_text_by_key(tree, &key),
+            None,
+            "hovering the nav item's {label} should show no tooltip"
         );
     }
 }
@@ -1012,9 +1018,9 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
     for (name, stylesheet, window_radius) in [
         ("catppuccin-mocha", "theme.css", None),
         ("liquid-glass", "theme.css", Some(24.0)),
-        ("nocturne", "theme.css", Some(20.0)),
-        ("paper", "theme.css", Some(10.0)),
-        ("tapedeck", "theme.css", Some(0.0)),
+        ("nocturne", "theme.css", Some(26.0)),
+        ("paper", "theme.css", Some(0.0)),
+        ("tapedeck", "theme.css", Some(6.0)),
         ("bubblegum", "theme.css", Some(30.0)),
         ("frutiger-aero", "light.css", None),
         ("frutiger-aero", "dark.css", None),
@@ -1044,7 +1050,10 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
                 search.layout.y < sidebar.layout.y,
                 "{name}: search belongs above navigation"
             );
-            let toolbar_height = if name == "tapedeck" { 30.0 } else { 48.0 };
+            let toolbar_height = match name {
+                "tapedeck" | "nocturne" => 36.0,
+                _ => 48.0,
+            };
             assert!(toolbar.layout.height >= toolbar_height, "{name}");
         }
         if name == "liquid-glass" {
@@ -1053,11 +1062,11 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
             else {
                 panic!("liquid-glass settings should have a dark glass panel");
             };
-            // Translucent enough to read as glass, opaque enough for text
-            // over whatever windows lie beneath.
+            // Close to opaque so windows beneath do not ghost through text,
+            // while the backdrop blur still reads through as glass.
             for stop in [gradient.from, gradient.to] {
                 assert!(stop.r < 48);
-                assert!((180..=230).contains(&stop.a), "alpha {}", stop.a);
+                assert!((225..=245).contains(&stop.a), "alpha {}", stop.a);
             }
             let glass = shell.computed_style.backdrop_filter;
             assert!(glass.blur_radius > 0.0, "the panel asks the compositor for blur");

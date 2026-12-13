@@ -3608,12 +3608,19 @@ fn glass_labels_follow_locale_changes() {
     paint(&mut widgets, 1000, 600);
     let bar_tree = bar.last_tree.as_ref().unwrap();
     assert_eq!(
-        first_node_by_class(bar_tree, "status-chip-btn")
+        volume_chip(bar_tree)
+            .attributes
+            .get(Prop::AriaLabel)
+            .map(String::as_str),
+        Some("Sound unavailable")
+    );
+    assert_eq!(
+        first_node_by_class(bar_tree, "language")
             .unwrap()
             .attributes
             .get(Prop::AriaLabel)
             .map(String::as_str),
-        Some("Volume")
+        Some("Language EN")
     );
     let widgets_tree = widgets.last_tree.as_ref().unwrap();
     assert_eq!(
@@ -3631,12 +3638,19 @@ fn glass_labels_follow_locale_changes() {
     paint(&mut widgets, 1000, 600);
     let bar_tree = bar.last_tree.as_ref().unwrap();
     assert_eq!(
-        first_node_by_class(bar_tree, "status-chip-btn")
+        volume_chip(bar_tree)
+            .attributes
+            .get(Prop::AriaLabel)
+            .map(String::as_str),
+        Some("Zvuk nie je dostupný")
+    );
+    assert_eq!(
+        first_node_by_class(bar_tree, "language")
             .unwrap()
             .attributes
             .get(Prop::AriaLabel)
             .map(String::as_str),
-        Some("Hlasitosť")
+        Some("Jazyk SK")
     );
     assert_eq!(
         first_node_by_class(bar_tree, "ws")
@@ -3958,6 +3972,20 @@ fn dashboard_spectrum_updates_preserve_layout() {
     assert!(values.iter().all(|value| (value - 0.8).abs() < 0.00001));
 }
 
+/// The volume pill: the status pill that steps the volume on wheel input.
+/// The language, network and battery pills share its button classes.
+fn volume_chip(tree: &WidgetNode) -> &WidgetNode {
+    fn find(node: &WidgetNode) -> Option<&WidgetNode> {
+        let classes = node.attributes.get(Prop::Class).map(String::as_str).unwrap_or("");
+        let pill = classes.split_whitespace().any(|class| class == "status-chip-btn");
+        if pill && node.event_handlers.get("scroll").is_some() {
+            return Some(node);
+        }
+        node.children.iter().find_map(find)
+    }
+    find(tree).expect("volume status pill")
+}
+
 /// The bar's volume chip toggles mute on activation and steps the volume
 /// with the arrow keys, as its scroll wheel does.
 #[test]
@@ -3970,7 +3998,7 @@ fn glass_bar_volume_chip_steps_volume_with_arrow_keys() {
     );
     paint(&mut component, 1920, 100);
     let tree = component.last_tree.as_ref().unwrap();
-    let chip = first_node_by_class(tree, "status-chip-btn").unwrap();
+    let chip = volume_chip(tree);
     component.focused_key = chip.mesh_key().map(str::to_owned);
     for (arrow, command) in [
         ("ArrowUp", "volume_up"),
@@ -4011,9 +4039,7 @@ fn glass_bar_volume_chip_steps_volume_with_wheel_and_touchpad() {
     paint(&mut component, 1920, 100);
     for touchpad in [false, true] {
         for (dy, command) in [(1.0, "volume_up"), (-1.0, "volume_down")] {
-            let chip =
-                first_node_by_class(component.last_tree.as_ref().unwrap(), "status-chip-btn")
-                    .unwrap();
+            let chip = volume_chip(component.last_tree.as_ref().unwrap());
             let x = chip.layout.x + chip.layout.width / 2.0;
             let y = chip.layout.y + chip.layout.height / 2.0;
             let input = if touchpad {
@@ -4039,24 +4065,37 @@ fn glass_control_center_keeps_low_battery_values_in_percent_units() {
     let mut component = host("glass-bar");
     paint(&mut component, 1920, 100);
     press(&mut component, "glassControls", 1920, 100);
+    let caption = |component: &FrontendSurfaceComponent| {
+        let footer = first_node_by_class(component.last_tree.as_ref().unwrap(), "footer").unwrap();
+        first_node_by_class(footer, "caption")
+            .unwrap()
+            .attributes
+            .get(Prop::Content)
+            .unwrap()
+            .clone()
+    };
+    // A real battery reports its capacity, so an empty one still reads 0 %.
     for (level, displayed) in [(0.0, 0), (0.5, 1), (1.0, 1), (2.0, 2), (100.0, 100)] {
         update(
             &mut component,
             "mesh.power",
-            serde_json::json!({"available":true,"level":level,"charging":false}),
+            serde_json::json!({"available":true,"level":level,"charging":false,"energy_full_watt_hours":50.0}),
         );
         paint(&mut component, 1920, 100);
-        let footer = first_node_by_class(component.last_tree.as_ref().unwrap(), "footer").unwrap();
-        let label = first_node_by_class(footer, "caption")
-            .unwrap()
-            .attributes
-            .get(Prop::Content)
-            .unwrap();
+        let label = caption(&component);
         assert!(
             label.starts_with(&format!("{displayed}%")),
             "level={level}: {label}"
         );
     }
+    // Without capacity or charge the provider describes no battery at all.
+    update(
+        &mut component,
+        "mesh.power",
+        serde_json::json!({"available":true,"level":0.0,"charging":false}),
+    );
+    paint(&mut component, 1920, 100);
+    assert_eq!(caption(&component), "Power unavailable");
 }
 
 /// A focused launcher cell scales up and draws the platform focus outline;
