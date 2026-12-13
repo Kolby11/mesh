@@ -236,8 +236,9 @@ fn editing_a_card_offers_presets_and_keeps_the_surface_height_while_dragging() {
     let resting = root_height(&component);
     press(&mut component, "editToggle", 1920, 1000);
     paint(&mut component, 1920, 1000);
+    paint(&mut component, 1920, 1000);
     let editing = root_height(&component);
-    assert!(editing >= 640.0, "editing reserves the cards' largest extent: {editing}");
+    assert_eq!(editing, 1000.0, "editing fills the output so a drag reaches its bottom");
 
     let chip = |component: &FrontendSurfaceComponent, index: usize| {
         let tree = component.last_tree.as_ref().unwrap();
@@ -332,4 +333,40 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
             assert_eq!(pixels.data()[4 * (y * size.0 as usize + x) + 3], 255);
         }
     }
+}
+
+/// Reported live: moving one widget shifted every other one. Widgets at their
+/// default place are drawn by the stylesheet; the first move used to pin all
+/// of them from script-side measurements that disagreed with that layout.
+#[test]
+fn moving_a_widget_leaves_the_others_in_place() {
+    // Each widget's card wrapper, in board order (media, then weather).
+    let painted = |component: &FrontendSurfaceComponent, index: usize| {
+        fn cards<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
+            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "widget-card")) {
+                out.push(node);
+            }
+            node.children.iter().for_each(|child| cards(child, out));
+        }
+        let mut found = Vec::new();
+        cards(component.last_tree.as_ref().unwrap(), &mut found);
+        let bounds = mesh_core_render::display_list::widget_subtree_visual_bounds(found[index]).unwrap();
+        (bounds.x.round(), bounds.y.round())
+    };
+    let mut component = widgets("move");
+    paint(&mut component, 1920, 1000);
+    paint(&mut component, 1920, 1000);
+    let media = painted(&component, 0);
+    let weather = painted(&component, 1);
+    let key = component.root_instance_key().to_owned();
+    component
+        .call_namespaced_handler(
+            &format!("__mesh_embed__::{key}::onMove"),
+            &[serde_json::json!("media-1"), serde_json::json!(40), serde_json::json!(120), serde_json::json!(true)],
+        )
+        .unwrap();
+    paint(&mut component, 1920, 1000);
+    paint(&mut component, 1920, 1000);
+    assert_eq!(painted(&component, 0), (media.0 + 40.0, media.1 + 120.0), "the moved card follows the drag exactly");
+    assert_eq!(painted(&component, 1), weather, "the other card does not move");
 }

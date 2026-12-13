@@ -144,6 +144,13 @@ October log.
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
       Capture the diagnostic and reload the component's grants with its source.
+- [ ] **Stale edit chrome after a widget drag:** dragging a default-placed Glass widget (a
+      `translate` on its card) leaves a non-interactive copy of its edit chrome painted until
+      the board leaves edit mode (headless sway). Find the retained display entry that misses
+      damage when a transformed subtree moves.
+- [ ] **`transition: none` and layout animation:** an empty transition list falls back to the
+      theme's layout timing, so `transition: none` still animates box moves; modules use
+      `transition: width 0ms`. Make an explicit `none` land at once and update 04 §layout.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.

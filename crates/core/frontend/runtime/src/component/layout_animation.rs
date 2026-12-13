@@ -70,6 +70,7 @@ impl FrontendSurfaceComponent {
         now: Instant,
     ) -> Vec<NodeId> {
         let changes = std::mem::take(&mut self.layout_state.layout_changes);
+        let changed: Vec<NodeId> = changes.iter().map(|change| change.id).collect();
         // A resized surface follows its new size, as a drag does the pointer.
         let surface_resized = std::mem::take(&mut self.surface_resized);
         if !changes.is_empty() {
@@ -89,11 +90,27 @@ impl FrontendSurfaceComponent {
                 }
             }
         }
+        // A node snapped while it was animating keeps the painted rect its last
+        // sample wrote; it must paint its layout again, or it stays drawn at
+        // the old place (stale copies of a dragged card, a seek thumb behind
+        // its track).
+        let mut painted = Vec::new();
+        for id in changed {
+            if self.layout_animator.contains(id) {
+                continue;
+            }
+            if let Some(node) =
+                lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), id)
+                && node.paint_geometry.take().is_some()
+            {
+                painted.push(id);
+            }
+        }
         if self.layout_animator.is_idle() {
-            return Vec::new();
+            return painted;
         }
         let samples = self.layout_animator.sample(now);
-        let mut painted = Vec::with_capacity(samples.len());
+        painted.reserve(samples.len());
         for sample in samples {
             let Some(node) =
                 lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), sample.id)

@@ -258,10 +258,13 @@ fn host(name: &str) -> FrontendSurfaceComponent {
 
 fn paint(component: &mut FrontendSurfaceComponent, width: u32, height: u32) -> PixelBuffer {
     let mut pixels = PixelBuffer::new(width, height);
+    // As in the shell, a root that fills the output lays out into the size
+    // the compositor configures rather than its own measurement.
+    let fills_output = component.surface_fills_output;
     component
         .paint_raster(
             &theme(),
-            SurfaceExtent::unpadded(width, height),
+            SurfaceExtent::unpadded(width, height).bound_by_compositor(fills_output),
             &mut pixels,
             1.0,
         )

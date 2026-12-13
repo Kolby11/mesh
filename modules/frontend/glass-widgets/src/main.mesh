@@ -7,10 +7,10 @@
 
 <template>
     {#if props.desktop_layout == "widgets"}
-    <column ref="widgetDesktop" class="board" class:board-home={board_height == 0} style:--home-height={tostring(home_top + 320) .. "px"} style:height={board_height > 0 and tostring(board_height) .. "px" or nil} aria-label={t("board.title")}>
+    <column ref="widgetDesktop" class="board" class:board-editing={editing} style:height={not editing and board_height > 0 and tostring(board_height) .. "px" or nil} aria-label={t("board.title")}>
         {#for widget in placed key={widget.id}}
             <box class="widget-slot" ref={widget.id} class:home-media={widget.home == "media"} class:home-weather={widget.home == "weather"} style:left={widget.left and tostring(widget.left) .. "px" or nil} style:top={widget.top and tostring(widget.top) .. "px" or nil}>
-                <box class="widget-card">
+                <box class="widget-card" style:transform={widget.home and (widget.dx ~= 0 or widget.dy ~= 0) and ("translate(" .. tostring(widget.dx) .. "px, " .. tostring(widget.dy) .. "px)") or nil}>
                     {#if widget.kind == "media"}
                         <MediaCard card_width={widget.card_width} card_height={widget.card_height} />
                     {:else if widget.kind == "weather"}
@@ -23,7 +23,7 @@
                         <NotesCard card_width={widget.card_width} card_height={widget.card_height} notes={widget.notes} onnotes={function(list) onNotes(widget.id, list) end} />
                     {/if}
                     <box class="chrome-host">
-                        <WidgetChrome widget_id={widget.id} widget_name={widget.name} x={widget.left} y={widget.top} size_width={widget.width} size_height={widget.height} min_width={widget.min_width} min_height={widget.min_height} max_width={widget.max_width} max_height={widget.max_height} preset={widget.preset} default_kind={widget.default_kind} editing={editing} onmove={onMove} onresize={onResize} onpreset={onPreset} onremove={onRemove} onedit={onEdit} ondone={onDone} />
+                        <WidgetChrome widget_id={widget.id} widget_name={widget.name} x={widget.move_x} y={widget.move_y} size_width={widget.width} size_height={widget.height} min_width={widget.min_width} min_height={widget.min_height} max_width={widget.max_width} max_height={widget.max_height} preset={widget.preset} default_kind={widget.default_kind} editing={editing} onmove={onMove} onresize={onResize} onpreset={onPreset} onremove={onRemove} onedit={onEdit} ondone={onDone} />
                     </box>
                 </box>
                 {#if widget.kind == "media"}
@@ -89,7 +89,6 @@ widgets = {}
 placed = {}
 library = {}
 editing = false
-reserve_height = 0
 home_top = 180
 board_empty = false
 board_height = 0
@@ -148,6 +147,12 @@ local function restore(value)
             if x and y then
                 widget.x = math.clamp(math.floor(x), 0, 16384)
                 widget.y = math.clamp(math.floor(y), 0, 16384)
+            else
+                local dx, dy = finite(record.dx), finite(record.dy)
+                if dx and dy then
+                    widget.dx = math.clamp(math.floor(dx), -16384, 16384)
+                    widget.dy = math.clamp(math.floor(dy), -16384, 16384)
+                end
             end
             local width, height = finite(record.width), finite(record.height)
             if width and height then
@@ -202,6 +207,12 @@ local function layout(list)
             kind = widget.kind,
             name = t("widget." .. widget.kind),
             home = home_of(widget),
+            -- A widget at its default place moves by an offset from it, so
+            -- moving one needs no measurement and never shifts the others.
+            dx = widget.x == nil and (widget.dx or 0) or 0,
+            dy = widget.x == nil and (widget.dy or 0) or 0,
+            move_x = widget.x or widget.dx or 0,
+            move_y = widget.y or widget.dy or 0,
             left = widget.x,
             top = widget.y,
             width = card_width,
@@ -235,19 +246,26 @@ end
 -- Derived state is recomputed by the handlers that change the board, not
 -- only by effects: a handler invoked from outside the surface (automation,
 -- tests) wrote `widgets` without re-running the effects that read it.
--- Placed widgets set the board's height; while editing it holds the reserve.
+-- Placed widgets set the board's height; while editing it fills the output.
 refresh_board = function()
     home_top = offset(props.top_offset) or 180
     placed = layout(widgets)
     board_empty = #placed == 0
     local bottom = board_empty and home_top + 40 or 0
     local home = false
+    local width = board_width()
     for _, item in placed do
-        if item.home then home = true else bottom = math.max(bottom, item.top + item.extent) end
+        if item.home then
+            home = true
+            local place = home_position(item, width)
+            bottom = math.max(bottom, place[2] + item.dy + item.extent)
+        else
+            bottom = math.max(bottom, item.top + item.extent)
+        end
     end
-    -- Widgets at home are placed by the stylesheet, so `.board-home` sizes
-    -- the board for them; 0 hands the height to it.
-    board_height = editing and math.max(bottom, reserve_height) or (home and 0 or bottom)
+    -- The stylesheet places widgets at home; `home_position` mirrors it so
+    -- the board is tall enough for them, offsets and resized cards included.
+    board_height = home and math.max(bottom, home_top + 320) or bottom
 end
 
 refresh_library = function()
@@ -279,24 +297,14 @@ local function persist()
     if saved then saved.widgets = widgets end
 end
 
--- Every edit pins all widgets where they are shown, so changing one never
--- moves a widget that was still following the default composition.
+-- A copy of the board to edit. Widgets still at their default place stay
+-- there: the stylesheet places each one on its own, and a move gives only the
+-- moved widget a position (taken from where the card is drawn, see
+-- widget-chrome), so editing one widget never shifts the others.
 local function pinned()
-    local width = board_width()
     local list = {}
     for _, widget in widgets do
-        local copy = table.clone(widget)
-        if copy.x == nil then
-            local shown = refs[widget.id]
-            local left, top = shown and tonumber(shown.left), shown and tonumber(shown.top)
-            if not (shown and shown.present and left and top) then
-                local home = home_position(widget, width)
-                left, top = home[1], home[2]
-            end
-            copy.x = math.max(0, math.floor(left + 0.5))
-            copy.y = math.max(0, math.floor(top + 0.5))
-        end
-        list[#list + 1] = copy
+        list[#list + 1] = table.clone(widget)
     end
     return list
 end
@@ -311,16 +319,21 @@ end
 local function bottom_of(list)
     local bottom = 0
     for _, widget in list do
-        bottom = math.max(bottom, (widget.y or home_top) + extent_of(widget))
+        bottom = math.max(bottom, (widget.y or home_top + (widget.dy or 0)) + extent_of(widget))
     end
     return bottom
 end
 
--- Editing holds the surface at a fixed height, so a drag moves widgets
--- without reconfiguring the full-width layer surface on every frame. It
--- leaves room below the lowest widget to drag into and grows after a drop.
-local function reserve(list)
-    reserve_height = math.max(960, bottom_of(list) + 240, 16 + LIBRARY_HEIGHT + GAP)
+-- While editing, the board fills the output (`.board-editing`): a drag can
+-- reach the bottom of the screen and never resizes the surface mid-drag. Its
+-- laid-out height bounds the drag once published.
+local function board_limit(list)
+    local height = tonumber(refs.widgetDesktop.height) or 0
+    if editing and height > bottom_of(list) then return height end
+    return math.max(1080, bottom_of(list) + 240)
+end
+
+local function reserve(_)
     refresh_board()
 end
 
@@ -335,11 +348,13 @@ local function free_spot(list, width, height)
     local taken = { { surface_width - MARGIN - LIBRARY_WIDTH - GAP, 0, surface_width, 16 + LIBRARY_HEIGHT + GAP } }
     for _, widget in list do
         local card_width = size_of(widget)
-        local x, y = widget.x or 0, widget.y or 0
+        local home = home_position(widget, surface_width)
+        local x = widget.x or home[1] + (widget.dx or 0)
+        local y = widget.y or home[2] + (widget.dy or 0)
         taken[#taken + 1] = { x - 16, y - 16, x + card_width + 16, y + extent_of(widget) + 16 }
     end
     local rows = {}
-    for y = home_top, math.max(home_top, reserve_height - height), 24 do rows[#rows + 1] = y end
+    for y = home_top, math.max(home_top, board_limit(list) - height), 24 do rows[#rows + 1] = y end
     for y = home_top - 24, 16, -24 do rows[#rows + 1] = y end
     for _, y in rows do
         for x = MARGIN, surface_width - width - MARGIN, 24 do
@@ -378,9 +393,16 @@ function onMove(id, x, y, done)
     if not index then return end
     local widget = list[index]
     local width = size_of(widget)
-    local lowest = editing and reserve_height - extent_of(widget) or math.huge
-    widget.x = math.clamp(math.floor(x + 0.5), 0, math.max(0, board_width() - width))
-    widget.y = math.clamp(math.floor(y + 0.5), 0, math.max(0, lowest))
+    if widget.x == nil then
+        local limit = board_width()
+        widget.dx = math.clamp(math.floor(x + 0.5), -limit, limit)
+        local home = home_position(widget, limit)
+        widget.dy = math.clamp(math.floor(y + 0.5), -home[2], math.max(0, board_limit(list) - home[2] - extent_of(widget)))
+    else
+        local lowest = editing and board_limit(list) - extent_of(widget) or math.huge
+        widget.x = math.clamp(math.floor(x + 0.5), 0, math.max(0, board_width() - width))
+        widget.y = math.clamp(math.floor(y + 0.5), 0, math.max(0, lowest))
+    end
     set_widgets(list)
     if done then
         persist()
@@ -396,7 +418,15 @@ local function keep_on_board(widget)
         widget.width = math.max(KINDS[widget.kind].min[1], math.floor(limit))
     end
     local width = size_of(widget)
-    widget.x = math.clamp(widget.x or 0, 0, math.max(0, math.floor(limit - width)))
+    if widget.x == nil then
+        local home = home_position(widget, limit)
+        if home[1] + (widget.dx or 0) + width <= limit then return end
+        -- Too wide for its default place: give it a position the clamp can move.
+        widget.x = math.floor(home[1] + (widget.dx or 0) + 0.5)
+        widget.y = math.max(0, math.floor(home[2] + (widget.dy or 0) + 0.5))
+        widget.dx, widget.dy = nil, nil
+    end
+    widget.x = math.clamp(widget.x, 0, math.max(0, math.floor(limit - width)))
 end
 
 function onResize(id, width, height, done)
@@ -488,8 +518,8 @@ end
     .canvas-rail { margin-top: 30px; }
 
     /* Widgets are absolutely placed and the board's height is set to the
-    lowest one (by the script, or `.board-home` for widgets at their default
-    places), so the surface is only as tall as the widgets need. A fitted
+    lowest one by the script, so the surface is only as tall as the widgets
+    need. A fitted
     height let the root centre the board while the surface still had its
     output-sized first configure. */
     .board {
@@ -497,28 +527,30 @@ end
         width: 100%;
         exclusive-zone: none;
         background: transparent;
-        transition: none;
+        transition: width 0ms;
     }
-    .widget-slot { position: absolute; flex-direction: column; transition: none; }
+    /* A zero-length geometry transition, not `transition: none`, is what makes
+    a moved or resized widget land at once: with no geometry entry the core's
+    layout animation falls back to the theme's timing, so a card and its
+    parts (the seek thumb) trailed every move. */
+    .widget-slot { position: absolute; flex-direction: column; transition: width 0ms; }
     /* Default places, as fractions of the board's width less part of the card
     (insets take percentages, margins the fixed part). */
     .home-media { left: 32%; margin-left: -154px; top: prop(top_offset); }
     .home-weather { left: 72%; margin-left: -276px; top: prop(top_offset); margin-top: 52px; }
-    .board-home { height: var(--home-height); }
+    .board-editing { height: 100%; }
     @container (max-width: 1576px) {
         .home-weather { left: 32%; margin-left: 354px; }
     }
     @container (max-width: 1132px) {
         .home-media { left: 50%; margin-left: -240px; top: 100px; }
         .home-weather { left: 50%; margin-left: -192px; top: 100px; margin-top: 306px; }
-        .board-home { height: 674px; }
     }
     @container (max-width: 800px) {
         .home-media { margin-left: -180px; }
         .home-weather { margin-left: -180px; margin-top: 288px; }
-        .board-home { height: 636px; }
     }
-    .widget-card { position: relative; transition: none; }
+    .widget-card { position: relative; transition: width 0ms; }
     .chrome-host { position: absolute; left: 0; top: 0; pointer-events: none; transition: none; }
     .library-host { position: absolute; right: 32px; top: 16px; transition: none; }
     .board-empty { position: absolute; left: 50%; margin-left: -110px; top: prop(top_offset); width: 220px; height: 40px; padding: 0 16px; gap: 8px; justify-content: center; align-items: center; border-radius: 20px; border: 1px solid var(--glass-rim); background-image: var(--glass-surface-panel); box-shadow: var(--glass-shadow-card); backdrop-filter: var(--glass-backdrop-card); transition: none; }
