@@ -396,3 +396,43 @@ box { width: 80px; height: 100px; box-shadow: 0 4px 0 #111111; }
         .unwrap();
     assert_eq!(component.bottom_paint_overflow, 13);
 }
+
+/// A docked side rail of `height: 100%` measured its content before the
+/// compositor answered, then kept laying out at that height: the compositor
+/// spanned the surface to the output and stretched the short buffer over it.
+#[test]
+fn spanning_side_rail_lays_out_into_the_configured_height() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.rail { width: 128px; height: 100%; }
+.pad { height: 40px; }
+</style>
+<template><column class="rail"><box class="pad" /><box class="pad" /></column></template>
+"#,
+    );
+    component.surface_layout.edge = mesh_core_wayland::Edge::Left;
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::intrinsic((128, 1)),
+            &mut PixelBuffer::new(128, 1),
+            1.0,
+        )
+        .unwrap();
+    assert!(component.surface_spans_height, "a docked 100% rail spans");
+    assert_eq!(component.requested_layout_size().1, 0);
+
+    component.request_paint();
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(128, 1080),
+            &mut PixelBuffer::new(128, 1080),
+            1.0,
+        )
+        .unwrap();
+    let tree = component.last_tree.as_ref().unwrap();
+    let rail = first_node_by_tag(tree, "column").unwrap();
+    assert_eq!(rail.layout.height, 1080.0);
+}

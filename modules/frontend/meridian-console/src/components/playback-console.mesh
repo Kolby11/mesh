@@ -18,5 +18,5 @@ function skip() if ready then media.next() end end
 <style>
 .track { width: 100%; text-overflow: ellipsis; }
 .transport { gap: 4px; }
-.action { width: 52px; height: 40px; border-radius: 20px; background: var(--color-tertiary); color: var(--color-on-tertiary); }
+.action { width: 52px; height: 40px; align-items: center; justify-content: center; border-radius: 20px; background: var(--color-tertiary); color: var(--color-on-tertiary); }
 </style>

@@ -18,6 +18,6 @@ function settings() mesh.shell.show_surface("@mesh/settings") end
 <style>
 .bridge { width: 100%; height: 48px; gap: 4px; background: var(--color-background); align-items: center; }
 .task-scroll { overflow-x: auto; flex-grow: 1; flex-basis: 0; min-width: 0; height: 44px; }
-.settings { flex-shrink: 0; height: 40px; padding: 0 16px; border-radius: 0; background: var(--color-primary); color: var(--color-on-primary); }
+.settings { flex-shrink: 0; height: 40px; padding: 0 16px; align-items: center; justify-content: center; border-radius: 0; background: var(--color-primary); color: var(--color-on-primary); }
 .profile { flex-shrink: 0; width: 40px; height: 40px; }
 </style>

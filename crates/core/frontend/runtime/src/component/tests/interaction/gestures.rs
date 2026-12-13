@@ -218,6 +218,60 @@ scroll { width: 160px; height: 60px; overflow-y: auto; }
 }
 
 #[test]
+fn touchpad_motion_reaches_onscroll_in_wheel_sized_steps() {
+    let mut component = test_frontend_component(
+        r#"
+<template><box /></template>
+<script lang="luau">
+steps = 0
+last_dy = 0
+function onWheel(event)
+    steps += 1
+    last_dy = event.delta.y
+end
+</script>
+"#,
+    );
+    component.last_tree = Some(root_with(vec![event_node(
+        "box",
+        "root/0",
+        0.0,
+        0.0,
+        120.0,
+        80.0,
+        &[("scroll", "onWheel")],
+    )]));
+    let theme = default_theme();
+    let mut finger = |dy: f32| {
+        component
+            .handle_input(
+                &theme,
+                240,
+                160,
+                ComponentInput::TwoFingerScroll {
+                    x: 20.0,
+                    y: 20.0,
+                    dx: 0.0,
+                    dy,
+                },
+            )
+            .unwrap();
+    };
+    for _ in 0..4 {
+        finger(-3.0);
+    }
+    finger(-4.0);
+    finger(-2.0);
+
+    assert_eq!(
+        runtime_number(&component, "steps"),
+        1.0,
+        "18px of finger motion is one wheel notch, not six handler calls"
+    );
+    assert_eq!(runtime_number(&component, "last_dy"), -15.0);
+}
+
+#[test]
 fn touch_sequence_keeps_target_and_reports_active_touches() {
     let mut component = test_frontend_component(
         r#"

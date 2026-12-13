@@ -782,6 +782,10 @@ pub struct FrontendSurfaceComponent {
     /// otherwise the layer request carries the measured width and the
     /// compositor centres it.
     pub(super) surface_spans_width: bool,
+    /// The root spans its docked left/right edge (`height: auto` or `100%`):
+    /// the layer request spans vertically and layout takes the configured
+    /// height rather than the content measurement.
+    pub(super) surface_spans_height: bool,
     /// The normalized settings policy and its accepted monotonic generation.
     surface_policy: SurfacePolicySnapshot,
     surface_policy_generation: SurfacePolicyGenerator,
@@ -956,6 +960,9 @@ pub struct FrontendSurfaceComponent {
     /// Pixel-precise touchpad motion that continues briefly after a finger
     /// lift, decaying until it settles or reaches a scroll boundary.
     pub(super) scroll_inertia: HashMap<NodeId, ScrollInertia>,
+    /// Touchpad motion collected toward the next wheel-sized `onscroll` step
+    /// for an element that handles only `onscroll`, keyed by its node key.
+    pub(super) finger_scroll_steps: Option<(String, f32, f32)>,
     /// Pointer capture for dragging a painted scrollbar thumb.
     pub(super) active_scrollbar_drag: Option<ScrollbarDragState>,
     // Hover tracking for CSS :hover and tooltip system.
@@ -1491,6 +1498,7 @@ impl FrontendSurfaceComponent {
             surface_layout: settings_state.layout.clone(),
             surface_fills_output: false,
             surface_spans_width: true,
+            surface_spans_height: false,
             surface_policy,
             surface_policy_generation,
             pending_surface_role_change: None,
@@ -1566,6 +1574,7 @@ impl FrontendSurfaceComponent {
             scroll_offsets: HashMap::new(),
             scroll_animations: HashMap::new(),
             scroll_inertia: HashMap::new(),
+            finger_scroll_steps: None,
             active_scrollbar_drag: None,
             hovered_key: None,
             hovered_path: Vec::new(),

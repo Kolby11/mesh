@@ -112,6 +112,9 @@ pub(in crate::component) const LONG_PRESS_DELAY: Duration = Duration::from_milli
 const TAP_MAX_DURATION: Duration = LONG_PRESS_DELAY;
 const DOUBLE_TAP_DELAY: Duration = Duration::from_millis(350);
 const TOUCH_SLOP: f32 = 12.0;
+/// The continuous axis value libinput reports for one wheel detent, so a
+/// touchpad step and a wheel click reach `onscroll` with the same delta.
+const FINGER_SCROLL_NOTCH: f32 = 15.0;
 
 fn touch_target_key(tree: &WidgetNode, x: f32, y: f32) -> Option<String> {
     const TOUCH_EVENTS: [&str; 9] = [
@@ -906,6 +909,49 @@ impl FrontendSurfaceComponent {
         });
         self.call_resolved_node_handler(hit.node, "scroll", &[event])
             .map(Some)
+    }
+
+    /// Deliver touchpad motion to an element that handles only `onscroll`.
+    ///
+    /// Finger deltas arrive as a stream of fractional pixels; a handler that
+    /// steps a value per event would race through its range. The motion is
+    /// collected and sent as one wheel notch per [`FINGER_SCROLL_NOTCH`].
+    /// `Some` means an `onscroll` element owns the motion, even before it
+    /// adds up to a step, so an enclosing scroll region does not also move.
+    pub(super) fn dispatch_finger_scroll_steps(
+        &mut self,
+        tree: &WidgetNode,
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        let Some(hit) = self.pointer_handler_hit(tree, x, y, "scroll") else {
+            self.finger_scroll_steps = None;
+            return Ok(None);
+        };
+        let (mut total_x, mut total_y) = match self.finger_scroll_steps.take() {
+            Some((key, total_x, total_y)) if key == hit.key => (total_x, total_y),
+            _ => (0.0, 0.0),
+        };
+        total_x += dx;
+        total_y += dy;
+        let notches = |total: f32| (total / FINGER_SCROLL_NOTCH).trunc();
+        let (step_x, step_y) = (notches(total_x), notches(total_y));
+        total_x -= step_x * FINGER_SCROLL_NOTCH;
+        total_y -= step_y * FINGER_SCROLL_NOTCH;
+        self.finger_scroll_steps = Some((hit.key.to_string(), total_x, total_y));
+        if step_x == 0.0 && step_y == 0.0 {
+            return Ok(Some(Vec::new()));
+        }
+        self.dispatch_scroll_handler(
+            tree,
+            x,
+            y,
+            step_x * FINGER_SCROLL_NOTCH,
+            step_y * FINGER_SCROLL_NOTCH,
+        )
+        .map(|requests| Some(requests.unwrap_or_default()))
     }
 
     pub(super) fn dispatch_two_finger_scroll_handler(

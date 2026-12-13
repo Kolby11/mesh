@@ -893,6 +893,9 @@ impl FrontendSurfaceComponent {
                 {
                     return Ok(requests);
                 }
+                if let Some(requests) = self.dispatch_finger_scroll_steps(tree, x, y, dx, dy)? {
+                    return Ok(requests);
+                }
 
                 // A surface that does not opt into `ontwofingerscroll` keeps
                 // the existing continuous-scroll behavior.

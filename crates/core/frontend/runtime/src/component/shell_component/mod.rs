@@ -115,6 +115,7 @@ struct MeasuredSurfaceGeometry {
     exclusive_zone: i32,
     fills_output: bool,
     spans_width: bool,
+    spans_height: bool,
 }
 
 fn measured_surface_geometry(
@@ -166,6 +167,16 @@ fn measured_surface_geometry(
         SurfaceExclusiveZone::None => 0,
         SurfaceExclusiveZone::Ignore => -1,
     };
+    // A docked side rail of `height: auto` or `100%` spans its anchored edge,
+    // the vertical counterpart of a spanning bar. Only a docked rail is
+    // anchored to both vertical edges; a floating one keeps its measurement.
+    let spans_height = matches!(edge, Edge::Left | Edge::Right)
+        && exclusive_zone > 0
+        && match root.computed_style.height {
+            mesh_core_elements::Dimension::Auto => true,
+            mesh_core_elements::Dimension::Percent(p) => p >= 100.0,
+            _ => false,
+        };
 
     MeasuredSurfaceGeometry {
         content_size,
@@ -173,6 +184,7 @@ fn measured_surface_geometry(
         exclusive_zone,
         fills_output,
         spans_width,
+        spans_height,
     }
 }
 
@@ -2884,9 +2896,11 @@ impl FrontendSurfaceComponent {
             }
             if self.surface_fills_output != measured_geometry.fills_output
                 || self.surface_spans_width != measured_geometry.spans_width
+                || self.surface_spans_height != measured_geometry.spans_height
             {
                 self.surface_fills_output = measured_geometry.fills_output;
                 self.surface_spans_width = measured_geometry.spans_width;
+                self.surface_spans_height = measured_geometry.spans_height;
                 self.invalidate_surface_config();
             }
             if self.surface_layout.exclusive_zone != measured_geometry.exclusive_zone

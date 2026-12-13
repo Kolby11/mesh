@@ -99,7 +99,9 @@ end)
 local line_id = 0
 local function line(text, extra)
     line_id += 1
-    local row = { id = line_id, text = text }
+    -- An app row keeps its key while the selection moves, so the row under
+    -- the pointer keeps its hover instead of remounting.
+    local row = { id = extra and extra.app and ("app:" .. extra.app) or line_id, text = text }
     if extra then
         for key, value in extra do row[key] = value end
     end

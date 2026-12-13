@@ -764,7 +764,7 @@ Common event attributes:
 | `onblur`       | element loses focus        |
 | `onmouseenter` | pointer enters element     |
 | `onmouseleave` | pointer leaves element     |
-| `onscroll`     | wheel/scroll over element  |
+| `onscroll`     | wheel/scroll over element; touchpad motion arrives in wheel-sized steps unless the element handles `ontwofingerscroll` |
 | `ontwofingerscroll` | two-finger trackpad pan |
 | `onswipe`      | trackpad swipe lifecycle   |
 | `onpinch`      | trackpad pinch lifecycle   |

@@ -343,7 +343,11 @@ impl FrontendSurfaceComponent {
         // render loop's dynamic-size / span resolution and `paint`'s
         // available-size fallback, so a spanning bar still spans and a popover
         // waits for its measured content size.
-        self.measured_size.unwrap_or((0, 0))
+        // A spanning rail's height is the compositor's, not its content's:
+        // the measurement would pin it at the height it had before the
+        // configure arrived, leaving a short buffer the compositor stretches.
+        let (width, height) = self.measured_size.unwrap_or((0, 0));
+        (width, if self.surface_spans_height { 0 } else { height })
     }
 
     pub(super) fn render_layout(&self, surface: &mut dyn ShellSurface) {
@@ -372,6 +376,7 @@ impl FrontendSurfaceComponent {
             self.surface_layout.exclusive_zone,
             self.surface_fills_output,
             self.surface_spans_width,
+            self.surface_spans_height,
             (measured_width, measured_height),
         );
         // Content size only — the tooltip overlay reserve is added at the
@@ -2143,6 +2148,7 @@ fn layer_surface_request_size(
     exclusive_zone: i32,
     fills_output: bool,
     spans_width: bool,
+    spans_height: bool,
     measured_size: (u32, u32),
 ) -> (u32, u32) {
     match edge {
@@ -2151,10 +2157,13 @@ fn layer_surface_request_size(
             (0, measured_size.1)
         }
         mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom => measured_size,
-        // Only a docked side rail is anchored to both vertical edges. A
-        // floating left/right surface needs its measured height; sending zero
-        // would turn it into a full-height input surface.
-        mesh_core_wayland::Edge::Left | mesh_core_wayland::Edge::Right if exclusive_zone > 0 => {
+        // Only a docked side rail is anchored to both vertical edges, and only
+        // one whose root spans asks for it. A floating left/right surface needs
+        // its measured height; sending zero would turn it into a full-height
+        // input surface.
+        mesh_core_wayland::Edge::Left | mesh_core_wayland::Edge::Right
+            if spans_height && exclusive_zone > 0 =>
+        {
             (measured_size.0, 0)
         }
         mesh_core_wayland::Edge::Left | mesh_core_wayland::Edge::Right => measured_size,
