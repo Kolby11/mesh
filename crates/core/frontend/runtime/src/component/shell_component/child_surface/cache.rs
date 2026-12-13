@@ -330,8 +330,25 @@ impl ChildSurfaceCache {
             return;
         };
         let path = candidate.path.clone();
-        let bounds =
-            || mesh_core_interaction::find_node_bounds_by_path(tree, &path, node.id, visit);
+        // A popover inside a promoted wrapper is excluded from parent hit
+        // testing, so an anchorless one anchors at its own laid-out box.
+        let bounds = || {
+            mesh_core_interaction::find_node_bounds_by_path(tree, &path, node.id, visit).or_else(
+                || {
+                    ancestors.last().filter(|parent| parent.is_promoted_popover())?;
+                    let (x, y) = ancestors.iter().fold((0.0, 0.0), |(x, y), ancestor| {
+                        let scroll = ancestor.resolved_scroll_metrics();
+                        (x - scroll.x, y - scroll.y)
+                    });
+                    Some((
+                        node.layout.x + x,
+                        node.layout.y + y,
+                        node.layout.x + x + node.layout.width,
+                        node.layout.y + y + node.layout.height,
+                    ))
+                },
+            )
+        };
         let explicit_blocked = ancestors.iter().any(|ancestor| {
             ancestor.is_promoted_window()
                 || (source_element_tag(ancestor) == "popover"

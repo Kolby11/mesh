@@ -250,6 +250,9 @@ fn build_widget_tree_from_component_inner(
                 None,
             );
         }
+        for child in &mut children {
+            unwrap_root_popover(child);
+        }
         let mut container = WidgetNode::new("box");
         attach_module_id(&mut container, &host_manifest.package.id);
         container.children = children.into();
@@ -1063,7 +1066,82 @@ fn open_binding(
     })
 }
 
+/// A `<popover>` below the template root paints in a compositor popup, not
+/// in its parent's flow ([elements guide](../../../../../../docs/frontend/elements.md#containers-and-collections)).
+/// It is built inside a hidden, promoted wrapper, the same shape a component
+/// whose root is a popover gets from composition; the template root itself is
+/// unwrapped again by [`unwrap_root_popover`].
+#[allow(clippy::too_many_arguments)]
 fn build_element_node(
+    element: &ElementNode,
+    manifest: &Manifest,
+    build_style: &BuildStyleContext<'_, '_>,
+    parent_style: Option<&ComputedStyle>,
+    container_context: StyleContext,
+    state: Option<&dyn VariableStore>,
+    instance_key: &str,
+    composition: Option<&dyn FrontendCompositionResolver>,
+    selective: Option<(&WidgetNode, &HashSet<NodeId>)>,
+) -> WidgetNode {
+    if element.tag != "popover" {
+        return build_unwrapped_element_node(
+            element,
+            manifest,
+            build_style,
+            parent_style,
+            container_context,
+            state,
+            instance_key,
+            composition,
+            selective,
+        );
+    }
+    let selective = selective.map(|(previous, ids)| {
+        (
+            promoted_popover_content(previous).unwrap_or(previous),
+            ids,
+        )
+    });
+    let popover = build_unwrapped_element_node(
+        element,
+        manifest,
+        build_style,
+        parent_style,
+        container_context,
+        state,
+        instance_key,
+        composition,
+        selective,
+    );
+    let mut wrapper = WidgetNode::new("box");
+    attach_module_id(&mut wrapper, &manifest.package.id);
+    wrapper.attributes.insert(Prop::Hidden, "true".into());
+    wrapper.mark_promoted_popover();
+    wrapper.children = vec![popover].into();
+    wrapper
+}
+
+/// The popover inside a wrapper built by [`build_element_node`].
+fn promoted_popover_content(node: &WidgetNode) -> Option<&WidgetNode> {
+    (node.tag == "box" && node.is_promoted_popover() && node.children.len() == 1)
+        .then(|| node.children.first())
+        .flatten()
+        .filter(|child| {
+            child.attributes.get(Prop::DataMeshElement).map(String::as_str) == Some("popover")
+        })
+}
+
+/// A popover that is the template root keeps its own surface (or, embedded,
+/// the composition wrapper), so it is not wrapped.
+pub(crate) fn unwrap_root_popover(node: &mut WidgetNode) {
+    if promoted_popover_content(node).is_some() {
+        let popover = node.children.first().expect("checked above").clone();
+        *node = popover;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_unwrapped_element_node(
     element: &ElementNode,
     manifest: &Manifest,
     build_style: &BuildStyleContext<'_, '_>,

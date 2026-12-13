@@ -246,7 +246,7 @@ all four arrows. In a managed popup with `grab="click"`, Tab and Shift+Tab
 wrap within the popup until dismissal. Other managed popups resume host
 traversal at the ends.
 
-Inline `<popover>` nodes, including roots of local `require("./panel.mesh")` components, are promoted to compositor popups when open, which lets a short parent surface such as a panel host content that paints outside its own buffer. Author placement with `anchor-ref`, `anchor`, `gravity`, `offset-x`, `offset-y`, and `constrain`; avoid manifest surface geometry for embeddable popovers.
+Inline `<popover>` nodes, including roots of local `require("./panel.mesh")` components, are promoted to compositor popups when open, which lets a short parent surface such as a panel host content that paints outside its own buffer. Open or closed, they take no space in the parent's flow and never paint there; a closed popover maps nothing. Only a popover that is a surface module's own template root is the surface itself. Author placement with `anchor-ref`, `anchor`, `gravity`, `offset-x`, `offset-y`, and `constrain`; avoid manifest surface geometry for embeddable popovers.
 
 Anchors, offsets and screen-edge constraints use the popup's laid-out content
 box. Shadow/filter reserves paint outside that geometry, so large shadows do

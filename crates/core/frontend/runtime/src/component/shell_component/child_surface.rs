@@ -102,7 +102,12 @@ pub(super) fn collect_child_surface_requests_with_diagnostics(
                     Some(trigger) => {
                         find_node_bounds_by_reference(root, &trigger.reference, 0.0, 0.0)
                     }
-                    None => find_node_bounds_by_key(root, node_key, 0.0, 0.0),
+                    None => find_node_bounds_by_key(root, node_key, 0.0, 0.0).or(Some((
+                        node.layout.x,
+                        node.layout.y,
+                        node.layout.x + node.layout.width,
+                        node.layout.y + node.layout.height,
+                    ))),
                 };
                 if let Some(anchor) = anchor {
                     let content = (

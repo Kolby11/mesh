@@ -907,6 +907,9 @@ impl CompiledFrontendModule {
                     );
                 }
             }
+            for child in root.children.iter_mut() {
+                render::unwrap_root_popover(child);
+            }
             if let Some(surface_root) = root.children.first_mut() {
                 if mode == FrontendRenderMode::Surface {
                     surface_root.mark_surface_root();

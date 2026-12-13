@@ -478,3 +478,57 @@ fn a_script_write_to_open_is_observed_without_a_second_copy() {
         "the trigger follows a script close"
     );
 }
+
+#[test]
+fn an_inline_popover_leaves_the_flow_and_follows_its_open_binding() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+    <row class="bar">
+        <button class="trigger" ref="trigger" aria-label="Trigger" onclick={toggle} />
+        <popover open={open} class="shell" anchor-ref="trigger" aria-label="Panel">
+            <column class="panel"><button class="inner" aria-label="Inner" /></column>
+        </popover>
+        <button class="after" aria-label="After" />
+    </row>
+</template>
+<script lang="luau">
+open = false
+function toggle() open = not open end
+</script>
+<style>
+.bar { width: 200px; height: 30px; gap: 4px; }
+.trigger { width: 24px; height: 24px; flex-shrink: 0; }
+.after { width: 24px; height: 24px; flex-shrink: 0; }
+.panel { width: 80px; height: 120px; }
+.inner { width: 40px; height: 20px; }
+</style>
+"#,
+    );
+    repaint(&mut component);
+    let after_x = |component: &FrontendSurfaceComponent| {
+        first_node_by_class(tree(component), "after")
+            .expect("after")
+            .layout
+            .x
+    };
+    let flow_x = after_x(&component);
+    assert_eq!(flow_x, 28.0, "the popover takes no space in the row");
+    assert!(!is_open(&component));
+    let popover = popover_key(&component);
+    assert!(
+        mesh_core_interaction::find_node_path_at(tree(&component), 60.0, 15.0)
+            .is_none_or(|path| !path.contains(&popover)),
+        "the popover is not a parent hit target"
+    );
+
+    let (x, y) = center_of(&component, "trigger");
+    click_at(&mut component, (x, y));
+    assert!(is_open(&component), "a script write opens the popup");
+    assert_eq!(after_x(&component), flow_x, "opening does not relayout the row");
+    let popup = &component.child_surface_requests()[0];
+    assert_eq!(popup.content_size, (80, 120), "the popup keeps its content size");
+
+    click_at(&mut component, (x, y));
+    assert!(!is_open(&component), "a script write closes the popup");
+}
