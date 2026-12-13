@@ -190,6 +190,7 @@ fn build_offscreen_source(
     style.inset_right = None;
     style.inset_top = None;
     style.inset_bottom = None;
+    style.inset_percent = Default::default();
     style.transform = Default::default();
     LayoutEngine::compute_with_measurer(
         &mut target,

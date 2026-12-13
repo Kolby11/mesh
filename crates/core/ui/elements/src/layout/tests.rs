@@ -2545,3 +2545,57 @@ fn wrapped_layout_keeps_row_and_column_gaps_independent() {
     assert_eq!(root.children[1].layout.x, 51.0);
     assert_eq!(root.children[2].layout.y, 27.0);
 }
+
+#[test]
+fn percentage_insets_resolve_against_the_containing_block() {
+    use mesh_core_component::parser::parse_component;
+
+    let source = r#"
+<template><box /></template>
+<style>
+.centered { left: 50%; top: 25%; }
+.inset { inset: 10% 20px; }
+</style>
+"#;
+    let rules = parse_component(source).unwrap().style.unwrap().rules;
+    let theme = mesh_core_theme::default_theme();
+    let resolver = crate::style::StyleResolver::new(&theme);
+    let style = |class: &str| {
+        resolver.resolve_node_style(
+            &rules,
+            "box",
+            &[class.to_owned()],
+            None,
+            crate::style::StyleContext::default(),
+            crate::tree::NodeState::default(),
+        )
+    };
+
+    let mut root = make_node("container", Dimension::Px(400.0), Dimension::Px(200.0));
+    root.computed_style.padding = Edges::all(10.0);
+    let mut centered = make_node("centered", Dimension::Px(40.0), Dimension::Px(20.0));
+    let resolved = style("centered");
+    centered.computed_style.position = Position::Absolute;
+    centered.computed_style.inset_left = resolved.inset_left;
+    centered.computed_style.inset_top = resolved.inset_top;
+    centered.computed_style.inset_percent = resolved.inset_percent;
+    let mut inset = make_node("inset", Dimension::Auto, Dimension::Auto);
+    let resolved = style("inset");
+    inset.computed_style.position = Position::Absolute;
+    inset.computed_style.inset_top = resolved.inset_top;
+    inset.computed_style.inset_right = resolved.inset_right;
+    inset.computed_style.inset_bottom = resolved.inset_bottom;
+    inset.computed_style.inset_left = resolved.inset_left;
+    inset.computed_style.inset_percent = resolved.inset_percent;
+    root.children = vec![centered, inset].into();
+
+    LayoutEngine::compute(&mut root, 400.0, 200.0);
+
+    // Sizes are border-box, so the containing padding box is 400x200.
+    assert_eq!(root.children[0].layout.x, 200.0);
+    assert_eq!(root.children[0].layout.y, 50.0);
+    assert_eq!(root.children[1].layout.x, 20.0);
+    assert_eq!(root.children[1].layout.y, 20.0);
+    assert_eq!(root.children[1].layout.width, 360.0);
+    assert_eq!(root.children[1].layout.height, 160.0);
+}

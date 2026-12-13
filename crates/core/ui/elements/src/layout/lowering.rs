@@ -110,10 +110,15 @@ pub(super) fn taffy_dimension(dimension: Dimension) -> taffy_style::Dimension {
     }
 }
 
-pub(super) fn taffy_length_percentage(value: Option<f32>) -> taffy_style::LengthPercentageAuto {
-    value
-        .map(taffy_style::LengthPercentageAuto::length)
-        .unwrap_or_else(taffy_style::LengthPercentageAuto::auto)
+pub(super) fn taffy_inset(
+    length: Option<f32>,
+    percent: Option<f32>,
+) -> taffy_style::LengthPercentageAuto {
+    match (percent, length) {
+        (Some(percent), _) => taffy_style::LengthPercentageAuto::percent(percent / 100.0),
+        (None, Some(length)) => taffy_style::LengthPercentageAuto::length(length),
+        (None, None) => taffy_style::LengthPercentageAuto::auto(),
+    }
 }
 
 pub(super) fn taffy_length(value: f32) -> taffy_style::LengthPercentage {
@@ -160,10 +165,10 @@ pub(super) fn taffy_style_for_node(
             Position::Absolute | Position::Fixed => taffy_style::Position::Absolute,
         },
         inset: TaffyRect {
-            left: taffy_length_percentage(style.inset_left),
-            right: taffy_length_percentage(style.inset_right),
-            top: taffy_length_percentage(style.inset_top),
-            bottom: taffy_length_percentage(style.inset_bottom),
+            left: taffy_inset(style.inset_left, style.inset_percent.left),
+            right: taffy_inset(style.inset_right, style.inset_percent.right),
+            top: taffy_inset(style.inset_top, style.inset_percent.top),
+            bottom: taffy_inset(style.inset_bottom, style.inset_percent.bottom),
         },
         size: TaffySize {
             width: taffy_dimension(style.width),
@@ -606,7 +611,13 @@ pub(super) fn projected_taffy_rect(
             let w = rect.width;
             let h = rect.height;
             let s = &node.computed_style;
-            match (s.inset_left, s.inset_right) {
+            let percent = s.inset_percent;
+            let horizontal = |percent, length| crate::style::InsetPercentages::resolve(percent, length, viewport_w);
+            let vertical = |percent, length| crate::style::InsetPercentages::resolve(percent, length, viewport_h);
+            match (
+                horizontal(percent.left, s.inset_left),
+                horizontal(percent.right, s.inset_right),
+            ) {
                 (Some(l), Some(r)) => {
                     rect.x = l;
                     rect.width = (viewport_w - l - r).max(0.0);
@@ -615,7 +626,10 @@ pub(super) fn projected_taffy_rect(
                 (None, Some(r)) => rect.x = (viewport_w - w - r).max(0.0),
                 (None, None) => rect.x = 0.0,
             }
-            match (s.inset_top, s.inset_bottom) {
+            match (
+                vertical(percent.top, s.inset_top),
+                vertical(percent.bottom, s.inset_bottom),
+            ) {
                 (Some(t), Some(b)) => {
                     rect.y = t;
                     rect.height = (viewport_h - t - b).max(0.0);

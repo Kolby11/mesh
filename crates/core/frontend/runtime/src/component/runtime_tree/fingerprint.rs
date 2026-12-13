@@ -291,6 +291,14 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     hash_option_f32(style.inset_right, hasher);
     hash_option_f32(style.inset_bottom, hasher);
     hash_option_f32(style.inset_left, hasher);
+    for percent in [
+        style.inset_percent.top,
+        style.inset_percent.right,
+        style.inset_percent.bottom,
+        style.inset_percent.left,
+    ] {
+        hash_option_f32(percent, hasher);
+    }
     hash_option_f32(style.icon_fill, hasher);
     hash_option_f32(style.icon_weight, hasher);
     hash_option_f32(style.icon_grade, hasher);

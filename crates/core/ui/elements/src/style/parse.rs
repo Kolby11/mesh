@@ -214,6 +214,31 @@ pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
     }
 }
 
+/// One inset side as `(length, percentage)`: `50%` keeps its percentage for
+/// layout to resolve against the containing block; any other value is a
+/// length.
+pub(super) fn parse_inset(value: &str) -> (Option<f32>, Option<f32>) {
+    let value = value.trim();
+    match value.strip_suffix('%') {
+        Some(percent) => (
+            Some(0.0),
+            Some(percent.trim().parse::<f32>().unwrap_or(0.0)),
+        ),
+        None => (Some(parse_px(value)), None),
+    }
+}
+
+/// `inset: <top> [<right> [<bottom> [<left>]]]`, each side as [`parse_inset`].
+pub(super) fn parse_inset_shorthand(value: &str) -> [(Option<f32>, Option<f32>); 4] {
+    let sides: Vec<_> = shorthand_tokens(value).map(parse_inset).collect();
+    let side = |index: usize| sides.get(index).copied();
+    let top = side(0).unwrap_or((Some(0.0), None));
+    let right = side(1).unwrap_or(top);
+    let bottom = side(2).unwrap_or(top);
+    let left = side(3).unwrap_or(right);
+    [top, right, bottom, left]
+}
+
 /// A side of the border box addressed by `border-top`, `border-right`,
 /// `border-bottom` or `border-left`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

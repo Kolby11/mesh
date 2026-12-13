@@ -994,6 +994,9 @@ pub struct ComputedStyle {
     pub inset_right: Option<f32>,
     pub inset_bottom: Option<f32>,
     pub inset_left: Option<f32>,
+    /// Percentage insets (`left: 50%`). A side set here takes precedence over
+    /// its `inset_*` length and resolves against the containing block.
+    pub inset_percent: InsetPercentages,
     /// Variable-font axis values for icon font packs (Material Symbols et
     /// al.). Sourced from CSS custom properties `--icon-fill`,
     /// `--icon-weight`, `--icon-grade`, `--icon-optical-size`. `None`
@@ -1144,6 +1147,7 @@ impl Default for ComputedStyle {
             inset_right: None,
             inset_bottom: None,
             inset_left: None,
+            inset_percent: InsetPercentages::default(),
             icon_fill: None,
             icon_weight: None,
             icon_grade: None,
@@ -1826,6 +1830,24 @@ pub struct Transform2D {
     /// `skewX`/`skewY` angles in radians.
     pub skew_x: f32,
     pub skew_y: f32,
+}
+
+/// Inset percentages per side, as authored (`50` for `50%`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct InsetPercentages {
+    pub top: Option<f32>,
+    pub right: Option<f32>,
+    pub bottom: Option<f32>,
+    pub left: Option<f32>,
+}
+
+impl InsetPercentages {
+    /// The length of one side's inset against `basis`, the containing
+    /// block's extent on that axis: its percentage when it has one, else
+    /// `length`.
+    pub fn resolve(percent: Option<f32>, length: Option<f32>, basis: f32) -> Option<f32> {
+        percent.map(|percent| basis * percent / 100.0).or(length)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

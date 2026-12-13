@@ -1316,21 +1316,29 @@ fn apply_declaration_with_context(
                 _ => BlendMode::Normal,
             });
         }
-        "top" => style.inset_top = Some(resolver.resolve_number_with_variables(value, variables)),
+        "top" => {
+            (style.inset_top, style.inset_percent.top) =
+                resolver.with_resolved_str(value, variables, parse_inset)
+        }
         "right" => {
-            style.inset_right = Some(resolver.resolve_number_with_variables(value, variables))
+            (style.inset_right, style.inset_percent.right) =
+                resolver.with_resolved_str(value, variables, parse_inset)
         }
         "bottom" => {
-            style.inset_bottom = Some(resolver.resolve_number_with_variables(value, variables))
+            (style.inset_bottom, style.inset_percent.bottom) =
+                resolver.with_resolved_str(value, variables, parse_inset)
         }
-        "left" => style.inset_left = Some(resolver.resolve_number_with_variables(value, variables)),
+        "left" => {
+            (style.inset_left, style.inset_percent.left) =
+                resolver.with_resolved_str(value, variables, parse_inset)
+        }
         "inset" => {
-            let edges = resolver
-                .with_resolved_str(value, variables, |resolved| parse_edges_shorthand(resolved));
-            style.inset_top = Some(edges.top);
-            style.inset_right = Some(edges.right);
-            style.inset_bottom = Some(edges.bottom);
-            style.inset_left = Some(edges.left);
+            let [top, right, bottom, left] =
+                resolver.with_resolved_str(value, variables, parse_inset_shorthand);
+            (style.inset_top, style.inset_percent.top) = top;
+            (style.inset_right, style.inset_percent.right) = right;
+            (style.inset_bottom, style.inset_percent.bottom) = bottom;
+            (style.inset_left, style.inset_percent.left) = left;
         }
         "tooltip-anchor" => {
             let resolved = resolver.resolve_value_with_variables_mode(value, variables, false);
