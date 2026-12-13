@@ -207,7 +207,7 @@ end
     the centred launcher drops from the roundel and stays on screen; only the
     roundel inside it takes clicks. */
     .yard-roundel-slot { width: 74px; height: 64px; flex-shrink: 0; }
-    .yard-apps-anchor { position: absolute; left: 0px; top: 16px; width: 600px; height: 64px; pointer-events: none; background: transparent; }
+    .yard-apps-anchor { position: absolute; left: 14px; top: 16px; width: 600px; height: 64px; pointer-events: none; background: transparent; }
     .yard-roundel {
         pointer-events: auto;
         position: relative;
