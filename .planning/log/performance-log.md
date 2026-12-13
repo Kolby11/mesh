@@ -12302,3 +12302,22 @@ real audio through cava at 30 Hz, a full-screen foot window covering the
 desktop, 15 s windows, one session: covered 13.3% → 4.3–4.9% CPU; uncovered
 19.2% → 15.3% and 14.4% after the window closed, with the spectrum drawing
 again (`withheld_frame_callbacks_lengthen_the_wait_to_a_bound`).
+
+## 2026-12-13 — Correction: phosphor idle CPU and all-profile idle table
+
+The phosphor figure in "Idle CPU per profile and a stepped radar contact"
+(5.2%) was taken on the profiling binary with the pointer never moved. On the
+release binary, pointer parked at (5, 600), the stepped contact alone left
+15.6–21.6%: every sweep step still rebuilt most of the full-screen display list
+(`RetainedDisplayList::update_inner` 25% of the shell thread), because a
+transform change takes the conservative rebuild. Sweep `steps(24)` and contact
+`steps(4)` give 6.4% (20 s window). Recording transformed nodes in local space
+(the layout-animation stage 4 backlog item) is the real fix.
+
+All 28 profiles, same harness after the redesigns (release, GPU, 20 s idle,
+pointer parked): desk 0.7, orbit 0.7, draftboard 0.5, graphite 0.3, halo 0.8,
+spool 0.8, sorbet 0.9, tapedeck 1.0, paper 1.1, meridian 1.2, prose 1.2,
+bubblegum 1.6, kiln 1.6, pocket 1.6, switchyard 1.6, zenith 1.6, gruvbox-folio
+1.8, liquid-glass 2.1, ledger 2.2, amber-crt 2.5, glass 2.8, prism 4.6,
+workbench 5.5, material 6.2, nocturne 6.4, cyanotype 6.6, observatory 6.7,
+phosphor 21.6 (6.4 after the change above). RSS 244–360 MB over one session.

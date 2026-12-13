@@ -447,7 +447,7 @@ function onPrevious() if media_ready then media.previous() end end
         opacity: 0.8;
     }
 
-    /* The sweep turns in coarse steps (five degrees, six times a second), a
+    /* The sweep turns in coarse steps (fifteen degrees, twice a second), a
     radar refresh rather than a 60 fps animation. */
     .ps-sweep {
         position: absolute;
@@ -457,7 +457,7 @@ function onPrevious() if media_ready then media.previous() end end
         height: 600px;
         pointer-events: none;
         transform: rotate(0deg);
-        animation: ps-sweep 12000ms steps(72) infinite;
+        animation: ps-sweep 12000ms steps(24) infinite;
     }
 
     .ps-sweep-wedge {
@@ -542,7 +542,7 @@ function onPrevious() if media_ready then media.previous() end end
         border-color: var(--crt-phosphor-bright);
         box-shadow: 0 0 18px 4px var(--crt-halo);
         /* Stepped like the sweep: a continuous pulse would repaint every frame. */
-        animation: ps-ping 2400ms steps(8) infinite;
+        animation: ps-ping 2400ms steps(4) infinite;
     }
 
     @keyframes ps-ping {
