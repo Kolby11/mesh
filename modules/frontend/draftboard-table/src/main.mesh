@@ -455,13 +455,13 @@ end
         background: var(--board-tape);
     }
 
-    .db-tape-a { left: -18px; top: -6px; transform: rotate(-35deg); }
-    .db-tape-b { left: 306px; top: 266px; transform: rotate(-35deg); }
+    .db-tape-a { left: 2px; top: 18px; transform: rotate(-35deg); }
+    .db-tape-b { left: 326px; top: 290px; transform: rotate(-35deg); }
 
     .db-plan-walls {
         position: absolute;
-        left: 20px;
-        top: 24px;
+        left: 40px;
+        top: 48px;
         width: 320px;
         height: 210px;
         border-width: 3px;
@@ -470,8 +470,8 @@ end
 
     .db-plan-swing {
         position: absolute;
-        left: 20px;
-        top: 24px;
+        left: 40px;
+        top: 48px;
         width: 320px;
         height: 210px;
         border-width: 1px;
@@ -480,8 +480,8 @@ end
 
     .db-plan-label {
         position: absolute;
-        left: 22px;
-        top: 250px;
+        left: 42px;
+        top: 274px;
         height: 16px;
         font-family: "TeX Gyre Adventor";
         font-size: 11px;
@@ -631,8 +631,8 @@ end
 
     .db-pin-slot {
         position: absolute;
-        left: 162px;
-        top: 4px;
+        left: 184px;
+        top: 44px;
         width: 30px;
         height: 30px;
     }
