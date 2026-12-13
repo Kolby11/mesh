@@ -368,8 +368,12 @@ impl FrontendSurfaceComponent {
     /// Execute imperative element actions queued by scripts through live
     /// `refs.<name>` references (`focus`, `blur`, …), resolving each target to its
     /// live widget node and routing through the real focus/interaction paths.
+    ///
+    /// A handler run by input dispatch executes while the dispatch holds the
+    /// tree; its actions wait in `pending_element_actions` until the dispatch
+    /// calls this again with the tree back in place.
     pub(super) fn apply_element_actions(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
-        let actions = match self
+        let drained = match self
             .runtimes
             .lock()
             .unwrap()
@@ -378,12 +382,14 @@ impl FrontendSurfaceComponent {
             Some(runtime) => runtime.script_ctx.drain_element_actions(),
             None => Vec::new(),
         };
-        if actions.is_empty() {
+        self.pending_element_actions.extend(drained);
+        if self.pending_element_actions.is_empty() {
             return Ok(Vec::new());
         }
         let Some(tree) = self.last_tree.take() else {
             return Ok(Vec::new());
         };
+        let actions = std::mem::take(&mut self.pending_element_actions);
         let ref_keys = {
             let mut ref_node_keys = self.ref_node_keys.borrow_mut();
             std::mem::take(&mut *ref_node_keys)

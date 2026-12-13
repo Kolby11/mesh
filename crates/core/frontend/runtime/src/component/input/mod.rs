@@ -203,7 +203,9 @@ impl FrontendSurfaceComponent {
         );
         self.last_tree = Some(tree);
         self.end_held_tree_dispatch(held);
-        result
+        let mut requests = result?;
+        requests.extend(self.apply_element_actions()?);
+        Ok(requests)
     }
 
     pub(in crate::component) fn dispatch_child_surface_input(
@@ -227,7 +229,9 @@ impl FrontendSurfaceComponent {
         self.child_input_offset = None;
         self.last_tree = tree;
         self.end_held_tree_dispatch(held);
-        result
+        let mut requests = result?;
+        requests.extend(self.apply_element_actions()?);
+        Ok(requests)
     }
 
     /// Run the popover disclosure controller around ordinary input dispatch:

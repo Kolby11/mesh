@@ -849,6 +849,7 @@ impl FrontendSurfaceComponent {
                 &mut self.scroll_offsets,
             )
             .with_input_cursors(&self.input_cursors)
+            .with_input_authored_values(&mut self.input_authored_values)
             .with_retained_tree(scoped_finalize)
             .with_window_state(self.window_states)
             .with_promoted_windows(&self.promoted_window_keys)
@@ -885,8 +886,14 @@ impl FrontendSurfaceComponent {
                 );
             }
             let changed = std::mem::take(&mut annotation_context.changed);
+            let resets = std::mem::take(&mut annotation_context.input_value_resets);
             drop(annotation_context);
             drop(shortcut_cache);
+            for (node_id, value) in resets {
+                self.input_cursors.insert(node_id, value.len());
+                self.input_preedits.remove(&node_id);
+                self.input_values.insert(node_id, value);
+            }
             changed
         };
         if relaid_frame {

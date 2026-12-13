@@ -409,3 +409,57 @@ fn submenu_triangle_holds_diagonal_travel_and_releases_on_reversal() {
         assert!(!runtime_bool(&component, "second"));
     }
 }
+
+fn input_value(component: &FrontendSurfaceComponent, reference: &str) -> String {
+    first_node_with_ref(component.last_tree.as_ref().unwrap(), reference)
+        .and_then(|node| node.attributes.get(Prop::Value).cloned())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_keydown_handler_can_clear_its_own_input() {
+    let mut component = host(
+        r#"<input ref="bound" class="item" aria-label="Bound" value={draft}
+    oninput={onDraft} onkeydown={submitBound}/>
+<input ref="direct" class="item" aria-label="Direct" onkeydown={submitDirect}/>"#,
+        r#"
+draft = ""
+submitted = ""
+function onDraft(value) draft = value end
+function submitBound(event)
+    if event.key == "Enter" then
+        submitted = draft
+        draft = ""
+    end
+end
+function submitDirect(event)
+    if event.key == "Enter" then
+        refs.direct:set_value("")
+    end
+end
+"#,
+    );
+
+    for reference in ["bound", "direct"] {
+        focus(&mut component, reference);
+        input(
+            &mut component,
+            ComponentInput::TextInput {
+                text: "hello".into(),
+            },
+        );
+        assert_eq!(input_value(&component, reference), "hello");
+        key(&mut component, "Enter", false);
+        assert_eq!(
+            input_value(&component, reference),
+            "",
+            "{reference} input clears from its own keydown"
+        );
+        input(&mut component, ComponentInput::TextInput { text: "x".into() });
+        assert_eq!(input_value(&component, reference), "x");
+    }
+    assert_eq!(
+        runtime_value(&component, "submitted"),
+        Some(serde_json::json!("hello"))
+    );
+}

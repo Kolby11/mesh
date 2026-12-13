@@ -876,6 +876,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             self.end_held_tree_dispatch(held);
             requests.extend(result?);
         }
+        requests.extend(self.apply_element_actions()?);
 
         if self.hover_start.is_some() {
             self.refresh_tooltip_settings();

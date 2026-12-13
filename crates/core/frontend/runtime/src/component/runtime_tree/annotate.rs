@@ -144,6 +144,12 @@ pub(in crate::component) struct RuntimeAnnotationContext<'a> {
     pub(super) active_slider_id: Option<NodeId>,
     pub(super) input_cursors: Option<&'a HashMap<NodeId, usize>>,
     pub(super) input_values: &'a HashMap<NodeId, String>,
+    /// The script-bound `value` each input last projected. A binding write
+    /// that changes it replaces the typed text, as with a controlled input.
+    pub(super) input_authored_values: Option<&'a mut HashMap<NodeId, String>>,
+    /// Typed values replaced by binding writes during this annotation, for
+    /// the caller to store back into its input state.
+    pub(in crate::component) input_value_resets: Vec<(NodeId, String)>,
     pub(super) input_preedits: &'a HashMap<NodeId, TextPreeditState>,
     pub(super) slider_values: &'a mut HashMap<NodeId, f32>,
     pub(super) slider_script_values: &'a mut HashMap<NodeId, f32>,
@@ -156,6 +162,14 @@ pub(in crate::component) struct RuntimeAnnotationContext<'a> {
 }
 
 impl<'a> RuntimeAnnotationContext<'a> {
+    pub(in crate::component) fn with_input_authored_values(
+        mut self,
+        values: &'a mut HashMap<NodeId, String>,
+    ) -> Self {
+        self.input_authored_values = Some(values);
+        self
+    }
+
     pub(in crate::component) fn with_input_cursors(mut self, cursors: &'a HashMap<NodeId, usize>) -> Self {
         self.input_cursors = Some(cursors);
         self
@@ -184,6 +198,8 @@ impl<'a> RuntimeAnnotationContext<'a> {
             active_slider_id,
             input_cursors: None,
             input_values,
+            input_authored_values: None,
+            input_value_resets: Vec::new(),
             input_preedits,
             slider_values,
             slider_script_values,
@@ -481,12 +497,32 @@ fn project_runtime_node(
     node.accessibility.focused = node.state.contains(NodeState::FOCUSED);
 
     if is_input {
-        let value = context
-            .input_values
-            .get(&node_id)
-            .cloned()
-            .or(authored_value.clone())
-            .unwrap_or_default();
+        let typed = context.input_values.get(&node_id);
+        let value_is_bound = node.template_bindings().is_some_and(|bindings| {
+            bindings
+                .attributes
+                .iter()
+                .any(|(name, _)| name.as_str() == "value")
+        });
+        let projected_values = context
+            .input_authored_values
+            .as_deref_mut()
+            .filter(|_| value_is_bound);
+        let rebound = match (&authored_value, projected_values) {
+            (Some(authored), Some(projected)) => {
+                let previous = projected.insert(node_id, authored.clone());
+                previous.is_some_and(|previous| previous != *authored)
+                    && typed.is_some_and(|typed| typed != authored)
+            }
+            _ => false,
+        };
+        let value = if rebound {
+            let authored = authored_value.clone().unwrap_or_default();
+            context.input_value_resets.push((node_id, authored.clone()));
+            authored
+        } else {
+            typed.cloned().or(authored_value.clone()).unwrap_or_default()
+        };
         let preedit = (context.focused_id == Some(node_id))
             .then(|| context.input_preedits.get(&node_id))
             .flatten();

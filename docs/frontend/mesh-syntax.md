@@ -536,7 +536,9 @@ The target must be a variable name, not an expression, table path, or loop
 item. Unsupported element/attribute pairs are compile errors. Write-back runs
 before an explicit `onchange` handler, which receives the same typed value;
 that handler is resolved at change time. Ordinary `value={searchQuery}`
-bindings remain one-way.
+bindings remain one-way: typing does not write the variable, but a script
+write that changes the bound value replaces the typed text, so
+`searchQuery = ""` clears the field, including from its own `onkeydown`.
 
 Native element behavior is proven through shipped shell surfaces. Prefer the
 semantic element that matches the workflow, but keep behavior shell-native:
@@ -743,6 +745,8 @@ firing input events. Every other field is read-only; assigning to it errors.
 
 Method calls are queued and applied by the shell right after the handler
 returns, so they compose with the handler's other state changes in one frame.
+A handler run by input dispatch, such as an input's own `onkeydown`, has its
+calls applied when that dispatch finishes.
 
 Common event attributes:
 

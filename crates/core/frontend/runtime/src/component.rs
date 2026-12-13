@@ -917,7 +917,11 @@ pub struct FrontendSurfaceComponent {
     /// entry is dropped when the popover hides.
     pub(super) triggered_popovers: HashMap<String, String>,
     selection: Option<TextSelectionState>,
+    /// Element actions a handler queued while input dispatch held the
+    /// retained tree; applied once the dispatch returns it.
+    pending_element_actions: Vec<mesh_core_scripting::ElementAction>,
     input_values: HashMap<NodeId, String>,
+    input_authored_values: HashMap<NodeId, String>,
     input_preedits: HashMap<NodeId, TextPreeditState>,
     /// UTF-8 byte cursor positions for editable inputs. A missing entry is
     /// initialized to the value's end, preserving the historic append-only
@@ -1546,7 +1550,9 @@ impl FrontendSurfaceComponent {
             close_on_focus_leave: false,
             triggered_popovers: HashMap::new(),
             selection: None,
+            pending_element_actions: Vec::new(),
             input_values: HashMap::new(),
+            input_authored_values: HashMap::new(),
             input_preedits: HashMap::new(),
             input_cursors: HashMap::new(),
             slider_snap_nodes: HashSet::new(),
