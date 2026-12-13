@@ -27,7 +27,7 @@
         </box>
 
         <column class="gk-card gk-card-clock" aria-label={t("clock.label")}>
-            <box class="gk-anchor gk-anchor-card"><Sketch shape_kind={"frame"} span_x={440} span_y={252} seed_value={3} /></box>
+            <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={440} span_y={252} seed_value={3} /></box>
             <box class="gk-tape gk-tape-a" />
             <text class="gk-script gk-clock-lead">{t("clock.lead")}</text>
             <text class="gk-clock-time">{time_label}</text>
@@ -36,7 +36,7 @@
         </column>
 
         <column class="gk-card gk-card-calendar" aria-label={calendar_title}>
-            <box class="gk-anchor gk-anchor-cal"><Sketch shape_kind={"frame"} span_x={340} span_y={334} seed_value={7} /></box>
+            <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={340} span_y={334} seed_value={7} /></box>
             <box class="gk-tape gk-tape-b" />
             <text class="gk-script gk-card-title">{calendar_title}</text>
             <row class="gk-cal-row gk-cal-head">
@@ -59,7 +59,7 @@
         </column>
 
         <row class="gk-card gk-card-record" aria-label={t("media.label")}>
-            <box class="gk-anchor gk-anchor-rec"><Sketch shape_kind={"frame"} span_x={520} span_y={232} seed_value={21} /></box>
+            <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={520} span_y={232} seed_value={21} /></box>
             <box class="gk-tape gk-tape-c" />
             <box class="gk-record" class:gk-record-spinning={playing} aria-hidden="true">
                 <shape class="gk-record-grooves" type="path" path-fill="none" view-box="0 0 160 160" d={record_grooves} />
@@ -92,7 +92,7 @@
         </row>
 
         <column class="gk-card gk-card-notes" aria-label={t("notes.label")}>
-            <box class="gk-anchor gk-anchor-card"><Sketch shape_kind={"frame"} span_x={380} span_y={424} seed_value={13} /></box>
+            <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={380} span_y={424} seed_value={13} /></box>
             <box class="gk-tape gk-tape-d" />
             <row class="gk-notes-head">
                 <text class="gk-script gk-card-title">{t("notes.title")}</text>
@@ -458,12 +458,6 @@ end
         pointer-events: none;
     }
 
-    /* Absolute insets resolve from the content box, so the card outlines
-    step back over the card padding. */
-    .gk-anchor-card { left: -26px; top: -22px; }
-    .gk-anchor-cal { left: -22px; top: -20px; }
-    .gk-anchor-rec { left: -30px; top: -26px; }
-
     .gk-grow { flex-grow: 1; }
 
     .gk-script {
@@ -522,10 +516,10 @@ end
         background: var(--sketch-tape);
     }
 
-    .gk-tape-a { left: 170px; top: -12px; transform: rotate(-4deg); }
-    .gk-tape-b { left: 128px; top: -14px; transform: rotate(3deg); }
-    .gk-tape-c { left: -26px; top: 16px; transform: rotate(-38deg); }
-    .gk-tape-d { left: 280px; top: -10px; transform: rotate(6deg); }
+    .gk-tape-a { left: 196px; top: 10px; transform: rotate(-4deg); }
+    .gk-tape-b { left: 150px; top: 6px; transform: rotate(3deg); }
+    .gk-tape-c { left: 4px; top: 42px; transform: rotate(-38deg); }
+    .gk-tape-d { left: 306px; top: 12px; transform: rotate(6deg); }
 
     .gk-card-title {
         height: 40px;

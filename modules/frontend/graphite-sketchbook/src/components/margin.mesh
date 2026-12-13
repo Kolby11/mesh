@@ -294,7 +294,7 @@ end
 
     .gm-rule {
         position: absolute;
-        left: 0;
+        left: 14px;
         top: 0;
         width: 14px;
         height: 100%;
