@@ -1,0 +1,519 @@
+<props>
+{
+    part = { type = "enum", options = { "sheet", "title", "reserve-top", "reserve-left", "reserve-right" }, default = "sheet", label = t("var.part", "Sheet part") },
+    margin = { type = "size", default = "30px", label = t("var.margin", "Drawing border margin") },
+}
+</props>
+
+<template>
+    {#if props.part == "sheet"}
+    <box class="cs-sheet" aria-hidden="true">
+        <box class="cs-paper" ref="cyPaper" material={paper_material} material-values={paper_values} />
+
+
+        <box class="cs-frame-outer" />
+        <box class="cs-frame" />
+
+        <row class="cs-zones cs-zones-top">
+            {#for zone in columns key={zone}}
+                <box class="cs-zone-col"><text class="cs-zone-label">{zone}</text></box>
+            {/for}
+        </row>
+        <row class="cs-zones cs-zones-bottom">
+            {#for zone in columns key={zone}}
+                <box class="cs-zone-col"><text class="cs-zone-label">{zone}</text></box>
+            {/for}
+        </row>
+        <column class="cs-zones-side cs-zones-left">
+            {#for zone in rows key={zone}}
+                <box class="cs-zone-row"><text class="cs-zone-label">{zone}</text></box>
+            {/for}
+        </column>
+        <column class="cs-zones-side cs-zones-right">
+            {#for zone in rows key={zone}}
+                <box class="cs-zone-row"><text class="cs-zone-label">{zone}</text></box>
+            {/for}
+        </column>
+
+        <row class="cs-centring-row cs-centring-row-top"><shape class="cs-centring" type="polygon" points="0,0 100,0 50,100" /></row>
+        <row class="cs-centring-row cs-centring-row-bottom"><shape class="cs-centring" type="polygon" points="0,100 100,100 50,0" /></row>
+        <column class="cs-centring-col cs-centring-col-left"><shape class="cs-centring" type="polygon" points="0,0 100,50 0,100" /></column>
+        <column class="cs-centring-col cs-centring-col-right"><shape class="cs-centring" type="polygon" points="100,0 0,50 100,100" /></column>
+
+        <box class="cs-stamp">
+            <text class="cs-stamp-text">{t("sheet.number")}</text>
+        </box>
+
+        <box class="cs-drawing-slot">
+            <box class="cs-drawing">
+                <shape class="cs-line cs-line-centre" type="path" path-fill="none" view-box={view_box} d={centre_path} />
+                <shape class="cs-line cs-line-hatch" type="path" path-fill="none" view-box={view_box} d={hatch_path} />
+                <shape class="cs-line cs-line-thin" type="path" path-fill="none" view-box={view_box} d={thin_path} />
+                <shape class="cs-line cs-line-object" type="path" path-fill="none" view-box={view_box} d={object_path} />
+                <shape class="cs-arrows" type="path" view-box={view_box} d={arrow_path} />
+
+                <text class="cs-note cs-note-dia" style="left: 372px; top: 14px;">Ø 460</text>
+                <text class="cs-note cs-note-dia" style="left: 856px; top: 282px;">Ø 240</text>
+                <text class="cs-note cs-note-dia" style="left: 948px; top: 282px;">Ø 120</text>
+                <text class="cs-note" style="left: 664px; top: 566px;">50</text>
+                <text class="cs-note" style="left: 712px; top: 600px;">140</text>
+                <text class="cs-note cs-note-leader" style="left: 566px; top: 34px;">{t("sheet.bolts")}</text>
+                <text class="cs-note cs-note-cut" style="left: 296px; top: -22px;">A</text>
+                <text class="cs-note cs-note-cut" style="left: 296px; top: 592px;">A</text>
+                <text class="cs-title" style="left: 196px; top: 640px;">{t("sheet.plan")}</text>
+                <text class="cs-title" style="left: 636px; top: 640px;">{t("sheet.section")}</text>
+                <text class="cs-scale" style="left: 196px; top: 666px;">{t("sheet.scale_note")}</text>
+                <text class="cs-scale" style="left: 636px; top: 666px;">{t("sheet.scale_note")}</text>
+            </box>
+        </box>
+    </box>
+    {:else if props.part == "title"}
+        <box class="cy-title-root">
+            <TitleStrip />
+        </box>
+    {:else}
+        <box class="cy-reserve" class:cy-reserve-row={props.part == "reserve-top"} class:cy-reserve-column={props.part ~= "reserve-top"} aria-hidden="true" />
+    {/if}
+</template>
+
+<script lang="luau">
+local TitleStrip = require("./components/title.mesh")
+local t = import("mesh.i18n", "t")
+
+columns = { "1", "2", "3", "4", "5", "6", "7", "8" }
+rows = { "A", "B", "C", "D", "E", "F" }
+view_box = "0 0 1100 600"
+paper_values = "0 0 30 0"
+
+paper_material = [[
+float s = values.w > 0.0 ? bounds.z / values.w : 1.0;
+float2 q = p / s;
+float2 g = abs(fract(q / 24.0 + 0.5) - 0.5) * 24.0;
+float minor = 1.0 - clamp(min(g.x, g.y) / 0.7, 0.0, 1.0);
+float2 m = abs(fract(q / 120.0 + 0.5) - 0.5) * 120.0;
+float major = 1.0 - clamp(min(m.x, m.y) / 1.0, 0.0, 1.0);
+float inside = step(values.z, q.x) * step(values.z, q.y) * step(q.x, values.x - values.z) * step(q.y, values.y - values.z);
+float2 cell = floor(q / 140.0);
+float2 f = fract(q / 140.0);
+f = f * f * (3.0 - 2.0 * f);
+float a = fract(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+float b = fract(sin(dot(cell + float2(1.0, 0.0), float2(12.9898, 78.233))) * 43758.5453);
+float d = fract(sin(dot(cell + float2(0.0, 1.0), float2(12.9898, 78.233))) * 43758.5453);
+float e = fract(sin(dot(cell + float2(1.0, 1.0), float2(12.9898, 78.233))) * 43758.5453);
+float n = mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+float grain = fract(sin(dot(floor(p), float2(27.619, 57.583))) * 43758.5453);
+float dark = 0.16 * (1.0 - n) + 0.05 * grain;
+float line = max(minor * 0.07, major * 0.16) * inside;
+float alpha = line + dark * (1.0 - line);
+half4 c = source.eval(p);
+return half4(half3(tint.rgb) * half(line) * c.a + c.rgb * half(1.0 - alpha), c.a);
+]]
+
+local function fmt(n)
+    return string.format("%.1f", n)
+end
+
+local function circle(cx, cy, r)
+    return "M " .. fmt(cx - r) .. " " .. fmt(cy)
+        .. " A " .. fmt(r) .. " " .. fmt(r) .. " 0 1 0 " .. fmt(cx + r) .. " " .. fmt(cy)
+        .. " A " .. fmt(r) .. " " .. fmt(r) .. " 0 1 0 " .. fmt(cx - r) .. " " .. fmt(cy) .. " Z "
+end
+
+local function rect(x0, y0, x1, y1)
+    return "M " .. fmt(x0) .. " " .. fmt(y0) .. " H " .. fmt(x1) .. " V " .. fmt(y1) .. " H " .. fmt(x0) .. " Z "
+end
+
+local function line(x0, y0, x1, y1)
+    return "M " .. fmt(x0) .. " " .. fmt(y0) .. " L " .. fmt(x1) .. " " .. fmt(y1) .. " "
+end
+
+-- Chain (long-dash, dot) centre line between two points.
+local function chain(x0, y0, x1, y1)
+    local dx, dy = x1 - x0, y1 - y0
+    local length = math.sqrt(dx * dx + dy * dy)
+    local ux, uy = dx / length, dy / length
+    local pattern = { 22, 5, 3, 5 }
+    local out, at, index = {}, 0, 1
+    while at < length do
+        local span = math.min(pattern[index], length - at)
+        if index % 2 == 1 then
+            out[#out + 1] = line(x0 + ux * at, y0 + uy * at, x0 + ux * (at + span), y0 + uy * (at + span))
+        end
+        at += span
+        index = index % #pattern + 1
+    end
+    return table.concat(out)
+end
+
+local function chain_circle(cx, cy, r)
+    local out = {}
+    local circumference = 2 * math.pi * r
+    local steps = math.floor(circumference / 35)
+    for i = 0, steps - 1 do
+        local a0 = (i / steps) * 2 * math.pi
+        local a1 = a0 + (22 / r)
+        local a2 = a0 + (27 / r)
+        out[#out + 1] = "M " .. fmt(cx + r * math.cos(a0)) .. " " .. fmt(cy + r * math.sin(a0))
+            .. " A " .. fmt(r) .. " " .. fmt(r) .. " 0 0 1 " .. fmt(cx + r * math.cos(a1)) .. " " .. fmt(cy + r * math.sin(a1)) .. " "
+        out[#out + 1] = line(cx + r * math.cos(a2), cy + r * math.sin(a2), cx + r * math.cos(a2 + 2 / r), cy + r * math.sin(a2 + 2 / r))
+    end
+    return table.concat(out)
+end
+
+-- 45 degree section hatching clipped to an axis-aligned rectangle.
+local function hatch(x0, y0, x1, y1, step)
+    local out = {}
+    local k = x0 - y1 + step
+    while k < x1 - y0 do
+        local ax = math.max(x0, y0 + k)
+        local bx = math.min(x1, y1 + k)
+        if bx > ax then
+            out[#out + 1] = line(ax, ax - k, bx, bx - k)
+        end
+        k += step
+    end
+    return table.concat(out)
+end
+
+local function arrow(x, y, dx, dy)
+    local size, half = 11, 3.2
+    local bx, by = x - dx * size, y - dy * size
+    local px, py = -dy * half, dx * half
+    return "M " .. fmt(x) .. " " .. fmt(y) .. " L " .. fmt(bx + px) .. " " .. fmt(by + py)
+        .. " L " .. fmt(bx - px) .. " " .. fmt(by - py) .. " Z "
+end
+
+local cx, cy = 300, 300
+local outer, hub, bore, pcd, hole = 230, 120, 60, 185, 18
+
+local object, thin, centre, arrows = {}, {}, {}, {}
+
+object[#object + 1] = circle(cx, cy, outer)
+object[#object + 1] = circle(cx, cy, hub)
+object[#object + 1] = circle(cx, cy, bore)
+for i = 0, 5 do
+    local a = math.rad(30 + i * 60)
+    local hx, hy = cx + pcd * math.cos(a), cy + pcd * math.sin(a)
+    object[#object + 1] = circle(hx, hy, hole)
+    centre[#centre + 1] = line(hx - hole - 6, hy, hx + hole + 6, hy)
+    centre[#centre + 1] = line(hx, hy - hole - 6, hx, hy + hole + 6)
+end
+centre[#centre + 1] = chain(cx - outer - 24, cy, cx + outer + 24, cy)
+centre[#centre + 1] = chain(cx, cy - outer - 24, cx, cy + outer + 24)
+centre[#centre + 1] = chain_circle(cx, cy, pcd)
+
+-- Section A-A through the flange and hub.
+local px0, px1 = 650, 700
+local hx1 = 790
+object[#object + 1] = "M " .. px0 .. " 70 H " .. px1 .. " V 180 H " .. hx1 .. " V 240 H " .. px0 .. " Z "
+object[#object + 1] = "M " .. px0 .. " 360 H " .. hx1 .. " V 420 H " .. px1 .. " V 530 H " .. px0 .. " Z "
+object[#object + 1] = line(px0, 240, px0, 360)
+object[#object + 1] = line(hx1, 240, hx1, 360)
+object[#object + 1] = line(px0, 252, hx1, 252)
+object[#object + 1] = line(px0, 348, hx1, 348)
+centre[#centre + 1] = chain(620, cy, 820, cy)
+for _, y in { 115, 485 } do
+    centre[#centre + 1] = chain(630, y, 720, y)
+end
+
+local hatch_lines = {
+    hatch(px0, 70, px1, 240, 12),
+    hatch(px1, 180, hx1, 240, 12),
+    hatch(px0, 360, hx1, 420, 12),
+    hatch(px0, 420, px1, 530, 12),
+}
+
+-- Cutting plane A-A on the plan.
+object[#object + 1] = line(cx, 2, cx, 24)
+object[#object + 1] = line(cx, 576, cx, 598)
+object[#object + 1] = line(cx, 4, cx + 26, 4)
+object[#object + 1] = line(cx, 596, cx + 26, 596)
+arrows[#arrows + 1] = arrow(cx + 30, 4, 1, 0)
+arrows[#arrows + 1] = arrow(cx + 30, 596, 1, 0)
+
+-- Overall diameter, above the plan.
+thin[#thin + 1] = line(cx - outer, cy - 6, cx - outer, 28)
+thin[#thin + 1] = line(cx + outer, cy - 6, cx + outer, 28)
+thin[#thin + 1] = line(cx - outer, 36, cx + outer, 36)
+arrows[#arrows + 1] = arrow(cx - outer, 36, -1, 0)
+arrows[#arrows + 1] = arrow(cx + outer, 36, 1, 0)
+
+-- Hub and bore diameters, right of the section.
+thin[#thin + 1] = line(hx1 + 4, 180, 860, 180)
+thin[#thin + 1] = line(hx1 + 4, 420, 860, 420)
+thin[#thin + 1] = line(848, 180, 848, 420)
+arrows[#arrows + 1] = arrow(848, 180, 0, -1)
+arrows[#arrows + 1] = arrow(848, 420, 0, 1)
+thin[#thin + 1] = line(hx1 + 4, 240, 952, 240)
+thin[#thin + 1] = line(hx1 + 4, 360, 952, 360)
+thin[#thin + 1] = line(940, 240, 940, 360)
+arrows[#arrows + 1] = arrow(940, 240, 0, -1)
+arrows[#arrows + 1] = arrow(940, 360, 0, 1)
+
+-- Flange thickness and hub length, below the section.
+thin[#thin + 1] = line(px0, 534, px0, 610)
+thin[#thin + 1] = line(px1, 534, px1, 572)
+thin[#thin + 1] = line(hx1, 424, hx1, 610)
+thin[#thin + 1] = line(px0, 562, px1, 562)
+arrows[#arrows + 1] = arrow(px0, 562, -1, 0)
+arrows[#arrows + 1] = arrow(px1, 562, 1, 0)
+thin[#thin + 1] = line(px0, 598, hx1, 598)
+arrows[#arrows + 1] = arrow(px0, 598, -1, 0)
+arrows[#arrows + 1] = arrow(hx1, 598, 1, 0)
+
+-- Leader to the bolt holes.
+do
+    local a = math.rad(-30)
+    local hx, hy = cx + pcd * math.cos(a), cy + pcd * math.sin(a)
+    thin[#thin + 1] = line(hx + 12, hy - 12, 548, 44)
+    thin[#thin + 1] = line(548, 44, 562, 44)
+    local dx, dy = hx + 12 - 548, hy - 12 - 44
+    local length = math.sqrt(dx * dx + dy * dy)
+    arrows[#arrows + 1] = arrow(hx + 12, hy - 12, dx / length, dy / length)
+end
+
+object_path = table.concat(object)
+thin_path = table.concat(thin)
+centre_path = table.concat(centre)
+hatch_path = table.concat(hatch_lines)
+arrow_path = table.concat(arrows)
+
+local function measure()
+    local paper, tile = refs.cyPaper, refs.cyPaper
+    if paper and paper.present and (paper.width or 0) > 0 and tile and tile.present and (tile.width or 0) > 0 then
+        local value = string.format("%d %d 30 %.2f", math.floor(paper.width + 0.5), math.floor(paper.height + 0.5), tile.width)
+        if value ~= paper_values then
+            paper_values = value
+        end
+        return true
+    end
+    return false
+end
+
+task.spawn(function()
+    for _ = 1, 40 do
+        task.sleep(250)
+        if measure() then break end
+    end
+    while true do
+        task.sleep(5000)
+        measure()
+    end
+end)
+</script>
+
+<style>
+    .cs-sheet {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        overflow: hidden;
+        background: var(--sheet-paper);
+        font-family: "TeX Gyre Heros Cn";
+    }
+
+    .cs-paper {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        color: var(--sheet-grid);
+        background: radial-gradient(ellipse at 42% 38%, var(--sheet-paper), var(--sheet-paper-edge));
+    }
+
+    .cs-frame-outer {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        right: 10px;
+        bottom: 10px;
+        border: 1px solid var(--sheet-ink-faint);
+    }
+
+    .cs-frame {
+        position: absolute;
+        left: 28px;
+        top: 28px;
+        right: 28px;
+        bottom: 28px;
+        border: 2px solid var(--sheet-ink);
+    }
+
+    .cs-zones {
+        position: absolute;
+        left: 30px;
+        right: 30px;
+        height: 18px;
+        flex-direction: row;
+    }
+
+    .cs-zones-top { top: 10px; }
+    .cs-zones-bottom { bottom: 10px; }
+
+    .cs-zones-side {
+        position: absolute;
+        top: 30px;
+        bottom: 30px;
+        width: 18px;
+        flex-direction: column;
+    }
+
+    .cs-zones-left { left: 10px; }
+    .cs-zones-right { right: 10px; }
+
+    .cs-zone-col {
+        flex-grow: 1;
+        flex-basis: 0;
+        height: 18px;
+        justify-content: center;
+        align-items: center;
+        border-right-width: 1px;
+        border-color: var(--sheet-ink-faint);
+    }
+
+    .cs-zone-row {
+        flex-grow: 1;
+        flex-basis: 0;
+        width: 18px;
+        justify-content: center;
+        align-items: center;
+        border-bottom-width: 1px;
+        border-color: var(--sheet-ink-faint);
+    }
+
+    .cs-zone-label {
+        height: 14px;
+        font-size: 11px;
+        line-height: 1.2;
+        letter-spacing: 1px;
+        color: var(--sheet-ink-faint);
+    }
+
+    .cs-centring-row {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: 12px;
+        justify-content: center;
+    }
+
+    .cs-centring-row-top { top: 17px; }
+    .cs-centring-row-bottom { bottom: 17px; }
+
+    .cs-centring-col {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 12px;
+        justify-content: center;
+    }
+
+    .cs-centring-col-left { left: 17px; }
+    .cs-centring-col-right { right: 17px; }
+
+    .cs-centring {
+        width: 12px;
+        height: 12px;
+        background: var(--sheet-ink);
+    }
+
+    .cs-stamp {
+        position: absolute;
+        left: 30px;
+        top: 30px;
+        padding: 6px 14px;
+        border-right-width: 1px;
+        border-color: var(--sheet-ink);
+        border-bottom-width: 1px;
+        border-color: var(--sheet-ink);
+    }
+
+    .cs-stamp-text {
+        height: 16px;
+        font-size: 12px;
+        letter-spacing: 2px;
+        color: var(--sheet-ink);
+        transform: rotate(180deg);
+    }
+
+    .cs-drawing-slot {
+        position: absolute;
+        left: 30px;
+        top: 30px;
+        right: 30px;
+        bottom: 200px;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .cs-drawing {
+        position: relative;
+        width: 1100px;
+        height: 690px;
+        transform: scale(0.92);
+    }
+
+    .cs-line {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1100px;
+        height: 600px;
+        border-color: var(--sheet-ink);
+    }
+
+    .cs-line-object { border-width: 2px; }
+    .cs-line-thin { border-width: 1px; border-color: var(--sheet-ink-faint); }
+    .cs-line-centre { border-width: 1px; border-color: var(--sheet-ink-faint); }
+    .cs-line-hatch { border-width: 1px; border-color: var(--sheet-ink-faint); }
+
+    .cs-arrows {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1100px;
+        height: 600px;
+        background: var(--sheet-ink);
+    }
+
+    .cs-note {
+        position: absolute;
+        height: 18px;
+        font-size: 15px;
+        letter-spacing: 1px;
+        color: var(--sheet-ink);
+    }
+
+    .cs-note-cut { font-size: 17px; font-weight: 700; }
+
+    .cs-title {
+        position: absolute;
+        height: 24px;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: 4px;
+        color: var(--sheet-ink);
+        border-bottom-width: 2px;
+        border-color: var(--sheet-ink);
+    }
+
+    .cs-scale {
+        position: absolute;
+        height: 16px;
+        font-size: 12px;
+        letter-spacing: 2px;
+        color: var(--sheet-ink-faint);
+    }
+
+    /* The title strip spans the bottom edge; its transparent left part lies
+    inside the reserved zone, so it hides nothing a window could use. */
+    .cy-title-root { width: 100%; flex-direction: column; align-items: stretch; }
+
+    /* Edge strips sit on the background layer under the sheet: they only
+    reserve the border margin so tiled windows stay inside the frame. */
+    .cy-reserve { background: transparent; pointer-events: none; }
+    .cy-reserve-row { width: 100%; height: prop(margin); }
+    .cy-reserve-column { width: prop(margin); height: 100%; }
+</style>

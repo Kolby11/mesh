@@ -1,0 +1,33 @@
+<template>
+    <popover class="pr-pop-shell" open={open} anchor-ref="amberPower" anchor="top-right" gravity="top-left" offset-y={-8} open-on="click" grab="click" aria-label={t("prompt.power")}>
+        <column class="pr-pop pr-power">
+            <text class="pr-pop-title">{t("prompt.power_title")}</text>
+            <button class="pr-out" onclick={onSuspend} disabled={not ready} aria-label={t("prompt.suspend")}><text class="pr-out-text">{t("prompt.suspend_line")}</text></button>
+            <button class="pr-out" onclick={onReboot} disabled={not ready} aria-label={t("prompt.reboot")}><text class="pr-out-text">{t("prompt.reboot_line")}</text></button>
+            <button class="pr-out pr-out-danger" onclick={onPoweroff} disabled={not ready} aria-label={t("prompt.poweroff")}><text class="pr-out-text">{t("prompt.poweroff_line")}</text></button>
+            <text class="pr-pop-foot">{ready and t("prompt.power_foot") or t("prompt.power_unavailable")}</text>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, session = pcall(require, "mesh.session")
+if not ok then session = nil end
+
+open = false
+ready = false
+
+effect(function()
+    ready = session ~= nil and session.available == true
+end)
+
+local function run(action)
+    open = false
+    if ready and action then action() end
+end
+
+function onSuspend() run(session and session.suspend) end
+function onReboot() run(session and session.reboot) end
+function onPoweroff() run(session and session.poweroff) end
+</script>

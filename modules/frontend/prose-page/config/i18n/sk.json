@@ -1,0 +1,8 @@
+{
+  "head": "PRACOVNÁ PLOCHA V PRÓZE",
+  "folio": "Č. {day} · {season}",
+  "season.winter": "ZIMA",
+  "season.spring": "JAR",
+  "season.summer": "LETO",
+  "season.autumn": "JESEŇ"
+}

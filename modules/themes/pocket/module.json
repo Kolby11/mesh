@@ -1,7 +1,7 @@
 {
   "name": "@mesh/pocket",
   "version": "0.1.0",
-  "description": "A four-tone handheld panel with a tile puzzle, tally counter and cartridge-style application picker.",
+  "description": "Handheld theme: deep dusk wallpaper, near-black cards, lime accents and rounded phone-style type.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -24,8 +24,8 @@
           "recommends": {
             "composition": "@mesh/pocket-desktop",
             "fonts": [
-              "IBM Plex Mono",
-              "monospace"
+              "Rubik",
+              "sans-serif"
             ],
             "icons": [
               "Papirus-Dark"

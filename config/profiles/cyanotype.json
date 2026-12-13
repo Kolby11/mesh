@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/draftboard-desktop"
+    "module": "@mesh/cyanotype-desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -17,7 +17,7 @@
         "active": "@mesh/cyanotype:cyanotype"
       },
       "fonts": {
-        "ui_family": "DejaVu Sans Mono"
+        "ui_family": "TeX Gyre Heros Cn"
       }
     }
   }

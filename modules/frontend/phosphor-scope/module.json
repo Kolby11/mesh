@@ -1,0 +1,72 @@
+{
+  "name": "@mesh/phosphor-scope",
+  "version": "0.1.0",
+  "description": "Phosphor desktop instruments drawn beneath windows: a graticule backdrop, a radar scope whose contacts are the workspaces (busier ones sit nearer the centre; click one to switch), and a bench oscilloscope that traces the playing track with transport keys and a processor-load second channel.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/crt-material": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.media": ">=1.0",
+        "mesh.system": ">=1.0",
+        "mesh.visualizer": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.system.read",
+        "service.visualizer.read"
+      ]
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "bottom",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Phosphor scope"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "presentation"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

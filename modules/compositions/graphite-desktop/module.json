@@ -1,0 +1,73 @@
+{
+  "name": "@mesh/graphite-desktop",
+  "version": "0.1.0",
+  "description": "Graphite desktop: the screen is a spiral-bound pencil sketchbook. Sketched cards are taped to the page at slight angles (clock, calendar, record player, scribbled notifications) beside a perspective study, and a margin column on the right edge carries doodled status, circled page (workspace) numbers, the launcher and the profile switcher.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/graphite-sketchbook": ">=0.1.0",
+        "@mesh/graphite": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/graphite-sketchbook#default": {
+          "module": "@mesh/graphite-sketchbook",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/graphite-sketchbook#margin": {
+          "module": "@mesh/graphite-sketchbook",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right",
+            "layer": "top",
+            "keyboard_mode": "on_demand"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/graphite-sketchbook#margin": {
+          "props": { "global": { "part": "margin" } }
+        },
+        "shell": {
+          "fonts": {
+            "ui_family": "FantasqueSansM Nerd Font"
+          }
+        }
+      },
+      "providers": {
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.session": "@mesh/systemd-session"
+      },
+      "resources": {
+        "theme": "@mesh/graphite",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/timedatectl-time"
+      ]
+    }
+  }
+}

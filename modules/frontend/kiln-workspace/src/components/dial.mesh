@@ -1,0 +1,38 @@
+<template>
+    <column class="kiln-dial" aria-label={label .. " " .. reading} role="meter">
+        <box class="kiln-dial-face">
+            <shape class="kiln-dial-track" type="sector" start="-135" end="135" inner="0.74" aria-hidden="true" />
+            <shape class="kiln-dial-fill" class:kiln-dial-hot={fraction >= 0.75} type="sector" start="-135" end={-135 + 270 * math.clamp(fraction, 0.004, 1)} inner="0.74" aria-hidden="true" />
+            <shape class="kiln-dial-hub" type="sector" start="0" end="360" inner="0" aria-hidden="true" />
+            <column class="kiln-dial-centre">
+                <text class="kiln-dial-reading">{reading}</text>
+                <text class="kiln-dial-unit">{unit}</text>
+            </column>
+        </box>
+        <text class="kiln-dial-label">{label}</text>
+    </column>
+</template>
+
+<script lang="luau">
+label = ""
+reading = "—"
+unit = ""
+fraction = 0
+</script>
+
+<style>
+    .kiln-dial { width: 136px; gap: 4px; align-items: center; }
+    .kiln-dial-face { position: relative; width: 120px; height: 120px; }
+    .kiln-dial-track, .kiln-dial-fill, .kiln-dial-hub { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
+    .kiln-dial-track { background: var(--kiln-glaze-tenmoku-deep); }
+    .kiln-dial-fill {
+        background: linear-gradient(90deg, var(--kiln-glaze-ochre), var(--kiln-fire));
+        transition: background-color var(--animation-duration-medium) ease-out;
+    }
+    .kiln-dial-hot { background: linear-gradient(90deg, var(--kiln-fire), var(--kiln-fire-hot)); }
+    .kiln-dial-hub { left: 22px; top: 22px; width: 76px; height: 76px; background: radial-gradient(circle at 35% 30%, var(--kiln-glaze-tenmoku), var(--kiln-glaze-tenmoku-deep) 80%); }
+    .kiln-dial-centre { position: absolute; left: 22px; top: 30px; width: 76px; gap: 0; align-items: center; }
+    .kiln-dial-reading { height: 34px; font-size: 27px; font-weight: 700; color: var(--kiln-glaze-cream); }
+    .kiln-dial-unit { height: 16px; font-size: 11px; letter-spacing: 1px; color: var(--kiln-glaze-cream-deep); }
+    .kiln-dial-label { height: 20px; font-size: 14px; font-style: italic; color: var(--kiln-glaze-cream-deep); }
+</style>

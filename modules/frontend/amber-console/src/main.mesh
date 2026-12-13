@@ -1,0 +1,502 @@
+<template>
+    <box class="pr-strip" style="width: 100%;">
+        <row class="pr-screen" ref="amberPrompt">
+            <text class="pr-path" aria-hidden="true">{prompt_text}</text>
+            <box class="pr-field">
+                <text class="pr-cursor" class:pr-cursor-off={not cursor_on} hidden={query ~= ""} aria-hidden="true">█</text>
+                <input class="pr-input" ref="amberCommand" value={query} oninput={onInput} onkeydown={onKey} placeholder="" aria-label={t("prompt.input")} />
+            </box>
+            <row class="pr-keys" aria-label={t("prompt.keys")}>
+                <button class="pr-key" onclick={onHelp} keybind="help" onkeybind={onHelp} title={t("prompt.help")} aria-label={t("prompt.help")}>
+                    <text class="pr-key-num">F1</text><text class="pr-key-label">{t("prompt.help_key")}</text>
+                </button>
+                <button class="pr-key" onclick={onApps} keybind="apps" onkeybind={onApps} title={t("prompt.apps")} aria-label={t("prompt.apps")}>
+                    <text class="pr-key-num">F2</text><text class="pr-key-label">{t("prompt.apps_key")}</text>
+                </button>
+                <button class="pr-key" onclick={onSetup} keybind="setup" onkeybind={onSetup} title={t("prompt.setup")} aria-label={t("prompt.setup")}>
+                    <text class="pr-key-num">F3</text><text class="pr-key-label">{t("prompt.setup_key")}</text>
+                </button>
+                <row class="pr-key pr-key-shell" title={t("prompt.shell")}>
+                    <text class="pr-key-num">F4</text>
+                    <box class="pr-switcher"><Switcher side="bottom" trigger_color="var(--color-primary)" trigger_hover="var(--color-surface-container-high)" /></box>
+                </row>
+                <button class="pr-key pr-key-power" ref="amberPower" keybind="power" onkeybind={onPower} title={t("prompt.power")} aria-label={t("prompt.power")} aria-haspopup="true">
+                    <text class="pr-key-num">F10</text><text class="pr-key-label">{t("prompt.power_key")}</text>
+                </button>
+            </row>
+        </row>
+
+        <row class="pr-bezel" aria-hidden="true">
+            <text class="pr-brand">{t("prompt.brand")}</text>
+            <box class="pr-vent" />
+            <text class="pr-model">{t("prompt.model")}</text>
+            <box class="pr-vent" />
+            <box class="pr-led" class:pr-led-busy={busy} />
+        </row>
+
+        <ConsolePopover open={console_open} heading={console_title} foot={console_foot} lines={output} onlaunch={onLaunch} onopenchange={onConsoleOpenChange} />
+        <PowerPopover bind:this={power_menu} />
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local Switcher = require("@mesh/profile-switcher")
+local ConsolePopover = require("./console-popover.mesh")
+local PowerPopover = require("./power-popover.mesh")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local apps = optional("mesh.apps")
+local wm = optional("mesh.wm")
+local audio = optional("mesh.audio")
+local media = optional("mesh.media")
+
+local SETTINGS = "@mesh/settings"
+local MAX_MATCHES = 9
+
+prompt_text = "C:\\MESH>"
+query = ""
+cursor_on = true
+console_open = false
+console_title = ""
+console_foot = ""
+output = {}
+power_menu = nil
+busy = false
+
+-- The idle cursor blinks from a timer rather than a CSS animation, so the
+-- strip repaints twice a second instead of every frame.
+task.spawn(function()
+    while true do
+        task.sleep(530)
+        cursor_on = not cursor_on
+    end
+end)
+
+local catalog = {}
+effect(function()
+    local source = {}
+    if apps ~= nil then
+        local installed = apps.installed or {}
+        source = #installed > 0 and installed or apps.apps or {}
+    end
+    local rows = {}
+    for _, app in source do
+        rows[#rows + 1] = {
+            id = app.id,
+            name = app.name or app.id or "",
+            key = string.lower(app.name or app.id or ""),
+            running = app.running == true,
+        }
+    end
+    catalog = rows
+end)
+
+local line_id = 0
+local function line(text, extra)
+    line_id += 1
+    local row = { id = line_id, text = text }
+    if extra then
+        for key, value in extra do row[key] = value end
+    end
+    return row
+end
+
+local function pad(text, width)
+    local length = utf8.len(text) or #text
+    if length > width then
+        local cut = utf8.offset(text, width)
+        return string.sub(text, 1, (cut or width + 1) - 1) .. "…"
+    end
+    return text .. string.rep(" ", width - length)
+end
+
+local matches = {}
+local selected = 1
+
+local function render_matches(heading)
+    local lines = {}
+    local first = math.clamp(selected - MAX_MATCHES // 2, 1, math.max(1, #matches - MAX_MATCHES + 1))
+    for index = first, math.min(#matches, first + MAX_MATCHES - 1) do
+        local app = matches[index]
+        local marker = index == selected and "▶ " or "  "
+        lines[#lines + 1] = line(marker .. pad(string.upper(app.name), 34) .. (app.running and "  [RUN]" or ""), {
+            app = app.id,
+            selected = index == selected,
+            label = t("prompt.launch", { name = app.name }),
+        })
+    end
+    if #matches == 0 then
+        lines[#lines + 1] = line(t("prompt.not_found"), { dim = true })
+    end
+    output = lines
+    console_title = heading
+    local more = #matches > MAX_MATCHES and t("prompt.position", { index = tostring(selected), count = tostring(#matches) }) or ""
+    console_foot = t("prompt.match_foot") .. more
+    console_open = true
+end
+
+local function find(needle)
+    local list = {}
+    needle = string.lower(needle)
+    for _, app in catalog do
+        if needle == "" or string.find(app.key, needle, 1, true) then
+            list[#list + 1] = app
+        end
+    end
+    table.sort(list, function(a, b)
+        local a_prefix = string.sub(a.key, 1, #needle) == needle
+        local b_prefix = string.sub(b.key, 1, #needle) == needle
+        if a_prefix ~= b_prefix then return a_prefix end
+        return a.key < b.key
+    end)
+    return list
+end
+
+local function show_lines(heading, lines, foot)
+    local rows = {}
+    for _, text in lines do
+        rows[#rows + 1] = line(text, { dim = string.sub(text, 1, 1) == "-" })
+    end
+    output = rows
+    matches = {}
+    console_title = heading
+    console_foot = foot or t("prompt.ok_foot")
+    console_open = true
+end
+
+local function show_help()
+    show_lines(t("prompt.help_title"), {
+        t("prompt.help_run"),
+        t("prompt.help_apps"),
+        t("prompt.help_ws"),
+        t("prompt.help_vol"),
+        t("prompt.help_mute"),
+        t("prompt.help_media"),
+        t("prompt.help_setup"),
+        t("prompt.help_time"),
+        t("prompt.help_cls"),
+    })
+end
+
+local function launch(id)
+    if apps == nil or id == nil then return end
+    busy = true
+    apps.activate(id)
+    console_open = false
+    -- The focused input keeps its own text through the key handler that
+    -- launched, so the clear lands on the next turn.
+    task.delay(0, function() query = "" end)
+    task.delay(600, function() busy = false end)
+end
+
+local function fail(text)
+    show_lines(t("prompt.error_title"), { text }, t("prompt.error_foot"))
+end
+
+local function run(command)
+    local verb, rest = string.match(command, "^%s*(%S+)%s*(.-)%s*$")
+    verb = string.lower(verb or "")
+    if verb == "" then
+        console_open = false
+        return
+    end
+    if verb == "help" or verb == "?" then
+        show_help()
+    elseif verb == "apps" or verb == "dir" or verb == "ls" then
+        matches = find(rest or "")
+        selected = 1
+        render_matches(t("prompt.dir_title", { count = tostring(#matches) }))
+        return
+    elseif verb == "cls" or verb == "clear" then
+        console_open = false
+    elseif verb == "time" or verb == "date" then
+        local now = os.time()
+        show_lines(t("prompt.time_title"), { string.upper(mesh.locale.format_date(now, "full")) .. "  " .. os.date("%H:%M:%S", now) })
+    elseif verb == "setup" then
+        pcall(mesh.shell.toggle_surface, SETTINGS)
+        console_open = false
+    elseif verb == "ws" then
+        local id = tonumber(rest)
+        if not id then return fail(t("prompt.bad_ws")) end
+        if wm == nil or not wm.available then return fail(t("prompt.no_wm")) end
+        wm.focus_workspace(id)
+        console_open = false
+    elseif verb == "vol" then
+        local level = tonumber(rest)
+        if not level then return fail(t("prompt.bad_vol")) end
+        if audio == nil or audio.available ~= true then return fail(t("prompt.no_audio")) end
+        audio.set_volume("default", math.clamp(level, 0, 100))
+        show_lines(t("prompt.vol_title"), { t("prompt.vol_set", { value = tostring(math.clamp(level, 0, 100)) }) })
+    elseif verb == "mute" then
+        if audio == nil or audio.available ~= true then return fail(t("prompt.no_audio")) end
+        audio.toggle_mute()
+        console_open = false
+    elseif verb == "play" or verb == "pause" or verb == "next" or verb == "prev" then
+        if media == nil or media.available ~= true then return fail(t("prompt.no_media")) end
+        if verb == "next" then media.next() elseif verb == "prev" then media.previous() else media.play_pause() end
+        console_open = false
+    else
+        local target = verb == "run" and (rest or "") or command
+        local found = find(target)
+        if found[1] then
+            launch(found[1].id)
+        else
+            fail(t("prompt.unknown", { command = string.upper(command) }))
+        end
+        return
+    end
+    task.delay(0, function() query = "" end)
+end
+
+function onInput(value)
+    query = tostring(value or "")
+    local verb = string.lower(string.match(query, "^%s*(%S+)") or "")
+    if query == "" then
+        console_open = false
+        return
+    end
+    if verb == "help" or verb == "ws" or verb == "vol" or verb == "mute" or verb == "play" or verb == "pause"
+        or verb == "next" or verb == "prev" or verb == "cls" or verb == "clear" or verb == "time" or verb == "setup" then
+        show_lines(t("prompt.command_title"), { t("prompt.command_hint", { command = string.upper(verb) }) }, t("prompt.enter_foot"))
+        return
+    end
+    local needle = verb == "run" and (string.match(query, "^%s*%S+%s+(.*)$") or "") or query
+    if verb == "apps" or verb == "dir" or verb == "ls" then
+        needle = string.match(query, "^%s*%S+%s+(.*)$") or ""
+    end
+    matches = find(needle)
+    selected = 1
+    render_matches(t("prompt.match_title", { count = tostring(#matches) }))
+end
+
+function onKey(event)
+    local key = event and event.key or ""
+    if key == "Enter" then
+        if #matches > 0 and console_open and output[1] and output[1].app then
+            launch(matches[selected] and matches[selected].id)
+        else
+            run(query)
+        end
+    elseif key == "Escape" then
+        query = ""
+        console_open = false
+        focus_command()
+    elseif key == "ArrowDown" and #matches > 0 then
+        selected = math.min(selected + 1, #matches)
+        render_matches(console_title)
+    elseif key == "ArrowUp" and #matches > 0 then
+        selected = math.max(selected - 1, 1)
+        render_matches(console_title)
+    end
+end
+
+function onLaunch(id)
+    launch(id)
+end
+
+local function focus_command()
+    if refs.amberCommand.present then refs.amberCommand:focus() end
+end
+
+function onConsoleOpenChange(event)
+    console_open = event and event.open == true
+    if event and event.reason == "escape" then
+        query = ""
+        focus_command()
+    end
+end
+
+function onHelp()
+    show_help()
+    focus_command()
+end
+
+function onApps()
+    matches = find("")
+    selected = 1
+    render_matches(t("prompt.dir_title", { count = tostring(#matches) }))
+    focus_command()
+end
+
+function onSetup()
+    pcall(mesh.shell.toggle_surface, SETTINGS)
+end
+
+function onPower()
+    if power_menu then power_menu.open = not power_menu.open end
+end
+</script>
+
+<style>
+    /* The strip is the tube's bottom edge: the last screen row with the
+    tube's rounded corners, then the bezel and its nameplate. */
+    .pr-strip {
+        flex-direction: column;
+        width: 100%;
+        padding: 0 18px 0 18px;
+        gap: 0;
+        background: var(--crt-bezel);
+        font-family: var(--typography-family);
+    }
+
+    .pr-screen {
+        width: 100%;
+        height: 40px;
+        padding: 0 30px 6px 30px;
+        gap: 8px;
+        align-items: center;
+        border-radius: 0 0 28px 28px;
+        border-top: 1px solid var(--crt-phosphor-dim);
+        background: var(--crt-screen);
+        color: var(--crt-phosphor);
+    }
+
+    .pr-path {
+        height: 22px;
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--crt-phosphor-bright);
+    }
+
+    .pr-field {
+        position: relative;
+        flex-grow: 1;
+        height: 28px;
+        align-items: center;
+    }
+
+    .pr-cursor {
+        position: absolute;
+        left: 2px;
+        top: 3px;
+        height: 22px;
+        font-size: 18px;
+        color: var(--crt-phosphor);
+        opacity: 1;
+    }
+
+    .pr-cursor-off { opacity: 0; }
+
+    .pr-input {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 28px;
+        padding: 0 2px;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--crt-phosphor-bright);
+        font-size: 18px;
+        outline: none;
+    }
+
+    .pr-input:focus {
+        border-bottom: 1px solid var(--crt-phosphor-dim);
+    }
+
+    .pr-keys {
+        gap: 6px;
+        align-items: center;
+    }
+
+    .pr-key {
+        height: 26px;
+        padding: 0 8px 0 0;
+        gap: 6px;
+        align-items: center;
+        border: 1px solid var(--crt-phosphor-dim);
+        border-radius: 0;
+        background: transparent;
+        color: var(--crt-phosphor);
+        transition: background-color 60ms steps(1), color 60ms steps(1), border-color 60ms steps(1);
+    }
+
+    .pr-key-num {
+        height: 24px;
+        padding: 0 5px;
+        font-size: 15px;
+        line-height: 1.6;
+        font-weight: 700;
+        background: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-bright);
+    }
+
+    .pr-key-label {
+        height: 20px;
+        font-size: 16px;
+        letter-spacing: 1px;
+        color: inherit;
+    }
+
+    .pr-key:hover,
+    .pr-key:focus-visible,
+    .pr-key:expanded {
+        border-color: var(--crt-phosphor);
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .pr-key:active {
+        background: var(--crt-phosphor-bright);
+        color: var(--crt-inverse);
+    }
+
+    .pr-key-shell { padding: 0 2px 0 0; }
+    .pr-key-shell:hover { background: transparent; color: var(--crt-phosphor); }
+
+    .pr-switcher {
+        width: 24px;
+        height: 24px;
+    }
+
+    .pr-bezel {
+        width: 100%;
+        height: 40px;
+        padding: 0 24px;
+        gap: 18px;
+        align-items: center;
+        background: var(--crt-bezel);
+    }
+
+    .pr-brand {
+        height: 18px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 4px;
+        color: var(--crt-bezel-edge);
+    }
+
+    .pr-model {
+        height: 16px;
+        font-size: 13px;
+        letter-spacing: 3px;
+        color: var(--crt-bezel-edge);
+    }
+
+    /* Ventilation slots moulded into the plastic either side of the plate. */
+    .pr-vent {
+        flex-grow: 1;
+        height: 8px;
+        background: linear-gradient(to bottom, var(--crt-bezel-edge) 0%, var(--crt-bezel-edge) 25%, transparent 25%, transparent 75%, var(--crt-bezel-edge) 75%, var(--crt-bezel-edge) 100%);
+        opacity: 0.6;
+    }
+
+    .pr-led {
+        width: 10px;
+        height: 10px;
+        border-radius: 9999px;
+        background: var(--crt-phosphor);
+        box-shadow: 0 0 8px 2px var(--crt-halo);
+        transition: background-color 90ms steps(1);
+    }
+
+    .pr-led-busy { background: var(--crt-phosphor-bright); }
+
+</style>

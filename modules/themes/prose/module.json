@@ -1,0 +1,46 @@
+{
+  "name": "@mesh/prose",
+  "version": "0.1.0",
+  "description": "Prose: an editorial palette for a desktop written as a paragraph. Ink-black page with cream text and vermilion links (dark, default) or cream paper with oxblood links (light); Noto Serif Display headlines over TeX Gyre Pagella body text, hairline rules and almost no rounding.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "contributes": {
+      "themes": [
+        {
+          "id": "prose",
+          "label": "Prose",
+          "modes": {
+            "dark": "dark.css",
+            "light": "light.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            },
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.1",
+          "recommends": {
+            "composition": "@mesh/prose-desktop",
+            "fonts": [
+              "Noto Serif Display",
+              "TeX Gyre Pagella",
+              "Noto Serif"
+            ],
+            "icons": [
+              "Papirus-Dark",
+              "Papirus"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

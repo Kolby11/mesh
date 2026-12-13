@@ -1,7 +1,7 @@
 {
   "name": "@mesh/graphite",
   "version": "0.1.0",
-  "description": "A grayscale media rack with graphite ink, square keycaps and instant control transitions.",
+  "description": "A pencil sketchbook: warm grained paper, graphite strokes, hand lettering and taped-in cards.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -22,9 +22,9 @@
           },
           "tokenContract": "1.1",
           "recommends": {
-            "composition": "@mesh/spool-desktop",
+            "composition": "@mesh/graphite-desktop",
             "fonts": [
-              "DejaVu Sans Mono",
+              "FantasqueSansM Nerd Font",
               "monospace"
             ],
             "icons": [

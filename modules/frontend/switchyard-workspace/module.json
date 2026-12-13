@@ -1,30 +1,85 @@
 {
   "name": "@mesh/switchyard-workspace",
-  "version": "0.1.0",
-  "description": "A network status board with a route inspector, channel occupancy, saved connections and an IPv4 subnet calculator.",
+  "version": "0.2.0",
+  "description": "Railway switchyard desktop: a transit-map wallpaper, a line along the top whose stations are workspaces and whose signal lamps show network, sound, power and messages, and a split-flap departure board with the clock and now playing.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
       "optionalInterfaces": {
-        "mesh.network-details": ">=1.0"
+        "mesh.wm": ">=1.0",
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.system": ">=1.0"
       },
       "capabilities": [
         "shell.surface",
         "locale.read",
         "theme.read",
-        "service.network-details.read",
-        "service.network-details.control"
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.network.read",
+        "service.power.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
+        "service.system.read"
       ],
       "resources": {
         "icons": [
           "@mesh/icons-material-symbols"
         ]
       }
+    },
+    "theme": {
+      "tokens": {
+        "yard.night": "#0b1220",
+        "yard.night.deep": "#070c16",
+        "yard.grid": "#142036",
+        "yard.ghost": "#1b2a45",
+        "yard.panel": "#101a2b",
+        "yard.panel.edge": "#26354f",
+        "yard.ink": "#eef2f8",
+        "yard.dim": "#8a9bb5",
+        "yard.orange": "#ff8a1e",
+        "yard.blue": "#2fb4e8",
+        "yard.green": "#35d07f",
+        "yard.magenta": "#e2539b",
+        "yard.red": "#ff4646",
+        "yard.amber": "#ffcf3a",
+        "yard.lamp.off": "#2a2f38",
+        "yard.flap": "#151515",
+        "yard.flap.top": "#232323",
+        "yard.flap.seam": "#000000",
+        "yard.flap.ink": "#ffd23f",
+        "yard.board": "#0a0a0a",
+        "yard.station": "#f6f7fb",
+        "yard.ghost.orange": "#4a2c1c",
+        "yard.ghost.blue": "#173a55",
+        "yard.ghost.green": "#174531",
+        "yard.ghost.magenta": "#45203d",
+        "yard.ghost.ring": "#2b3d5e"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
     },
     "provides": {
       "layout": [

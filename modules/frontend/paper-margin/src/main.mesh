@@ -1,0 +1,472 @@
+<template>
+    <row class="pm" aria-label={t("margin.label")}>
+        <column class="pm-strip" class:pm-strip-open={open} ref="marginStrip" tabindex="0" aria-haspopup="true" aria-label={t("margin.open")} onmouseenter={onEnter} onmouseleave={onLeave} onclick={onEnter}>
+            <box class="pm-fill" />
+            {#for place in places key={place.id}}
+                <box class="pm-tick" class:pm-tick-active={place.active} class:pm-tick-occupied={place.occupied} />
+            {/for}
+            <box class="pm-fill" />
+        </column>
+        <popover class="pm-popover" open={open} anchor-ref="marginStrip" anchor="right" gravity="right" aria-label={t("margin.label")}>
+            {#if open}
+            <column class="pm-inner" style:height={drawer_height} onmouseenter={onEnter} onmouseleave={onLeave}>
+                <text class="pm-day">{day_label}</text>
+                <text class="pm-date">{date_label}</text>
+
+                <text class="pm-label">{t("section.open")}</text>
+                <button class="pm-row-link" ref="glassLauncher" aria-haspopup="true" title={t("open.hint")} aria-label={t("open.hint")}>
+                    <text class="pm-row-link-text">{t("open.apps")}</text>
+                    <text class="pm-arrow">→</text>
+                    <Launcher bind:this={launcher} side="right" />
+                </button>
+
+                <text class="pm-label">{t("section.places")}</text>
+                <row class="pm-places">
+                    {#for place in places key={place.id}}
+                        <button class="pm-place" class:pm-place-active={place.active} onclick={onWorkspace(place.id)}
+                            title={place.label} aria-label={place.label} aria-pressed={place.active}>
+                            <text class="pm-place-text" class:pm-place-text-active={place.active} class:pm-place-text-occupied={place.occupied}>{place.numeral}</text>
+                        </button>
+                    {/for}
+                </row>
+
+                <text class="pm-label">{t("section.sound")}</text>
+                <row class="pm-sound">
+                    <text class="pm-value pm-sound-value">{volume_label}</text>
+                    <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} disabled={not audio_present} />
+                </row>
+                <row class="pm-links">
+                    <button class="pm-link" onclick={onMute} aria-pressed={muted}>{muted and t("sound.unmute") or t("sound.mute")}</button>
+                </row>
+
+                <text class="pm-label">{t("section.listening")}</text>
+                <text class="pm-value pm-italic pm-clip">{media_title}</text>
+                <text class="pm-small pm-clip">{media_artist}</text>
+                <row class="pm-links" hidden={not media_present}>
+                    <button class="pm-link" onclick={onPrevious}>{t("media.previous")}</button>
+                    <button class="pm-link pm-link-strong" onclick={onPlayPause}>{media_playing and t("media.pause") or t("media.play")}</button>
+                    <button class="pm-link" onclick={onNext}>{t("media.next")}</button>
+                </row>
+
+                <text class="pm-label">{t("section.state")}</text>
+                <text class="pm-small" hidden={not power_present} class:pm-alert={battery_low}>{battery_label}</text>
+                <text class="pm-small pm-clip">{network_label}</text>
+
+                <text class="pm-label">{t("section.letters")}</text>
+                <row class="pm-links">
+                    <text class="pm-small">{letters_label}</text>
+                    <box class="pm-fill" />
+                    <button class="pm-link" onclick={onDnd} aria-pressed={dnd}>{dnd and t("letters.allow") or t("letters.quiet")}</button>
+                </row>
+
+                <box class="pm-fill" />
+                <box class="pm-hairline" />
+                <row class="pm-foot">
+                    <button class="pm-link" onclick={onSettings}>{t("foot.settings")}</button>
+                    <box class="pm-fill" />
+                    <box class="pm-switcher">
+                        <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                    </box>
+                </row>
+            </column>
+            {/if}
+        </popover>
+    </row>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local audio = optional("mesh.audio")
+local media = optional("mesh.media")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+local notifications = optional("mesh.notifications")
+
+local SETTINGS = "@mesh/settings"
+local NUMERALS = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" }
+
+open = false
+launcher = nil
+drawer_height = "100%"
+
+places = {}
+day_label = ""
+date_label = ""
+audio_present = false
+volume_value = 0
+volume_label = "—"
+muted = false
+media_present = false
+media_playing = false
+media_title = ""
+media_artist = ""
+power_present = false
+battery_low = false
+battery_label = ""
+network_label = ""
+letters_label = ""
+dnd = false
+
+effect(function()
+    local occupied = {}
+    local highest = 5
+    local active = wm.active_workspace
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 and workspace.id <= #NUMERALS then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, workspace.id)
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            numeral = NUMERALS[id],
+            label = t("places.workspace", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    places = list
+end)
+
+effect(function()
+    audio_present = audio ~= nil and audio.available == true
+    if not audio_present then
+        volume_label = "—"
+        volume_value = 0
+        muted = false
+        return
+    end
+    volume_value = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
+    muted = audio.muted == true
+    volume_label = muted and t("sound.muted") or string.format("%d%%", volume_value)
+end)
+
+effect(function()
+    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    if not media_present then
+        media_title = t("media.none")
+        media_artist = ""
+        media_playing = false
+        return
+    end
+    media_playing = media.state == "playing"
+    media_title = media.title or ""
+    media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+end)
+
+effect(function()
+    power_present = power ~= nil and power.available == true
+    if not power_present then return end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_low = level <= 15 and not power.charging
+    battery_label = t(power.charging and "state.battery_charging" or "state.battery", { value = tostring(level) })
+end)
+
+effect(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        network_label = t("state.offline")
+    elseif network.kind == "ethernet" then
+        network_label = t("state.wired")
+    else
+        local name = (network.ssid or "") ~= "" and network.ssid or t("state.wifi")
+        network_label = t("state.wifi_value", { name = name, signal = tostring(network.signal or 0) })
+    end
+end)
+
+effect(function()
+    local present = notifications ~= nil and notifications.available == true
+    local count = present and #(notifications.notifications or {}) or 0
+    dnd = present and notifications.dnd == true
+    letters_label = count == 1 and t("letters.one") or t("letters.count", { count = tostring(count) })
+end)
+
+local function tick()
+    local now = os.time()
+    local okDay, day = pcall(os.date, "%A", now)
+    day_label = okDay and day or ""
+    date_label = mesh.locale.format_date(now, "long")
+    local ok, sec = pcall(os.date, "%S", now)
+    return tonumber(ok and sec or "0") or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+local closing = nil
+
+local function measure()
+    local height = refs.marginStrip.height
+    if type(height) == "number" and height > 0 then
+        drawer_height = string.format("%dpx", math.floor(height))
+    end
+end
+
+local function cancelClose()
+    if closing then
+        closing:cancel()
+        closing = nil
+    end
+end
+
+-- Leaving the strip for the drawer (or the drawer for the launcher it
+-- opened) must not close it, so closing waits out the crossing.
+local function scheduleClose()
+    cancelClose()
+    closing = task.delay(400, function()
+        closing = nil
+        if launcher and launcher.open then
+            scheduleClose()
+            return
+        end
+        open = false
+    end)
+end
+
+function onEnter()
+    cancelClose()
+    measure()
+    open = true
+end
+
+function onLeave()
+    scheduleClose()
+end
+
+function onWorkspace(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function onVolume(value)
+    if audio_present then audio.set_volume("default", math.clamp(tonumber(value) or 0, 0, 100)) end
+end
+
+function onMute()
+    if audio_present then audio.toggle_mute() end
+end
+
+function onPlayPause()
+    if media and media.available then media.play_pause() end
+end
+
+function onPrevious()
+    if media and media.available then media.previous() end
+end
+
+function onNext()
+    if media and media.available then media.next() end
+end
+
+function onDnd()
+    if notifications and notifications.available then notifications.set_dnd(not dnd) end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, SETTINGS)
+end
+</script>
+
+<style>
+    .pm {
+        height: 100%;
+        gap: 0;
+        background: transparent;
+        color: var(--margin-ink);
+    }
+
+    .pm-popover { padding: 0; gap: 0; background: transparent; }
+
+    .pm-inner {
+        width: 300px;
+        flex-shrink: 0;
+        padding: 170px 30px 28px 34px;
+        gap: 4px;
+        border-width: 0 1px 0 0;
+        border-color: var(--margin-ink);
+        background: var(--margin-paper);
+        animation: pm-reveal 180ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    @keyframes pm-reveal {
+        0% { opacity: 0; transform: translate(-12px, 0px); }
+        100% { opacity: 1; transform: translate(0px, 0px); }
+    }
+
+    .pm-fill { flex-grow: 1; }
+
+    .pm-day {
+        height: 34px;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 28px;
+        color: var(--margin-ink);
+    }
+
+    .pm-date {
+        height: 22px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 15px;
+        color: var(--margin-ink-soft);
+    }
+
+    .pm-label {
+        height: 18px;
+        margin-top: 26px;
+        margin-bottom: 4px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 11px;
+        letter-spacing: 4px;
+        color: var(--margin-ink-faint);
+    }
+
+    .pm-row-link {
+        width: 100%;
+        height: 34px;
+        padding: 0;
+        align-items: center;
+        border-radius: 0;
+        border-width: 0 0 1px 0;
+        border-color: var(--margin-rule);
+        background: transparent;
+    }
+
+    .pm-row-link:hover { border-color: var(--margin-ink); }
+    .pm-row-link:active { background: var(--margin-hover); }
+
+    .pm-row-link-text {
+        flex-grow: 1;
+        height: 26px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 20px;
+        color: var(--margin-ink);
+    }
+
+    .pm-arrow {
+        height: 26px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 20px;
+        color: var(--margin-accent);
+    }
+
+    .pm-places { gap: 4px; align-items: center; }
+
+    .pm-place {
+        min-width: 34px;
+        height: 34px;
+        padding: 0 6px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        border-width: 0 0 1px 0;
+        border-color: transparent;
+        background: transparent;
+    }
+
+    .pm-place:hover { background: var(--margin-hover); }
+    .pm-place-active { border-color: var(--margin-ink); }
+
+    .pm-place-text {
+        height: 26px;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 20px;
+        color: var(--margin-ink-faint);
+    }
+
+    .pm-place-text-occupied { color: var(--margin-ink-soft); }
+    .pm-place-text-active { font-style: normal; font-weight: 700; color: var(--margin-ink); }
+
+    .pm-sound { width: 100%; gap: 12px; align-items: center; }
+
+    .pm-value {
+        height: 26px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 19px;
+        color: var(--margin-ink);
+    }
+
+    .pm-sound-value { width: 56px; flex-shrink: 0; }
+    .pm-italic { font-style: italic; }
+
+    .pm-clip { width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+
+    .pm-slider { flex-grow: 1; height: 24px; padding: 0; }
+    .pm-slider::track { height: 1px; background: var(--margin-rule); }
+    .pm-slider::fill { height: 1px; background: var(--margin-ink); }
+    .pm-slider::thumb { width: 10px; height: 10px; border-radius: 0; background: var(--margin-ink); }
+
+    .pm-small {
+        height: 22px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 15px;
+        color: var(--margin-ink-soft);
+    }
+
+    .pm-alert { color: var(--margin-accent); }
+
+    .pm-links { width: 100%; gap: 16px; align-items: center; margin-top: 2px; }
+
+    .pm-link {
+        height: 26px;
+        padding: 0;
+        border-radius: 0;
+        border-width: 0 0 1px 0;
+        border-color: var(--margin-ink-faint);
+        background: transparent;
+        color: var(--margin-ink-soft);
+        font-family: "TeX Gyre Pagella";
+        font-size: 15px;
+    }
+
+    .pm-link:hover { color: var(--margin-accent); border-color: var(--margin-accent); }
+    .pm-link:active { color: var(--margin-ink); }
+    .pm-link-strong { color: var(--margin-ink); border-color: var(--margin-ink); }
+
+    .pm-hairline { width: 100%; height: 1px; background: var(--margin-rule); margin-bottom: 10px; }
+
+    .pm-foot { width: 100%; align-items: center; }
+
+    .pm-switcher { width: 32px; height: 32px; justify-content: center; align-items: center; }
+
+    /* The margin itself: a strip of paper with a hairline and one tick per
+    workspace, the only chrome visible at rest. */
+    .pm-strip {
+        width: 14px;
+        height: 100%;
+        gap: 10px;
+        align-items: center;
+        border-width: 0 1px 0 0;
+        border-color: var(--margin-rule);
+        background: var(--margin-paper);
+    }
+
+    .pm-strip:hover { background: var(--margin-hover); }
+    .pm-strip-open { background: var(--margin-hover); }
+
+    .pm-tick {
+        width: 5px;
+        height: 1px;
+        background: var(--margin-ink-faint);
+        transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .pm-tick-occupied { width: 7px; background: var(--margin-ink-soft); }
+    .pm-tick-active { width: 11px; height: 2px; background: var(--margin-ink); }
+</style>

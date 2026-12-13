@@ -1,0 +1,576 @@
+<template>
+    <column class="pr-rail" style="height: 100%;" aria-label={t("rail.label")}>
+        <button class="pr-launch" ref="phosphorLaunch" title={t("rail.apps")} aria-label={t("rail.apps")} aria-haspopup="true">
+            <box class="pr-launch-ring" />
+            <box class="pr-launch-ring pr-launch-ring-inner" />
+            <icon class="pr-launch-glyph" name="applications-all" size="22" />
+        </button>
+        <Launcher />
+
+        <column class="pr-dial-block" aria-label={clock_label}>
+            <box class="pr-dial pr-dial-clock">
+                <shape class="pr-arc pr-arc-track" type="arc" start="0" end="360" aria-hidden="true" />
+                <shape class="pr-arc pr-arc-value" type="arc" start="0" end={minute_sweep} aria-hidden="true" />
+                <column class="pr-dial-centre">
+                    <text class="pr-clock" font-features="tnum">{clock}</text>
+                    <text class="pr-dial-unit">{weekday}</text>
+                </column>
+            </box>
+            <text class="pr-dial-label">{date_short}</text>
+        </column>
+
+        <column class="pr-channels" aria-label={t("rail.workspaces")}>
+            {#for workspace in workspaces key={workspace.id}}
+                <button class="pr-channel" class:pr-channel-busy={workspace.occupied} class:pr-channel-on={workspace.active} onclick={onWorkspace(workspace.id)} title={workspace.label} aria-label={workspace.label} aria-pressed={workspace.active}>
+                    <text class="pr-channel-text">{workspace.tag}</text>
+                    <box class="pr-channel-led" class:pr-channel-led-busy={workspace.occupied} class:pr-channel-led-on={workspace.active} />
+                </button>
+            {/for}
+        </column>
+
+        <column class="pr-dial-block" title={sys_title} aria-label={sys_title}>
+            <box class="pr-dial">
+                <shape class="pr-arc pr-arc-track" type="arc" start="-135" end="135" aria-hidden="true" />
+                <shape class="pr-arc pr-arc-value" class:pr-arc-hot={cpu_hot} type="arc" start="-135" end={cpu_end} aria-hidden="true" />
+                <shape class="pr-arc pr-arc-inner pr-arc-track" type="arc" start="-135" end="135" aria-hidden="true" />
+                <shape class="pr-arc pr-arc-inner pr-arc-cyan" type="arc" start="-135" end={mem_end} aria-hidden="true" />
+                <column class="pr-dial-centre">
+                    <text class="pr-dial-value" font-features="tnum">{cpu_text}</text>
+                    <text class="pr-dial-unit">{mem_text}</text>
+                </column>
+            </box>
+            <text class="pr-dial-label">{t("rail.sys")}</text>
+        </column>
+
+        <column class="pr-dial-block">
+            <button class="pr-dial pr-dial-button" ref="phosphorVolume" title={volume_title} aria-label={volume_title} aria-haspopup="true">
+                <shape class="pr-arc pr-arc-track" type="arc" start="-135" end="135" aria-hidden="true" />
+                <shape class="pr-arc pr-arc-value" class:pr-arc-muted={muted} type="arc" start="-135" end={volume_end} aria-hidden="true" />
+                <column class="pr-dial-centre">
+                    <text class="pr-dial-value" font-features="tnum">{volume_text}</text>
+                    <text class="pr-dial-unit">{muted and t("rail.muted") or t("rail.vol")}</text>
+                </column>
+            </button>
+            <Volume />
+        </column>
+
+        <column class="pr-dial-block" title={battery_title} aria-label={battery_title}>
+            <box class="pr-dial">
+                <shape class="pr-arc pr-arc-track" type="arc" start="-135" end="135" aria-hidden="true" />
+                <shape class="pr-arc pr-arc-value" class:pr-arc-hot={battery_low} type="arc" start="-135" end={battery_end} aria-hidden="true" />
+                <column class="pr-dial-centre">
+                    <text class="pr-dial-value" font-features="tnum">{battery_text}</text>
+                    <text class="pr-dial-unit">{battery_unit}</text>
+                </column>
+            </box>
+        </column>
+
+        <row class="pr-net" title={net_label} aria-label={net_label}>
+            <shape class="pr-net-bars" type="bars" values={net_bars} min="0.12" aria-hidden="true" />
+            <text class="pr-net-text">{net_text}</text>
+        </row>
+
+        <box class="pr-spacer" />
+
+        <button class="pr-key" class:pr-key-alert={has_messages} ref="phosphorSignal" title={signal_label} aria-label={signal_label} aria-haspopup="true">
+            <icon class="pr-key-glyph" name="notifications" size="18" />
+            <text class="pr-key-count" hidden={not has_messages}>{message_count}</text>
+        </button>
+        <Signals />
+
+        <button class="pr-key" class:pr-key-on={lab_open} onclick={onLab} title={t("rail.lab")} aria-label={t("rail.lab")} aria-pressed={lab_open}>
+            <icon class="pr-key-glyph" name="utilities-system-monitor" size="18" />
+        </button>
+
+        <button class="pr-key" onclick={onSettings} title={t("rail.settings")} aria-label={t("rail.settings")}>
+            <icon class="pr-key-glyph" name="settings" size="18" />
+        </button>
+
+        <box class="pr-key pr-switcher">
+            <Switcher side="right" trigger_color="var(--color-primary)" trigger_hover="var(--color-surface-container-high)" />
+        </box>
+
+        <button class="pr-key pr-key-power" ref="phosphorPower" title={t("rail.power")} aria-label={t("rail.power")} aria-haspopup="true">
+            <icon class="pr-key-glyph" name="system-shutdown" size="18" />
+        </button>
+        <Power />
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local Switcher = require("@mesh/profile-switcher")
+local Launcher = require("./launcher.mesh")
+local Volume = require("./volume.mesh")
+local Signals = require("./signals.mesh")
+local Power = require("./power.mesh")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local system = optional("mesh.system")
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+local notifications = optional("mesh.notifications")
+
+local LAB = "@mesh/phosphor-workspace"
+local SETTINGS = "@mesh/settings"
+local SWEEP = 270
+
+local function arc_end(percent)
+    return tostring(-135 + SWEEP * math.clamp((percent or 0) / 100, 0, 1))
+end
+
+clock = "00:00"
+weekday = ""
+date_short = ""
+clock_label = ""
+minute_sweep = "0"
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        clock = string.format("%02d:%02d", parts.hour, parts.min)
+        minute_sweep = tostring(math.max(1, parts.min / 60 * 360))
+        weekday = string.upper(os.date("%a", now))
+        date_short = string.upper(os.date("%d %b", now))
+    end
+    clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+workspaces = {}
+effect(function()
+    local occupied = {}
+    local highest = 5
+    local active = 1
+    if wm ~= nil and wm.available then
+        active = wm.active_workspace or 1
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, math.min(workspace.id, 10))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            tag = string.format("CH%d", id),
+            label = t("rail.workspace", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    workspaces = list
+end)
+
+cpu_end = "-135"
+mem_end = "-135"
+cpu_text = "--"
+mem_text = ""
+cpu_hot = false
+sys_title = ""
+effect(function()
+    if system == nil or system.available ~= true then
+        cpu_text = "--"
+        mem_text = t("rail.no_data")
+        sys_title = t("rail.sys_offline")
+        return
+    end
+    local cpu = system.cpu or 0
+    local total = system.memory_total or 0
+    local memory = total > 0 and (system.memory_used or 0) / total * 100 or 0
+    cpu_end = arc_end(cpu)
+    mem_end = arc_end(memory)
+    cpu_hot = cpu >= 85
+    cpu_text = string.format("%d", math.floor(cpu + 0.5))
+    mem_text = string.format("M%d", math.floor(memory + 0.5))
+    sys_title = t("rail.sys_title", { cpu = cpu_text, memory = string.format("%d", math.floor(memory + 0.5)) })
+end)
+
+volume_end = "-135"
+volume_text = "--"
+volume_title = ""
+muted = false
+effect(function()
+    local ready = audio ~= nil and audio.available == true
+    local level = ready and math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100) or 0
+    muted = ready and audio.muted == true
+    volume_end = arc_end(muted and 0 or level)
+    volume_text = ready and tostring(level) or "--"
+    volume_title = ready and t("rail.volume", { value = tostring(level) }) or t("rail.no_audio")
+end)
+
+battery_end = "-135"
+battery_text = "AC"
+battery_unit = ""
+battery_title = ""
+battery_low = false
+effect(function()
+    if power == nil or power.available ~= true then
+        battery_end = arc_end(100)
+        battery_text = "AC"
+        battery_unit = t("rail.mains")
+        battery_title = t("rail.mains_title")
+        battery_low = false
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_end = arc_end(level)
+    battery_low = level <= 15 and not power.charging
+    battery_text = tostring(level)
+    battery_unit = power.charging and t("rail.charging") or t("rail.bat")
+    battery_title = t(power.charging and "rail.battery_charging" or "rail.battery", { value = tostring(level) })
+end)
+
+net_bars = "[0,0,0,0]"
+net_text = ""
+net_label = ""
+effect(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        net_bars = "[0,0,0,0]"
+        net_text = t("rail.net_off")
+        net_label = t("rail.offline")
+    elseif network.kind == "ethernet" then
+        net_bars = "[0.25,0.5,0.75,1]"
+        net_text = t("rail.net_eth")
+        net_label = t("rail.wired")
+    else
+        local signal = math.clamp(network.signal or 0, 0, 100)
+        local bars = {}
+        for index = 1, 4 do
+            bars[index] = signal >= (index - 1) * 25 + 1 and index / 4 or 0
+        end
+        net_bars = string.format("[%s,%s,%s,%s]", bars[1], bars[2], bars[3], bars[4])
+        net_text = string.format("%d%%", signal)
+        net_label = t("rail.wifi", { name = network.ssid or "", signal = tostring(signal) })
+    end
+end)
+
+has_messages = false
+message_count = "0"
+signal_label = ""
+effect(function()
+    local count = 0
+    if notifications ~= nil and notifications.available == true then
+        count = #(notifications.notifications or {})
+    end
+    has_messages = count > 0
+    message_count = count > 9 and "9+" or tostring(count)
+    signal_label = count > 0 and t("rail.signals_count", { count = tostring(count) }) or t("rail.signals")
+end)
+
+lab_open = false
+
+function onWorkspace(id)
+    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+end
+
+function onLab()
+    lab_open = not lab_open
+    pcall(lab_open and mesh.shell.show_surface or mesh.shell.hide_surface, LAB)
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, SETTINGS)
+end
+</script>
+
+<style>
+    /* A vertical instrument rail: dark anodised panel, a hairline phosphor
+    edge, and round gauges stacked like a cockpit column. */
+    .pr-rail {
+        width: 132px;
+        height: 100%;
+        padding: 18px 0 16px 0;
+        gap: 12px;
+        align-items: center;
+        border-right: 1px solid var(--crt-phosphor-dim);
+        background: linear-gradient(to right, var(--crt-bezel) 0%, var(--crt-bezel) 86%, var(--crt-screen) 100%);
+        color: var(--crt-phosphor);
+        font-family: var(--typography-family);
+    }
+
+    .pr-launch {
+        position: relative;
+        width: 64px;
+        height: 64px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        border: 1px solid var(--crt-phosphor);
+        background: radial-gradient(circle at 50% 50%, var(--crt-screen-glow) 0%, var(--crt-screen) 75%);
+        color: var(--crt-phosphor-bright);
+        box-shadow: 0 0 16px 1px var(--crt-halo);
+        transform: scale(1);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), box-shadow var(--animation-duration-medium) var(--animation-curves-bezier-standard);
+    }
+
+    .pr-launch:hover,
+    .pr-launch:focus-visible,
+    .pr-launch:expanded {
+        box-shadow: 0 0 26px 4px var(--crt-halo);
+        transform: scale(var(--animation-scale-hover));
+    }
+
+    .pr-launch:active { transform: scale(var(--animation-scale-press)); }
+
+    .pr-launch-ring {
+        position: absolute;
+        left: 7px;
+        top: 7px;
+        width: 48px;
+        height: 48px;
+        border-radius: 9999px;
+        border: 1px solid var(--crt-phosphor-dim);
+    }
+
+    .pr-launch-ring-inner { left: 17px; top: 17px; width: 28px; height: 28px; }
+
+    .pr-launch-glyph { width: 22px; height: 22px; color: inherit; }
+
+    .pr-dial-block {
+        gap: 2px;
+        align-items: center;
+        flex-shrink: 0;
+    }
+
+    .pr-dial {
+        position: relative;
+        width: 92px;
+        height: 92px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: radial-gradient(circle at 50% 50%, var(--crt-screen-glow) 0%, var(--crt-screen) 68%);
+    }
+
+    .pr-dial-clock { width: 104px; height: 104px; }
+
+    .pr-dial-button {
+        border: 1px solid transparent;
+        transform: scale(1);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .pr-dial-button:hover,
+    .pr-dial-button:focus-visible,
+    .pr-dial-button:expanded {
+        border-color: var(--crt-phosphor-dim);
+        transform: scale(var(--animation-scale-hover));
+    }
+
+    .pr-dial-button:active { transform: scale(var(--animation-scale-press)); }
+
+    .pr-arc {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        border: 5px solid var(--crt-phosphor);
+    }
+
+    .pr-arc-track { border-color: var(--crt-bezel-edge); }
+    .pr-arc-value { border-color: var(--crt-phosphor); }
+    .pr-arc-hot { border-color: var(--crt-alarm); }
+    .pr-arc-muted { border-color: var(--crt-phosphor-dim); }
+
+    .pr-arc-inner {
+        left: 10px;
+        top: 10px;
+        width: 72px;
+        height: 72px;
+        border-width: 3px;
+    }
+
+    .pr-arc-cyan { border-color: var(--color-tertiary); }
+
+    .pr-dial-centre {
+        gap: 0;
+        align-items: center;
+    }
+
+    .pr-clock {
+        height: 24px;
+        font-size: 19px;
+        font-weight: 700;
+        color: var(--crt-phosphor-bright);
+    }
+
+    .pr-dial-value {
+        height: 24px;
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--crt-phosphor-bright);
+    }
+
+    .pr-dial-unit {
+        height: 13px;
+        font-size: 9px;
+        letter-spacing: 2px;
+        color: var(--crt-phosphor);
+    }
+
+    .pr-dial-label {
+        height: 14px;
+        font-size: 10px;
+        letter-spacing: 3px;
+        color: var(--crt-phosphor-dim);
+    }
+
+    .pr-channels {
+        gap: 3px;
+        align-items: center;
+    }
+
+    .pr-channel {
+        width: 84px;
+        height: 22px;
+        padding: 0 10px;
+        gap: 8px;
+        justify-content: space-between;
+        align-items: center;
+        border-radius: 9999px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--crt-phosphor-dim);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .pr-channel-busy { color: var(--crt-phosphor); }
+    .pr-channel-on { color: var(--crt-phosphor-bright); border-color: var(--crt-phosphor-dim); background: var(--crt-screen-glow); }
+
+    .pr-channel:hover,
+    .pr-channel:focus-visible {
+        border-color: var(--crt-phosphor);
+        color: var(--crt-phosphor-bright);
+    }
+
+    .pr-channel:active { background: var(--crt-halo); }
+
+    .pr-channel-text {
+        height: 14px;
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: inherit;
+    }
+
+    .pr-channel-led {
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        border: 1px solid var(--crt-phosphor-dim);
+    }
+
+    .pr-channel-led-busy { background: var(--crt-phosphor-dim); border-color: var(--crt-phosphor); }
+    .pr-channel-led-on { background: var(--crt-phosphor-bright); border-color: var(--crt-phosphor-bright); box-shadow: 0 0 8px 2px var(--crt-halo); }
+
+    .pr-net {
+        gap: 8px;
+        align-items: flex-end;
+        flex-shrink: 0;
+    }
+
+    .pr-net-bars {
+        width: 26px;
+        height: 18px;
+        gap: 2px;
+        border-radius: 1px;
+        background: var(--crt-phosphor);
+    }
+
+    .pr-net-text {
+        height: 14px;
+        font-size: 11px;
+        letter-spacing: 1px;
+        color: var(--crt-phosphor);
+    }
+
+    .pr-spacer { flex-grow: 1; min-height: 4px; }
+
+    .pr-key {
+        position: relative;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        border: 1px solid var(--crt-phosphor-dim);
+        background: radial-gradient(circle at 40% 35%, var(--crt-bezel-edge) 0%, var(--crt-bezel) 70%);
+        color: var(--crt-phosphor);
+        transform: scale(1);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .pr-key:hover,
+    .pr-key:focus-visible,
+    .pr-key:expanded {
+        border-color: var(--crt-phosphor-bright);
+        color: var(--crt-phosphor-bright);
+        box-shadow: 0 0 12px 2px var(--crt-halo);
+        transform: scale(var(--animation-scale-hover));
+    }
+
+    .pr-key:active { transform: scale(var(--animation-scale-press)); }
+    .pr-key-on { border-color: var(--crt-phosphor); background: var(--crt-screen-glow); color: var(--crt-phosphor-bright); }
+    .pr-key-alert { border-color: var(--crt-phosphor); color: var(--crt-phosphor-bright); }
+    .pr-key-power { color: var(--crt-alarm); }
+
+    .pr-key-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .pr-key-count {
+        position: absolute;
+        right: -6px;
+        top: -4px;
+        height: 16px;
+        min-width: 16px;
+        padding: 0 4px;
+        font-size: 10px;
+        font-weight: 700;
+        text-align: center;
+        border-radius: 9999px;
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .pr-switcher {
+        padding: 6px;
+    }
+
+    /* Short outputs (a 900-pixel-high logical screen at scale 2) shrink the
+    gauges so the whole column still fits. */
+    @container (max-height: 1000px) {
+        .pr-rail { padding: 12px 0 10px 0; gap: 8px; }
+        .pr-launch { width: 52px; height: 52px; }
+        .pr-launch-ring { left: 5px; top: 5px; width: 40px; height: 40px; }
+        .pr-launch-ring-inner { left: 13px; top: 13px; width: 24px; height: 24px; }
+        .pr-dial { width: 76px; height: 76px; }
+        .pr-dial-clock { width: 88px; height: 88px; }
+        .pr-arc-inner { left: 9px; top: 9px; width: 58px; height: 58px; }
+        .pr-channel { height: 20px; }
+        .pr-key { width: 34px; height: 34px; }
+        .pr-dial-value { font-size: 17px; height: 21px; }
+        .pr-clock { font-size: 17px; height: 21px; }
+    }
+</style>

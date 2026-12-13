@@ -1,7 +1,7 @@
 {
   "name": "@mesh/ledger",
   "version": "0.1.0",
-  "description": "A monochrome desk folio for a running note, a focus session and a daily reading list.",
+  "description": "Ledger: cream account-book paper ruled in blue-green with red margin lines, blue-black ink, ledger green and stamp red, Century Schoolbook text and typewriter figures, square corners and no shadows.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -29,11 +29,12 @@
           "recommends": {
             "composition": "@mesh/ledger-desktop",
             "fonts": [
-              "Noto Serif",
-              "Noto Sans"
+              "TeX Gyre Schola",
+              "TeX Gyre Heros Cn",
+              "Liberation Mono"
             ],
             "icons": [
-              "Papirus-Dark"
+              "Papirus"
             ],
             "compositor_glass": false
           }

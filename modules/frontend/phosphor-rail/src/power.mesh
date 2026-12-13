@@ -1,0 +1,85 @@
+<template>
+    <popover class="pp-shell" open={open} anchor-ref="phosphorPower" anchor="right" gravity="top-right" offset-x={14} open-on="click" grab="click" aria-label={t("power.title")}>
+        <column class="pp-panel pp-power">
+            <row class="pp-head">
+                <box class="pp-head-led pp-head-led-alarm" />
+                <text class="pp-title">{t("power.title")}</text>
+            </row>
+            <row class="pp-power-row">
+                <button class="pp-power-key" onclick={onSuspend} disabled={not ready} title={t("power.suspend")} aria-label={t("power.suspend")}>
+                    <icon class="pp-power-glyph" name="system-suspend" size="22" />
+                    <text class="pp-power-text">{t("power.suspend_short")}</text>
+                </button>
+                <button class="pp-power-key" onclick={onReboot} disabled={not ready} title={t("power.reboot")} aria-label={t("power.reboot")}>
+                    <icon class="pp-power-glyph" name="system-reboot" size="22" />
+                    <text class="pp-power-text">{t("power.reboot_short")}</text>
+                </button>
+                <button class="pp-power-key pp-power-off" onclick={onPoweroff} disabled={not ready} title={t("power.poweroff")} aria-label={t("power.poweroff")}>
+                    <icon class="pp-power-glyph" name="system-shutdown" size="22" />
+                    <text class="pp-power-text">{t("power.poweroff_short")}</text>
+                </button>
+            </row>
+            <text class="pp-meta" hidden={ready}>{t("power.offline")}</text>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, session = pcall(require, "mesh.session")
+if not ok then session = nil end
+
+open = false
+ready = false
+
+effect(function()
+    ready = session ~= nil and session.available == true
+end)
+
+local function run(action)
+    open = false
+    if ready and action then action() end
+end
+
+function onSuspend() run(session and session.suspend) end
+function onReboot() run(session and session.reboot) end
+function onPoweroff() run(session and session.poweroff) end
+</script>
+
+<style>
+    .pp-power { width: fit-content; }
+    .pp-head-led-alarm { background: var(--crt-alarm); }
+
+    .pp-power-row { gap: 14px; }
+
+    .pp-power-key {
+        width: 76px;
+        height: 76px;
+        padding: 0;
+        gap: 4px;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        border: 1px solid var(--crt-phosphor-dim);
+        background: radial-gradient(circle at 40% 35%, var(--crt-bezel-edge) 0%, var(--crt-bezel) 70%);
+        color: var(--crt-phosphor);
+        transform: scale(1);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .pp-power-key:hover,
+    .pp-power-key:focus-visible { border-color: var(--crt-phosphor-bright); color: var(--crt-phosphor-bright); box-shadow: 0 0 14px 2px var(--crt-halo); transform: scale(var(--animation-scale-hover)); }
+    .pp-power-key:active { transform: scale(var(--animation-scale-press)); }
+    .pp-power-key:disabled { color: var(--crt-phosphor-dim); border-color: var(--crt-bezel-edge); box-shadow: none; }
+    .pp-power-off { color: var(--crt-alarm); }
+
+    .pp-power-glyph { width: 22px; height: 22px; color: inherit; }
+
+    .pp-power-text {
+        height: 14px;
+        font-size: 9px;
+        letter-spacing: 2px;
+        color: inherit;
+    }
+</style>

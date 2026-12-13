@@ -1,0 +1,78 @@
+{
+  "name": "@mesh/folio-spread",
+  "version": "0.1.0",
+  "description": "A two-page magazine spread painted as the desktop: a masthead clock across the top, the current track set as a pull quote on the left page, and a contents page of applications with letters to the editor on the right.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.device": ">=1.0",
+        "mesh.media": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.weather": ">=1.0"
+      },
+      "modules": {
+        "@mesh/app-launcher": ">=0.1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.device.read",
+        "service.media.read",
+        "service.media.control",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.weather.read"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "folio.paper": "#fbf1c7",
+        "folio.paper-shade": "#ebdbb2",
+        "folio.fold": "#d5c4a1",
+        "folio.ink": "#282828",
+        "folio.ink-soft": "#665c54",
+        "folio.red": "#cc241d",
+        "folio.orange": "#d65d0e",
+        "folio.yellow": "#d79921",
+        "folio.green": "#98971a",
+        "folio.aqua": "#689d6a",
+        "folio.blue": "#458588"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Folio spread" }
+      ]
+    },
+    "accessibility": {
+      "role": "region"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

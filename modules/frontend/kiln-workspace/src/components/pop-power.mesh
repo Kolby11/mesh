@@ -1,0 +1,45 @@
+<template>
+    <popover class="kiln-pop" open={power_open} anchor-ref="kilnPower" anchor="top" gravity="top" offset-y="-14" open-on="click" grab="click" onopenchange={onPowerOpen} aria-label={t("shelf.power")}>
+        <column class="kiln-slab kiln-slab-cream kiln-power-slab">
+            {#if pending == ""}
+                <text class="kiln-slab-title">{t("power.title")}</text>
+                <button class="kiln-chip kiln-chip-wide" onclick={ask("suspend")} disabled={not session_ready}><icon name="system-suspend" size="16" /><text>{t("power.suspend")}</text></button>
+                <button class="kiln-chip kiln-chip-wide" onclick={ask("reboot")} disabled={not session_ready}><icon name="system-reboot" size="16" /><text>{t("power.reboot")}</text></button>
+                <button class="kiln-chip kiln-chip-wide kiln-chip-fire" onclick={ask("poweroff")} disabled={not session_ready}><icon name="system-shutdown" size="16" /><text>{t("power.poweroff")}</text></button>
+            {:else}
+                <text class="kiln-slab-title">{t("power.confirm_" .. pending)}</text>
+                <row class="kiln-slab-row">
+                    <button class="kiln-chip kiln-chip-wide" onclick={cancel}><text>{t("power.cancel")}</text></button>
+                    <button class="kiln-chip kiln-chip-wide kiln-chip-fire" onclick={confirm}><text>{t("power." .. pending)}</text></button>
+                </row>
+            {/if}
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local session = require("mesh.session")
+power_open = false
+pending = ""
+
+effect(function()
+    session_ready = session.available == true
+end)
+
+function onPowerOpen(event)
+    if not event.open then pending = "" end
+end
+
+function ask(action) pending = action end
+function cancel() pending = "" end
+function confirm()
+    local action = pending
+    pending = ""
+    power_open = false
+    if not session_ready then return end
+    if action == "suspend" then session.suspend()
+    elseif action == "reboot" then session.reboot()
+    elseif action == "poweroff" then session.poweroff() end
+end
+</script>

@@ -1,0 +1,56 @@
+<template>
+    <popover
+        class="prose-pop"
+        open={open}
+        anchor-ref={anchor}
+        anchor="top-left"
+        gravity="top-right"
+        offset-x={-38}
+        offset-y={-6}
+        open-on="click"
+        grab="click"
+        onopenchange={onOpenChange}
+        aria-label={heading}
+    >
+        <column class="prose-note" class:prose-note-narrow={0 < #cells}>
+            <text class="prose-note-head">{heading}</text>
+            {#if 0 < #cells}
+                <row class="prose-cal-grid">
+                    {#for cell in cells key={cell.id}}
+                        <text
+                            class="prose-cal-cell"
+                            class:prose-cal-wd={cell.head}
+                            class:prose-cal-weekend={cell.weekend}
+                            class:prose-cal-today={cell.today}
+                        >{cell.text}</text>
+                    {/for}
+                </row>
+            {/if}
+            {#for line in lines key={line.id}}
+                <Line tokens={line.tokens} onpick={onpick} />
+            {/for}
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+-- A marginal note: a click-open popover anchored to one phrase of the
+-- paragraph. The paragraph owns the sentences; this only lays them out.
+local Line = require("./line.mesh")
+
+open = false
+anchor = ""
+heading = ""
+lines = {}
+cells = {}
+onpick = nil
+ontoggle = nil
+
+function onOpenChange(event)
+    if ontoggle then ontoggle(event and event.open == true) end
+end
+
+function close()
+    open = false
+end
+</script>

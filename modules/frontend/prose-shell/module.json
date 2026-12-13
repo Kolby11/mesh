@@ -1,0 +1,93 @@
+{
+  "name": "@mesh/prose-shell",
+  "version": "0.1.0",
+  "description": "The whole desktop as one living paragraph set along the bottom of the screen. Every noun phrase is a control: the time and day open the sun and the calendar, the weather opens the forecast, the workspace and the song switch, pause and skip, the volume scrolls, the network and battery open their notes, and \"Open…\" turns into a sentence-shaped launcher.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "interfaces": {
+        "mesh.packages": ">=1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.power-profile": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.weather": ">=1.1",
+        "mesh.notifications": ">=1.3",
+        "mesh.apps": ">=1.1"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.packages.read",
+        "service.packages.control",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.network.read",
+        "service.network.control",
+        "service.power.read",
+        "service.power-profile.read",
+        "service.power-profile.control",
+        "service.session.read",
+        "service.session.control",
+        "service.weather.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.apps.read",
+        "service.apps.launch"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "prose.display": "Noto Serif Display",
+        "prose.text": "TeX Gyre Pagella"
+      }
+    },
+    "surface": {
+      "anchor": "bottom",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Prose shell"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

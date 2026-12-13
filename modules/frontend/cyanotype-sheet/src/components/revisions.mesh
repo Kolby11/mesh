@@ -1,0 +1,183 @@
+<template>
+<popover class="ct-rev-pop" open={revisions_open} anchor-ref="cyRevisions" anchor="top-left" gravity="top-right" offset-y={-10} open-on="click" grab="click" aria-label={t("rev.title")}>
+    <column class="ct-rev">
+        <row class="ct-rev-head">
+            <text class="ct-rev-title">{t("rev.title")}</text>
+            <box class="ct-grow" />
+            <button class="ct-key" class:ct-key-on={dnd} onclick={onHold} aria-pressed={dnd} title={t("rev.hold_hint")}>
+                <text class="ct-key-text">{dnd and t("rev.held") or t("rev.hold")}</text>
+            </button>
+            <button class="ct-key" disabled={revisions_count == 0} onclick={onClearAll} title={t("rev.clear")}>
+                <text class="ct-key-text">{t("rev.clear")}</text>
+            </button>
+        </row>
+        <row class="ct-rev-cols" aria-hidden="true">
+            <text class="ct-rev-c1">{t("rev.col_rev")}</text>
+            <text class="ct-rev-c2">{t("rev.col_desc")}</text>
+            <text class="ct-rev-c3">{t("rev.col_by")}</text>
+        </row>
+        <scroll class="ct-rev-scroll">
+            <column class="ct-rev-body">
+                {#for entry in revisions key={entry.id}}
+                    <row class="ct-rev-row">
+                        <text class="ct-rev-c1 ct-rev-letter">{entry.letter}</text>
+                        <column class="ct-rev-c2">
+                            <text class="ct-rev-summary">{entry.summary}</text>
+                            <text class="ct-rev-detail" hidden={entry.body == ""}>{entry.body}</text>
+                        </column>
+                        <text class="ct-rev-c3 ct-rev-app">{entry.app}</text>
+                        <button class="ct-x" onclick={onDismiss(entry.id)} title={t("rev.dismiss")} aria-label={t("rev.dismiss")}>
+                            <icon class="ct-x-glyph" name="window-close" size="14" />
+                        </button>
+                    </row>
+                {/for}
+                <text class="ct-rev-empty" hidden={revisions_count > 0}>{t("rev.empty")}</text>
+            </column>
+        </scroll>
+    </column>
+</popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local notifications = require("mesh.notifications")
+
+local LETTERS = "ABCDEFGHJKLMNPRSTUVWY"
+
+revisions = {}
+revisions_count = 0
+revisions_open = false
+dnd = false
+
+effect(function()
+    local list = {}
+    local items = notifications.notifications or {}
+    for index, item in items do
+        if index > 12 then break end
+        local letter_index = ((#items - index) % #LETTERS) + 1
+        local summary = (item.summary or "") ~= "" and item.summary or (item.app_name or "")
+        list[#list + 1] = {
+            id = item.id,
+            letter = string.sub(LETTERS, letter_index, letter_index),
+            summary = string.upper(summary),
+            body = item.body or "",
+            app = string.upper(item.app_name or ""),
+        }
+    end
+    revisions = list
+    revisions_count = #items
+    dnd = notifications.dnd == true
+end)
+
+function onDismiss(id)
+    notifications.dismiss(id)
+end
+
+function onClearAll()
+    notifications.clear()
+end
+
+function onHold()
+    notifications.set_dnd(not dnd)
+end
+</script>
+
+<style>
+    /* Revision table popover. */
+    .ct-rev {
+        width: 560px;
+        padding: 14px 16px;
+        gap: 8px;
+        flex-direction: column;
+        border: 2px solid var(--sheet-ink);
+        background: var(--sheet-paper);
+        box-shadow: 6px 6px 0 rgba(4, 18, 38, 0.55); /* mesh-allow-literal */
+        font-family: "TeX Gyre Heros Cn";
+        color: var(--sheet-ink);
+    }
+
+    .ct-rev-head { gap: 8px; align-items: center; }
+
+    .ct-rev-title {
+        height: 20px;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 3px;
+    }
+
+    .ct-rev-cols {
+        padding: 4px 0;
+        gap: 0;
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        border-color: var(--sheet-ink);
+    }
+
+    .ct-rev-c1 { width: 40px; font-size: 11px; letter-spacing: 2px; color: var(--sheet-ink-faint); }
+    .ct-rev-c2 { flex-grow: 1; flex-basis: 0; font-size: 11px; letter-spacing: 2px; color: var(--sheet-ink-faint); }
+    .ct-rev-c3 { width: 110px; font-size: 11px; letter-spacing: 2px; color: var(--sheet-ink-faint); }
+
+    .ct-rev-scroll { height: fit-content; max-height: 320px; }
+
+    .ct-rev-body { gap: 0; flex-direction: column; }
+
+    .ct-rev-row {
+        padding: 6px 0;
+        gap: 0;
+        align-items: center;
+        border-bottom-width: 1px;
+        border-color: var(--sheet-ink-faint);
+    }
+
+    .ct-rev-letter {
+        height: 22px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0;
+        color: var(--sheet-redline);
+    }
+
+    .ct-rev-summary {
+        height: 18px;
+        font-size: 13px;
+        letter-spacing: 1px;
+        text-overflow: ellipsis;
+        color: var(--sheet-ink);
+    }
+
+    .ct-rev-detail {
+        height: 16px;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        color: var(--sheet-ink-faint);
+    }
+
+    .ct-rev-app {
+        height: 16px;
+        font-size: 11px;
+        text-overflow: ellipsis;
+        color: var(--sheet-ink-faint);
+    }
+
+    .ct-rev-empty {
+        height: 40px;
+        padding-top: 12px;
+        font-size: 13px;
+        letter-spacing: 2px;
+        color: var(--sheet-ink-faint);
+    }
+
+    .ct-x {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+        color: var(--sheet-ink-faint);
+    }
+
+    .ct-x:hover { color: var(--sheet-redline); background: var(--color-surface-container-high); }
+    .ct-x-glyph { width: 14px; height: 14px; color: inherit; }
+</style>

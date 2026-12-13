@@ -1,0 +1,22 @@
+{
+  "status.label": "Status line",
+  "status.badge": "MESH/80",
+  "status.settings": "Open settings",
+  "status.workspaces": "Workspaces",
+  "status.workspace": "Workspace {id}",
+  "status.idle": "NO ACTIVE WINDOW",
+  "status.cpu": "Processor load",
+  "status.offline": "Offline",
+  "status.wired": "Wired connection",
+  "status.wifi": "Wi-Fi {name}, {signal}%",
+  "status.mute": "Mute",
+  "status.unmute": "Unmute",
+  "status.set_volume": "Set volume to {value}%",
+  "status.volume": "Volume {value}%",
+  "status.no_audio": "Audio unavailable",
+  "status.mains": "Mains power",
+  "status.battery": "Battery {value}%",
+  "status.charging": "Charging, {value}%",
+  "status.messages": "{count} unread messages",
+  "status.no_messages": "No unread messages"
+}

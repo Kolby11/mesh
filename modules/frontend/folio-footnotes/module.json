@@ -1,0 +1,80 @@
+{
+  "name": "@mesh/folio-footnotes",
+  "version": "0.1.0",
+  "description": "The Folio running footer: system status set as small-caps footnotes, workspaces as the spread's page numbers, and the index, settings and shell switcher at the outer margin.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "interfaces": {
+        "mesh.wm": ">=1.2"
+      },
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.system": ">=1.0"
+      },
+      "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.audio.read",
+        "service.audio.control",
+        "service.network.read",
+        "service.notifications.read",
+        "service.power.read",
+        "service.system.read",
+        "service.wm.read",
+        "service.wm.control"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "footnote.paper": "#fbf1c7",
+        "footnote.ink": "#282828",
+        "footnote.ink-soft": "#7c6f64",
+        "footnote.mark": "#d65d0e",
+        "footnote.active": "#cc241d",
+        "footnote.hover": "#ebdbb2"
+      }
+    },
+    "surface": {
+      "anchor": "bottom",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Folio footnotes" }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

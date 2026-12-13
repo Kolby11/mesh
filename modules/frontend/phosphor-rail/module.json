@@ -1,0 +1,84 @@
+{
+  "name": "@mesh/phosphor-rail",
+  "version": "0.1.0",
+  "description": "Phosphor instrument rail on the left edge: a launcher button, a chronometer dial, workspace channels, a dual processor and memory gauge, a volume gauge that opens a fader, a battery gauge, signal bars, and keys for notifications, the instrument lab, settings, shell profiles and power.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/crt-material": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.system": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.apps": ">=1.0",
+        "mesh.session": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.system.read",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.session.read",
+        "service.session.control"
+      ]
+    },
+    "surface": {
+      "anchor": "left",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Phosphor rail"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

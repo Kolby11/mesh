@@ -1,0 +1,498 @@
+<template>
+    <box class="kiln-shelf" aria-label={t("shelf.label")} role="toolbar">
+        <row class="kiln-pots">
+            <box class="kiln-slot" style:transform={lift(1)}>
+                <button class="kiln-pot" ref="glassLauncher" aria-haspopup="true" title={t("shelf.apps")} aria-label={t("shelf.apps")}>
+                    <box class="kiln-pot-rim kiln-rim-cobalt" />
+                    <box class="kiln-pot-body kiln-body-cobalt"><icon class="kiln-pot-glyph" name="applications-all" size="26" /></box>
+                    <box class="kiln-pot-foot" />
+                    <Launcher side="top" />
+                </button>
+            </box>
+
+            {#for cup in cups key={cup.id}}
+                <box class="kiln-slot kiln-cup-slot" style:transform={cup.lift}>
+                    <button class="kiln-cup" class:kiln-cup-fired={cup.active} onclick={onWorkspace(cup.id)} aria-pressed={cup.active} title={cup.label} aria-label={cup.label}>
+                        <box class="kiln-cup-body" class:kiln-cup-body-used={cup.occupied} class:kiln-cup-body-fired={cup.active}><text class="kiln-cup-number" class:kiln-cup-number-fired={cup.active}>{cup.number}</text></box>
+                        <box class="kiln-cup-foot" />
+                    </button>
+                </box>
+            {/for}
+
+            <box class="kiln-slot kiln-jar-slot" style:transform={lift(7)}>
+                <button class="kiln-jar" ref="kilnJar" aria-haspopup="true" title={date_label} aria-label={t("shelf.clock", { time = clock })}>
+                    <box class="kiln-jar-rim" />
+                    <column class="kiln-jar-body">
+                        <text class="kiln-jar-time">{clock}</text>
+                        <text class="kiln-jar-date">{short_date}</text>
+                    </column>
+                    <box class="kiln-jar-foot" />
+                </button>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(8)}>
+                <button class="kiln-pot" ref="kilnMedia" aria-haspopup="true" onclick={playPause} title={media_title} aria-label={media_title}>
+                    <box class="kiln-pot-rim kiln-rim-ochre" />
+                    <box class="kiln-pot-body kiln-body-ochre"><icon class="kiln-pot-glyph" name={playing and "media-playback-pause" or "audio-x-generic"} size="26" /></box>
+                    <box class="kiln-pot-foot" />
+                </button>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(9)}>
+                <button class="kiln-pot" ref="kilnVolume" aria-haspopup="true" onclick={toggleMute} onscroll={onVolumeScroll} title={volume_label} aria-label={volume_label}>
+                    <box class="kiln-pot-rim kiln-rim-celadon" />
+                    <box class="kiln-pot-body kiln-body-celadon" class:kiln-body-muted={muted}><icon class="kiln-pot-glyph" name={volume_icon} size="26" /></box>
+                    <box class="kiln-pot-foot" />
+                </button>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(10)}>
+                <box class="kiln-pot kiln-pot-still" title={network_label} aria-label={network_label} role="img">
+                    <box class="kiln-pot-rim kiln-rim-tenmoku" />
+                    <box class="kiln-pot-body kiln-body-tenmoku"><icon class="kiln-pot-glyph" name={network_icon} size="24" /></box>
+                    <box class="kiln-pot-foot" />
+                </box>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(11)}>
+                <box class="kiln-pot kiln-pot-still" title={battery_label} aria-label={battery_label} role="img">
+                    <box class="kiln-pot-rim kiln-rim-cream" />
+                    <column class="kiln-pot-body kiln-body-cream" class:kiln-body-low={battery_low}>
+                        <icon class="kiln-pot-glyph kiln-pot-glyph-small" name={battery_icon} size="18" />
+                        <text class="kiln-pot-figure">{battery_figure}</text>
+                    </column>
+                    <box class="kiln-pot-foot" />
+                </box>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(12)}>
+                <button class="kiln-pot" ref="kilnNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
+                    <box class="kiln-pot-rim kiln-rim-copper" />
+                    <box class="kiln-pot-body kiln-body-copper"><icon class="kiln-pot-glyph" name={dnd and "notifications-disabled" or "notifications"} size="24" /></box>
+                    <box class="kiln-pot-foot" />
+                    <box class="kiln-badge" hidden={note_count == 0}><text class="kiln-badge-text">{note_count}</text></box>
+                </button>
+            </box>
+
+            <box class="kiln-slot kiln-switch-slot" style:transform={lift(13)}>
+                <column class="kiln-pot kiln-pot-still">
+                    <box class="kiln-pot-rim kiln-rim-tenmoku" />
+                    <box class="kiln-pot-body kiln-body-tenmoku kiln-switch">
+                        <ProfileSwitcher side="bottom" trigger_color="var(--color-tertiary)" trigger_hover="var(--color-primary-container)" />
+                    </box>
+                    <box class="kiln-pot-foot" />
+                </column>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(14)}>
+                <button class="kiln-pot" ref="kilnPower" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
+                    <box class="kiln-pot-rim kiln-rim-ash" />
+                    <box class="kiln-pot-body kiln-body-ash"><icon class="kiln-pot-glyph" name="system-shutdown" size="24" /></box>
+                    <box class="kiln-pot-foot" />
+                </button>
+            </box>
+        </row>
+        <shape class="kiln-plank" type="path" d="M0,4 Q50,74 100,4 L100,32 Q50,102 0,32 Z" aria-hidden="true" />
+        <shape class="kiln-plank-lip" type="path" d="M0,4 Q50,74 100,4 L100,11 Q50,81 0,11 Z" aria-hidden="true" />
+        <CalendarPop />
+        <MediaPop />
+        <VolumePop />
+        <NotesPop />
+        <PowerPop />
+    </box>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local CalendarPop = require("./pop-calendar.mesh")
+local MediaPop = require("./pop-media.mesh")
+local VolumePop = require("./pop-volume.mesh")
+local NotesPop = require("./pop-notes.mesh")
+local PowerPop = require("./pop-power.mesh")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local media = require("mesh.media")
+local audio = require("mesh.audio")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local notifications = require("mesh.notifications")
+
+-- Slot widths in shelf order; the plank's top edge is the quadratic
+-- y = 4 + 140 t (1 - t) in a 100-unit view box drawn 80 px tall, so a slot
+-- whose centre sits at fraction t of the shelf drops by 0.8 * 140 t (1 - t).
+local WIDTHS = { 70, 50, 50, 50, 50, 50, 156, 70, 70, 70, 70, 70, 60, 70 }
+local GAP, PAD = 12, 54
+local total = PAD * 2 + GAP * (#WIDTHS - 1)
+for _, width in WIDTHS do total += width end
+local drops = {}
+do
+    local x = PAD
+    for index, width in WIDTHS do
+        local centre = (x + width / 2) / total
+        drops[index] = string.format("translateY(%dpx)", math.floor(112 * centre * (1 - centre) + 0.5))
+        x += width + GAP
+    end
+end
+
+function lift(index)
+    return drops[index]
+end
+
+clock = "00:00"
+short_date = ""
+date_label = ""
+
+local function tick()
+    local now = os.time()
+    clock = os.date("%H:%M", now)
+    short_date = mesh.locale.format_date(now, "month_day")
+    date_label = mesh.locale.format_date(now, "full")
+end
+tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        tick()
+    end
+end)
+
+effect(function()
+    local active = wm.available and wm.active_workspace or 1
+    local occupied = {}
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            occupied[workspace.id] = (workspace.windows or 0) > 0
+        end
+    end
+    local list = {}
+    for id = 1, 5 do
+        list[id] = {
+            id = id,
+            number = tostring(id),
+            active = active == id,
+            occupied = occupied[id] == true,
+            label = t("shelf.workspace", { id = tostring(id) }),
+            lift = drops[id + 1],
+        }
+    end
+    cups = list
+end)
+
+effect(function()
+    media_ready = media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media.state.state == "playing"
+    media_title = media_ready and t("media.now", { title = media.title }) or t("media.silent")
+end)
+
+effect(function()
+    audio_ready = audio.available == true
+    volume = math.floor((audio.percent or 0) + 0.5)
+    muted = audio_ready and audio.muted == true
+    local figure = mesh.locale.format_percent(volume)
+    volume_icon = (muted or volume == 0) and "audio-volume-muted"
+        or volume < 34 and "audio-volume-low"
+        or volume < 67 and "audio-volume-medium"
+        or "audio-volume-high"
+    volume_label = audio_ready and t(muted and "volume.muted" or "volume.value", { value = figure }) or t("volume.none")
+end)
+
+effect(function()
+    if network.available ~= true or network.kind == "none" then
+        network_icon = "network-wireless-offline"
+        network_label = t("status.offline")
+    elseif network.kind == "ethernet" then
+        network_icon = "network-wired"
+        network_label = t("status.wired")
+    else
+        local signal = network.signal or 0
+        network_icon = signal >= 66 and "network-wireless-signal-excellent"
+            or signal >= 33 and "network-wireless-signal-ok"
+            or "network-wireless-signal-weak"
+        network_label = t("status.wifi", { name = network.ssid or "", signal = tostring(signal) })
+    end
+end)
+
+effect(function()
+    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
+    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+    battery_low = present and level <= 15 and not power.charging
+    battery_figure = present and tostring(level) or "AC"
+    battery_icon = not present and "battery-full-charging"
+        or power.charging and "battery-full-charging"
+        or level >= 80 and "battery-full"
+        or level >= 40 and "battery-good"
+        or level >= 15 and "battery-low"
+        or "battery-caution"
+    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+end)
+
+effect(function()
+    local ready = notifications.available == true
+    dnd = ready and notifications.dnd == true
+    note_count = ready and #(notifications.notifications or {}) or 0
+    notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.label")
+end)
+
+function onWorkspace(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function playPause() if media_ready then media.play_pause() end end
+function toggleMute() if audio_ready then audio.toggle_mute() end end
+
+function onVolumeScroll(event)
+    local dy = tonumber(event and event.delta and event.delta.y) or 0
+    if not audio_ready or dy == 0 then return end
+    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+end
+</script>
+
+<style>
+    .kiln-shelf {
+        position: relative;
+        width: 1220px;
+        height: 165px;
+        flex-direction: column;
+        gap: 0;
+        margin-bottom: 0;
+        font-family: "TeX Gyre Bonum", serif;
+        color: var(--kiln-glaze-cream);
+        exclusive-zone: 96px;
+    }
+
+    .kiln-plank { width: 1220px; height: 80px; margin-top: -3px; flex-shrink: 0; background: linear-gradient(180deg, var(--kiln-shelf-top) 20%, var(--kiln-shelf-front) 60%, var(--kiln-shelf-shadow) 100%); }
+    .kiln-plank-lip { width: 1220px; height: 80px; margin-top: -80px; flex-shrink: 0; background: linear-gradient(90deg, var(--kiln-shelf-top), var(--kiln-gloss) 30%, var(--kiln-wall-sheen) 60%, var(--kiln-shelf-top)); }
+
+    .kiln-pots {
+        width: 100%;
+        height: 88px;
+        padding: 0 54px;
+        gap: 12px;
+        align-items: flex-end;
+    }
+
+    .kiln-slot { width: 70px; height: 88px; justify-content: center; align-items: flex-end; flex-shrink: 0; }
+    .kiln-cup-slot { width: 50px; }
+    .kiln-jar-slot { width: 156px; }
+    .kiln-switch-slot { width: 60px; }
+
+    .kiln-pot {
+        position: relative;
+        width: 66px;
+        height: 84px;
+        padding: 0;
+        gap: 0;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        background: transparent;
+        border-radius: 0;
+        transform: translateY(0px) scale(1);
+        transition: transform 320ms spring(300, 13);
+    }
+    .kiln-pot:hover { transform: translateY(-8px) scale(1.04); }
+    .kiln-pot:active { transform: translateY(-2px) scale(0.94); }
+    .kiln-pot:expanded { transform: translateY(-10px) scale(1.04); }
+    .kiln-pot-still:hover { transform: translateY(-3px); }
+    .kiln-pot:focus-visible { outline: 3px solid var(--kiln-fire); }
+
+    .kiln-pot-rim { width: 38px; height: 10px; border-radius: 5px; }
+    .kiln-pot-body {
+        width: 62px;
+        height: 60px;
+        margin-top: -2px;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 0;
+        border-radius: 26px 26px 30px 30px;
+    }
+    .kiln-pot-foot { width: 34px; height: 7px; border-radius: 0 0 5px 5px; background: var(--kiln-glaze-tenmoku-deep); }
+    .kiln-pot-glyph { width: 26px; height: 26px; color: inherit; }
+    .kiln-pot-glyph-small { width: 18px; height: 18px; }
+    .kiln-pot-figure { height: 18px; font-size: 15px; font-weight: 700; line-height: 1.1; color: inherit; }
+    .kiln-body-cobalt { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-cobalt) 26%, var(--kiln-glaze-cobalt-deep) 100%); color: var(--kiln-gloss); }
+    .kiln-rim-cobalt { background: var(--kiln-glaze-cobalt-deep); }
+    .kiln-body-ochre { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-ochre) 26%, var(--kiln-glaze-ochre-deep) 100%); color: var(--kiln-ink); }
+    .kiln-rim-ochre { background: var(--kiln-glaze-ochre-deep); }
+    .kiln-body-celadon { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-celadon) 26%, var(--kiln-glaze-celadon-deep) 100%); color: var(--kiln-ink); }
+    .kiln-rim-celadon { background: var(--kiln-glaze-celadon-deep); }
+    .kiln-body-tenmoku { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-tenmoku) 26%, var(--kiln-glaze-tenmoku-deep) 100%); color: var(--kiln-glaze-ochre); }
+    .kiln-rim-tenmoku { background: var(--kiln-glaze-tenmoku-deep); }
+    .kiln-body-cream { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-cream) 26%, var(--kiln-glaze-cream-deep) 100%); color: var(--kiln-ink); }
+    .kiln-rim-cream { background: var(--kiln-glaze-cream-deep); }
+    .kiln-body-copper { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-copper) 26%, var(--kiln-glaze-copper-deep) 100%); color: var(--kiln-gloss); }
+    .kiln-rim-copper { background: var(--kiln-glaze-copper-deep); }
+    .kiln-body-ash { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-wall-sheen) 26%, var(--kiln-wall-b) 100%); color: var(--kiln-gloss); }
+    .kiln-rim-ash { background: var(--kiln-wall-b); }
+    .kiln-body-muted { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-cream-deep) 26%, var(--kiln-glaze-tenmoku) 100%); color: var(--kiln-ink); }
+    .kiln-body-low { background: radial-gradient(circle at 32% 26%, var(--kiln-gloss), var(--kiln-glaze-copper) 26%, var(--kiln-glaze-copper-deep) 100%); color: var(--kiln-gloss); }
+
+    .kiln-badge {
+        position: absolute;
+        right: -2px;
+        top: 4px;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 6px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 11px;
+        border: 2px solid var(--kiln-glaze-tenmoku-deep);
+        background: var(--kiln-fire);
+    }
+    .kiln-badge-text { height: 16px; font-size: 12px; font-weight: 700; color: var(--kiln-ink); }
+
+    .kiln-cup {
+        width: 48px;
+        height: 56px;
+        padding: 0;
+        gap: 0;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        background: transparent;
+        border-radius: 0;
+        transform: translateY(0px);
+        transition: transform 300ms spring(320, 13);
+    }
+    .kiln-cup:hover { transform: translateY(-6px); }
+    .kiln-cup:active { transform: translateY(-1px) scale(0.94); }
+    .kiln-cup:focus-visible { outline: 3px solid var(--kiln-fire); }
+    .kiln-cup-body {
+        width: 44px;
+        height: 44px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 12px 12px 20px 20px;
+        border-width: 4px 0 0 0;
+        border-color: var(--kiln-wall-sheen);
+        background: radial-gradient(circle at 32% 26%, var(--kiln-wall-sheen), var(--kiln-wall-a) 50%, var(--kiln-wall-b) 100%);
+        transition: background-color 200ms ease-out, border-color 200ms ease-out;
+    }
+    .kiln-cup-body-used { border-color: var(--kiln-glaze-celadon); }
+    .kiln-cup-number { height: 22px; font-size: 18px; font-weight: 700; color: var(--kiln-glaze-cream); }
+    .kiln-cup-foot { width: 26px; height: 6px; border-radius: 0 0 4px 4px; background: var(--kiln-glaze-tenmoku-deep); }
+    .kiln-cup-fired { transform: translateY(-4px); }
+    .kiln-cup-body-fired {
+        border-color: var(--kiln-fire);
+        background: radial-gradient(circle at 50% 40%, var(--kiln-fire), var(--kiln-fire-hot) 55%, var(--kiln-glaze-copper-deep) 100%);
+        box-shadow: 0 0 18px var(--kiln-fire-hot);
+    }
+    .kiln-cup-number-fired { color: var(--kiln-ink); }
+
+    .kiln-jar {
+        width: 154px;
+        height: 88px;
+        padding: 0;
+        gap: 0;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        background: transparent;
+        border-radius: 0;
+        transform: translateY(0px) scale(1);
+        transition: transform 340ms spring(260, 12);
+    }
+    .kiln-jar:hover { transform: translateY(-6px) scale(1.03); }
+    .kiln-jar:active { transform: translateY(-1px) scale(0.97); }
+    .kiln-jar:expanded { transform: translateY(-8px) scale(1.03); }
+    .kiln-jar:focus-visible { outline: 3px solid var(--kiln-fire); }
+    .kiln-jar-rim { width: 96px; height: 12px; border-radius: 6px; background: var(--kiln-glaze-cream-deep); }
+    .kiln-jar-body {
+        width: 150px;
+        height: 70px;
+        margin-top: -2px;
+        gap: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 30px 30px 36px 36px;
+        background: radial-gradient(circle at 28% 24%, var(--kiln-gloss), var(--kiln-glaze-cream) 30%, var(--kiln-glaze-cream-deep) 100%);
+    }
+    .kiln-jar-time { height: 38px; font-size: 34px; font-weight: 700; line-height: 1.1; color: var(--kiln-ink); font-features: "tnum"; }
+    .kiln-jar-date { height: 18px; font-size: 13px; font-style: italic; color: var(--kiln-glaze-copper-deep); }
+    .kiln-jar-foot { width: 90px; height: 7px; border-radius: 0 0 5px 5px; background: var(--kiln-glaze-tenmoku-deep); }
+
+    .kiln-switch { width: 52px; height: 52px; }
+
+    .kiln-pop { width: fit; height: fit; background: transparent; }
+    .kiln-slab {
+        padding: 18px;
+        gap: 10px;
+        border-radius: 22px;
+        border: 4px solid var(--kiln-grout);
+        font-family: "TeX Gyre Bonum", serif;
+        color: var(--kiln-ink);
+        box-shadow: 0 14px 30px rgba(20, 8, 4, 0.6); /* mesh-allow-literal */
+        animation: kiln-rise 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
+    }
+    @keyframes kiln-rise {
+        0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+    .kiln-slab-cream { background: radial-gradient(circle at 20% 14%, var(--kiln-gloss), var(--kiln-glaze-cream) 30%, var(--kiln-glaze-cream-deep) 100%); }
+    .kiln-slab-ochre { background: radial-gradient(circle at 20% 14%, var(--kiln-gloss), var(--kiln-glaze-ochre) 30%, var(--kiln-glaze-ochre-deep) 100%); }
+    .kiln-slab-celadon { background: radial-gradient(circle at 20% 14%, var(--kiln-gloss), var(--kiln-glaze-celadon) 30%, var(--kiln-glaze-celadon-deep) 100%); }
+    .kiln-slab-tenmoku { background: radial-gradient(circle at 80% 10%, var(--kiln-glaze-copper-deep), var(--kiln-glaze-tenmoku) 40%, var(--kiln-glaze-tenmoku-deep) 100%); color: var(--kiln-glaze-cream); }
+
+    .kiln-slab-head, .kiln-slab-row { width: 100%; gap: 8px; align-items: center; }
+    .kiln-slab-title { height: 28px; font-size: 21px; font-weight: 700; color: inherit; }
+    .kiln-slab-kicker { height: 18px; font-size: 12px; letter-spacing: 2px; color: var(--kiln-glaze-copper-deep); }
+    .kiln-slab-sub { height: 22px; font-size: 16px; font-style: italic; color: inherit; }
+    .kiln-slab-figure { height: 26px; font-size: 20px; font-weight: 700; color: inherit; }
+    .kiln-slab-foot { height: 20px; font-size: 14px; font-style: italic; color: var(--kiln-glaze-copper-deep); }
+    .kiln-ellipsis { max-width: 300px; text-overflow: ellipsis; }
+    .kiln-on-dark { color: var(--kiln-glaze-cream); }
+    .kiln-fill { flex-grow: 1; }
+    .kiln-empty { height: 24px; font-size: 15px; font-style: italic; color: var(--kiln-glaze-cream-deep); }
+
+    .kiln-chip {
+        height: 36px;
+        min-width: 36px;
+        padding: 0 10px;
+        gap: 8px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 18px;
+        border: 2px solid var(--kiln-glaze-tenmoku-deep);
+        color: var(--kiln-glaze-cream);
+        background: radial-gradient(circle at 35% 25%, var(--kiln-glaze-tenmoku), var(--kiln-glaze-tenmoku-deep) 90%);
+        font-size: 15px;
+        transform: scale(1);
+        transition: transform 240ms spring(320, 14), background-color 150ms ease-out;
+    }
+    .kiln-chip:hover { transform: scale(1.06); background: radial-gradient(circle at 35% 25%, var(--kiln-glaze-copper), var(--kiln-glaze-tenmoku) 90%); }
+    .kiln-chip:active { transform: scale(0.94); }
+    .kiln-chip:disabled { opacity: 0.45; transform: scale(1); }
+    .kiln-chip:pressed { background: radial-gradient(circle at 35% 25%, var(--kiln-fire), var(--kiln-glaze-copper) 90%); color: var(--kiln-ink); }
+    .kiln-chip:focus-visible { outline: 3px solid var(--kiln-fire); }
+    .kiln-chip-wide { flex-grow: 1; justify-content: flex-start; padding: 0 16px; height: 42px; }
+    .kiln-chip-fire { background: radial-gradient(circle at 35% 25%, var(--kiln-fire), var(--kiln-glaze-copper) 60%, var(--kiln-glaze-copper-deep) 100%); color: var(--kiln-ink); }
+
+    .kiln-calendar { width: 360px; }
+    .kiln-month { flex-grow: 1; text-align: center; }
+    .kiln-week, .kiln-days { width: 100%; gap: 4px; flex-wrap: wrap; }
+    .kiln-week-name { width: 40px; height: 20px; font-size: 12px; text-align: center; letter-spacing: 1px; color: var(--kiln-glaze-copper-deep); }
+    .kiln-day { width: 40px; height: 36px; justify-content: center; align-items: center; border-radius: 10px; background: var(--kiln-glaze-cream-deep); }
+    .kiln-day-blank { background: transparent; }
+    .kiln-day-today { background: radial-gradient(circle at 40% 35%, var(--kiln-fire), var(--kiln-glaze-copper) 80%); }
+    .kiln-day-number { height: 20px; font-size: 15px; font-weight: 700; color: var(--kiln-ink); }
+
+    .kiln-media-slab { width: 330px; }
+    .kiln-volume-slab { width: 290px; }
+    .kiln-slider { width: 100%; height: 34px; padding: 0; }
+    .kiln-slider::track { height: 12px; border-radius: 6px; background: var(--kiln-glaze-celadon-deep); }
+    .kiln-slider::fill { height: 12px; border-radius: 6px; background: var(--kiln-glaze-tenmoku); }
+    .kiln-slider::thumb { width: 26px; height: 26px; border-radius: 13px; background: var(--kiln-glaze-cream); border: 3px solid var(--kiln-glaze-tenmoku); }
+
+    .kiln-notes-slab { width: 380px; }
+    .kiln-notes-scroll { width: 100%; max-height: 320px; gap: 8px; }
+    .kiln-note { width: 100%; padding: 10px 12px; gap: 8px; align-items: flex-start; border-radius: 14px; background: var(--kiln-glaze-tenmoku-deep); }
+    .kiln-note-copy { flex-grow: 1; min-width: 0; gap: 2px; }
+    .kiln-note-app { height: 16px; font-size: 11px; letter-spacing: 1px; color: var(--kiln-glaze-ochre); }
+    .kiln-note-summary { height: 22px; font-size: 16px; font-weight: 700; color: var(--kiln-glaze-cream); text-overflow: ellipsis; }
+    .kiln-note-body { height: 20px; font-size: 14px; color: var(--kiln-glaze-cream-deep); text-overflow: ellipsis; }
+
+    .kiln-power-slab { width: 280px; }
+</style>

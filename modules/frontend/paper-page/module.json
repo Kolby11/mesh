@@ -1,0 +1,60 @@
+{
+  "name": "@mesh/paper-page",
+  "version": "0.1.0",
+  "description": "A calm e-ink page as the desktop: one large typographic clock with the date written out, and a hand-kept agenda column with letters and what is playing.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.media": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.weather": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read",
+        "service.media.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.weather.read"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "page.paper": "#f2efe8",
+        "page.paper-warm": "#ebe7dd",
+        "page.ink": "#161616",
+        "page.ink-soft": "#5e5e5a",
+        "page.ink-faint": "#a9a69e",
+        "page.rule": "#c9c5bb",
+        "page.accent": "#b3361f"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Paper page" }
+      ]
+    },
+    "accessibility": {
+      "role": "region"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

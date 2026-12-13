@@ -1,7 +1,7 @@
 {
   "name": "@mesh/switchyard",
   "version": "0.1.0",
-  "description": "A network status board with a route inspector, channel occupancy, saved connections and an IPv4 subnet calculator.",
+  "description": "Transit-map theme: night-navy map, orange and blue lines, signal-lamp colours and condensed signage type.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -24,7 +24,7 @@
           "recommends": {
             "composition": "@mesh/switchyard-desktop",
             "fonts": [
-              "Barlow",
+              "TeX Gyre Heros Cn",
               "sans-serif"
             ],
             "icons": [

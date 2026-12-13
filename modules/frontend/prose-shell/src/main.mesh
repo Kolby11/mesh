@@ -1,0 +1,1317 @@
+<props>
+{
+    size = { type = "size", default = "34px", label = t("var.size", "Text size") },
+    measure = { type = "size", default = "1600px", label = t("var.measure", "Line length") },
+}
+</props>
+
+<template>
+    <column class="prose-root">
+        <row class="prose" aria-label={t("shell.label")}>
+            {#for tok in tokens key={tok.id}}
+                <row class="prose-tok">
+                    <text class="prose-punct" hidden={tok.pre == ""}>{tok.pre}</text>
+                    <text class="prose-word" hidden={tok.phrase}>{tok.text}</text>
+                    <button
+                        class="prose-phrase"
+                        class:prose-phrase-live={tok.live}
+                        class:prose-phrase-alert={tok.alert}
+                        hidden={not tok.phrase}
+                        ref={tok.ref}
+                        title={tok.hint}
+                        aria-label={tok.label}
+                        aria-haspopup={tok.popup}
+                        onclick={tok.click and function(event) onPhrase(tok.key, event) end or nil}
+                        onscroll={tok.scroll and function(event) onPhraseScroll(tok.key, event) end or nil}
+                    >
+                        <text class="prose-phrase-text">{tok.text}</text>
+                        <box class="prose-underline" class:prose-underline-live={tok.live} class:prose-underline-alert={tok.alert} />
+                    </button>
+                    <text class="prose-punct" hidden={tok.post == ""}>{tok.post}</text>
+                </row>
+            {/for}
+            <row class="prose-tok" hidden={not asking}><text class="prose-word">{t("open.lead")}</text></row>
+            <input
+                class="prose-ask"
+                ref="prose_ask"
+                hidden={not asking}
+                oninput={onAsk}
+                onkeydown={onAskKey}
+                onblur={onAskBlur}
+                placeholder={t("open.placeholder")}
+                aria-label={t("hint.open")}
+            />
+            <row class="prose-tok" hidden={not asking}><Line tokens={ask_tokens} onpick={onLaunch} /></row>
+            <row class="prose-tok" hidden={asking}>
+                <button class="prose-phrase prose-opener" ref="prose_open" title={t("hint.open")} aria-label={t("hint.open")} onclick={onOpen}>
+                    <text class="prose-phrase-text">{t("open.phrase")}</text>
+                    <box class="prose-underline prose-underline-quiet" />
+                </button>
+            </row>
+        </row>
+
+        <box class="prose-notes">
+        <Note anchor="prose_time" heading={t("sun.heading")} lines={sun_lines} />
+        <Note anchor="prose_day" heading={cal_title} cells={cal_cells} lines={cal_lines} />
+        <Note anchor="prose_weather" heading={weather_head} lines={weather_lines} onpick={onWeatherPick} />
+        <Note anchor="prose_ws" heading={t("ws.heading")} lines={ws_lines} onpick={onWorkspacePick} bind:this={ws_note} />
+        <HoverNote anchor="prose_track" heading={t("media.heading")} lines={media_lines} onpick={onMediaPick} ontoggle={onMediaToggle} />
+        <Note anchor="prose_volume" heading={t("sound.heading")} lines={sound_lines} onpick={onSoundPick} />
+        <Note anchor="prose_net" heading={t("net.heading")} lines={net_lines} onpick={onNetPick} bind:this={net_note} />
+        <Note anchor="prose_battery" heading={t("power.heading")} lines={power_lines} onpick={onPowerPick} ontoggle={onPowerToggle} bind:this={power_note} />
+        <Note anchor="prose_notes" heading={t("notes.heading")} lines={notes_lines} onpick={onNotePick} bind:this={notes_note} />
+        </box>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local Line = require("./components/line.mesh")
+local Note = require("./components/note.mesh")
+local HoverNote = require("./components/hover-note.mesh")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local media = optional("mesh.media")
+local audio = optional("mesh.audio")
+local network = optional("mesh.network")
+local power = optional("mesh.power")
+local power_profile = optional("mesh.power-profile")
+local session = optional("mesh.session")
+local weather = optional("mesh.weather")
+local notifications = optional("mesh.notifications")
+local apps = optional("mesh.apps")
+local packages = optional("mesh.packages")
+
+media_open = false
+power_open = false
+ws_note = nil
+net_note = nil
+power_note = nil
+notes_note = nil
+
+clock = os.time()
+tokens = {}
+
+asking = false
+query = ""
+ask_tokens = {}
+
+sun_lines = {}
+cal_title = ""
+cal_cells = {}
+cal_lines = {}
+weather_head = ""
+weather_lines = {}
+ws_lines = {}
+media_lines = {}
+sound_lines = {}
+net_lines = {}
+power_lines = {}
+notes_lines = {}
+confirming = ""
+
+-- A sentence template is ordinary text with `[name]` markers; each marker
+-- becomes a phrase, and punctuation glued to it stays on its line.
+
+local function word(id, text, quiet)
+    return {
+        id = id, text = text, phrase = false, pre = "", post = "", key = "",
+        ref = "prose_w_" .. id, hint = "", label = text, popup = false,
+        click = false, scroll = false, live = false, alert = false, active = false,
+        quiet = quiet == true,
+    }
+end
+
+local function expand(sid, template, phrases)
+    local out = {}
+    local n = 0
+    for chunk in string.gmatch(template, "%S+") do
+        n += 1
+        local pre, name, post = string.match(chunk, "^(.-)%[([%w_]+)%](.*)$")
+        if not name then
+            out[#out + 1] = word(sid .. ":" .. n, chunk)
+            continue
+        end
+        local spec = phrases[name]
+        if not spec then
+            out[#out + 1] = word(sid .. ":" .. n, chunk)
+            continue
+        end
+        local key = spec.key or name
+        local tok = {
+            id = sid .. ":" .. n, text = spec.text, phrase = true, pre = pre, post = post,
+            key = key, ref = spec.ref or ("prose_" .. key), hint = spec.hint or "",
+            label = spec.hint and spec.hint ~= "" and (spec.text .. " — " .. spec.hint) or spec.text,
+            popup = spec.popup == true, click = spec.click == true, scroll = spec.scroll == true,
+            live = spec.live == true, alert = spec.alert == true, active = spec.active == true,
+            quiet = false,
+        }
+        out[#out + 1] = tok
+        if spec.after and spec.after ~= "" then
+            tok.post = ""
+            for extra in string.gmatch(spec.after, "%S+") do
+                n += 1
+                out[#out + 1] = word(sid .. ":" .. n, extra)
+            end
+            out[#out].text ..= post
+        end
+    end
+    return out
+end
+
+local function suffix(tok, text)
+    if tok.phrase then tok.post ..= text else tok.text ..= text end
+end
+
+local function capitalize(tok)
+    local field = tok.phrase and tok.pre ~= "" and "pre" or "text"
+    local value = tok[field]
+    local first = string.byte(value, 1)
+    if first and first < 128 then
+        tok[field] = string.upper(string.sub(value, 1, 1)) .. string.sub(value, 2)
+    end
+end
+
+-- Joins clauses into one sentence: "a, b and c." in every shipped locale.
+local function join(sid, clauses, conjunction)
+    local out = {}
+    for index, clause in clauses do
+        local part = expand(sid .. index, clause[1], clause[2])
+        if #part == 0 then continue end
+        if #out > 0 then
+            if index == #clauses then
+                out[#out + 1] = word(sid .. index .. ":and", conjunction or t("list.and"))
+            else
+                suffix(out[#out], ",")
+            end
+        end
+        for _, tok in part do out[#out + 1] = tok end
+    end
+    if #out > 0 then
+        capitalize(out[1])
+        suffix(out[#out], ".")
+    end
+    return out
+end
+
+-- A list of links as prose: "[a], [b] or [c]".
+local function list_template(names, conjunction)
+    local parts = {}
+    for index, name in names do
+        if index > 1 and index == #names then
+            parts[#parts + 1] = conjunction .. " [" .. name .. "]"
+        elseif index < #names - 1 then
+            parts[#parts + 1] = "[" .. name .. "],"
+        else
+            parts[#parts + 1] = "[" .. name .. "]"
+        end
+    end
+    return table.concat(parts, " ")
+end
+
+local function concat(...)
+    local out = {}
+    for _, list in { ... } do
+        for _, tok in list do out[#out + 1] = tok end
+    end
+    return out
+end
+
+local function plural(prefix, n, shown)
+    local args = { n = shown or tostring(n) }
+    if n == 1 then return t(prefix .. ".one", args) end
+    if n >= 2 and n <= 4 then return t(prefix .. ".few", args) end
+    return t(prefix .. ".many", args)
+end
+
+local function count_word(n)
+    if n >= 1 and n <= 10 then return t("count." .. n) end
+    return tostring(n)
+end
+
+local function degrees(value)
+    local n = math.floor((tonumber(value) or 0) + 0.5)
+    return (n < 0 and ("−" .. tostring(-n)) or tostring(n)) .. "°"
+end
+
+local function percent(value)
+    return t("pct", { n = tostring(math.clamp(math.floor((tonumber(value) or 0) + 0.5), 0, 100)) })
+end
+
+local function duration(minutes)
+    minutes = math.max(1, math.floor((tonumber(minutes) or 0) + 0.5))
+    if minutes >= 75 then
+        return plural("left.hours", math.floor(minutes / 60 + 0.5))
+    end
+    if minutes == 1 then return t("left.minutes.one") end
+    return plural("left.minutes", math.max(5, math.floor(minutes / 5 + 0.5) * 5))
+end
+
+local function clip(text, limit)
+    local ok, length = pcall(utf8.len, text)
+    if not ok or not length or length <= limit then return text end
+    local cut = utf8.offset(text, limit - 1)
+    return cut and (string.sub(text, 1, cut - 1) .. "…") or text
+end
+
+local function clock_text(seconds)
+    seconds = math.max(0, math.floor(tonumber(seconds) or 0))
+    return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local function sky_word(condition)
+    local key = "sky." .. tostring(condition or "cloudy")
+    local text = t(key)
+    return text ~= key and text or t("sky.cloudy")
+end
+
+local function media_state()
+    if not media then return nil end
+    local state = media.state
+    if type(state) == "table" then state = state.state end
+    return state
+end
+
+-- UPower reports an empty level, not unavailability, on machines without a
+-- battery; a discharging battery at 0% would not be running this shell.
+local function has_battery()
+    if not power or power.available ~= true then return false end
+    return power.charging == true or (tonumber(power.level) or 0) > 0
+end
+
+local function workspace_name(id)
+    if id >= 1 and id <= 10 then return t("ws.name." .. id) end
+    return tostring(id)
+end
+
+
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        clock = os.time()
+    end
+end)
+
+local function sentence_time()
+    local now = clock
+    local parts = os.date("*t", now)
+    return expand("time", t("time.sentence"), {
+        time = { text = mesh.locale.format_time(now), hint = t("hint.time"), popup = true },
+        day = { text = t("day." .. parts.wday), hint = t("hint.day"), popup = true },
+    })
+end
+
+local function sentence_weather()
+    if not weather or weather.available ~= true then
+        return {}
+    end
+    local place = weather.location or ""
+    local template = place ~= "" and t("weather.sentence", { place = place }) or t("weather.sentence_bare")
+    return expand("weather", template, {
+        weather = {
+            text = t("weather.phrase", { temp = degrees(weather.temperature), sky = sky_word(weather.condition) }),
+            hint = t("hint.weather"),
+            popup = true,
+        },
+    })
+end
+
+local function sentence_desk()
+    local ws = nil
+    if wm and wm.available == true and (tonumber(wm.active_workspace) or 0) > 0 then
+        local id = wm.active_workspace
+        ws = {
+            text = id <= 10 and t("ws.phrase", { n = t("ws.word." .. id) }) or t("ws.phrase_number", { n = tostring(id) }),
+            hint = t("hint.ws"),
+            popup = true,
+            scroll = true,
+        }
+    end
+    local state = "quiet"
+    local track = nil
+    if media and media.available == true and (media.title or "") ~= "" then
+        local artist = media.artist or ""
+        local playing = media_state() == "playing"
+        state = playing and "play" or "pause"
+        track = {
+            text = clip(media.title, 40),
+            after = artist ~= "" and t("media.by", { artist = clip(artist, 32) }) or nil,
+            hint = t("hint.track"),
+            click = true,
+            popup = true,
+            live = playing,
+        }
+    end
+    if not ws and state == "quiet" then
+        return {}
+    end
+    local key = (ws and "desk.ws_" or "desk.") .. state
+    return expand("desk", t(key), { ws = ws, track = track })
+end
+
+local function sentence_apps()
+    local running = {}
+    if apps and apps.available == true then
+        for _, app in apps.apps or {} do
+            if app.running == true and (app.name or "") ~= "" then
+                running[#running + 1] = app
+            end
+        end
+    end
+    if #running == 0 then
+        return {}
+    end
+    local shown = math.min(#running, 4)
+    local names = {}
+    local phrases = {}
+    for index = 1, shown do
+        local app = running[index]
+        local name = "app" .. index
+        names[#names + 1] = name
+        phrases[name] = {
+            text = app.name,
+            key = "app:" .. tostring(app.id),
+            ref = "prose_app_" .. index,
+            hint = t("hint.app", { name = app.name }),
+            click = true,
+            active = app.focused == true,
+        }
+    end
+    local template = list_template(names, t("list.and"))
+    if #running > shown then
+        template = string.gsub(template, " " .. t("list.and") .. " ", ", ", 1)
+            .. " " .. t("list.and") .. " " .. plural("apps.more", #running - shown)
+    end
+    local lead = t("apps.lead")
+    local tail = t(#running == 1 and "apps.tail_one" or "apps.tail_many")
+    local out = expand("apps", (lead ~= "" and (lead .. " ") or "") .. template .. (tail ~= "" and (" " .. tail) or ""), phrases)
+    if #out > 0 then
+        capitalize(out[1])
+        local last = out[#out]
+        local text = last.phrase and last.post or last.text
+        if string.sub(text, -1) ~= "." then suffix(last, ".") end
+    end
+    return out
+end
+
+local function sentence_status()
+    local clauses = {}
+    if audio and audio.available == true then
+        if audio.muted == true then
+            clauses[#clauses + 1] = { t("status.muted"), { volume = { text = t("volume.muted"), hint = t("hint.volume"), popup = true, scroll = true } } }
+        else
+            clauses[#clauses + 1] = { t("status.volume"), { volume = { text = percent(audio.percent), hint = t("hint.volume"), popup = true, scroll = true } } }
+        end
+    end
+    if network and network.available == true then
+        local kind = network.kind or "none"
+        local net = { hint = t("hint.net"), popup = true }
+        if kind == "wifi" and (network.ssid or "") ~= "" then
+            net.text = clip(network.ssid, 28)
+            clauses[#clauses + 1] = { t("status.wifi"), { net = net } }
+        elseif kind == "ethernet" then
+            net.text = t("net.wired")
+            clauses[#clauses + 1] = { t("status.wired"), { net = net } }
+        else
+            net.text = t("net.offline")
+            net.alert = true
+            clauses[#clauses + 1] = { t("status.offline"), { net = net } }
+        end
+    end
+    local battery = { key = "battery", hint = t("hint.battery"), popup = true }
+    if has_battery() then
+        local level = math.clamp(math.floor((tonumber(power.level) or 0) + 0.5), 0, 100)
+        battery.text = percent(level)
+        battery.alert = level <= 15 and power.charging ~= true
+        if power.charging == true then
+            clauses[#clauses + 1] = { t("status.battery_charging"), { battery = battery } }
+        elseif level >= 99 then
+            battery.text = t("battery.full")
+            clauses[#clauses + 1] = { t("status.battery_full"), { battery = battery } }
+        elseif (tonumber(power.time_remaining_minutes) or 0) > 0 then
+            clauses[#clauses + 1] = { t("status.battery_left", { left = duration(power.time_remaining_minutes) }), { battery = battery } }
+        else
+            clauses[#clauses + 1] = { t("status.battery"), { battery = battery } }
+        end
+    else
+        battery.text = t("battery.mains")
+        clauses[#clauses + 1] = { t("status.mains"), { battery = battery } }
+    end
+    return join("status", clauses)
+end
+
+local function sentence_notes()
+    if not notifications or notifications.available ~= true then
+        return {}
+    end
+    local count = #(notifications.notifications or {})
+    if count > 0 then
+        return expand("notes", t("notes.sentence"), {
+            notes = {
+                text = plural("notes", count, count_word(count)),
+                hint = t("hint.notes"),
+                popup = true,
+                alert = true,
+            },
+        })
+    elseif notifications.dnd == true then
+        return expand("notes", t("notes.hushed"), {
+            hushed = { text = t("notes.hushed_word"), hint = t("hint.hushed"), click = true },
+        })
+    else
+        return {}
+    end
+end
+
+-- Built in one effect: a sentence one effect wrote and another concatenated
+-- was not re-read when only that sentence changed.
+effect(function()
+    tokens = concat(sentence_time(), sentence_weather(), sentence_desk(), sentence_apps(), sentence_status(), sentence_notes())
+end)
+
+function onPhrase(key, event)
+    if key == "track" then
+        if media and media.available == true then media.play_pause() end
+    elseif key == "hushed" then
+        if notifications then notifications.set_dnd(false) end
+    elseif string.sub(key, 1, 4) == "app:" then
+        if apps and apps.available == true then apps.activate(string.sub(key, 5)) end
+    end
+end
+
+local last_workspace_scroll = 0
+
+local function known_workspaces()
+    local ids = {}
+    local active = wm and tonumber(wm.active_workspace) or 0
+    for _, workspace in (wm and wm.workspaces) or {} do
+        local id = tonumber(workspace.id) or 0
+        if id > 0 and not table.find(ids, id) then ids[#ids + 1] = id end
+    end
+    if active > 0 and not table.find(ids, active) then ids[#ids + 1] = active end
+    table.sort(ids)
+    return ids
+end
+
+function onPhraseScroll(key, event)
+    local delta = event and event.delta or {}
+    local dy = tonumber(delta.y) or 0
+    if dy == 0 then return end
+    if key == "volume" then
+        if not audio or audio.available ~= true then return end
+        local level = math.clamp(math.floor((tonumber(audio.percent) or 0) + (dy > 0 and 4 or -4) + 0.5), 0, 100)
+        audio.set_volume("default", level)
+    elseif key == "ws" then
+        if not wm or wm.available ~= true then return end
+        local now = os.clock()
+        if now - last_workspace_scroll < 0.18 then return end
+        last_workspace_scroll = now
+        local ids = known_workspaces()
+        if #ids == 0 then return end
+        local current = tonumber(wm.active_workspace) or ids[1]
+        local position = table.find(ids, current) or 1
+        local target = ids[math.clamp(position + (dy > 0 and 1 or -1), 1, #ids)]
+        if target ~= current then wm.focus_workspace(target) end
+    end
+end
+
+
+local function catalog()
+    local rows = {}
+    if apps and apps.available == true then
+        local installed = apps.installed or {}
+        local source = #installed > 0 and installed or apps.apps or {}
+        for _, app in source do
+            local name = app.name or ""
+            if name ~= "" then
+                rows[#rows + 1] = { id = app.id, name = name, key = string.lower(name) }
+            end
+        end
+    end
+    return rows
+end
+
+local function rank(entry, needle)
+    local at = string.find(entry.key, needle, 1, true)
+    if not at then return nil end
+    if at == 1 then return 0 end
+    local before = string.sub(entry.key, at - 1, at - 1)
+    if before == " " or before == "-" or before == "." then return 1 end
+    return 2
+end
+
+local function normalized(text)
+    return string.lower((text or ""):match("^%s*(.-)%s*$"))
+end
+
+-- Best matches first: a name that starts with the text, then a word inside
+-- the name that does, then any other occurrence; ties sort by name.
+local function ranked(text, limit)
+    local needle = normalized(text)
+    if needle == "" then return {} end
+    local found = {}
+    for _, entry in catalog() do
+        local score = rank(entry, needle)
+        if score then found[#found + 1] = { entry = entry, score = score } end
+    end
+    table.sort(found, function(a, b)
+        if a.score ~= b.score then return a.score < b.score end
+        return a.entry.key < b.entry.key
+    end)
+    local best = {}
+    for index = 1, math.min(#found, limit) do best[index] = found[index].entry end
+    return best
+end
+
+local function first_match(text)
+    return ranked(text, 1)[1]
+end
+
+effect(function()
+    if normalized(query) == "" then
+        ask_tokens = { word("ask:empty", t("open.empty"), true) }
+        return
+    end
+    local best = ranked(query, 4)
+    if #best == 0 then
+        local none = {}
+        for chunk in string.gmatch(t("open.none"), "%S+") do
+            none[#none + 1] = word("ask:none:" .. #none, chunk, true)
+        end
+        ask_tokens = none
+        return
+    end
+    local names, phrases = {}, {}
+    for index, entry in best do
+        local name = "a" .. index
+        names[#names + 1] = name
+        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = index == 1 }
+    end
+    local suggestion = string.gsub(t("open.suggest"), "%[first%]", function() return list_template(names, t("list.or")) end)
+    ask_tokens = expand("ask", suggestion, phrases)
+end)
+
+function onOpen()
+    query = ""
+    typed = ""
+    if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:set_value("") end
+    asking = true
+    task.delay(40, function()
+        if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:focus() end
+    end)
+end
+
+local function close_ask()
+    asking = false
+    query = ""
+    typed = ""
+end
+
+local typed = ""
+local settle = nil
+
+-- Suggestions follow a pause in typing rather than every key, so a fast typist
+-- is not answered with a relayout per letter.
+function onAsk(value)
+    typed = tostring(type(value) == "table" and value.value or value or "")
+    if settle then settle:cancel() end
+    settle = task.delay(140, function()
+        settle = nil
+        query = typed
+    end)
+end
+
+function onAskKey(event)
+    if not event then return end
+    if event.key == "Escape" then
+        close_ask()
+    elseif event.key == "Enter" then
+        if settle then
+            settle:cancel()
+            settle = nil
+            query = typed
+        end
+        local best = first_match(typed)
+        if best then onLaunch(best.id) end
+    end
+end
+
+function onAskBlur()
+    if typed == "" then close_ask() end
+end
+
+function onLaunch(id)
+    if apps and apps.available == true and id then apps.activate(id) end
+    close_ask()
+end
+
+
+local function sentence(sid, text, phrases)
+    return expand(sid, text, phrases or {})
+end
+
+-- One Line per sentence, so each starts flush left in the note.
+local function paragraphs(list)
+    local out = {}
+    for index, toks in list do
+        if #toks > 0 then out[#out + 1] = { id = "l" .. index, tokens = toks } end
+    end
+    return out
+end
+
+local function close_note(note)
+    if note then pcall(note.close) end
+end
+
+function onMediaToggle(open)
+    media_open = open
+end
+
+function onPowerToggle(open)
+    power_open = open
+end
+
+effect(function()
+    local now = clock
+    local lines = {}
+    local rise = weather and weather.available == true and tonumber(weather.sunrise) or nil
+    local set = weather and weather.available == true and tonumber(weather.sunset) or nil
+    if rise and set then
+        local args = { rise = mesh.locale.format_time(rise), set = mesh.locale.format_time(set) }
+        local key = now < rise and "sun.before" or now < set and "sun.day" or "sun.after"
+        lines[#lines + 1] = sentence("sun", t(key, args))
+        local daylight = math.max(0, math.floor((set - rise) / 60))
+        lines[#lines + 1] = sentence("sun2", t("sun.length", { hours = tostring(daylight // 60), minutes = tostring(daylight % 60) }))
+    else
+        lines[#lines + 1] = sentence("sun", t("sun.unknown"))
+    end
+    sun_lines = paragraphs(lines)
+end)
+
+local function weeks_in_year(year)
+    local function p(y) return (y + y // 4 - y // 100 + y // 400) % 7 end
+    return (p(year) == 4 or p(year - 1) == 3) and 53 or 52
+end
+
+local function iso_week(parts)
+    local weekday = (parts.wday + 5) % 7 + 1
+    local week = (parts.yday - weekday + 10) // 7
+    if week < 1 then return weeks_in_year(parts.year - 1) end
+    if week > weeks_in_year(parts.year) then return 1 end
+    return week
+end
+
+effect(function()
+    local now = clock
+    local parts = os.date("*t", now)
+    cal_title = mesh.locale.format_date(now, "long")
+    local cells = {}
+    for index = 1, 7 do
+        cells[#cells + 1] = { id = "wd" .. index, text = t("cal.wd." .. index), head = true, weekend = index >= 6, today = false }
+    end
+    local first = os.date("*t", os.time({ year = parts.year, month = parts.month, day = 1, hour = 12 }))
+    local lead = (first.wday + 5) % 7
+    for index = 1, lead do
+        cells[#cells + 1] = { id = "pad" .. index, text = "", head = false, weekend = false, today = false }
+    end
+    local day = 1
+    while day <= 31 do
+        local probe = os.date("*t", os.time({ year = parts.year, month = parts.month, day = day, hour = 12 }))
+        if probe.month ~= parts.month then break end
+        local column = (lead + day - 1) % 7
+        cells[#cells + 1] = { id = "d" .. day, text = tostring(day), head = false, weekend = column >= 5, today = day == parts.day }
+        day += 1
+    end
+    cal_cells = cells
+    cal_lines = paragraphs({ sentence("cal", t("cal.week", { day = tostring(parts.yday), week = tostring(iso_week(parts)) })) })
+end)
+
+effect(function()
+    if not weather or weather.available ~= true then
+        weather_head = t("weather.heading")
+        weather_lines = paragraphs({ sentence("wx", t("sun.unknown")) })
+        return
+    end
+    local place = weather.location or ""
+    weather_head = place ~= "" and (t("weather.heading") .. " · " .. place) or t("weather.heading")
+    local lines = {}
+    lines[#lines + 1] = sentence("wx1", t("weather.feels", { feels = degrees(weather.feels_like) }))
+    if weather.low and weather.high then
+        lines[#lines + 1] = sentence("wx2", t("weather.range", { low = degrees(weather.low), high = degrees(weather.high) }))
+    end
+    if weather.wind_speed and weather.humidity then
+        lines[#lines + 1] = sentence("wx3", t("weather.air", {
+            wind = tostring(math.floor(weather.wind_speed + 0.5)),
+            humidity = tostring(math.floor(weather.humidity + 0.5)),
+        }))
+    end
+    local later = {}
+    for index, hour in weather.hourly or {} do
+        if index > 3 then break end
+        later[#later + 1] = t("weather.later_item", { temp = degrees(hour.temperature), time = mesh.locale.format_time(hour.time) })
+    end
+    if #later > 0 then
+        lines[#lines + 1] = sentence("wx4", t("weather.later", { later = table.concat(later, ", ") }))
+    end
+    local tomorrow = weather.daily and weather.daily[2]
+    if tomorrow then
+        lines[#lines + 1] = sentence("wx5", t("weather.tomorrow", {
+            low = degrees(tomorrow.low), high = degrees(tomorrow.high), sky = sky_word(tomorrow.condition),
+        }))
+    end
+    lines[#lines + 1] = sentence("wx6", t("weather.refresh"), { refresh = { text = t("weather.refresh_word"), key = "refresh" } })
+    weather_lines = paragraphs(lines)
+end)
+
+function onWeatherPick(key)
+    if key == "refresh" and weather then weather.refresh() end
+end
+
+effect(function()
+    if not wm or wm.available ~= true then
+        ws_lines = paragraphs({ sentence("ws", t("ws.none")) })
+        return
+    end
+    local ids = known_workspaces()
+    local active = tonumber(wm.active_workspace) or 0
+    local names, phrases = {}, {}
+    for _, id in ids do
+        local name = "w" .. id
+        names[#names + 1] = name
+        phrases[name] = { text = workspace_name(id), key = tostring(id), active = id == active }
+    end
+    local fresh = (ids[#ids] or 0) + 1
+    names[#names + 1] = "fresh"
+    phrases.fresh = { text = t("ws.fresh"), key = tostring(fresh) }
+    ws_lines = paragraphs({ sentence("ws", t("ws.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
+end)
+
+function onWorkspacePick(key)
+    local id = tonumber(key)
+    if id and wm and wm.available == true then wm.focus_workspace(id) end
+    close_note(ws_note)
+end
+
+media_tick = 0
+
+effect(function()
+    if media_open then
+        local handle = task.spawn(function()
+            while true do
+                task.sleep(1000)
+                media_tick += 1
+            end
+        end)
+        return function() if handle then handle:cancel() end end
+    end
+end)
+
+effect(function()
+    local _ = media_tick
+    if not media or media.available ~= true or (media.title or "") == "" then
+        media_lines = {}
+        return
+    end
+    local lines = {}
+    local title = { text = clip(media.title, 48), key = "toggle", active = media_state() == "playing" }
+    local head = "[title]"
+    if (media.artist or "") ~= "" then head ..= " " .. t("media.by", { artist = media.artist }) end
+    if (media.album or "") ~= "" then head ..= ", " .. t("media.from", { album = media.album }) end
+    lines[#lines + 1] = sentence("m1", head .. ".", { title = title })
+    local length = tonumber(media.length) or 0
+    if length > 0 then
+        local position = tonumber(media.position) or 0
+        if media_state() == "playing" and (tonumber(media.updated_at) or 0) > 0 then
+            position += os.time() - media.updated_at
+        end
+        lines[#lines + 1] = sentence("m2", t("media.progress", { pos = clock_text(math.min(position, length)), len = clock_text(length) }))
+    end
+    lines[#lines + 1] = sentence("m3", t("media.controls"), {
+        prev = { text = t("media.prev"), key = "prev" },
+        next = { text = t("media.next"), key = "next" },
+    })
+    media_lines = paragraphs(lines)
+end)
+
+function onMediaPick(key)
+    if not media or media.available ~= true then return end
+    if key == "prev" then media.previous()
+    elseif key == "next" then media.next()
+    elseif key == "toggle" then media.play_pause() end
+end
+
+effect(function()
+    local level = audio and math.floor((tonumber(audio.percent) or 0) + 0.5) or 0
+    local muted = audio and audio.muted == true
+    local lines = {
+        sentence("v1", t("sound.presets"), {
+            quiet = { text = t("sound.quiet"), key = "25", active = not muted and level == 25 },
+            half = { text = t("sound.half"), key = "50", active = not muted and level == 50 },
+            loud = { text = t("sound.loud"), key = "80", active = not muted and level == 80 },
+        }),
+        muted and sentence("v2", t("sound.unmute"), { unmute = { text = t("sound.unmute_word"), key = "mute" } })
+            or sentence("v2", t("sound.mute"), { mute = { text = t("sound.mute_word"), key = "mute" } }),
+    }
+    local hint = {}
+    for chunk in string.gmatch(t("sound.hint"), "%S+") do
+        hint[#hint + 1] = word("v3:" .. #hint, chunk, true)
+    end
+    lines[#lines + 1] = hint
+    sound_lines = paragraphs(lines)
+end)
+
+function onSoundPick(key)
+    if not audio or audio.available ~= true then return end
+    if key == "mute" then
+        audio.toggle_mute()
+    else
+        local level = tonumber(key)
+        if level then
+            if audio.muted == true then audio.set_muted("default", false) end
+            audio.set_volume("default", level)
+        end
+    end
+end
+
+effect(function()
+    if not network or network.available ~= true then
+        net_lines = paragraphs({ sentence("n0", t("net.offline_long")) })
+        return
+    end
+    local lines = {}
+    local kind = network.kind or "none"
+    if kind == "wifi" and (network.ssid or "") ~= "" then
+        lines[#lines + 1] = sentence("n1", t("net.connected", { ssid = network.ssid, signal = tostring(network.signal or 0) }))
+    elseif kind == "ethernet" then
+        lines[#lines + 1] = sentence("n1", t("net.wired_long", { iface = network.interface_name or "" }))
+    else
+        lines[#lines + 1] = sentence("n1", t("net.offline_long"))
+    end
+    local names, phrases = {}, {}
+    for _, entry in network.networks or {} do
+        if #names >= 5 then break end
+        if (entry.ssid or "") == "" or entry.connected == true then continue end
+        local name = "net" .. (#names + 1)
+        names[#names + 1] = name
+        phrases[name] = { text = clip(entry.ssid, 24), key = "connect:" .. tostring(entry.id) }
+    end
+    if #names > 0 then
+        lines[#lines + 1] = sentence("n2", t("net.nearby") .. " " .. list_template(names, t("list.and")) .. ".", phrases)
+    end
+    local enabled = network.wifi_enabled ~= false
+    lines[#lines + 1] = sentence("n3", t(enabled and "net.wifi_on" or "net.wifi_off"), {
+        toggle = { text = t(enabled and "net.turn_off" or "net.turn_on"), key = "wifi" },
+    })
+    net_lines = paragraphs(lines)
+end)
+
+function onNetPick(key)
+    if not network or network.available ~= true then return end
+    if key == "wifi" then
+        network.set_wifi_enabled(network.wifi_enabled == false)
+    elseif string.sub(key, 1, 8) == "connect:" then
+        network.connect(string.sub(key, 9))
+        close_note(net_note)
+    end
+end
+
+effect(function()
+    if not power_open then confirming = "" end
+end)
+
+effect(function()
+    local lines = {}
+    if has_battery() then
+        local level = tostring(math.clamp(math.floor((tonumber(power.level) or 0) + 0.5), 0, 100))
+        if power.charging == true then
+            lines[#lines + 1] = sentence("p1", t("power.charging", { level = level }))
+            if (tonumber(power.time_to_full_minutes) or 0) > 0 then
+                lines[#lines + 1] = sentence("p1b", t("power.full_in", { left = duration(power.time_to_full_minutes) }))
+            end
+        elseif (tonumber(power.time_remaining_minutes) or 0) > 0 then
+            lines[#lines + 1] = sentence("p1", t("power.draining", { level = level, left = duration(power.time_remaining_minutes) }))
+        else
+            lines[#lines + 1] = sentence("p1", t("power.level_only", { level = level }))
+        end
+    else
+        lines[#lines + 1] = sentence("p1", t("power.mains"))
+    end
+    if power_profile and power_profile.available == true then
+        local current = power_profile.profile or "balanced"
+        local others = {}
+        for _, name in power_profile.profiles or { "power-saver", "balanced", "performance" } do
+            if name ~= current then others[#others + 1] = name end
+        end
+        if #others >= 2 then
+            lines[#lines + 1] = sentence("p2", t("power.profile"), {
+                current = { text = t("power.profile." .. current), key = "profile:" .. current, active = true },
+                a = { text = t("power.profile." .. others[1]), key = "profile:" .. others[1] },
+                b = { text = t("power.profile." .. others[2]), key = "profile:" .. others[2] },
+            })
+        end
+    end
+    if session and session.available == true then
+        if confirming ~= "" then
+            lines[#lines + 1] = sentence("p3", t("power.confirm", { action = t("power.confirm." .. confirming) }), {
+                yes = { text = t("power.yes"), key = "confirm", alert = true },
+                no = { text = t("power.no"), key = "cancel" },
+            })
+        else
+            lines[#lines + 1] = sentence("p3", t("power.session"), {
+                suspend = { text = t("power.suspend"), key = "ask:suspend" },
+                reboot = { text = t("power.reboot"), key = "ask:reboot" },
+                poweroff = { text = t("power.poweroff"), key = "ask:poweroff" },
+            })
+        end
+    end
+    if packages then
+        local active = packages.active_profile or ""
+        local names, phrases = {}, {}
+        for _, id in packages.profiles or {} do
+            local name = "d" .. (#names + 1)
+            names[#names + 1] = name
+            phrases[name] = { text = id, key = "desk:" .. id, active = id == active }
+        end
+        if #names > 1 then
+            lines[#lines + 1] = sentence("p4", t("power.desks") .. " " .. list_template(names, t("list.or")) .. ".", phrases)
+        end
+    end
+    lines[#lines + 1] = sentence("p5", t("power.settings"), { settings = { text = t("power.settings_word"), key = "settings" } })
+    power_lines = paragraphs(lines)
+end)
+
+function onPowerPick(key)
+    if string.sub(key, 1, 8) == "profile:" then
+        if power_profile and power_profile.available == true then power_profile.set_profile(string.sub(key, 9)) end
+    elseif string.sub(key, 1, 4) == "ask:" then
+        confirming = string.sub(key, 5)
+    elseif key == "cancel" then
+        confirming = ""
+    elseif key == "confirm" then
+        local action = confirming
+        confirming = ""
+        close_note(power_note)
+        if session and session.available == true then
+            if action == "suspend" then session.suspend()
+            elseif action == "reboot" then session.reboot()
+            elseif action == "poweroff" then session.poweroff() end
+        end
+    elseif string.sub(key, 1, 5) == "desk:" then
+        local id = string.sub(key, 6)
+        close_note(power_note)
+        if packages and id ~= packages.active_profile then packages.switch_profile(id) end
+    elseif key == "settings" then
+        close_note(power_note)
+        pcall(mesh.shell.show_surface, "@mesh/settings")
+    end
+end
+
+effect(function()
+    local items = {}
+    local list = notifications and notifications.notifications or {}
+    for index = #list, math.max(1, #list - 4), -1 do
+        local note = list[index]
+        local text = t("notes.item", { app = note.app_name or "", summary = clip(note.summary or "", 80) })
+        if (note.body or "") ~= "" then text ..= " — " .. clip(note.body, 120) end
+        if not string.find(text, "[%.!?…]$") then text ..= "." end
+        local tokens_for = sentence("note" .. note.id, text .. " [dismiss]", {
+            dismiss = { text = t("notes.dismiss"), key = "dismiss:" .. tostring(note.id) },
+        })
+        if #tokens_for > 0 then
+            local last = tokens_for[#tokens_for]
+            last.post = "."
+        end
+        items[#items + 1] = { id = note.id, tokens = tokens_for }
+    end
+    local dnd = notifications and notifications.dnd == true
+    local footer = sentence("nf", t("notes.footer"), {
+        clear = { text = t("notes.clear"), key = "clear" },
+        hush = { text = t(dnd and "notes.unhush" or "notes.hush"), key = "hush" },
+    })
+    local lines = {}
+    for _, item in items do lines[#lines + 1] = { id = "n" .. tostring(item.id), tokens = item.tokens } end
+    if #items == 0 then lines[#lines + 1] = { id = "empty", tokens = sentence("ne", t("notes.empty")) } end
+    lines[#lines + 1] = { id = "footer", tokens = footer }
+    notes_lines = lines
+end)
+
+function onNotePick(key)
+    if not notifications then return end
+    if key == "clear" then
+        notifications.clear()
+        close_note(notes_note)
+    elseif key == "hush" then
+        notifications.set_dnd(notifications.dnd ~= true)
+    elseif string.sub(key, 1, 8) == "dismiss:" then
+        local id = tonumber(string.sub(key, 9))
+        if id then notifications.dismiss(id) end
+    end
+end
+</script>
+
+<style>
+    .prose-root {
+        width: 100%;
+        padding: 18px 96px 40px 128px;
+        gap: 0;
+        background: transparent;
+        color: var(--color-on-background);
+    }
+
+    /* The surface is measured once before the compositor has configured its
+    width; the floor keeps that first pass from wrapping every word onto a
+    line of its own and requesting a screen-tall surface. */
+    .prose {
+        width: 100%;
+        min-width: 1180px;
+        max-width: prop(measure);
+        flex-wrap: wrap;
+        align-items: flex-start;
+        column-gap: 10px;
+        row-gap: 0;
+        font-family: var(--prose-display);
+        font-size: prop(size);
+        font-weight: 300;
+        line-height: 1.32;
+        color: var(--color-on-background);
+    }
+
+    .prose-tok {
+        gap: 0;
+        align-items: flex-start;
+        flex-shrink: 0;
+        animation: prose-ink 640ms cubic-bezier(0.2, 0, 0, 1) both;
+    }
+
+    @keyframes prose-ink {
+        0% { opacity: 0; transform: translateY(8px); }
+        100% { opacity: 1; transform: translateY(0px); }
+    }
+
+    .prose-word,
+    .prose-punct,
+    .prose-phrase-text {
+        height: auto;
+        font-size: inherit;
+        line-height: inherit;
+        color: inherit;
+    }
+
+    .prose-phrase {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 0;
+        gap: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--color-primary);
+        font-style: italic;
+        cursor: pointer;
+        transition: color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .prose-underline {
+        width: 100%;
+        height: 2px;
+        margin-top: -6px;
+        background: var(--color-primary-container);
+    }
+
+    .prose-underline-alert {
+        background: var(--color-secondary-container);
+    }
+
+    .prose-underline-quiet {
+        background: var(--color-outline-variant);
+    }
+
+    .prose-underline-live {
+        background: var(--color-primary);
+        animation: prose-breathe 2400ms ease-in-out infinite alternate;
+    }
+
+    @keyframes prose-breathe {
+        0% { opacity: 0.2; }
+        100% { opacity: 1; }
+    }
+
+    .prose-phrase:hover,
+    .prose-phrase:focus-visible,
+    .prose-phrase:expanded {
+        color: var(--color-on-primary-container);
+        background: var(--color-primary-container);
+    }
+
+    .prose-phrase:active {
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+    }
+
+    .prose-phrase-alert {
+        color: var(--color-secondary);
+    }
+
+    .prose-opener {
+        color: var(--color-on-surface-variant);
+    }
+
+    .prose-ask {
+        width: 300px;
+        height: 45px;
+        padding: 0 2px;
+        border-width: 0;
+        border-bottom-width: 2px;
+        border-color: var(--color-primary);
+        border-radius: 0;
+        outline: none;
+        background: transparent;
+        color: var(--color-primary);
+        font-family: var(--prose-display);
+        font-size: prop(size);
+        font-style: italic;
+        font-weight: 300;
+        line-height: 1.32;
+    }
+
+    .prose-line {
+        width: 100%;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        column-gap: 5px;
+        row-gap: 2px;
+    }
+
+    .prose-word-quiet {
+        color: var(--color-on-surface-variant);
+    }
+
+    .prose-link {
+        padding: 0;
+        gap: 0;
+        border-radius: 0;
+        background: transparent;
+        border-bottom: 1px solid var(--color-primary-container);
+        color: var(--color-primary);
+        font-style: italic;
+        cursor: pointer;
+    }
+
+    .prose-link:hover,
+    .prose-link:focus-visible {
+        border-bottom-color: var(--color-primary);
+        background: var(--color-primary-container);
+        color: var(--color-on-primary-container);
+    }
+
+    .prose-link-on {
+        color: var(--color-on-background);
+        border-bottom-color: var(--color-on-background);
+    }
+
+    .prose-link-text {
+        height: auto;
+        font-size: inherit;
+        line-height: inherit;
+        color: inherit;
+    }
+
+    /* Holds the closed notes out of the paragraph's flow; open ones are
+    promoted to popups anchored to their phrase. */
+    .prose-notes {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 0;
+        height: 0;
+        overflow: hidden;
+    }
+
+    .prose-pop {
+        width: fit-content;
+        height: fit-content;
+        padding: 14px;
+        background: transparent;
+        opacity: 1;
+        transform: translateY(0px);
+        transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            transform var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    .prose-pop.mesh-surface-entering {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    .prose-pop.mesh-surface-exiting {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    .prose-note {
+        width: 420px;
+        padding: 20px 24px 22px;
+        gap: 10px;
+        border: 1px solid var(--color-outline-variant);
+        border-radius: 2px;
+        background: var(--color-surface-container-low);
+        box-shadow: var(--shadow-umbra-lg);
+        font-family: var(--prose-text);
+        font-size: 18px;
+        line-height: 1.45;
+        color: var(--color-on-surface);
+    }
+
+    .prose-note-head {
+        height: auto;
+        font-family: var(--prose-text);
+        font-size: 12px;
+        letter-spacing: 2.6px;
+        color: var(--color-primary);
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--color-outline-variant);
+    }
+
+    .prose-note-narrow {
+        width: fit-content;
+    }
+
+    .prose-cal-grid {
+        width: 308px;
+        flex-wrap: wrap;
+        gap: 0;
+    }
+
+    .prose-cal-cell {
+        width: 44px;
+        height: 34px;
+        font-family: var(--prose-display);
+        font-size: 19px;
+        text-align: center;
+        line-height: 1.7;
+        color: var(--color-on-surface);
+    }
+
+    .prose-cal-wd {
+        font-family: var(--prose-text);
+        font-size: 12px;
+        letter-spacing: 1.6px;
+        color: var(--color-on-surface-variant);
+    }
+
+    .prose-cal-weekend {
+        color: var(--color-primary);
+    }
+
+    .prose-cal-today {
+        color: var(--color-on-primary);
+        background: var(--color-primary);
+        border-radius: 999px;
+        font-style: italic;
+    }
+</style>

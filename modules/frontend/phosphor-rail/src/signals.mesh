@@ -1,0 +1,129 @@
+<template>
+    <popover class="pp-shell" open={open} anchor-ref="phosphorSignal" anchor="right" gravity="top-right" offset-x={14} open-on="click" grab="click" aria-label={t("signals.title")}>
+        <column class="pp-panel pp-signals">
+            <row class="pp-head">
+                <box class="pp-head-led" />
+                <text class="pp-title">{t("signals.title")}</text>
+                <box class="pp-fill" />
+                <button class="pp-chip" class:pp-chip-on={dnd} onclick={onDnd} disabled={not ready} aria-pressed={dnd} aria-label={t("signals.dnd")}>
+                    <text class="pp-chip-text">{t("signals.dnd_short")}</text>
+                </button>
+                <button class="pp-chip" onclick={onClear} disabled={not has_items} aria-label={t("signals.clear")}>
+                    <text class="pp-chip-text">{t("signals.clear_short")}</text>
+                </button>
+            </row>
+            <column class="pp-list">
+                {#for item in items key={item.id}}
+                    <row class="pp-signal">
+                        <box class="pp-signal-blip" class:pp-signal-urgent={item.urgent} />
+                        <column class="pp-signal-copy">
+                            <text class="pp-signal-head">{item.head}</text>
+                            <text class="pp-signal-body">{item.body}</text>
+                        </column>
+                        <button class="pp-x" onclick={onDismiss(item.id)} title={t("signals.dismiss")} aria-label={t("signals.dismiss")}>
+                            <icon class="pp-x-glyph" name="window-close" size="14" />
+                        </button>
+                    </row>
+                {/for}
+                <text class="pp-empty" hidden={has_items}>{ready and t("signals.empty") or t("signals.offline")}</text>
+            </column>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, notifications = pcall(require, "mesh.notifications")
+if not ok then notifications = nil end
+
+open = false
+ready = false
+dnd = false
+items = {}
+has_items = false
+
+effect(function()
+    ready = notifications ~= nil and notifications.available == true
+    dnd = ready and notifications.dnd == true
+    local list = {}
+    if ready then
+        for _, note in notifications.notifications or {} do
+            local stamp = note.time and os.date("%H:%M", math.floor(note.time)) or "--:--"
+            list[#list + 1] = {
+                id = note.id,
+                urgent = (note.urgency or 1) >= 2,
+                head = stamp .. "  " .. string.upper(note.app_name or "") .. ((note.summary or "") ~= "" and ("  ·  " .. note.summary) or ""),
+                body = note.body or "",
+            }
+            if #list >= 6 then break end
+        end
+    end
+    items = list
+    has_items = #list > 0
+end)
+
+function onDismiss(id) if ready then notifications.dismiss(id) end end
+function onClear() if ready then notifications.clear() end end
+function onDnd() if ready then notifications.set_dnd(not dnd) end end
+</script>
+
+<style>
+    .pp-signals { width: 380px; }
+
+    .pp-signal {
+        width: 100%;
+        padding: 8px 6px;
+        gap: 10px;
+        align-items: flex-start;
+        border-bottom: 1px solid var(--crt-bezel-edge);
+    }
+
+    .pp-signal-blip {
+        width: 8px;
+        height: 8px;
+        margin-top: 5px;
+        border-radius: 9999px;
+        background: var(--crt-phosphor);
+        box-shadow: 0 0 6px 1px var(--crt-halo);
+    }
+
+    .pp-signal-urgent { background: var(--crt-alarm); }
+
+    .pp-signal-copy {
+        flex-grow: 1;
+        min-width: 0;
+        gap: 2px;
+    }
+
+    .pp-signal-head {
+        height: 16px;
+        font-size: 11px;
+        letter-spacing: 1px;
+        text-overflow: ellipsis;
+        color: var(--crt-phosphor-bright);
+    }
+
+    .pp-signal-body {
+        height: 16px;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        color: var(--crt-phosphor);
+    }
+
+    .pp-x {
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--crt-phosphor-dim);
+    }
+
+    .pp-x:hover,
+    .pp-x:focus-visible { border-color: var(--crt-phosphor); color: var(--crt-phosphor-bright); }
+
+    .pp-x-glyph { width: 14px; height: 14px; color: inherit; }
+</style>

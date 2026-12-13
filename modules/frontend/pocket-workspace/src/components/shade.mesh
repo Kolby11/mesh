@@ -1,0 +1,490 @@
+<template>
+    <row class="pocket-shade" class:pocket-shade-tucked={tucked} aria-label={t("shade.label")} onswipe={onSwipe}>
+        <button class="pocket-handle-strip" onclick={toggleTucked} aria-label={tucked and t("shade.open") or t("shade.tuck")} title={tucked and t("shade.open") or t("shade.tuck")} aria-expanded={not tucked}>
+            <box class="pocket-handle" class:pocket-handle-tucked={tucked} />
+        </button>
+
+        <column class="pocket-rail" hidden={not tucked} aria-hidden="true">
+            <text class="pocket-rail-time">{hours}</text>
+            <text class="pocket-rail-time pocket-rail-minutes">{minutes}</text>
+            <box class="pocket-fill" />
+            <icon class="pocket-rail-glyph" name={network_icon} size="18" />
+            <icon class="pocket-rail-glyph" name={battery_icon} size="18" />
+            <box class="pocket-rail-dot" hidden={note_count == 0} />
+        </column>
+
+        <column class="pocket-stack" hidden={tucked}>
+            <row class="pocket-status">
+                <text class="pocket-status-time">{clock}</text>
+                <box class="pocket-fill" />
+                <icon class="pocket-status-glyph" name={network_icon} size="17" title={network_label} />
+                <icon class="pocket-status-glyph" name={volume_icon} size="17" title={volume_label} />
+                <icon class="pocket-status-glyph" name={battery_icon} size="17" title={battery_label} />
+                <text class="pocket-status-text">{battery_figure}</text>
+            </row>
+
+            <row class="pocket-head">
+                <column class="pocket-head-copy">
+                    <text class="pocket-head-day">{weekday}</text>
+                    <text class="pocket-head-date">{date_label}</text>
+                </column>
+                <box class="pocket-fill" />
+                <button class="pocket-round-small" onclick={openSettings} aria-label={t("shade.settings")} title={t("shade.settings")}>
+                    <icon class="pocket-round-glyph" name="settings" size="20" />
+                </button>
+                <box class="pocket-round-small pocket-switch">
+                    <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-highest)" />
+                </box>
+            </row>
+
+            <column class="pocket-card">
+                <row class="pocket-toggles">
+                    <column class="pocket-toggle">
+                        <button class="pocket-round" class:pocket-round-on={wifi_on} onclick={toggleWifi} disabled={not network_ready} aria-pressed={wifi_on} aria-label={t("toggle.wifi")}>
+                            <icon class="pocket-round-glyph" name={wifi_on and "network-wireless-signal-excellent" or "network-wireless-offline"} size="26" />
+                        </button>
+                        <text class="pocket-toggle-label">{wifi_caption}</text>
+                    </column>
+                    <column class="pocket-toggle">
+                        <button class="pocket-round" class:pocket-round-on={bt_on} onclick={toggleBluetooth} disabled={not bt_ready} aria-pressed={bt_on} aria-label={t("toggle.bluetooth")}>
+                            <icon class="pocket-round-glyph" name="bluetooth" size="26" />
+                        </button>
+                        <text class="pocket-toggle-label">{t("toggle.bluetooth")}</text>
+                    </column>
+                    <column class="pocket-toggle">
+                        <button class="pocket-round" class:pocket-round-on={dnd} onclick={toggleDnd} disabled={not notes_ready} aria-pressed={dnd} aria-label={t("toggle.quiet")}>
+                            <icon class="pocket-round-glyph" name={dnd and "notifications-disabled" or "notifications"} size="26" />
+                        </button>
+                        <text class="pocket-toggle-label">{t("toggle.quiet")}</text>
+                    </column>
+                </row>
+                <row class="pocket-toggles">
+                    <column class="pocket-toggle">
+                        <button class="pocket-round" class:pocket-round-on={not muted and audio_ready} onclick={toggleMute} disabled={not audio_ready} aria-pressed={not muted} aria-label={t("toggle.sound")}>
+                            <icon class="pocket-round-glyph" name={volume_icon} size="26" />
+                        </button>
+                        <text class="pocket-toggle-label">{t("toggle.sound")}</text>
+                    </column>
+                    <column class="pocket-toggle">
+                        <button class="pocket-round" class:pocket-round-on={night} onclick={toggleNight} disabled={not display_ready} aria-pressed={night} aria-label={t("toggle.night")}>
+                            <icon class="pocket-round-glyph" name="weather-clear-night" size="26" />
+                        </button>
+                        <text class="pocket-toggle-label">{t("toggle.night")}</text>
+                    </column>
+                    <column class="pocket-toggle">
+                        <button class="pocket-round pocket-round-accent" ref="glassLauncher" aria-haspopup="true" aria-label={t("toggle.apps")}>
+                            <icon class="pocket-round-glyph" name="applications-all" size="26" />
+                            <Launcher side="left" />
+                        </button>
+                        <text class="pocket-toggle-label">{t("toggle.apps")}</text>
+                    </column>
+                </row>
+            </column>
+
+            <column class="pocket-card pocket-levels">
+                <row class="pocket-level">
+                    <box class="pocket-level-chip"><icon class="pocket-level-glyph" name={volume_icon} size="22" /></box>
+                    <slider class="pocket-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("level.volume")} />
+                    <text class="pocket-level-figure">{volume}</text>
+                </row>
+                <row class="pocket-level">
+                    <box class="pocket-level-chip"><icon class="pocket-level-glyph" name="display-brightness-high" size="22" /></box>
+                    <slider class="pocket-slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("level.brightness")} />
+                    <text class="pocket-level-figure">{light_ready and tostring(light) or "–"}</text>
+                </row>
+            </column>
+
+            <row class="pocket-card pocket-player">
+                <box class="pocket-art">
+                    <image class="pocket-art-image" src={art} hidden={art == ""} alt="" />
+                    <icon class="pocket-art-glyph" name="audio-x-generic" size="28" hidden={art ~= ""} />
+                </box>
+                <column class="pocket-player-copy">
+                    <text class="pocket-player-title">{track_title}</text>
+                    <text class="pocket-player-artist">{track_artist}</text>
+                </column>
+                <button class="pocket-mini" onclick={previous} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}><icon name="media-skip-backward" size="18" /></button>
+                <button class="pocket-play" onclick={playPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="24" /></button>
+                <button class="pocket-mini" onclick={nextTrack} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}><icon name="media-skip-forward" size="18" /></button>
+            </row>
+
+            <column class="pocket-notes">
+                <row class="pocket-notes-head">
+                    <text class="pocket-notes-title">{t("notes.title")}</text>
+                    <text class="pocket-notes-count" hidden={note_count == 0}>{note_count}</text>
+                    <box class="pocket-fill" />
+                    <button class="pocket-text-button" onclick={clearNotes} disabled={note_count == 0}><text>{t("notes.clear")}</text></button>
+                </row>
+                {#if note_count == 0}
+                    <column class="pocket-card pocket-empty">
+                        <icon class="pocket-empty-glyph" name="notifications" size="28" />
+                        <text class="pocket-empty-text">{t("notes.empty")}</text>
+                    </column>
+                {:else}
+                    <scroll-area class="pocket-notes-scroll">
+                        {#for note in notes key={note.id}}
+                            <row class="pocket-card pocket-note">
+                                <column class="pocket-note-copy">
+                                    <text class="pocket-note-app">{note.app}</text>
+                                    <text class="pocket-note-summary">{note.summary}</text>
+                                    <text class="pocket-note-body" hidden={note.body == ""}>{note.body}</text>
+                                </column>
+                                <button class="pocket-mini" onclick={dismiss(note.id)} aria-label={t("notes.dismiss")} title={t("notes.dismiss")}><icon name="window-close" size="16" /></button>
+                            </row>
+                        {/for}
+                    </scroll-area>
+                {/if}
+            </column>
+
+            <row class="pocket-power">
+                {#if pending == ""}
+                    <button class="pocket-pill" onclick={ask("suspend")} disabled={not session_ready}><icon name="system-suspend" size="18" /><text>{t("power.suspend")}</text></button>
+                    <button class="pocket-pill" onclick={ask("reboot")} disabled={not session_ready}><icon name="system-reboot" size="18" /><text>{t("power.reboot")}</text></button>
+                    <button class="pocket-pill pocket-pill-danger" onclick={ask("poweroff")} disabled={not session_ready} aria-label={t("power.poweroff")} title={t("power.poweroff")}><icon name="system-shutdown" size="18" /></button>
+                {:else}
+                    <text class="pocket-confirm">{t("power.confirm_" .. pending)}</text>
+                    <box class="pocket-fill" />
+                    <button class="pocket-pill" onclick={cancel}><text>{t("power.cancel")}</text></button>
+                    <button class="pocket-pill pocket-pill-danger" onclick={confirm}><text>{t("power." .. pending)}</text></button>
+                {/if}
+            </row>
+        </column>
+    </row>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+local audio = require("mesh.audio")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local notifications = require("mesh.notifications")
+local session = require("mesh.session")
+local bluetooth = require("mesh.bluetooth")
+local brightness = require("mesh.brightness")
+local display = require("mesh.display")
+
+tucked = false
+pending = ""
+clock = "00:00"
+hours = "00"
+minutes = "00"
+weekday = ""
+date_label = ""
+
+local function tick()
+    local now = os.time()
+    clock = os.date("%H:%M", now)
+    hours = os.date("%H", now)
+    minutes = os.date("%M", now)
+    weekday = t("day." .. tostring(os.date("*t", now).wday))
+    date_label = mesh.locale.format_date(now, "long")
+end
+tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        tick()
+    end
+end)
+
+effect(function()
+    network_ready = network.available == true
+    wifi_on = network_ready and network.wifi_enabled == true
+    local online = network_ready and network.kind ~= "none"
+    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired"
+        or (network.signal or 0) >= 66 and "network-wireless-signal-excellent"
+        or (network.signal or 0) >= 33 and "network-wireless-signal-ok" or "network-wireless-signal-weak"
+    network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
+        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
+    wifi_caption = online and network.kind == "wifi" and (network.ssid or t("toggle.wifi")) or t("toggle.wifi")
+end)
+
+effect(function()
+    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
+    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+    battery_figure = present and mesh.locale.format_percent(level) or ""
+    battery_icon = not present and "battery-full-charging" or power.charging and "battery-full-charging"
+        or level >= 80 and "battery-full" or level >= 40 and "battery-good" or level >= 15 and "battery-low" or "battery-caution"
+    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+end)
+
+effect(function()
+    audio_ready = audio.available == true
+    volume = math.floor((audio.percent or 0) + 0.5)
+    muted = audio_ready and audio.muted == true
+    volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
+        or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
+    volume_label = audio_ready and t("level.volume_value", { value = mesh.locale.format_percent(volume) }) or t("level.no_audio")
+end)
+
+effect(function()
+    light_ready = brightness.available == true
+    light = math.floor((brightness.level or 0) + 0.5)
+end)
+
+effect(function()
+    bt_ready = bluetooth.available == true
+    bt_on = bt_ready and bluetooth.powered == true
+    display_ready = display.available == true
+    night = display_ready and display.night_light == true
+    session_ready = session.available == true
+end)
+
+effect(function()
+    media_ready = media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media.state.state == "playing"
+    track_title = media_ready and media.title or t("media.idle")
+    track_artist = media_ready and (media.artist or "") or t("media.idle_hint")
+    art = media_ready and (media.art_path or "") or ""
+end)
+
+effect(function()
+    notes_ready = notifications.available == true
+    dnd = notes_ready and notifications.dnd == true
+    local list = {}
+    for _, note in (notes_ready and notifications.notifications or {}) do
+        list[#list + 1] = {
+            id = note.id,
+            app = (note.app_name or "") ~= "" and note.app_name or t("notes.app"),
+            summary = note.summary or "",
+            body = note.body or "",
+        }
+    end
+    notes = list
+    note_count = #list
+end)
+
+function toggleTucked() tucked = not tucked end
+
+function onSwipe(event)
+    if event.phase ~= "end" or event.cancelled then return end
+    if event.direction == "right" then tucked = true
+    elseif event.direction == "left" then tucked = false end
+end
+
+function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
+function toggleWifi() if network_ready then network.set_wifi_enabled(not wifi_on) end end
+function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
+function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
+function toggleMute() if audio_ready then audio.toggle_mute() end end
+function toggleNight() if display_ready then display.set_night_light(not night, display.night_light_kelvin or 4500) end end
+function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function setLight(value) if light_ready then brightness.set(value) end end
+function previous() if media_ready then media.previous() end end
+function playPause() if media_ready then media.play_pause() end end
+function nextTrack() if media_ready then media.next() end end
+function clearNotes() if notes_ready then notifications.clear() end end
+function dismiss(id) if notes_ready then notifications.dismiss(id) end end
+function ask(action) pending = action end
+function cancel() pending = "" end
+function confirm()
+    local action = pending
+    pending = ""
+    if not session_ready then return end
+    if action == "suspend" then session.suspend()
+    elseif action == "reboot" then session.reboot()
+    elseif action == "poweroff" then session.poweroff() end
+end
+</script>
+
+<style>
+    .pocket-shade {
+        width: 412px;
+        height: 100%;
+        exclusive-zone: none;
+        align-self: stretch;
+        padding: 12px 12px 12px 0;
+        gap: 0;
+        background: var(--pocket-night);
+        border-radius: 34px 0 0 34px;
+        border-width: 1px 0 1px 1px;
+        border-color: var(--pocket-card-edge);
+        font-family: "Rubik", sans-serif;
+        color: var(--pocket-ink);
+        overflow: hidden;
+        transition: width 420ms spring(260, 24), border-radius 300ms ease-out;
+    }
+    .pocket-shade-tucked { width: 62px; border-radius: 24px 0 0 24px; }
+
+    .pocket-handle-strip {
+        width: 26px;
+        padding: 0;
+        flex-shrink: 0;
+        align-self: stretch;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+        cursor: grab;
+    }
+    .pocket-handle {
+        width: 6px;
+        height: 76px;
+        border-radius: 3px;
+        background: var(--pocket-card-edge);
+        transition: height 300ms spring(300, 16), background-color 150ms ease-out;
+    }
+    .pocket-handle-strip:hover { background: var(--pocket-card); }
+    .pocket-handle-tucked { height: 120px; background: var(--pocket-lime); }
+    .pocket-handle-strip:focus-visible { outline: 2px solid var(--pocket-lime); }
+
+    .pocket-rail { width: 22px; flex-shrink: 0; gap: 10px; padding: 8px 0; align-items: center; }
+    .pocket-rail-time { height: 20px; font-size: 15px; font-weight: 600; color: var(--pocket-ink); }
+    .pocket-rail-minutes { color: var(--pocket-lime); }
+    .pocket-rail-glyph { width: 18px; height: 18px; color: var(--pocket-dim); }
+    .pocket-rail-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--pocket-coral); }
+
+    .pocket-stack { width: 374px; height: 100%; flex-shrink: 0; gap: 12px; }
+    .pocket-fill { flex-grow: 1; }
+
+    .pocket-status { width: 100%; height: 26px; padding: 0 10px; gap: 8px; align-items: center; }
+    .pocket-status-time { height: 20px; font-size: 15px; font-weight: 600; }
+    .pocket-status-glyph { width: 17px; height: 17px; color: var(--pocket-ink); }
+    .pocket-status-text { height: 18px; font-size: 13px; color: var(--pocket-ink); }
+
+    .pocket-head { width: 100%; padding: 4px 6px 2px 10px; gap: 10px; align-items: center; }
+    .pocket-head-copy { gap: 0; }
+    .pocket-head-day { height: 40px; font-size: 32px; font-weight: 600; letter-spacing: -1px; }
+    .pocket-head-date { height: 20px; font-size: 14px; color: var(--pocket-dim); }
+
+    .pocket-card {
+        width: 100%;
+        padding: 16px;
+        gap: 14px;
+        border-radius: 30px;
+        background: var(--pocket-card);
+        border: 1px solid var(--pocket-card-edge);
+    }
+
+    .pocket-toggles { width: 100%; justify-content: space-between; padding: 0 6px; }
+    .pocket-toggle { width: 96px; gap: 6px; align-items: center; }
+    .pocket-toggle-label { max-width: 96px; height: 18px; font-size: 13px; color: var(--pocket-dim); text-align: center; text-overflow: ellipsis; }
+
+    .pocket-round {
+        width: 70px;
+        height: 70px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--pocket-card-raised);
+        color: var(--pocket-ink);
+        transform: scale(1);
+        transition: transform 280ms spring(380, 15), background-color 200ms ease-out, color 200ms ease-out;
+    }
+    .pocket-round:hover { background: var(--pocket-card-edge); transform: scale(1.05); }
+    .pocket-round:active { transform: scale(0.9); }
+    .pocket-round:focus-visible { outline: 3px solid var(--pocket-lime); }
+    .pocket-round:disabled { opacity: 0.45; transform: scale(1); }
+    .pocket-round-on { background: var(--pocket-lime); color: var(--pocket-lime-ink); }
+    .pocket-round-on:hover { background: var(--pocket-lime); }
+    .pocket-round-accent { background: var(--pocket-sky); color: var(--pocket-night); }
+    .pocket-round-accent:hover { background: var(--pocket-sky); }
+    .pocket-round-glyph { width: 26px; height: 26px; color: inherit; }
+
+    .pocket-round-small {
+        width: 46px;
+        height: 46px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--pocket-card-raised);
+        color: var(--pocket-ink);
+        transition: background-color 150ms ease-out;
+    }
+    .pocket-round-small:hover { background: var(--pocket-card-edge); }
+    .pocket-switch { background: var(--pocket-card-raised); }
+
+    .pocket-levels { gap: 10px; padding: 12px; }
+    .pocket-level { width: 100%; height: 52px; gap: 10px; align-items: center; }
+    .pocket-level-chip { width: 52px; height: 52px; flex-shrink: 0; justify-content: center; align-items: center; border-radius: 26px; background: var(--pocket-card-raised); }
+    .pocket-level-glyph { width: 22px; height: 22px; color: var(--pocket-lime); }
+    .pocket-slider { flex-grow: 1; height: 52px; padding: 0; }
+    .pocket-slider::track { height: 52px; border-radius: 26px; background: var(--pocket-card-raised); }
+    .pocket-slider::fill { height: 52px; border-radius: 26px; background: var(--pocket-lime); }
+    .pocket-slider::thumb { width: 44px; height: 44px; border-radius: 22px; background: var(--pocket-ink); border: 4px solid var(--pocket-lime); }
+    .pocket-level-figure { width: 34px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
+
+    .pocket-player { flex-direction: row; gap: 10px; align-items: center; padding: 12px; }
+    .pocket-art { width: 64px; height: 64px; flex-shrink: 0; overflow: hidden; border-radius: 20px; justify-content: center; align-items: center; background: linear-gradient(135deg, var(--pocket-violet), var(--pocket-ember)); }
+    .pocket-art-image { width: 64px; height: 64px; }
+    .pocket-art-glyph { width: 28px; height: 28px; color: var(--pocket-ink); }
+    .pocket-player-copy { flex-grow: 1; min-width: 0; gap: 2px; }
+    .pocket-player-title { height: 22px; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
+    .pocket-player-artist { height: 18px; font-size: 13px; color: var(--pocket-dim); text-overflow: ellipsis; }
+    .pocket-mini {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--pocket-ink);
+        transition: background-color 150ms ease-out;
+    }
+    .pocket-mini:hover { background: var(--pocket-card-edge); }
+    .pocket-mini:disabled { opacity: 0.4; }
+    .pocket-play {
+        width: 52px;
+        height: 52px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--pocket-lime);
+        color: var(--pocket-lime-ink);
+        transform: scale(1);
+        transition: transform 260ms spring(380, 15);
+    }
+    .pocket-play:hover { transform: scale(1.07); }
+    .pocket-play:active { transform: scale(0.9); }
+    .pocket-play:disabled { opacity: 0.4; transform: scale(1); }
+
+    .pocket-notes { width: 100%; flex-grow: 1; min-height: 0; gap: 8px; }
+    .pocket-notes-head { width: 100%; padding: 4px 10px 0; gap: 8px; align-items: center; }
+    .pocket-notes-title { height: 24px; font-size: 18px; font-weight: 600; }
+    .pocket-notes-count { height: 22px; padding: 0 8px; border-radius: 11px; font-size: 13px; font-weight: 600; background: var(--pocket-coral); color: var(--pocket-night); }
+    .pocket-text-button { height: 32px; padding: 0 14px; border-radius: 16px; background: transparent; color: var(--pocket-lime); font-size: 14px; }
+    .pocket-text-button:hover { background: var(--pocket-card-raised); }
+    .pocket-text-button:disabled { color: var(--pocket-dim); opacity: 0.5; }
+    .pocket-notes-scroll { width: 100%; flex-grow: 1; min-height: 0; gap: 8px; }
+    .pocket-note { flex-direction: row; padding: 14px; gap: 8px; align-items: flex-start; }
+    .pocket-note-copy { flex-grow: 1; min-width: 0; gap: 2px; }
+    .pocket-note-app { height: 16px; font-size: 12px; color: var(--pocket-lime); }
+    .pocket-note-summary { height: 22px; font-size: 15px; font-weight: 600; text-overflow: ellipsis; }
+    .pocket-note-body { height: 20px; font-size: 13px; color: var(--pocket-dim); text-overflow: ellipsis; }
+    .pocket-empty { align-items: center; justify-content: center; gap: 8px; padding: 26px 16px; }
+    .pocket-empty-glyph { width: 28px; height: 28px; color: var(--pocket-dim); }
+    .pocket-empty-text { height: 20px; font-size: 15px; color: var(--pocket-dim); }
+
+    .pocket-power { width: 100%; gap: 8px; align-items: center; }
+    .pocket-pill {
+        height: 50px;
+        padding: 0 18px;
+        gap: 8px;
+        flex-grow: 1;
+        justify-content: center;
+        align-items: center;
+        border-radius: 25px;
+        background: var(--pocket-card);
+        border: 1px solid var(--pocket-card-edge);
+        color: var(--pocket-ink);
+        font-size: 14px;
+        transform: scale(1);
+        transition: transform 240ms spring(380, 16), background-color 150ms ease-out;
+    }
+    .pocket-pill:hover { background: var(--pocket-card-raised); }
+    .pocket-pill:active { transform: scale(0.94); }
+    .pocket-pill:disabled { opacity: 0.45; transform: scale(1); }
+    .pocket-pill-danger { flex-grow: 0; background: var(--pocket-danger); color: var(--pocket-night); border: 1px solid var(--pocket-danger); }
+    .pocket-pill-danger:hover { background: var(--pocket-coral); }
+    .pocket-confirm { height: 22px; padding-left: 10px; font-size: 15px; font-weight: 600; }
+</style>

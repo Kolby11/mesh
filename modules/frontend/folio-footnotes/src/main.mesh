@@ -1,0 +1,361 @@
+<template>
+    <row class="fn-notes" aria-label={t("notes.label")}>
+        <row class="fn-notes-side fn-notes-left">
+            <row class="fn-note" hidden={not battery_present} title={battery_title}>
+                <text class="fn-note-mark">1</text>
+                <text class="fn-note-text" class:fn-note-alert={battery_low}>{battery_label}</text>
+            </row>
+            <button class="fn-note fn-note-button" onclick={onMute} onscroll={onVolumeScroll} title={t("notes.volume_hint")} aria-label={volume_aria} aria-pressed={volume_muted}>
+                <text class="fn-note-mark">{mark(2)}</text>
+                <text class="fn-note-text" class:fn-note-struck={volume_muted}>{volume_label}</text>
+            </button>
+            <row class="fn-note">
+                <text class="fn-note-mark">{mark(3)}</text>
+                <text class="fn-note-text">{letters_label}</text>
+            </row>
+            <row class="fn-note fn-note-wide" title={network_label}>
+                <text class="fn-note-mark">{mark(4)}</text>
+                <text class="fn-note-text fn-note-clip">{network_label}</text>
+            </row>
+            <row class="fn-note fn-note-optional" hidden={not system_present}>
+                <text class="fn-note-mark">{mark(5)}</text>
+                <text class="fn-note-text">{memory_label}</text>
+            </row>
+        </row>
+
+        <row class="fn-pages" aria-label={t("pages.label")}>
+            <text class="fn-pages-dash" aria-hidden="true">—</text>
+            {#for page in pages key={page.id}}
+                <button class="fn-page" class:fn-page-active={page.active} class:fn-page-occupied={page.occupied}
+                    onclick={onWorkspace(page.id)} title={page.label} aria-label={page.label} aria-pressed={page.active}>
+                    <text class="fn-page-number" class:fn-page-number-active={page.active}>{page.number}</text>
+                </button>
+            {/for}
+            <text class="fn-pages-dash" aria-hidden="true">—</text>
+        </row>
+
+        <row class="fn-notes-side fn-notes-right">
+            <button class="fn-index" ref="glassLauncher" title={t("notes.index_hint")} aria-label={t("notes.index_hint")} aria-haspopup="true">
+                <text class="fn-index-text">{t("notes.index")}</text>
+                <Launcher side="top" />
+            </button>
+            <text class="fn-running fn-note-wide">{running_label}</text>
+            <button class="fn-key" onclick={onSettings} title={t("notes.settings")} aria-label={t("notes.settings")}>
+                <icon class="fn-key-glyph" name="settings" size="16" />
+            </button>
+            <box class="fn-switcher">
+                <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+            </box>
+        </row>
+    </row>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+local system = optional("mesh.system")
+local notifications = optional("mesh.notifications")
+
+local SETTINGS = "@mesh/settings"
+
+pages = {}
+battery_present = false
+battery_low = false
+battery_label = ""
+battery_title = ""
+volume_label = ""
+volume_aria = ""
+volume_muted = false
+network_label = ""
+system_present = false
+memory_label = ""
+letters_label = ""
+running_label = ""
+
+-- Footnote numbers close up when the battery note is absent.
+function mark(n)
+    return tostring(battery_present and n or n - 1)
+end
+
+local function upper(text)
+    return string.upper(text or "")
+end
+
+effect(function()
+    local occupied = {}
+    local highest = 5
+    local active = wm.active_workspace
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 and workspace.id <= 10 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, workspace.id)
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            number = tostring(id),
+            label = t("pages.page", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    pages = list
+end)
+
+effect(function()
+    battery_present = power ~= nil and power.available == true
+    if not battery_present then return end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_low = level <= 15 and not power.charging
+    battery_label = upper(t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) }))
+    battery_title = t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) })
+end)
+
+effect(function()
+    if audio == nil or audio.available ~= true then
+        volume_label = upper(t("notes.volume_none"))
+        volume_aria = t("notes.volume_none")
+        volume_muted = false
+        return
+    end
+    local level = math.floor((audio.percent or 0) + 0.5)
+    volume_muted = audio.muted == true
+    volume_label = upper(t(volume_muted and "notes.volume_muted" or "notes.volume", { value = tostring(level) }))
+    volume_aria = t("notes.volume", { value = tostring(level) })
+end)
+
+effect(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        network_label = upper(t("notes.offline"))
+    elseif network.kind == "ethernet" then
+        network_label = upper(t("notes.wired"))
+    else
+        local name = (network.ssid or "") ~= "" and network.ssid or t("notes.wifi")
+        network_label = upper(t("notes.wifi_value", { name = name, signal = tostring(network.signal or 0) }))
+    end
+end)
+
+effect(function()
+    system_present = system ~= nil and system.available == true
+    if not system_present then return end
+    local gib = 1024 * 1024 * 1024
+    memory_label = upper(t("notes.memory", { used = string.format("%.1f", (system.memory_used or 0) / gib) }))
+end)
+
+effect(function()
+    local count = 0
+    if notifications ~= nil and notifications.available == true then
+        count = #(notifications.notifications or {})
+    end
+    letters_label = upper(count == 1 and t("notes.letter") or t("notes.letters", { count = tostring(count) }))
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, stamp = pcall(os.date, "%a %d %b · %H:%M", now)
+    running_label = upper(ok and stamp or "")
+    local okSec, sec = pcall(os.date, "%S", now)
+    return tonumber(okSec and sec or "0") or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onWorkspace(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function onMute()
+    if audio and audio.available then audio.toggle_mute() end
+end
+
+function onVolumeScroll(event)
+    if audio == nil or audio.available ~= true then return end
+    local delta = event and event.delta or {}
+    local dy = tonumber(delta.y) or 0
+    if dy > 0 then
+        audio.volume_up()
+    elseif dy < 0 then
+        audio.volume_down()
+    end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, SETTINGS)
+end
+</script>
+
+<style>
+    .fn-notes {
+        width: 100%;
+        height: 44px;
+        padding: 0 80px;
+        gap: 24px;
+        align-items: center;
+        border-width: 1px 0 0 0;
+        border-color: var(--footnote-ink);
+        background: var(--footnote-paper);
+        color: var(--footnote-ink);
+    }
+
+    .fn-notes-side { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 18px; align-items: center; }
+    .fn-notes-right { justify-content: flex-end; gap: 12px; }
+
+    .fn-note {
+        height: 30px;
+        padding: 0 2px;
+        gap: 2px;
+        align-items: flex-start;
+        border-radius: 0;
+        background: transparent;
+        color: var(--footnote-ink);
+    }
+
+    .fn-note-button {
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .fn-note-button:hover { background: var(--footnote-hover); }
+    .fn-note-button:active { background: var(--color-surface-container-highest); }
+
+    /* Superscript reference numbers, set high and in the accent ink. */
+    .fn-note-mark {
+        height: 14px;
+        margin-top: 4px;
+        font-family: "TeX Gyre Bonum";
+        font-size: 10px;
+        font-weight: 700;
+        color: var(--footnote-mark);
+    }
+
+    .fn-note-text {
+        height: 18px;
+        margin-top: 8px;
+        font-family: "TeX Gyre Bonum";
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: var(--footnote-ink);
+    }
+
+    .fn-note-clip { max-width: 220px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+    .fn-note-alert { color: var(--footnote-active); }
+    .fn-note-struck { color: var(--footnote-ink-soft); }
+
+    .fn-pages { gap: 4px; align-items: center; justify-content: center; }
+
+    .fn-pages-dash {
+        height: 22px;
+        font-family: "TeX Gyre Bonum";
+        font-size: 16px;
+        color: var(--footnote-ink-soft);
+    }
+
+    .fn-page {
+        width: 30px;
+        height: 32px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        border-width: 0 0 2px 0;
+        border-color: transparent;
+        background: transparent;
+        transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .fn-page:hover { background: var(--footnote-hover); border-color: var(--footnote-mark); }
+    .fn-page:active { background: var(--color-surface-container-highest); }
+    .fn-page-active { border-color: var(--footnote-active); }
+
+    .fn-page-number {
+        height: 24px;
+        font-family: "Noto Serif Display";
+        font-size: 16px;
+        font-style: italic;
+        color: var(--footnote-ink-soft);
+    }
+
+    .fn-page-occupied { background: transparent; }
+
+    .fn-page-number-active {
+        font-size: 19px;
+        font-style: normal;
+        font-weight: 900;
+        color: var(--footnote-active);
+    }
+
+    .fn-index {
+        height: 28px;
+        align-items: center;
+        padding: 0 10px;
+        border-radius: 0;
+        background: var(--footnote-ink);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .fn-index:hover { background: var(--footnote-mark); }
+    .fn-index:active { background: var(--footnote-active); }
+
+    .fn-index-text {
+        height: 18px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        color: var(--footnote-paper);
+    }
+
+    .fn-running {
+        height: 18px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: var(--footnote-ink);
+    }
+
+    .fn-key {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+        color: var(--footnote-ink);
+    }
+
+    .fn-key:hover { background: var(--footnote-hover); }
+    .fn-key-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .fn-switcher { width: 30px; height: 30px; justify-content: center; align-items: center; }
+
+    @container (max-width: 1700px) {
+        .fn-note-optional { display: none; }
+    }
+
+    @container (max-width: 1500px) {
+        .fn-note-wide { display: none; }
+        .fn-notes { padding: 0 40px; }
+    }
+</style>

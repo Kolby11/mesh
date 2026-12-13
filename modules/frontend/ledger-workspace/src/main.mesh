@@ -1,60 +1,995 @@
 <template>
-    <column class="surface-area">
-        <scroll-area class="panel-scroll">
-            <column class="folio">
-                <row class="mast">
-                    <Dateline />
-                    <box class="fill" />
-                    <box class="profile">
-                        <Switcher />
+    <row class="ledger" aria-label={t("ledger.label")}>
+        <column class="ledger-spine" aria-hidden="true">
+            {#for stitch in stitches key={stitch}}
+                <box class="ledger-stitch" />
+            {/for}
+        </column>
+
+        <column class="ledger-page">
+            <column class="ledger-head">
+                <row class="ledger-head-top">
+                    <text class="ledger-title">{t("ledger.title")}</text>
+                    <text class="ledger-folio">{folio_label}</text>
+                    <box class="ledger-fill" />
+                    <button class="ledger-foot-key" onclick={onSettings} title={t("foot.settings")} aria-label={t("foot.settings")}>
+                        <icon class="ledger-foot-glyph" name="settings" size="18" />
+                    </button>
+                    <box class="ledger-switcher">
+                        <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
                     </box>
                 </row>
-                <row class="columns">
-                    <column class="wide">
-                        <MarginNote />
-                        <Bulletin />
-                    </column>
-                    <column class="narrow">
-                        <FocusSession />
-                        <SessionStamp />
+                <row class="ledger-head-mid">
+                    <column class="ledger-head-lines">
+                        <text class="ledger-dateline">{date_label}</text>
+                        <text class="ledger-account">{account_label}</text>
                     </column>
                 </row>
             </column>
-        </scroll-area>
-    </column>
+
+            <row class="ledger-row ledger-colhead" aria-hidden="true">
+                <text class="ledger-c-date ledger-colhead-text">{t("col.date")}</text>
+                <text class="ledger-c-part ledger-colhead-text">{t("col.particulars")}</text>
+                <text class="ledger-c-ref ledger-colhead-text">{t("col.ref")}</text>
+                <text class="ledger-c-amt ledger-colhead-text">{t("col.amount")}</text>
+                <text class="ledger-c-sub ledger-colhead-text">{t("col.unit")}</text>
+            </row>
+
+            <row class="ledger-row" title={full_date}>
+                <column class="ledger-c-date ledger-datecell">
+                    <text class="ledger-month">{month_label}</text>
+                    <text class="ledger-day">{day_label}</text>
+                </column>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry">{t("entry.time")}</text>
+                </column>
+                <text class="ledger-c-ref ledger-ref">{t("ref.time")}</text>
+                <text class="ledger-c-amt ledger-figure">{hour}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{minute}</text>
+            </row>
+
+            <row class="ledger-row" hidden={not battery_present} title={battery_detail}>
+                <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry">{t("entry.battery")}</text>
+                    <text class="ledger-detail" class:ledger-detail-alert={battery_low}>{battery_detail}</text>
+                </column>
+                <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={battery_low}>{t("ref.battery")}</text>
+                <text class="ledger-c-amt ledger-figure" class:ledger-figure-alert={battery_low}>{battery_value}</text>
+                <text class="ledger-c-sub ledger-figure-sub">%</text>
+            </row>
+
+            <button class="ledger-row ledger-row-action" onclick={onMute} onscroll={onVolumeScroll}
+                title={t("entry.volume_hint")} aria-label={volume_aria} aria-pressed={volume_muted}>
+                <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry">{t("entry.volume")}</text>
+                    <row class="ledger-tally" aria-hidden="true">
+                        {#for mark in volume_marks key={mark.id}}
+                            <box class="ledger-tally-mark" class:ledger-tally-on={mark.on} />
+                        {/for}
+                    </row>
+                </column>
+                <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={volume_muted}>{t("ref.volume")}</text>
+                <text class="ledger-c-amt ledger-figure" class:ledger-figure-void={volume_muted}>{volume_value}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{volume_muted and t("void") or "%"}</text>
+            </button>
+
+            <row class="ledger-row" title={network_detail}>
+                <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry">{t("entry.network")}</text>
+                    <text class="ledger-detail">{network_detail}</text>
+                </column>
+                <text class="ledger-c-ref ledger-ref">{t("ref.network")}</text>
+                <text class="ledger-c-amt ledger-figure">{network_value}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{network_unit}</text>
+            </row>
+
+            <row class="ledger-row" hidden={not system_present}>
+                <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry">{t("entry.processor")}</text>
+                </column>
+                <text class="ledger-c-ref ledger-ref">{t("ref.processor")}</text>
+                <text class="ledger-c-amt ledger-figure">{cpu_value}</text>
+                <text class="ledger-c-sub ledger-figure-sub">%</text>
+            </row>
+
+            <row class="ledger-row" hidden={not system_present}>
+                <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry">{t("entry.memory")}</text>
+                    <text class="ledger-detail">{memory_detail}</text>
+                </column>
+                <text class="ledger-c-ref ledger-ref">{t("ref.memory")}</text>
+                <text class="ledger-c-amt ledger-figure">{memory_value}</text>
+                <text class="ledger-c-sub ledger-figure-sub">GB</text>
+            </row>
+
+            <button class="ledger-row ledger-row-action ledger-row-tall" hidden={not media_present} onclick={onPlayPause}
+                title={t("entry.media_hint")} aria-label={media_aria}>
+                <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry ledger-entry-clip">{media_title}</text>
+                    <text class="ledger-detail ledger-entry-clip">{media_artist}</text>
+                </column>
+                <text class="ledger-c-ref ledger-ref">{t("ref.media")}</text>
+                <text class="ledger-c-amt ledger-figure">{media_elapsed}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{media_state_label}</text>
+            </button>
+            <row class="ledger-row ledger-media-keys" hidden={not media_present}>
+                <box class="ledger-c-date" />
+                <row class="ledger-c-part ledger-keys">
+                    <button class="ledger-key" onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
+                        <icon class="ledger-key-glyph" name="media-skip-backward" size="14" />
+                    </button>
+                    <button class="ledger-key" onclick={onPlayPause} title={t("media.toggle")} aria-label={t("media.toggle")}>
+                        <icon class="ledger-key-glyph" name={media_playing and "media-playback-pause" or "media-playback-start"} size="14" />
+                    </button>
+                    <button class="ledger-key" onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
+                        <icon class="ledger-key-glyph" name="media-skip-forward" size="14" />
+                    </button>
+                </row>
+                <box class="ledger-c-ref" />
+                <box class="ledger-c-amt" />
+                <box class="ledger-c-sub" />
+            </row>
+
+            <button class="ledger-row ledger-row-action" onclick={onToggleNotes} aria-expanded={notes_open}
+                title={t("entry.letters_hint")} aria-label={t("entry.letters_aria", { count = tostring(notes_count) })}>
+                <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
+                <column class="ledger-c-part">
+                    <text class="ledger-entry">{t("entry.letters")}</text>
+                    <text class="ledger-detail">{notes_detail}</text>
+                </column>
+                <box class="ledger-c-ref"><icon class="ledger-ref-glyph" name={notes_open and "go-up" or "go-down"} size="16" /></box>
+                <text class="ledger-c-amt ledger-figure">{tostring(notes_count)}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{t("unit.letters")}</text>
+            </button>
+
+            {#if notes_open}
+                {#for note in notes key={note.id}}
+                    <button class="ledger-row ledger-row-action ledger-subentry" onclick={onDismiss(note.id)}
+                        title={t("letters.dismiss")} aria-label={t("letters.dismiss_aria", { summary = note.summary })}>
+                        <text class="ledger-c-date ledger-ditto">{note.time}</text>
+                        <column class="ledger-c-part">
+                            <text class="ledger-sub-summary ledger-entry-clip">{note.summary}</text>
+                            <text class="ledger-detail ledger-entry-clip">{note.app}</text>
+                        </column>
+                        <box class="ledger-c-ref"><icon class="ledger-ref-glyph ledger-strike-glyph" name="close" size="14" /></box>
+                        <box class="ledger-c-amt" />
+                        <box class="ledger-c-sub" />
+                    </button>
+                {/for}
+                <row class="ledger-row ledger-subentry" hidden={notes_count == 0}>
+                    <box class="ledger-c-date" />
+                    <row class="ledger-c-part ledger-keys">
+                        <button class="ledger-word" onclick={onClearNotes}>{t("letters.clear")}</button>
+                        <button class="ledger-word" class:ledger-word-on={dnd} onclick={onToggleDnd} aria-pressed={dnd}>{t("letters.dnd")}</button>
+                    </row>
+                    <box class="ledger-c-ref" />
+                    <box class="ledger-c-amt" />
+                    <box class="ledger-c-sub" />
+                </row>
+            {/if}
+
+            <row class="ledger-row ledger-balance" title={t("entry.balance_hint")}>
+                <box class="ledger-c-date" />
+                <column class="ledger-c-part">
+                    <text class="ledger-entry ledger-balance-text">{t("entry.balance")}</text>
+                </column>
+                <text class="ledger-c-ref ledger-cd">{t("cd")}</text>
+                <text class="ledger-c-amt ledger-figure ledger-figure-total">{uptime_hours}</text>
+                <text class="ledger-c-sub ledger-figure-sub ledger-figure-total">{uptime_minutes}</text>
+            </row>
+
+            <row class="ledger-stamp-line">
+                <box class="ledger-c-date" />
+                <row class="ledger-c-part ledger-stamp-cell">
+                    <button class="ledger-stamp" ref="glassLauncher" title={t("foot.launch")} aria-label={t("foot.launch")} aria-haspopup="true">
+                        <text class="ledger-stamp-text">{t("foot.new_entry")}</text>
+                        <Launcher side="right" />
+                    </button>
+                </row>
+                <box class="ledger-c-ref" />
+                <box class="ledger-c-amt" />
+                <box class="ledger-c-sub" />
+            </row>
+
+            <column class="ledger-blank" aria-hidden="true">
+                {#for line in blank_lines key={line}}
+                    <row class="ledger-row ledger-row-blank">
+                        <box class="ledger-c-date" />
+                        <box class="ledger-c-part" />
+                        <box class="ledger-c-ref" />
+                        <box class="ledger-c-amt" />
+                        <box class="ledger-c-sub" />
+                    </row>
+                {/for}
+            </column>
+
+            <row class="ledger-foot">
+                <text class="ledger-carried">{carried_label}</text>
+            </row>
+        </column>
+
+        <column class="ledger-tabs" aria-label={t("tabs.label")}>
+            {#for workspace in workspaces key={workspace.id}}
+                <button class={"ledger-tab ledger-tab-c" .. tostring(workspace.colour)}
+                    class:ledger-tab-active={workspace.active} class:ledger-tab-occupied={workspace.occupied}
+                    onclick={onWorkspace(workspace.id)} title={workspace.label} aria-label={workspace.label} aria-pressed={workspace.active}>
+                    <text class="ledger-tab-text">{workspace.numeral}</text>
+                </button>
+            {/for}
+        </column>
+    </row>
 </template>
 
-<script>
-local Switcher = require("@mesh/profile-switcher")
-local Dateline = require("./components/dateline.mesh")
-local MarginNote = require("./components/margin-note.mesh")
-local Bulletin = require("./components/bulletin.mesh")
-local FocusSession = require("./components/focus-session.mesh")
-local SessionStamp = require("./components/session-stamp.mesh")
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+local system = optional("mesh.system")
+local device = optional("mesh.device")
+local media = optional("mesh.media")
+local notifications = optional("mesh.notifications")
+
+local NUMERALS = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }
+local SETTINGS = "@mesh/settings"
+
+stitches = {}
+for index = 1, 46 do stitches[index] = index end
+blank_lines = {}
+for index = 1, 24 do blank_lines[index] = index end
+
+workspaces = {}
+hour = "00"
+minute = "00"
+day_label = ""
+month_label = ""
+date_label = ""
+full_date = ""
+folio_label = ""
+carried_label = ""
+account_label = ""
+
+battery_present = false
+battery_value = "—"
+battery_detail = ""
+battery_low = false
+
+volume_value = "—"
+volume_muted = false
+volume_aria = ""
+volume_marks = {}
+
+network_value = "—"
+network_unit = ""
+network_detail = ""
+
+system_present = false
+cpu_value = "—"
+memory_value = "—"
+memory_detail = ""
+
+uptime_hours = "—"
+uptime_minutes = "—"
+
+media_present = false
+media_playing = false
+media_title = ""
+media_artist = ""
+media_elapsed = ""
+media_state_label = ""
+media_aria = ""
+
+notes = {}
+notes_count = 0
+notes_detail = ""
+notes_open = false
+dnd = false
+
+effect(function()
+    local occupied = {}
+    local highest = 5
+    local active = wm.active_workspace
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 and workspace.id <= #NUMERALS then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, workspace.id)
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            numeral = NUMERALS[id],
+            colour = (id - 1) % 5 + 1,
+            label = t("tabs.workspace", { id = NUMERALS[id] }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    workspaces = list
+end)
+
+effect(function()
+    battery_present = power ~= nil and power.available == true
+    if not battery_present then return end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_value = tostring(level)
+    battery_low = level <= 15 and not power.charging
+    local minutes = power.charging and (power.time_to_full_minutes or 0) or (power.time_remaining_minutes or 0)
+    local span = minutes > 0 and string.format("%d h %02d m", math.floor(minutes / 60), math.floor(minutes % 60)) or ""
+    if power.charging then
+        battery_detail = span ~= "" and t("battery.charging_for", { span = span }) or t("battery.charging")
+    else
+        battery_detail = span ~= "" and t("battery.left", { span = span }) or t("battery.discharging")
+    end
+end)
+
+effect(function()
+    if audio == nil or audio.available ~= true then
+        volume_value = "—"
+        volume_muted = false
+        volume_aria = t("entry.volume")
+        volume_marks = {}
+        return
+    end
+    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 150)
+    volume_muted = audio.muted == true
+    volume_value = tostring(level)
+    volume_aria = t("entry.volume_aria", { value = tostring(level) })
+    local marks = {}
+    local filled = math.floor(level / 10 + 0.5)
+    for index = 1, 10 do
+        marks[index] = { id = index, on = not volume_muted and index <= filled }
+    end
+    volume_marks = marks
+end)
+
+effect(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        network_value = "—"
+        network_unit = ""
+        network_detail = t("network.offline")
+    elseif network.kind == "ethernet" then
+        network_value = "1"
+        network_unit = t("unit.line")
+        network_detail = t("network.wired", { name = network.interface_name or "" })
+    else
+        local signal = math.clamp(network.signal or 0, 0, 100)
+        network_value = tostring(signal)
+        network_unit = "%"
+        network_detail = (network.ssid or "") ~= "" and network.ssid or t("network.wifi")
+    end
+end)
+
+effect(function()
+    system_present = system ~= nil and system.available == true
+    if not system_present then return end
+    cpu_value = string.format("%d", math.floor((system.cpu or 0) + 0.5))
+    local gib = 1024 * 1024 * 1024
+    memory_value = string.format("%.1f", (system.memory_used or 0) / gib)
+    memory_detail = t("memory.of", { total = string.format("%.0f", (system.memory_total or 0) / gib) })
+    local minutes = math.floor((system.uptime or 0) / 60)
+    uptime_hours = tostring(math.floor(minutes / 60))
+    uptime_minutes = string.format("%02d", minutes % 60)
+end)
+
+effect(function()
+    local host = device and device.available and device.hostname or ""
+    account_label = host ~= "" and t("ledger.account", { host = host }) or t("ledger.account_plain")
+end)
+
+local function clock(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+effect(function()
+    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    if not media_present then return end
+    media_playing = media.state == "playing"
+    media_title = media.title or ""
+    media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+    media_elapsed = clock(media.position)
+    media_state_label = media_playing and t("media.on") or t("media.off")
+    media_aria = t("media.aria", { title = media_title })
+end)
+
+effect(function()
+    local list = {}
+    local present = notifications ~= nil and notifications.available == true
+    if present then
+        for _, note in notifications.notifications or {} do
+            if #list >= 6 then break end
+            local ok, stamp = pcall(os.date, "%H:%M", math.floor(note.time or 0))
+            list[#list + 1] = {
+                id = note.id,
+                summary = (note.summary or "") ~= "" and note.summary or (note.app_name or ""),
+                app = note.app_name or "",
+                time = ok and stamp or "",
+            }
+        end
+    end
+    notes = list
+    notes_count = present and #(notifications.notifications or {}) or 0
+    dnd = present and notifications.dnd == true
+    notes_detail = notes_count == 0 and t("letters.none") or (dnd and t("letters.held") or t("letters.unread"))
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        hour = string.format("%02d", parts.hour)
+        minute = string.format("%02d", parts.min)
+        day_label = tostring(parts.day)
+        local okMonth, month = pcall(os.date, "%b", now)
+        month_label = okMonth and string.upper(month) or ""
+        folio_label = t("ledger.folio", { n = tostring(parts.yday) })
+        carried_label = t("ledger.carried", { n = tostring(parts.yday + 1) })
+    end
+    date_label = mesh.locale.format_date(now, "full")
+    full_date = date_label
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onWorkspace(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function onMute()
+    if audio and audio.available then audio.toggle_mute() end
+end
+
+function onVolumeScroll(event)
+    if audio == nil or audio.available ~= true then return end
+    local delta = event and event.delta or {}
+    local dy = tonumber(delta.y) or 0
+    if dy > 0 then
+        audio.volume_up()
+    elseif dy < 0 then
+        audio.volume_down()
+    end
+end
+
+function onPlayPause()
+    if media and media.available then media.play_pause() end
+end
+
+function onPrevious()
+    if media and media.available then media.previous() end
+end
+
+function onNext()
+    if media and media.available then media.next() end
+end
+
+function onToggleNotes()
+    notes_open = not notes_open
+end
+
+function onDismiss(id)
+    if notifications and notifications.available then notifications.dismiss(id) end
+end
+
+function onClearNotes()
+    if notifications and notifications.available then notifications.clear() end
+end
+
+function onToggleDnd()
+    if notifications and notifications.available then notifications.set_dnd(not dnd) end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, SETTINGS)
+end
 </script>
 
 <style>
-.folio { width: 100%; max-width: 580px; margin: 6px; padding: 18px; gap: 12px; background: var(--color-background); border: 2px solid var(--color-on-surface); }
-.mast, .columns { gap: 12px; }
-.mast { align-items: center; border-bottom: 3px solid var(--color-on-surface); }
-.fill, .wide { flex-grow: 1; min-width: 0; }
-.narrow { width: 150px; }
-@container (max-width: 650px) { .folio { width: 94%; margin: 5px; }
-.columns { flex-direction: column; }
-.narrow { width: 100%; } }
-.profile { width: 36px; height: 36px; }
-.instrument { padding: 7px 2px; gap: 5px; }
-.name { font-size: 13px; min-height: 20px; font-weight: 700; color: var(--color-primary); }
-.headline { width: 100%; white-space: normal; font-size: 20px; min-height: 31px; }
-.rule { border-top: 1px solid var(--color-outline); padding: 4px 0; }
-.key { padding: 4px 10px; border-radius: 0; border: 1px solid var(--color-outline); }
-.panel-scroll { width: 100%; max-width: 600px; height: 100%; overflow-y: auto; align-items: flex-start; }
-.surface-area { width: 100%; height: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
-.wide, .dateline { width: 310px; flex-grow: 0; }
-.narrow { width: 154px; flex-grow: 0; }
-.margin-note, .bulletin { width: 300px; }
-.focus-session, .session-stamp { width: 148px; }
-@container (max-width: 650px) { .wide, .narrow, .instrument { width: 272px; } }
-button, input { background: var(--color-primary); color: var(--color-on-primary); }
-input { padding: 4px; }
+    .ledger {
+        height: 100%;
+        gap: 0;
+        align-items: stretch;
+        background: transparent;
+        color: var(--ledger-ink);
+    }
+
+    /* The binding: a leather strip with a running stitch. */
+    .ledger-spine {
+        width: 22px;
+        height: 100%;
+        padding: 10px 0;
+        gap: 12px;
+        align-items: center;
+        overflow: hidden;
+        background: linear-gradient(90deg, var(--ledger-spine-dark) 0%, var(--ledger-spine) 45%, var(--ledger-spine) 70%, var(--ledger-spine-dark) 100%);
+    }
+
+    .ledger-stitch {
+        width: 2px;
+        height: 9px;
+        flex-shrink: 0;
+        border-radius: 1px;
+        background: var(--ledger-stitch);
+        opacity: 0.85;
+    }
+
+    .ledger-page {
+        width: 388px;
+        height: 100%;
+        padding: 0;
+        gap: 0;
+        overflow: hidden;
+        background: linear-gradient(90deg, var(--ledger-paper-edge) 0%, var(--ledger-paper) 6%, var(--ledger-paper) 100%);
+        border-width: 0 1px 0 0;
+        border-color: var(--ledger-rule-strong);
+    }
+
+    .ledger-head {
+        padding: 14px 12px 12px 18px;
+        gap: 2px;
+        border-width: 0 0 3px 0;
+        border-color: var(--ledger-rule-strong);
+    }
+
+    .ledger-head-top { align-items: center; gap: 10px; }
+    .ledger-head-mid { align-items: center; gap: 8px; padding-top: 2px; }
+    .ledger-head-lines { gap: 1px; }
+
+    .ledger-carried {
+        height: 20px;
+        font-family: "TeX Gyre Schola";
+        font-style: italic;
+        font-size: 12px;
+        color: var(--ledger-ink-soft);
+    }
+
+    .ledger-title {
+        height: 34px;
+        font-family: "TeX Gyre Schola";
+        font-size: 27px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        color: var(--color-primary);
+    }
+
+    .ledger-folio {
+        height: 20px;
+        font-family: "TeX Gyre Schola";
+        font-style: italic;
+        font-size: 14px;
+        color: var(--ledger-margin);
+    }
+
+    .ledger-dateline {
+        height: 22px;
+        font-family: "TeX Gyre Schola";
+        font-size: 15px;
+        color: var(--ledger-ink);
+    }
+
+    .ledger-account {
+        height: 18px;
+        font-family: "TeX Gyre Schola";
+        font-style: italic;
+        font-size: 12px;
+        color: var(--ledger-ink-soft);
+    }
+
+    .ledger-fill { flex-grow: 1; }
+
+    /* Every row repeats the same cell widths, so the cell borders line up
+    into the book's continuous column rules. */
+    .ledger-row {
+        width: 100%;
+        height: 34px;
+        min-height: 34px;
+        flex-shrink: 0;
+        padding: 0;
+        gap: 0;
+        align-items: stretch;
+        border-radius: 0;
+        border-width: 0 0 1px 0;
+        border-color: var(--ledger-rule);
+        background: transparent;
+        color: var(--ledger-ink);
+    }
+
+    .ledger-row-tall { height: 44px; min-height: 44px; }
+
+    .ledger-row-action {
+        cursor: pointer;
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .ledger-row-action:hover { background: var(--color-primary-container); }
+    .ledger-row-action:active { background: var(--color-surface-container-highest); }
+    .ledger-row-action:focus-visible { outline: 2px solid var(--ledger-margin); }
+
+    .ledger-colhead {
+        height: 26px;
+        min-height: 26px;
+        border-width: 0 0 3px 0;
+        border-color: var(--ledger-rule-strong);
+    }
+
+    .ledger-colhead-text {
+        height: 26px;
+        padding-top: 6px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: var(--ledger-ink-soft);
+    }
+
+    .ledger-c-date {
+        width: 58px;
+        flex-shrink: 0;
+        padding: 0 4px 0 18px;
+        justify-content: center;
+        align-items: center;
+        border-width: 0 1px 0 0;
+        border-color: var(--ledger-margin);
+        margin-right: 3px;
+    }
+
+    .ledger-c-part {
+        flex-grow: 1;
+        min-width: 0;
+        padding: 0 8px;
+        gap: 0;
+        justify-content: center;
+        border-width: 0 0 0 1px;
+        border-color: var(--ledger-margin);
+    }
+
+    .ledger-c-ref {
+        width: 30px;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        border-width: 0 1px 0 1px;
+        border-color: var(--ledger-rule-strong);
+    }
+
+    .ledger-c-amt {
+        width: 60px;
+        flex-shrink: 0;
+        padding: 0 6px 0 0;
+        text-align: right;
+        justify-content: flex-end;
+        align-items: center;
+        border-width: 0 1px 0 0;
+        border-color: var(--ledger-margin);
+    }
+
+    .ledger-c-sub {
+        width: 38px;
+        flex-shrink: 0;
+        padding: 0 0 0 5px;
+        justify-content: flex-start;
+        align-items: center;
+    }
+
+    .ledger-ditto {
+        height: 100%;
+        padding-top: 9px;
+        font-family: "TeX Gyre Schola";
+        font-size: 11px;
+        color: var(--ledger-ink-soft);
+    }
+
+    .ledger-ditto { font-style: italic; text-align: center; }
+
+    .ledger-datecell { flex-direction: column; gap: 0; padding-top: 2px; }
+
+    .ledger-month {
+        height: 12px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 9px;
+        letter-spacing: 1px;
+        color: var(--ledger-margin);
+    }
+
+    .ledger-day {
+        height: 17px;
+        font-family: "TeX Gyre Schola";
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--ledger-ink);
+    }
+
+    .ledger-entry {
+        height: 19px;
+        font-family: "TeX Gyre Schola";
+        font-size: 14px;
+        color: var(--ledger-ink);
+    }
+
+    .ledger-entry-clip { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+
+    .ledger-detail {
+        height: 15px;
+        font-family: "TeX Gyre Schola";
+        font-style: italic;
+        font-size: 11px;
+        color: var(--ledger-ink-soft);
+    }
+
+    .ledger-detail-alert { color: var(--ledger-margin); }
+
+    .ledger-ref-glyph { width: 16px; height: 16px; color: var(--ledger-ink-soft); }
+
+    .ledger-ref {
+        height: 100%;
+        padding-top: 10px;
+        font-family: "Liberation Mono";
+        font-size: 10px;
+        color: var(--ledger-ink-soft);
+    }
+
+    .ledger-ref-alert { color: var(--ledger-margin); }
+    .ledger-strike-glyph { color: var(--ledger-margin); }
+
+    .ledger-figure {
+        height: 100%;
+        padding-top: 7px;
+        font-family: "Liberation Mono";
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--ledger-ink);
+    }
+
+    .ledger-figure-sub {
+        height: 100%;
+        padding-top: 9px;
+        font-family: "Liberation Mono";
+        font-size: 12px;
+        color: var(--ledger-ink-soft);
+    }
+
+    .ledger-figure-alert { color: var(--ledger-margin); }
+    .ledger-figure-void { color: var(--ledger-margin); opacity: 0.55; }
+
+    .ledger-tally { height: 9px; gap: 2px; padding-top: 2px; align-items: flex-end; }
+
+    .ledger-tally-mark {
+        width: 2px;
+        height: 7px;
+        background: var(--ledger-rule);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            height var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .ledger-tally-on { height: 9px; background: var(--ledger-ink); }
+
+    .ledger-media-keys { height: 30px; min-height: 30px; }
+
+    .ledger-keys { flex-direction: row; gap: 6px; align-items: center; justify-content: flex-start; }
+
+    .ledger-key {
+        width: 26px;
+        height: 22px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        border: 1px solid var(--ledger-rule-strong);
+        background: var(--ledger-paper);
+        color: var(--ledger-ink);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            transform var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .ledger-key:hover { background: var(--color-primary-container); }
+    .ledger-key:active { transform: translate(0px, 1px); }
+    .ledger-key-glyph { width: 14px; height: 14px; color: inherit; }
+
+    .ledger-subentry { background: var(--color-surface-container); }
+
+    .ledger-sub-summary {
+        height: 17px;
+        font-family: "TeX Gyre Schola";
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--ledger-ink);
+    }
+
+    .ledger-word {
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 0;
+        border: 1px solid var(--ledger-rule-strong);
+        background: var(--ledger-paper);
+        color: var(--ledger-ink);
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 11px;
+        letter-spacing: 1px;
+    }
+
+    .ledger-word:hover { background: var(--color-primary-container); }
+    .ledger-word-on { background: var(--ledger-ink); color: var(--ledger-paper); }
+
+    /* The balance is ruled off with a double line, as books are closed. */
+    .ledger-balance {
+        height: 38px;
+        min-height: 38px;
+        border-width: 1px 0 4px 0;
+        border-color: var(--ledger-ink);
+    }
+
+    .ledger-balance-text { font-style: italic; }
+
+    .ledger-cd {
+        height: 100%;
+        padding-top: 9px;
+        font-family: "TeX Gyre Schola";
+        font-style: italic;
+        font-size: 11px;
+        color: var(--ledger-margin);
+    }
+
+    .ledger-figure-total { padding-top: 9px; }
+
+    .ledger-blank {
+        width: 100%;
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-height: 0;
+        gap: 0;
+        overflow: hidden;
+    }
+
+    .ledger-row-blank { height: 34px; }
+
+    .ledger-stamp-line {
+        width: 100%;
+        height: 68px;
+        flex-shrink: 0;
+        gap: 0;
+        border-width: 0 0 1px 0;
+        border-color: var(--ledger-rule);
+    }
+
+    .ledger-stamp-cell { flex-direction: row; justify-content: center; align-items: center; }
+
+    .ledger-foot {
+        width: 100%;
+        height: 40px;
+        flex-shrink: 0;
+        padding: 0 16px 4px 18px;
+        justify-content: flex-end;
+        gap: 8px;
+        align-items: center;
+        border-width: 3px 0 0 0;
+        border-color: var(--ledger-rule-strong);
+        background: var(--ledger-paper);
+    }
+
+    /* A rubber stamp: red ink, slightly rotated, inked border. */
+    .ledger-stamp {
+        height: 32px;
+        padding: 0 12px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 3px;
+        border: 2px solid var(--ledger-stamp);
+        background: transparent;
+        color: var(--ledger-stamp);
+        transform: rotate(-2deg);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .ledger-stamp:hover { transform: rotate(0deg) scale(1.04); background: var(--color-secondary-container); }
+    .ledger-stamp:active { transform: rotate(0deg) scale(0.96); }
+
+
+    .ledger-stamp-text {
+        height: 20px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: var(--ledger-stamp);
+    }
+
+    .ledger-foot-key {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+        color: var(--ledger-ink);
+    }
+
+    .ledger-foot-key:hover { background: var(--ledger-paper-edge); }
+    .ledger-foot-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .ledger-switcher { width: 32px; height: 32px; justify-content: center; align-items: center; }
+
+    /* Index tabs: card stock glued to the page edge, sticking out. */
+    .ledger-tabs {
+        width: 46px;
+        height: 100%;
+        padding: 120px 0 0 0;
+        gap: 4px;
+        align-items: flex-start;
+        background: transparent;
+    }
+
+    .ledger-tab {
+        width: 34px;
+        height: 64px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0 9px 9px 0;
+        border: 1px solid var(--ledger-rule-strong);
+        border-left-width: 0;
+        color: var(--ledger-tab-ink);
+        transform: translate(0px, 0px);
+        transition: width var(--animation-duration-medium) cubic-bezier(0.3, 1.3, 0.4, 1),
+            transform var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .ledger-tab-c1 { background: var(--ledger-tab-1); }
+    .ledger-tab-c2 { background: var(--ledger-tab-2); }
+    .ledger-tab-c3 { background: var(--ledger-tab-3); }
+    .ledger-tab-c4 { background: var(--ledger-tab-4); }
+    .ledger-tab-c5 { background: var(--ledger-tab-5); }
+
+    .ledger-tab:hover { width: 40px; }
+    .ledger-tab:active { transform: translate(-3px, 0px); }
+    .ledger-tab:focus-visible { outline: 2px solid var(--ledger-margin); }
+
+    .ledger-tab-active {
+        width: 46px;
+        border-color: var(--ledger-ink);
+        border-width: 2px;
+        border-left-width: 0;
+    }
+
+    .ledger-tab-active:hover { width: 46px; }
+
+    .ledger-tab-text {
+        height: 22px;
+        font-family: "TeX Gyre Schola";
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--ledger-tab-ink);
+    }
+
+    .ledger-tab { opacity: 0.8; }
+    .ledger-tab-occupied,
+    .ledger-tab-active { opacity: 1; }
 </style>

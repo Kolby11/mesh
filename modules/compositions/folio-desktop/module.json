@@ -1,0 +1,83 @@
+{
+  "name": "@mesh/folio-desktop",
+  "version": "0.1.0",
+  "description": "Folio desktop: the screen is a warm two-page magazine spread with a masthead clock, the current track set as a pull quote and a contents page of applications, closed by a running footer of small-caps status footnotes and workspace page numbers.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/gruvbox-folio": ">=0.1.0",
+        "@mesh/folio-spread": ">=0.1.0",
+        "@mesh/folio-footnotes": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/folio-spread#default": {
+          "module": "@mesh/folio-spread",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/folio-footnotes#default": {
+          "module": "@mesh/folio-footnotes",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "TeX Gyre Bonum"
+          }
+        }
+      },
+      "providers": {
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.device": "@mesh/device-info",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
+      },
+      "resources": {
+        "theme": "@mesh/gruvbox-folio",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ]
+    }
+  }
+}

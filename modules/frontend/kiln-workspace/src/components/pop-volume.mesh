@@ -1,0 +1,33 @@
+<template>
+    <popover class="kiln-pop" open={volume_open} anchor-ref="kilnVolume" anchor="top" gravity="top" offset-y="-14" open-on="hover" onopenchange={onVolumeOpen} aria-label={t("volume.label")}>
+        <column class="kiln-slab kiln-slab-celadon kiln-volume-slab">
+            <row class="kiln-slab-head">
+                <text class="kiln-slab-title">{t("volume.label")}</text>
+                <box class="kiln-fill" />
+                <text class="kiln-slab-figure">{volume_figure}</text>
+            </row>
+            <slider class="kiln-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume.label")} />
+            <button class="kiln-chip kiln-chip-wide" onclick={toggleMute} disabled={not audio_ready} aria-pressed={muted}>
+                <icon name={muted and "audio-volume-muted" or "audio-volume-high"} size="16" />
+                <text>{muted and t("volume.unmute") or t("volume.mute")}</text>
+            </button>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local audio = require("mesh.audio")
+volume_open = false
+
+effect(function()
+    audio_ready = audio.available == true
+    volume = math.floor((audio.percent or 0) + 0.5)
+    muted = audio_ready and audio.muted == true
+    volume_figure = mesh.locale.format_percent(volume)
+end)
+
+function onVolumeOpen() end
+function toggleMute() if audio_ready then audio.toggle_mute() end end
+function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+</script>

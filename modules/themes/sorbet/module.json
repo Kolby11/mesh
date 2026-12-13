@@ -1,7 +1,7 @@
 {
   "name": "@mesh/sorbet",
   "version": "0.1.0",
-  "description": "A pastel break station with a breathing pacer, stretch prompts, a water log, an elapsed timer and a desk reset checklist.",
+  "description": "Playful pastel theme: strawberry, mint, lemon and lilac sorbet colours on cream with heavy rounded type.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -24,7 +24,7 @@
           "recommends": {
             "composition": "@mesh/sorbet-desktop",
             "fonts": [
-              "Nunito",
+              "Gabarito",
               "sans-serif"
             ],
             "icons": [

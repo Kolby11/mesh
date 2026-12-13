@@ -1,7 +1,7 @@
 {
   "name": "@mesh/draftboard",
   "version": "0.1.0",
-  "description": "A drafting sheet with a scale ruler, aspect fitter, baseline grid, print trim, pitch gauge and a whole-pixel column calculator.",
+  "description": "A drafting table: green cutting mat, cream acrylic rulers with black ink, brass and walnut fittings and a red time cursor.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -11,17 +11,17 @@
           "id": "draftboard",
           "label": "Draftboard",
           "modes": {
-            "dark": "theme.css",
+            "light": "theme.css",
             "high-contrast": "high-contrast.css"
           },
-          "default_mode": "dark",
+          "default_mode": "light",
           "mode_metadata": {
-            "dark": {
-              "color_scheme": "dark",
+            "light": {
+              "color_scheme": "light",
               "contrast": "normal"
             },
             "high-contrast": {
-              "color_scheme": "dark",
+              "color_scheme": "light",
               "contrast": "high"
             }
           },
@@ -29,8 +29,9 @@
           "recommends": {
             "composition": "@mesh/draftboard-desktop",
             "fonts": [
-              "IBM Plex Mono",
-              "monospace"
+              "Gabarito",
+              "TeX Gyre Adventor",
+              "sans-serif"
             ],
             "icons": [
               "Papirus-Dark"

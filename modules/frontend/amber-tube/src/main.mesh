@@ -1,0 +1,564 @@
+<template>
+    <box class="crt-canvas" style="width: 100%; height: 100%;">
+        <box class="crt-screen">
+            <row class="crt-desk">
+                <column class="crt-left">
+                    <text class="crt-banner">{t("tube.banner")}</text>
+                    <text class="crt-ready">{t("tube.ready")}</text>
+                    <box class="crt-clock" aria-label={clock_label}>
+                        <text class="crt-clock-glow" aria-hidden="true">{clock}</text>
+                        <text class="crt-clock-face" font-features="tnum">{clock}</text>
+                    </box>
+                    <text class="crt-date">{date_line}</text>
+
+                    <column class="crt-frame crt-media" aria-label={t("tube.media")}>
+                        <text class="crt-frame-title">{t("tube.media_title")}</text>
+                        <text class="crt-line crt-track">{track_line}</text>
+                        <text class="crt-line crt-dim">{track_sub}</text>
+                        <text class="crt-line" font-features="tnum">{track_bar}</text>
+                        <row class="crt-keys">
+                            <button class="crt-key" onclick={onPrevious} disabled={not media_ready} title={t("tube.previous")} aria-label={t("tube.previous")}><text class="crt-key-label">{"[|<<]"}</text></button>
+                            <button class="crt-key crt-key-wide" onclick={onPlayPause} disabled={not media_ready} title={playing and t("tube.pause") or t("tube.play")} aria-label={playing and t("tube.pause") or t("tube.play")}><text class="crt-key-label">{playing and "[ PAUSE ]" or "[ PLAY  ]"}</text></button>
+                            <button class="crt-key" onclick={onNext} disabled={not media_ready} title={t("tube.next")} aria-label={t("tube.next")}><text class="crt-key-label">{"[>>|]"}</text></button>
+                        </row>
+                    </column>
+                </column>
+
+                <box class="crt-gap" />
+
+                <column class="crt-right">
+                    <column class="crt-frame" aria-label={t("tube.system")}>
+                        <text class="crt-frame-title">{t("tube.system_title")}</text>
+                        <text class="crt-line" font-features="tnum">{cpu_line}</text>
+                        <text class="crt-line crt-spark">{cpu_spark}</text>
+                        <text class="crt-line" font-features="tnum">{mem_line}</text>
+                        <text class="crt-line" font-features="tnum">{disk_line}</text>
+                        <text class="crt-line" font-features="tnum">{power_line}</text>
+                        <text class="crt-line crt-dim" font-features="tnum">{temp_line}</text>
+                    </column>
+
+                    <column class="crt-frame" aria-label={t("tube.jobs")}>
+                        <text class="crt-frame-title">{t("tube.jobs_title")}</text>
+                        {#for job in jobs key={job.id}}
+                            <button class="crt-row" onclick={onJob(job.id)} title={job.name} aria-label={job.label}>
+                                <text class="crt-row-text" font-features="tnum">{job.line}</text>
+                            </button>
+                        {/for}
+                        <text class="crt-line crt-dim" hidden={has_jobs}>{t("tube.no_jobs")}</text>
+                    </column>
+
+                    <column class="crt-frame" aria-label={t("tube.messages")}>
+                        <text class="crt-frame-title">{t("tube.messages_title")}</text>
+                        {#for message in messages key={message.id}}
+                            <row class="crt-message">
+                                <text class="crt-message-text">{message.line}</text>
+                                <button class="crt-mini" onclick={onDismiss(message.id)} title={t("tube.dismiss")} aria-label={t("tube.dismiss")}><text class="crt-key-label">{"[X]"}</text></button>
+                            </row>
+                        {/for}
+                        <text class="crt-line crt-dim" hidden={has_messages}>{t("tube.no_messages")}</text>
+                        <button class="crt-key crt-key-clear" onclick={onClear} hidden={not many_messages} aria-label={t("tube.clear")}><text class="crt-key-label">{t("tube.clear_key")}</text></button>
+                    </column>
+                </column>
+            </row>
+
+            <column class="crt-scan" aria-hidden="true">
+                {#for band in bands key={band}}
+                    <box class="crt-scan-band" style:background-image={scanlines} />
+                {/for}
+            </column>
+            <box class="crt-glare" aria-hidden="true" />
+        </box>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local system = optional("mesh.system")
+local power = optional("mesh.power")
+local media = optional("mesh.media")
+local apps = optional("mesh.apps")
+local notifications = optional("mesh.notifications")
+
+local BAND = 240
+local PERIOD = 3
+
+-- One band of scanlines: transparent for two pixels, dark for one. Bands
+-- repeat down the tube so the stripes stay one logical pixel at any height.
+local function scanline_band()
+    local stops = {}
+    local count = BAND / PERIOD
+    for index = 0, count - 1 do
+        local top = index * PERIOD
+        local dark = (top + PERIOD - 1) / BAND * 100
+        local bottom = (top + PERIOD) / BAND * 100
+        stops[#stops + 1] = string.format("transparent %.4f%%", top / BAND * 100)
+        stops[#stops + 1] = string.format("transparent %.4f%%", dark)
+        stops[#stops + 1] = string.format("var(--crt-scanline) %.4f%%", dark)
+        stops[#stops + 1] = string.format("var(--crt-scanline) %.4f%%", bottom)
+    end
+    return "linear-gradient(to bottom, " .. table.concat(stops, ", ") .. ")"
+end
+
+scanlines = scanline_band()
+bands = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }
+
+local CELLS = 16
+local function meter(percent, cells)
+    cells = cells or CELLS
+    local filled = math.clamp(math.floor((percent or 0) / 100 * cells + 0.5), 0, cells)
+    return "[" .. string.rep("█", filled) .. string.rep("░", cells - filled) .. "]"
+end
+
+local SPARK = { "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" }
+local function sparkline(history, width)
+    local out = {}
+    local first = math.max(1, #history - width + 1)
+    for index = first, #history do
+        local value = math.clamp(tonumber(history[index]) or 0, 0, 100)
+        out[#out + 1] = SPARK[math.clamp(math.floor(value / 100 * 7 + 0.5) + 1, 1, 8)]
+    end
+    for _ = #out + 1, width do
+        table.insert(out, 1, " ")
+    end
+    return table.concat(out)
+end
+
+local function gib(bytes)
+    return string.format("%.1f", (bytes or 0) / 1073741824)
+end
+
+local function percent(used, total)
+    if not total or total <= 0 then return 0 end
+    return math.clamp((used or 0) / total * 100, 0, 100)
+end
+
+local function pad(text, width)
+    text = tostring(text or "")
+    if utf8.len(text) and utf8.len(text) > width then
+        local cut = utf8.offset(text, width)
+        return string.sub(text, 1, (cut or width + 1) - 1) .. "…"
+    end
+    return text .. string.rep(" ", width - (utf8.len(text) or #text))
+end
+
+local function clockface(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%02d:%02d", seconds // 60, seconds % 60)
+end
+
+clock = "00:00"
+clock_label = ""
+date_line = ""
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        clock = string.format("%02d:%02d", parts.hour, parts.min)
+        date_line = string.upper(mesh.locale.format_date(now, "full")) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yday or 0) })
+    end
+    clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+cpu_line = ""
+cpu_spark = ""
+mem_line = ""
+disk_line = ""
+power_line = ""
+temp_line = ""
+
+effect(function()
+    local ready = system ~= nil and system.available == true
+    if ready then
+        local cpu = system.cpu or 0
+        cpu_line = string.format("CPU %s %3d%%", meter(cpu), math.floor(cpu + 0.5))
+        cpu_spark = "    " .. sparkline(system.cpu_history or {}, CELLS + 2)
+        local memory = percent(system.memory_used, system.memory_total)
+        mem_line = string.format("MEM %s %sG", meter(memory), gib(system.memory_used))
+        local disk = percent(system.disk_used, system.disk_total)
+        disk_line = string.format("DSK %s %3d%%", meter(disk), math.floor(disk + 0.5))
+        temp_line = system.temperature and t("tube.temperature", { value = string.format("%d", math.floor(system.temperature + 0.5)) }) or t("tube.no_sensor")
+    else
+        cpu_line = "CPU " .. t("tube.offline")
+        cpu_spark = ""
+        mem_line = "MEM " .. t("tube.offline")
+        disk_line = "DSK " .. t("tube.offline")
+        temp_line = ""
+    end
+end)
+
+effect(function()
+    if power == nil or power.available ~= true then
+        power_line = "PWR " .. meter(100) .. " AC"
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    power_line = string.format("BAT %s %3d%%%s", meter(level), level, power.charging and " +" or "")
+end)
+
+media_ready = false
+playing = false
+track_line = ""
+track_sub = ""
+track_bar = ""
+local progress_task = nil
+
+-- The proxy's `state` member is the whole state table, which shadows the
+-- media contract's own `state` field; read that field from the table.
+local function media_status()
+    local snapshot = media.state
+    return type(snapshot) == "table" and snapshot.state or snapshot
+end
+
+local function media_position()
+    local position = media.position or 0
+    if media_status() == "playing" and (media.updated_at or 0) > 0 then
+        position += os.time() - media.updated_at
+    end
+    local length = media.length or 0
+    return length > 0 and math.min(position, length) or position, length
+end
+
+local function draw_progress()
+    if not media_ready then
+        track_bar = ""
+        return
+    end
+    local position, length = media_position()
+    if length > 0 then
+        local cells = 28
+        local head = math.clamp(math.floor(position / length * cells), 0, cells - 1)
+        track_bar = clockface(position) .. " [" .. string.rep("=", head) .. ">" .. string.rep("-", cells - head - 1) .. "] " .. clockface(length)
+    else
+        track_bar = clockface(position) .. " [" .. string.rep("·", 28) .. "] --:--"
+    end
+end
+
+effect(function()
+    media_ready = media ~= nil and media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media_status() == "playing"
+    if media_ready then
+        local state = playing and "PLAY >" or media_status() == "paused" and "PAUSE ‖" or "STOP ■"
+        track_line = state .. "  " .. string.upper(media.title or "")
+        local artist = media.artist or ""
+        local album = media.album or ""
+        track_sub = string.upper(artist ~= "" and album ~= "" and (artist .. " / " .. album) or artist ~= "" and artist or album)
+    else
+        track_line = t("tube.no_media")
+        track_sub = t("tube.no_media_hint")
+    end
+    draw_progress()
+    if progress_task then
+        progress_task:cancel()
+        progress_task = nil
+    end
+    if playing then
+        progress_task = task.spawn(function()
+            while true do
+                task.sleep(1000)
+                draw_progress()
+            end
+        end)
+    end
+end)
+
+jobs = {}
+has_jobs = false
+effect(function()
+    local list = {}
+    if apps ~= nil and apps.available == true then
+        for _, app in apps.apps or {} do
+            if app.running then
+                local index = #list + 1
+                local windows = tonumber(app.windows) or 0
+                list[index] = {
+                    id = app.id,
+                    name = app.name or app.id,
+                    label = t("tube.job_label", { name = app.name or app.id }),
+                    line = string.format("%02d %s %s", index, pad(string.upper(app.name or app.id or ""), 22), app.focused and "*RUN" or (windows > 1 and string.format("x%d ", windows) or " RUN")),
+                }
+                if index >= 6 then break end
+            end
+        end
+    end
+    jobs = list
+    has_jobs = #list > 0
+end)
+
+messages = {}
+has_messages = false
+many_messages = false
+effect(function()
+    local list = {}
+    if notifications ~= nil and notifications.available == true then
+        for _, note in notifications.notifications or {} do
+            local stamp = note.time and os.date("%H:%M", math.floor(note.time)) or "--:--"
+            local source = string.upper(note.app_name or "")
+            local summary = note.summary or ""
+            list[#list + 1] = {
+                id = note.id,
+                line = stamp .. " " .. pad(source ~= "" and (source .. ": " .. summary) or summary, 34),
+            }
+            if #list >= 5 then break end
+        end
+    end
+    messages = list
+    has_messages = #list > 0
+    many_messages = #list > 1
+end)
+
+function onPlayPause() if media_ready then media.play_pause() end end
+function onNext() if media_ready then media.next() end end
+function onPrevious() if media_ready then media.previous() end end
+function onJob(id) if apps ~= nil then apps.activate(id) end end
+function onDismiss(id) if notifications ~= nil then notifications.dismiss(id) end end
+function onClear() if notifications ~= nil then notifications.clear() end end
+</script>
+
+<style>
+    /* The canvas spans the output beneath windows. The screen is the tube; its
+    outline paints the bezel everywhere outside it, so the tube's corners take
+    the radius while the screen corners stay square. */
+    .crt-canvas {
+        width: 100%;
+        height: 100%;
+        position: relative;
+        overflow: hidden;
+        exclusive-zone: ignore;
+        background: transparent;
+    }
+
+    /* The screen is absolutely positioned inside the bezel, so the root has
+    no intrinsic size and always takes the configured output size. */
+    .crt-screen {
+        position: absolute;
+        left: 18px;
+        top: 18px;
+        right: 18px;
+        bottom: 40px;
+        overflow: hidden;
+        border-radius: 28px;
+        outline: 4096px solid var(--crt-bezel);
+        outline-offset: 0px;
+        background: radial-gradient(ellipse at 38% 40%, var(--crt-screen-glow) 0%, var(--crt-screen) 72%);
+        box-shadow: inset 0 0 140px 24px var(--crt-vignette), 0 0 0 2px var(--crt-bezel-edge);
+        color: var(--crt-phosphor);
+        font-family: var(--typography-family);
+        transition: none;
+    }
+
+    .crt-desk {
+        width: 100%;
+        height: 100%;
+        padding: 64px 56px 96px 56px;
+        gap: 0;
+        align-items: flex-start;
+    }
+
+    .crt-gap { flex-grow: 1; }
+
+    .crt-left {
+        gap: 4px;
+        width: 680px;
+    }
+
+    .crt-right {
+        width: 470px;
+        gap: 22px;
+        align-items: stretch;
+    }
+
+    .crt-banner {
+        height: 20px;
+        font-size: 16px;
+        letter-spacing: 2px;
+        color: var(--crt-phosphor-dim);
+    }
+
+    .crt-ready {
+        height: 20px;
+        font-size: 16px;
+        letter-spacing: 2px;
+        color: var(--crt-phosphor);
+    }
+
+    .crt-clock {
+        position: relative;
+        height: 168px;
+        margin-top: 18px;
+    }
+
+    .crt-clock-face,
+    .crt-clock-glow {
+        height: 168px;
+        font-size: 176px;
+        line-height: 1;
+        font-weight: 700;
+        letter-spacing: 4px;
+    }
+
+    .crt-clock-face { color: var(--crt-phosphor-bright); }
+
+    .crt-clock-glow {
+        position: absolute;
+        left: 0;
+        top: 0;
+        color: var(--crt-phosphor);
+        opacity: 0.75;
+        filter: blur(14px);
+    }
+
+    .crt-date {
+        height: 24px;
+        margin-bottom: 40px;
+        font-size: 20px;
+        letter-spacing: 3px;
+        color: var(--crt-phosphor);
+    }
+
+    /* Frames read as box-drawing borders: a one-pixel rule with the title
+    knocked out of the top edge. */
+    .crt-frame {
+        position: relative;
+        padding: 21px 18px 14px 18px;
+        gap: 2px;
+        border: 1px solid var(--crt-phosphor-dim);
+        background: transparent;
+    }
+
+    .crt-media { width: 640px; }
+
+    .crt-frame-title {
+        position: absolute;
+        left: -4px;
+        top: -32px;
+        height: 20px;
+        padding: 0 6px;
+        font-size: 16px;
+        letter-spacing: 2px;
+        color: var(--crt-inverse);
+        background: var(--crt-phosphor);
+    }
+
+    .crt-line {
+        height: 21px;
+        font-size: 17px;
+        color: var(--crt-phosphor);
+    }
+
+    .crt-dim { color: var(--crt-phosphor-dim); }
+    .crt-spark { color: var(--crt-phosphor-bright); }
+    .crt-track { color: var(--crt-phosphor-bright); text-overflow: ellipsis; }
+
+    .crt-keys {
+        margin-top: 10px;
+        gap: 10px;
+    }
+
+    .crt-key,
+    .crt-mini,
+    .crt-row {
+        padding: 2px 6px;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--crt-phosphor);
+        transition: background-color 60ms steps(1), color 60ms steps(1);
+    }
+
+    .crt-key-label,
+    .crt-row-text {
+        height: 21px;
+        font-size: 17px;
+        color: inherit;
+    }
+
+    .crt-key:hover,
+    .crt-mini:hover,
+    .crt-row:hover,
+    .crt-key:focus-visible,
+    .crt-mini:focus-visible,
+    .crt-row:focus-visible {
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .crt-key:active,
+    .crt-mini:active,
+    .crt-row:active {
+        background: var(--crt-phosphor-bright);
+        color: var(--crt-inverse);
+    }
+
+    .crt-key:disabled {
+        color: var(--crt-phosphor-dim);
+        background: transparent;
+    }
+
+    .crt-key-clear { align-self: flex-start; margin-top: 6px; }
+
+    .crt-row {
+        width: 100%;
+        padding: 0 4px;
+    }
+
+    .crt-message {
+        width: 100%;
+        gap: 6px;
+        align-items: center;
+    }
+
+    .crt-message-text {
+        flex-grow: 1;
+        height: 21px;
+        font-size: 17px;
+        text-overflow: ellipsis;
+        color: var(--crt-phosphor);
+    }
+
+    .crt-mini { padding: 0 4px; }
+
+    .crt-scan {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        gap: 0;
+        overflow: hidden;
+        pointer-events: none;
+    }
+
+    .crt-scan-band {
+        width: 100%;
+        height: 240px;
+        flex-shrink: 0;
+    }
+
+    /* A faint curved reflection on the glass, brightest toward the top left. */
+    .crt-glare {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        background: radial-gradient(ellipse at 22% 8%, var(--crt-halo) 0%, transparent 38%);
+        opacity: 0.18;
+    }
+</style>

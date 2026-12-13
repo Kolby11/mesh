@@ -1,0 +1,340 @@
+<template>
+    <row class="yard-line" aria-label={t("line.label")} role="toolbar">
+        <button class="yard-roundel" ref="glassLauncher" aria-haspopup="true" title={t("line.apps")} aria-label={t("line.apps")}>
+            <box class="yard-roundel-ring" />
+            <box class="yard-roundel-bar"><text class="yard-roundel-text">{t("line.apps_short")}</text></box>
+            <Launcher side="bottom" />
+        </button>
+
+        <column class="yard-track-area">
+            <box class="yard-track" />
+            <row class="yard-stations">
+                {#for station in stations key={station.id}}
+                    <button class="yard-station" onclick={focusStation(station.id)} aria-pressed={station.active} aria-label={station.label} title={station.label}>
+                        <box class="yard-stop" class:yard-stop-here={station.active} class:yard-stop-busy={station.occupied}>
+                            <text class="yard-stop-number" class:yard-stop-number-here={station.active}>{station.number}</text>
+                        </box>
+                        <text class="yard-station-name" class:yard-station-name-here={station.active}>{station.name}</text>
+                    </button>
+                {/for}
+            </row>
+        </column>
+
+        <row class="yard-signals">
+            <column class="yard-signal" title={net_label} aria-label={net_label} role="img">
+                <column class="yard-signal-head">
+                    <box class="yard-lamp" class:yard-lamp-red={net_state == "red"} />
+                    <box class="yard-lamp" class:yard-lamp-amber={net_state == "amber"} />
+                    <box class="yard-lamp" class:yard-lamp-green={net_state == "green"} />
+                </column>
+                <text class="yard-signal-label">{t("signal.net")}</text>
+            </column>
+            <button class="yard-signal yard-signal-button" ref="yardSound" onclick={toggleMute} onscroll={onVolumeScroll} aria-haspopup="true" title={snd_label} aria-label={snd_label}>
+                <column class="yard-signal-head">
+                    <box class="yard-lamp" class:yard-lamp-red={snd_state == "red"} />
+                    <box class="yard-lamp" class:yard-lamp-amber={snd_state == "amber"} />
+                    <box class="yard-lamp" class:yard-lamp-green={snd_state == "green"} />
+                </column>
+                <text class="yard-signal-label">{t("signal.snd")}</text>
+            </button>
+            <column class="yard-signal" title={pwr_label} aria-label={pwr_label} role="img">
+                <column class="yard-signal-head">
+                    <box class="yard-lamp" class:yard-lamp-red={pwr_state == "red"} />
+                    <box class="yard-lamp" class:yard-lamp-amber={pwr_state == "amber"} />
+                    <box class="yard-lamp" class:yard-lamp-green={pwr_state == "green"} />
+                </column>
+                <text class="yard-signal-label">{t("signal.pwr")}</text>
+            </column>
+            <button class="yard-signal yard-signal-button" ref="yardNotes" aria-haspopup="true" title={msg_label} aria-label={msg_label}>
+                <column class="yard-signal-head">
+                    <box class="yard-lamp" class:yard-lamp-red={msg_state == "red"} />
+                    <box class="yard-lamp" class:yard-lamp-amber={msg_state == "amber"} />
+                    <box class="yard-lamp" class:yard-lamp-green={msg_state == "green"} />
+                </column>
+                <text class="yard-signal-label">{t("signal.msg")}</text>
+            </button>
+        </row>
+
+        <row class="yard-mini-clock" aria-label={clock}>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 1, 1)}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 2, 2)}</text></box>
+            <text class="yard-mini-colon">:</text>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 4, 4)}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 5, 5)}</text></box>
+        </row>
+
+        <box class="yard-switch">
+            <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-highest)" />
+        </box>
+
+        <button class="yard-buffer" ref="yardPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
+            <box class="yard-buffer-beam" />
+            <icon class="yard-buffer-glyph" name="system-shutdown" size="18" />
+        </button>
+
+        <VolumePop />
+        <NotesPop />
+        <PowerPop />
+    </row>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumePop = require("./pop-volume.mesh")
+local NotesPop = require("./pop-notes.mesh")
+local PowerPop = require("./pop-power.mesh")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local audio = require("mesh.audio")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local notifications = require("mesh.notifications")
+
+clock = "00:00"
+local function tick()
+    clock = os.date("%H:%M")
+end
+tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        tick()
+    end
+end)
+
+effect(function()
+    local active = wm.available and wm.active_workspace or 1
+    local occupied, names = {}, {}
+    local highest = 6
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 and workspace.id <= 10 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                local name = workspace.name or ""
+                if name ~= "" and name ~= tostring(workspace.id) then names[workspace.id] = name end
+                highest = math.max(highest, workspace.id)
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        local name = names[id] or t("station." .. tostring(id))
+        list[id] = {
+            id = id,
+            number = tostring(id),
+            name = string.upper(name),
+            active = active == id,
+            occupied = occupied[id] == true,
+            label = t("line.station", { id = tostring(id), name = name }),
+        }
+    end
+    stations = list
+end)
+
+effect(function()
+    local online = network.available == true and network.kind ~= "none"
+    local limited = online and network.connectivity ~= nil and network.connectivity ~= "full" and network.connectivity ~= ""
+    net_state = not online and "red" or limited and "amber" or "green"
+    local name = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
+        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
+    net_label = t("signal.net_long", { value = name })
+end)
+
+effect(function()
+    audio_ready = audio.available == true
+    volume = math.floor((audio.percent or 0) + 0.5)
+    local muted = not audio_ready or audio.muted == true or volume == 0
+    snd_state = muted and "red" or volume < 25 and "amber" or "green"
+    snd_label = t("signal.snd_long", { value = muted and t("status.muted") or mesh.locale.format_percent(volume) })
+end)
+
+effect(function()
+    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
+    local level = present and math.floor((power.level or 0) + 0.5) or 100
+    pwr_state = (not present or power.charging) and "green" or level < 20 and "red" or level < 50 and "amber" or "green"
+    pwr_label = t("signal.pwr_long", { value = present and mesh.locale.format_percent(level) or t("status.mains") })
+end)
+
+effect(function()
+    local ready = notifications.available == true
+    local count = ready and #(notifications.notifications or {}) or 0
+    msg_state = ready and notifications.dnd == true and "red" or count > 0 and "amber" or "green"
+    msg_label = t("signal.msg_long", { count = tostring(count) })
+end)
+
+function focusStation(id) if wm.available then wm.focus_workspace(id) end end
+function toggleMute() if audio_ready then audio.toggle_mute() end end
+function onVolumeScroll(event)
+    local dy = tonumber(event and event.delta and event.delta.y) or 0
+    if not audio_ready or dy == 0 then return end
+    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+end
+</script>
+
+<style>
+    .yard-line {
+        width: 100%;
+        height: 96px;
+        padding: 0 18px 0 14px;
+        gap: 18px;
+        align-items: center;
+        background: var(--yard-night-deep);
+        border-width: 0 0 3px 0;
+        border-color: var(--yard-orange);
+        font-family: "TeX Gyre Heros Cn", sans-serif;
+        color: var(--yard-ink);
+    }
+
+    .yard-roundel {
+        position: relative;
+        width: 74px;
+        height: 64px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        background: transparent;
+        border-radius: 0;
+        transform: scale(1);
+        transition: transform 220ms cubic-bezier(0.3, 1.4, 0.5, 1);
+    }
+    .yard-roundel:hover { transform: scale(1.06); }
+    .yard-roundel:active { transform: scale(0.95); }
+    .yard-roundel:focus-visible { outline: 2px solid var(--yard-amber); }
+    .yard-roundel-ring { position: absolute; left: 9px; top: 4px; width: 56px; height: 56px; border-radius: 28px; border: 10px solid var(--yard-orange); background: transparent; }
+    .yard-roundel-bar { position: absolute; left: 0; top: 21px; width: 74px; height: 22px; justify-content: center; align-items: center; background: var(--yard-blue); }
+    .yard-roundel-text { height: 18px; font-size: 14px; font-weight: 700; letter-spacing: 2px; color: var(--yard-station); }
+
+    .yard-track-area { flex-grow: 1; min-width: 0; height: 96px; padding-top: 26px; gap: 0; }
+    .yard-track { width: 100%; height: 10px; flex-shrink: 0; border-radius: 5px; background: var(--yard-orange); }
+    .yard-stations { width: 100%; height: 96px; margin-top: -36px; padding: 0 30px; justify-content: space-between; align-items: flex-start; }
+
+    .yard-station {
+        width: 108px;
+        height: 92px;
+        padding: 9px 0 0;
+        gap: 6px;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        border-radius: 4px;
+        background: transparent;
+    }
+    .yard-station:hover { background: var(--yard-ghost); }
+    .yard-station:focus-visible { outline: 2px solid var(--yard-amber); }
+    .yard-stop {
+        width: 44px;
+        height: 44px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 22px;
+        border: 6px solid var(--yard-night-deep);
+        background: var(--yard-station);
+        transform: scale(0.72);
+        transition: transform 280ms cubic-bezier(0.3, 1.5, 0.5, 1), background-color 200ms ease-out;
+    }
+    .yard-stop-busy { background: var(--yard-amber); }
+    .yard-stop-here { transform: scale(1); background: var(--yard-orange); border: 6px solid var(--yard-station); }
+    .yard-stop-number { height: 18px; font-size: 16px; font-weight: 700; color: var(--yard-night-deep); }
+    .yard-stop-number-here { color: var(--yard-station); }
+    .yard-station-name { height: 18px; font-size: 13px; font-weight: 700; letter-spacing: 2px; color: var(--yard-dim); }
+    .yard-station-name-here { color: var(--yard-station); }
+
+    .yard-signals { gap: 6px; align-items: flex-start; flex-shrink: 0; padding: 0 6px; border-width: 0 2px; border-color: var(--yard-panel-edge); }
+    .yard-signal { width: 44px; height: 88px; padding: 6px 0 0; gap: 4px; align-items: center; flex-direction: column; background: transparent; border-radius: 4px; }
+    .yard-signal-button:hover { background: var(--yard-ghost); }
+    .yard-signal-button:active { background: var(--yard-panel-edge); }
+    .yard-signal-button:focus-visible { outline: 2px solid var(--yard-amber); }
+    .yard-signal-head { width: 26px; padding: 5px 0; gap: 4px; align-items: center; border-radius: 13px; background: var(--yard-board); border: 2px solid var(--yard-panel-edge); }
+    .yard-lamp { width: 13px; height: 13px; border-radius: 7px; background: var(--yard-lamp-off); transition: background-color 300ms ease-out; }
+    .yard-lamp-red { background: var(--yard-red); box-shadow: 0 0 10px var(--yard-red); }
+    .yard-lamp-amber { background: var(--yard-amber); box-shadow: 0 0 10px var(--yard-amber); }
+    .yard-lamp-green { background: var(--yard-green); box-shadow: 0 0 10px var(--yard-green); }
+    .yard-signal-label { height: 14px; font-size: 11px; font-weight: 700; letter-spacing: 2px; color: var(--yard-dim); }
+
+    .yard-mini-clock { gap: 3px; align-items: center; flex-shrink: 0; padding: 8px 10px; background: var(--yard-board); border: 2px solid var(--yard-panel-edge); border-radius: 4px; }
+    .yard-mini-flap { width: 26px; height: 38px; justify-content: center; align-items: center; border-radius: 3px; background: linear-gradient(180deg, var(--yard-flap-top) 49%, var(--yard-flap-seam) 50%, var(--yard-flap) 53%); }
+    .yard-mini-digit { height: 32px; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 27px; font-weight: 700; line-height: 1.15; color: var(--yard-flap-ink); }
+    .yard-mini-colon { height: 32px; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 24px; font-weight: 700; color: var(--yard-flap-ink); }
+
+    .yard-switch { width: 40px; height: 40px; flex-shrink: 0; justify-content: center; align-items: center; border-radius: 4px; border: 2px solid var(--yard-panel-edge); }
+
+    .yard-buffer {
+        width: 46px;
+        height: 58px;
+        padding: 0;
+        gap: 6px;
+        flex-shrink: 0;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--yard-red);
+    }
+    .yard-buffer:hover { background: var(--yard-ghost); }
+    .yard-buffer:active { background: var(--yard-panel-edge); }
+    .yard-buffer:focus-visible { outline: 2px solid var(--yard-amber); }
+    .yard-buffer-beam { width: 34px; height: 8px; background: linear-gradient(90deg, var(--yard-red) 25%, var(--yard-station) 25%, var(--yard-station) 50%, var(--yard-red) 50%, var(--yard-red) 75%, var(--yard-station) 75%); }
+    .yard-buffer-glyph { width: 18px; height: 18px; color: var(--yard-red); }
+
+    .yard-pop { width: fit; height: fit; background: transparent; }
+    .yard-panel {
+        padding: 16px 18px;
+        gap: 10px;
+        border-color: var(--yard-orange);
+        border-width: 6px 2px 2px 2px;
+        background: var(--yard-panel);
+        font-family: "TeX Gyre Heros Cn", sans-serif;
+        color: var(--yard-ink);
+        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5); /* mesh-allow-literal */
+        animation: yard-drop 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+    @keyframes yard-drop {
+        0% { opacity: 0; transform: translateY(-10px); }
+        100% { opacity: 1; transform: translateY(0px); }
+    }
+    .yard-panel-head { width: 100%; gap: 8px; align-items: center; }
+    .yard-panel-title { height: 24px; font-size: 19px; font-weight: 700; letter-spacing: 2px; color: var(--yard-ink); }
+    .yard-panel-figure { height: 24px; font-size: 19px; font-weight: 700; color: var(--yard-amber); }
+    .yard-fill { flex-grow: 1; }
+    .yard-chip {
+        height: 36px;
+        min-width: 36px;
+        padding: 0 12px;
+        gap: 8px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 3px;
+        border: 2px solid var(--yard-panel-edge);
+        background: var(--yard-night-deep);
+        color: var(--yard-ink);
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        transition: background-color 120ms ease-out, border-color 120ms ease-out;
+    }
+    .yard-chip:hover { border-color: var(--yard-orange); background: var(--yard-ghost); }
+    .yard-chip:active { background: var(--yard-orange); color: var(--yard-night-deep); }
+    .yard-chip:disabled { opacity: 0.45; }
+    .yard-chip:pressed { background: var(--yard-red); color: var(--yard-station); }
+    .yard-chip:focus-visible { outline: 2px solid var(--yard-amber); }
+    .yard-chip-wide { flex-grow: 1; justify-content: flex-start; height: 42px; }
+    .yard-chip-danger { border-color: var(--yard-red); color: var(--yard-red); }
+    .yard-chip-danger:hover { background: var(--yard-red); color: var(--yard-station); border-color: var(--yard-red); }
+    .yard-empty { height: 22px; font-size: 15px; letter-spacing: 1px; color: var(--yard-dim); }
+    .yard-slider { width: 100%; height: 30px; padding: 0; }
+    .yard-slider::track { height: 8px; border-radius: 4px; background: var(--yard-lamp-off); }
+    .yard-slider::fill { height: 8px; border-radius: 4px; background: var(--yard-green); }
+    .yard-slider::thumb { width: 14px; height: 30px; border-radius: 2px; background: var(--yard-station); border: 2px solid var(--yard-night-deep); }
+    .yard-volume-panel { width: 280px; }
+    .yard-notes-panel { width: 380px; }
+    .yard-notes-scroll { width: 100%; max-height: 320px; gap: 6px; }
+    .yard-note { width: 100%; padding: 10px 12px; gap: 8px; align-items: flex-start; border-width: 0 0 0 4px; border-color: var(--yard-amber); background: var(--yard-night-deep); }
+    .yard-note-copy { flex-grow: 1; min-width: 0; gap: 2px; }
+    .yard-note-app { height: 16px; font-size: 12px; letter-spacing: 2px; color: var(--yard-amber); }
+    .yard-note-summary { height: 22px; font-size: 16px; font-weight: 700; text-overflow: ellipsis; }
+    .yard-note-body { height: 20px; font-size: 14px; color: var(--yard-dim); text-overflow: ellipsis; }
+    .yard-power-panel { width: 270px; }
+</style>

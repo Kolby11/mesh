@@ -1,40 +1,142 @@
 {
   "name": "@mesh/switchyard-desktop",
-  "version": "0.1.0",
-  "description": "A network status board with a route inspector, channel occupancy, saved connections and an IPv4 subnet calculator.",
+  "version": "0.2.0",
+  "description": "Railway switchyard desktop: a transit-map wallpaper, a line along the top whose stations are workspaces and whose signal lamps show network, sound, power and messages, and a split-flap departure board with the clock and now playing.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "extends": "@mesh/prism-desktop",
     "uses": {
       "modules": {
-        "@mesh/switchyard-workspace": ">=0.1.0",
-        "@mesh/switchyard": ">=0.1.0"
+        "@mesh/switchyard-workspace": ">=0.2.0",
+        "@mesh/switchyard": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/debug-inspector": {
+          "version": ">=0.1.0",
+          "optional": true
+        }
       }
     },
     "compose": {
       "roots": {
-        "@mesh/switchyard-workspace#default": {
+        "@mesh/switchyard-workspace#map": {
           "module": "@mesh/switchyard-workspace",
           "entrypoint": "main",
+          "active": true,
           "surface": {
             "anchor": "top",
+            "layer": "background",
+            "keyboard_mode": "none",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/switchyard-workspace#line": {
+          "module": "@mesh/switchyard-workspace",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/switchyard-workspace#board": {
+          "module": "@mesh/switchyard-workspace",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right",
             "layer": "bottom",
             "keyboard_mode": "on_demand",
             "visible_on_start": true
           }
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/debug-inspector#default": {
+          "module": "@mesh/debug-inspector",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "providers": {
-        "mesh.network-details": "@mesh/nmcli-network-details"
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
+        "mesh.display": "@mesh/hyprland-display",
+        "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ],
         "theme": "@mesh/switchyard"
       },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ],
       "settings": {
         "shell": {
           "fonts": {
-            "ui_family": "Barlow"
+            "ui_family": "TeX Gyre Heros Cn"
+          }
+        },
+        "@mesh/switchyard-workspace#line": {
+          "props": {
+            "global": {
+              "view": "line"
+            }
+          }
+        },
+        "@mesh/switchyard-workspace#board": {
+          "props": {
+            "global": {
+              "view": "board"
+            }
+          }
+        },
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "right_aligned": true,
+              "right_inset": "18px"
+            }
           }
         }
       }

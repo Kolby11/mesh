@@ -1,7 +1,7 @@
 {
   "name": "@mesh/kiln",
   "version": "0.1.0",
-  "description": "An ochre weather station with a daylight clock, wind scale, heat reading, humidity dial and sun-exposure index.",
+  "description": "Ceramics studio theme: terracotta tile wall, glazed celadon, cobalt, ochre and copper accents, chunky serif type.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -24,7 +24,7 @@
           "recommends": {
             "composition": "@mesh/kiln-desktop",
             "fonts": [
-              "Baskervville",
+              "TeX Gyre Bonum",
               "serif"
             ],
             "icons": [

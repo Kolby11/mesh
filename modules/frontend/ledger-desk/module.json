@@ -1,0 +1,51 @@
+{
+  "name": "@mesh/ledger-desk",
+  "version": "0.1.0",
+  "description": "A green desk blotter with leather corner pockets and a gold-foil ledger emblem, painted as the Ledger wallpaper.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "capabilities": [
+        "shell.surface",
+        "locale.read",
+        "theme.read"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "desk.felt": "#24463a",
+        "desk.felt-light": "#2f5a4a",
+        "desk.felt-dark": "#142a22",
+        "desk.leather": "#5b1f1c",
+        "desk.leather-dark": "#3a1210",
+        "desk.gold": "#c9a85a",
+        "desk.gold-dim": "#8d7640"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        { "id": "main", "entrypoint": "src/main.mesh", "label": "Ledger desk" }
+      ]
+    },
+    "accessibility": {
+      "role": "presentation"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

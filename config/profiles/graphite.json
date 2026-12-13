@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/spool-desktop"
+    "module": "@mesh/graphite-desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -17,7 +17,7 @@
         "active": "@mesh/graphite:graphite"
       },
       "fonts": {
-        "ui_family": "DejaVu Sans Mono"
+        "ui_family": "FantasqueSansM Nerd Font"
       }
     }
   }

@@ -1,0 +1,222 @@
+<template>
+    <row class="dt-hruler" aria-label={t("ruler.top_label")}>
+        <button class="dt-corner" onclick={onTools} title={t("ruler.tools")} aria-label={t("ruler.tools")}>
+            <shape class="dt-corner-mark" type="path" path-fill="none" view-box="0 0 40 40" d="M 20 4 L 20 36 M 4 20 L 36 20 M 20 20 m -11 0 a 11 11 0 1 0 22 0 a 11 11 0 1 0 -22 0" />
+        </button>
+
+        <stack class="dt-day" title={date_full}>
+            <row class="dt-hours" aria-hidden="true">
+                {#for hour in hours key={hour.id}}
+                    <column class="dt-hour" class:dt-hour-night={hour.night}>
+                        <text class="dt-hour-num">{hour.label}</text>
+                        <box class="dt-grow" />
+                        <row class="dt-quarters">
+                            <box class="dt-tick dt-tick-hour" />
+                            <box class="dt-grow" />
+                            <box class="dt-tick dt-tick-quarter" />
+                            <box class="dt-grow" />
+                            <box class="dt-tick dt-tick-half" />
+                            <box class="dt-grow" />
+                            <box class="dt-tick dt-tick-quarter" />
+                            <box class="dt-grow" />
+                        </row>
+                    </column>
+                {/for}
+            </row>
+            <row class="dt-now-track" aria-hidden="true">
+                <box class="dt-now-before" style:flex-grow={day_before} />
+                <column class="dt-now">
+                    <box class="dt-now-line" />
+                </column>
+                <row class="dt-now-tag">
+                    <text class="dt-now-time">{time_label}</text>
+                    <text class="dt-now-date">{date_short}</text>
+                </row>
+                <box class="dt-now-after" style:flex-grow={day_after} />
+            </row>
+        </stack>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+hours = {}
+for h = 0, 23 do
+    hours[#hours + 1] = { id = h, label = tostring(h), night = h < 6 or h >= 21 }
+end
+
+time_label = "00:00"
+date_short = ""
+date_full = ""
+day_before = 0
+day_after = 1
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        time_label = string.format("%02d:%02d", parts.hour, parts.min)
+        local fraction = (parts.hour * 60 + parts.min) / 1440
+        day_before = math.max(0.0001, fraction)
+        day_after = math.max(0.0001, 1 - fraction)
+        date_short = string.upper(t("weekday." .. tostring(parts.wday))) .. " " .. tostring(parts.day) .. "." .. tostring(parts.month) .. "."
+    end
+    date_full = mesh.locale.format_date(now, "full")
+    return ok and parts and parts.sec or 0
+end
+
+function onTools()
+    pcall(mesh.shell.toggle_surface, "@mesh/draftboard-workspace")
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+</script>
+
+<style>
+    .dt-hruler {
+        width: 100%;
+        height: 50px;
+        gap: 0;
+        align-items: stretch;
+        background: linear-gradient(to bottom, var(--board-acrylic-hi), var(--board-acrylic));
+        border-bottom-width: 1px;
+        border-color: var(--board-acrylic-edge);
+        box-shadow: 0 3px 6px var(--board-shadow);
+        font-family: "TeX Gyre Adventor";
+        color: var(--board-ink);
+    }
+
+    .dt-grow { flex-grow: 1; }
+
+    .dt-corner {
+        width: 62px;
+        height: 50px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        border-width: 0;
+        border-right-width: 1px;
+        border-color: var(--board-acrylic-edge);
+        background: var(--board-brass);
+        color: var(--board-ink);
+        transition: background-color 140ms ease;
+    }
+
+    .dt-corner:hover { background: var(--board-brass-hi); }
+    .dt-corner:active,
+    .dt-corner:expanded { background: var(--board-brass-lo); }
+
+    .dt-corner-mark {
+        width: 30px;
+        height: 30px;
+        border-width: 1.5px;
+        border-color: var(--board-ink);
+    }
+
+    .dt-day {
+        flex-grow: 1;
+        height: 50px;
+    }
+
+    .dt-hours {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        gap: 0;
+    }
+
+    .dt-hour {
+        flex-grow: 1;
+        flex-basis: 0;
+        height: 50px;
+        gap: 0;
+        flex-direction: column;
+    }
+
+    .dt-hour-night { background: var(--board-acrylic-shade); }
+
+    .dt-hour-num {
+        height: 16px;
+        margin: 4px 0 0 4px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--board-ink);
+    }
+
+    .dt-quarters {
+        height: 18px;
+        gap: 0;
+        align-items: flex-end;
+    }
+
+    .dt-tick {
+        width: 1px;
+        background: var(--board-ink);
+    }
+
+    .dt-tick-hour { height: 18px; width: 1.5px; }
+    .dt-tick-half { height: 11px; }
+    .dt-tick-quarter { height: 6px; }
+
+    .dt-now-track {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        gap: 0;
+        pointer-events: none;
+    }
+
+    .dt-now-before,
+    .dt-now-after {
+        flex-basis: 0;
+        transition: flex-grow 600ms ease;
+    }
+
+    .dt-now {
+        width: 2px;
+        height: 50px;
+        align-items: center;
+    }
+
+    .dt-now-line {
+        width: 2px;
+        height: 50px;
+        background: var(--board-red);
+    }
+
+    .dt-now-tag {
+        height: 20px;
+        margin-top: 15px;
+        padding: 0 6px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 0 3px 3px 0;
+        background: var(--board-red);
+    }
+
+    .dt-now-time {
+        height: 16px;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--board-on-red);
+    }
+
+    .dt-now-date {
+        height: 14px;
+        font-size: 10px;
+        letter-spacing: 1px;
+        color: var(--board-on-red);
+    }
+</style>

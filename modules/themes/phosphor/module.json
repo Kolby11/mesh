@@ -1,7 +1,7 @@
 {
   "name": "@mesh/phosphor",
   "version": "0.1.0",
-  "description": "A violet terminal console for number bases, Unix timestamps, Unicode code points, RGB decoding and permission bits.",
+  "description": "Green phosphor instrument panel: oscilloscope traces and radar sweeps on a black glass graticule, round gauges, geometric monospace type and slow phosphor-decay motion.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -24,7 +24,7 @@
           "recommends": {
             "composition": "@mesh/phosphor-desktop",
             "fonts": [
-              "IBM Plex Mono",
+              "SpaceMono Nerd Font",
               "monospace"
             ],
             "icons": [

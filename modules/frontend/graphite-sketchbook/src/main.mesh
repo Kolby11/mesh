@@ -1,0 +1,909 @@
+<props>
+{
+    part = { type = "enum", options = { "page", "margin" }, default = "page", label = t("var.part", "Sketchbook part") },
+}
+</props>
+
+<template>
+    {#if props.part == "page"}
+    <box class="gk-page" ref="gkPage" aria-label={t("page.label")}>
+        <box class="gk-paper" ref="gkTile" material={paper_material} material-values={paper_values} aria-hidden="true" />
+
+
+        <row class="gk-spiral" aria-hidden="true">
+            {#for ring in rings key={ring}}
+                <column class="gk-ring-slot">
+                    <box class="gk-ring" />
+                    <box class="gk-hole" />
+                </column>
+            {/for}
+        </row>
+
+        <box class="gk-study" aria-hidden="true">
+            <shape class="gk-study-guides" type="path" path-fill="none" view-box="0 0 560 380" d={study_guides} />
+            <shape class="gk-study-lines" type="path" path-fill="none" view-box="0 0 560 380" d={study_lines} />
+            <shape class="gk-study-hatch" type="path" path-fill="none" view-box="0 0 560 380" d={study_hatch} />
+            <text class="gk-study-note">{t("study.note")}</text>
+        </box>
+
+        <column class="gk-card gk-card-clock" aria-label={t("clock.label")}>
+            <box class="gk-anchor gk-anchor-card"><Sketch shape_kind={"frame"} span_x={440} span_y={252} seed_value={3} /></box>
+            <box class="gk-tape gk-tape-a" />
+            <text class="gk-script gk-clock-lead">{t("clock.lead")}</text>
+            <text class="gk-clock-time">{time_label}</text>
+            <box class="gk-clock-under"><box class="gk-anchor"><Sketch shape_kind={"underline"} span_x={300} span_y={10} seed_value={11} /></box></box>
+            <text class="gk-script gk-clock-date">{date_label}</text>
+        </column>
+
+        <column class="gk-card gk-card-calendar" aria-label={calendar_title}>
+            <box class="gk-anchor gk-anchor-cal"><Sketch shape_kind={"frame"} span_x={340} span_y={334} seed_value={7} /></box>
+            <box class="gk-tape gk-tape-b" />
+            <text class="gk-script gk-card-title">{calendar_title}</text>
+            <row class="gk-cal-row gk-cal-head">
+                {#for day in weekdays key={day.id}}
+                    <text class="gk-cal-weekday">{day.label}</text>
+                {/for}
+            </row>
+            {#for week in calendar key={week.id}}
+                <row class="gk-cal-row">
+                    {#for cell in week.days key={cell.id}}
+                        <box class="gk-cal-cell" class:gk-cal-today={cell.today}>
+                            {#if cell.today}
+                                <box class="gk-anchor"><Sketch shape_kind={"loop"} span_x={40} span_y={34} seed_value={5} bleed={6} /></box>
+                            {/if}
+                            <text class="gk-cal-day" class:gk-cal-faint={not cell.current} class:gk-cal-strong={cell.today}>{cell.label}</text>
+                        </box>
+                    {/for}
+                </row>
+            {/for}
+        </column>
+
+        <row class="gk-card gk-card-record" aria-label={t("media.label")}>
+            <box class="gk-anchor gk-anchor-rec"><Sketch shape_kind={"frame"} span_x={520} span_y={232} seed_value={21} /></box>
+            <box class="gk-tape gk-tape-c" />
+            <box class="gk-record" class:gk-record-spinning={playing} aria-hidden="true">
+                <shape class="gk-record-grooves" type="path" path-fill="none" view-box="0 0 160 160" d={record_grooves} />
+                <box class="gk-record-label" />
+            </box>
+            <column class="gk-record-copy">
+                <text class="gk-script gk-record-lead">{media_lead}</text>
+                <text class="gk-record-title">{media_title}</text>
+                <text class="gk-record-artist">{media_artist}</text>
+                <row class="gk-record-keys">
+                    <button class="gk-key" disabled={not media_ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
+                        <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={44} span_y={34} seed_value={31} bleed={6} /></box>
+                        <icon class="gk-key-glyph" name="media-skip-backward" size="18" />
+                    </button>
+                    <button class="gk-key gk-key-main" disabled={not media_ready} onclick={onPlayPause} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")} aria-pressed={playing}>
+                        <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={60} span_y={34} seed_value={37} bleed={6} /></box>
+                        <icon class="gk-key-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="20" />
+                    </button>
+                    <button class="gk-key" disabled={not media_ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
+                        <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={44} span_y={34} seed_value={41} bleed={6} /></box>
+                        <icon class="gk-key-glyph" name="media-skip-forward" size="18" />
+                    </button>
+                    <text class="gk-record-time">{progress_label}</text>
+                </row>
+                <row class="gk-progress" aria-hidden="true">
+                    <box class="gk-progress-done" style:width={progress_width} />
+                    <box class="gk-progress-dot" />
+                </row>
+            </column>
+        </row>
+
+        <column class="gk-card gk-card-notes" aria-label={t("notes.label")}>
+            <box class="gk-anchor gk-anchor-card"><Sketch shape_kind={"frame"} span_x={380} span_y={424} seed_value={13} /></box>
+            <box class="gk-tape gk-tape-d" />
+            <row class="gk-notes-head">
+                <text class="gk-script gk-card-title">{t("notes.title")}</text>
+                <box class="gk-grow" />
+                <text class="gk-notes-count">{notes_count_label}</text>
+            </row>
+            <column class="gk-notes-list">
+                {#for note in notes key={note.id}}
+                    <row class="gk-note">
+                        <button class="gk-check" onclick={onDismiss(note.id)} title={t("notes.dismiss")} aria-label={t("notes.dismiss_named", { name = note.summary })}>
+                            <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={16} span_y={16} seed_value={note.seed} bleed={5} /></box>
+                            <icon class="gk-check-glyph" name="object-select" size="14" />
+                        </button>
+                        <column class="gk-note-copy">
+                            <text class="gk-note-summary">{note.summary}</text>
+                            <text class="gk-note-body" hidden={note.body == ""}>{note.body}</text>
+                            <text class="gk-script gk-note-app">{note.app}</text>
+                        </column>
+                    </row>
+                {/for}
+            </column>
+            {#if notes_count == 0}
+                <column class="gk-notes-empty">
+                    <shape class="gk-doodle" type="path" path-fill="none" view-box="0 0 120 120" d={doodle_path} aria-hidden="true" />
+                    <text class="gk-script gk-notes-empty-text">{t("notes.empty")}</text>
+                </column>
+            {/if}
+            <box class="gk-grow" />
+            <row class="gk-notes-foot">
+                <button class="gk-link" disabled={notes_count == 0} onclick={onClearAll}>
+                    <text class="gk-script gk-link-text">{t("notes.erase")}</text>
+                </button>
+                <box class="gk-grow" />
+                <button class="gk-link" class:gk-link-on={dnd} onclick={onQuiet} aria-pressed={dnd} title={t("notes.quiet_hint")}>
+                    <text class="gk-script gk-link-text">{dnd and t("notes.quiet_on") or t("notes.quiet")}</text>
+                </button>
+            </row>
+        </column>
+
+        <text class="gk-script gk-signature" aria-hidden="true">{t("page.signature")}</text>
+    </box>
+    {:else}
+    <row class="gk-margin-root">
+        <MarginColumn />
+    </row>
+    {/if}
+</template>
+
+<script lang="luau">
+local Sketch = require("./components/sketch.mesh")
+local MarginColumn = require("./components/margin.mesh")
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+local notifications = require("mesh.notifications")
+
+rings = {}
+for i = 1, 40 do rings[i] = i end
+
+paper_values = "0 0 0 0"
+paper_material = [[
+float s = values.w > 0.0 ? bounds.z / values.w : 1.0;
+float2 q = p / s;
+float2 cell = floor(q / 180.0);
+float2 f = fract(q / 180.0);
+f = f * f * (3.0 - 2.0 * f);
+float a = fract(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+float b = fract(sin(dot(cell + float2(1.0, 0.0), float2(12.9898, 78.233))) * 43758.5453);
+float d = fract(sin(dot(cell + float2(0.0, 1.0), float2(12.9898, 78.233))) * 43758.5453);
+float e = fract(sin(dot(cell + float2(1.0, 1.0), float2(12.9898, 78.233))) * 43758.5453);
+float smudge = mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+float grain = fract(sin(dot(floor(q / 1.5), float2(27.619, 57.583))) * 43758.5453);
+float fibre = fract(sin(dot(floor(float2(q.x / 9.0, q.y / 1.2)), float2(41.3, 17.9))) * 9631.7);
+float dark = 0.035 * smudge + 0.045 * grain + 0.02 * step(0.93, fibre);
+half4 c = source.eval(p);
+return half4(c.rgb * half(1.0 - dark), c.a);
+]]
+
+time_label = "00:00"
+date_label = ""
+calendar_title = ""
+weekdays = {}
+calendar = {}
+
+media_ready = false
+playing = false
+media_lead = ""
+media_title = ""
+media_artist = ""
+progress_label = ""
+progress_width = "0px"
+
+notes = {}
+notes_count = 0
+notes_count_label = ""
+dnd = false
+
+local function f(n)
+    return string.format("%.1f", n)
+end
+
+-- A slightly irregular two-point perspective study, drawn once.
+local function wobble_line(x0, y0, x1, y1, bend)
+    local mx, my = (x0 + x1) / 2 + bend, (y0 + y1) / 2 - bend * 0.6
+    return "M " .. f(x0) .. " " .. f(y0) .. " Q " .. f(mx) .. " " .. f(my) .. " " .. f(x1) .. " " .. f(y1) .. " "
+end
+
+do
+    local left_vp, right_vp = { 10, 120 }, { 550, 112 }
+    local top, front_top, front_bottom = { 268, 40 }, { 268, 132 }, { 268, 330 }
+    local l_top, l_bottom = { 140, 104 }, { 140, 262 }
+    local r_top, r_bottom = { 420, 100 }, { 420, 256 }
+    local guides = {
+        wobble_line(left_vp[1], left_vp[2], front_bottom[1], front_bottom[2], 1),
+        wobble_line(left_vp[1], left_vp[2], front_top[1], front_top[2], -1),
+        wobble_line(right_vp[1], right_vp[2], front_bottom[1], front_bottom[2], 1),
+        wobble_line(right_vp[1], right_vp[2], front_top[1], front_top[2], 1),
+        wobble_line(left_vp[1], left_vp[2], r_top[1], r_top[2], -1),
+        wobble_line(right_vp[1], right_vp[2], l_top[1], l_top[2], 1),
+        wobble_line(0, 116, 560, 116, 0.5),
+    }
+    study_guides = table.concat(guides)
+    local lines = {
+        wobble_line(front_top[1], front_top[2], front_bottom[1], front_bottom[2], 1.5),
+        wobble_line(l_top[1], l_top[2], l_bottom[1], l_bottom[2], -1),
+        wobble_line(r_top[1], r_top[2], r_bottom[1], r_bottom[2], 1),
+        wobble_line(front_top[1], front_top[2], l_top[1], l_top[2], 1),
+        wobble_line(front_top[1], front_top[2], r_top[1], r_top[2], -1),
+        wobble_line(front_bottom[1], front_bottom[2], l_bottom[1], l_bottom[2], 1),
+        wobble_line(front_bottom[1], front_bottom[2], r_bottom[1], r_bottom[2], -1.5),
+        wobble_line(l_top[1], l_top[2], 290, 80, 1),
+        wobble_line(r_top[1], r_top[2], 290, 80, -1),
+    }
+    study_lines = table.concat(lines)
+    local hatch = {}
+    for i = 0, 15 do
+        local t0 = i / 16
+        local x = front_bottom[1] + (r_bottom[1] - front_bottom[1]) * t0
+        local y_bottom = front_bottom[2] + (r_bottom[2] - front_bottom[2]) * t0
+        local y_top = front_top[2] + (r_top[2] - front_top[2]) * t0
+        hatch[#hatch + 1] = "M " .. f(x + 4) .. " " .. f(y_bottom - 4) .. " L " .. f(x + 14) .. " " .. f(y_top + 6 + (i % 3) * 3) .. " "
+    end
+    study_hatch = table.concat(hatch)
+end
+
+do
+    local out = {}
+    for ring = 0, 9 do
+        local r = 8 + ring * 6.8
+        out[#out + 1] = "M " .. f(80 - r) .. " 80 A " .. f(r) .. " " .. f(r) .. " 0 1 0 " .. f(80 + r) .. " 80 A " .. f(r) .. " " .. f(r) .. " 0 1 0 " .. f(80 - r) .. " 80 "
+    end
+    record_grooves = table.concat(out)
+end
+
+do
+    local out = { "M 60 60 " }
+    for i = 1, 40 do
+        local a = i * 0.55
+        local r = 2 + i * 1.25
+        out[#out + 1] = "L " .. f(60 + r * math.cos(a)) .. " " .. f(60 + r * math.sin(a)) .. " "
+    end
+    doodle_path = table.concat(out)
+end
+
+local function lower(value)
+    return string.lower(tostring(value or ""))
+end
+
+local function refresh_calendar(now)
+    local today = os.date("*t", now)
+    local first = os.time({ year = today.year, month = today.month, day = 1, hour = 12 })
+    local first_parts = os.date("*t", first)
+    local lead = (first_parts.wday + 5) % 7
+    local next_month = os.time({ year = today.year + (today.month == 12 and 1 or 0), month = today.month % 12 + 1, day = 1, hour = 12 })
+    local days_in_month = math.floor((next_month - first) / 86400 + 0.5)
+    local previous_days = os.date("*t", first - 86400).day
+    calendar_title = t("month." .. tostring(today.month)) .. " " .. tostring(today.year)
+    local names = {}
+    for i = 1, 7 do
+        names[i] = { id = i, label = t("weekday." .. tostring(i)) }
+    end
+    weekdays = names
+    local weeks = {}
+    local cursor = 1 - lead
+    for week = 1, 6 do
+        local days = {}
+        for column = 1, 7 do
+            local label, current
+            if cursor < 1 then
+                label, current = previous_days + cursor, false
+            elseif cursor > days_in_month then
+                label, current = cursor - days_in_month, false
+            else
+                label, current = cursor, true
+            end
+            days[column] = { id = week * 10 + column, label = tostring(label), current = current, today = current and cursor == today.day }
+            cursor += 1
+        end
+        weeks[week] = { id = week, days = days }
+        if cursor > days_in_month and week >= 5 then break end
+    end
+    calendar = weeks
+end
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        time_label = string.format("%02d:%02d", parts.hour, parts.min)
+        refresh_calendar(now)
+    end
+    if ok and parts then
+        date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.wday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
+    end
+    return ok and parts and parts.sec or 0
+end
+
+local function format_clock(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local function refresh_progress()
+    local length = media.length or 0
+    if not media_ready or length <= 0 then
+        progress_width = "0px"
+        progress_label = ""
+        return
+    end
+    local position = media.position or 0
+    if media.state.state == "playing" and (media.updated_at or 0) > 0 then
+        position += math.max(0, os.time() - media.updated_at)
+    end
+    position = math.clamp(position, 0, length)
+    progress_width = string.format("%dpx", math.floor(260 * position / length + 0.5))
+    progress_label = format_clock(position) .. " / " .. format_clock(length)
+end
+
+local function measure()
+    local page, tile = refs.gkPage, refs.gkTile
+    if page and page.present and (page.width or 0) > 0 and tile and tile.present and (tile.width or 0) > 0 then
+        local value = string.format("%d %d 0 %.2f", math.floor(page.width + 0.5), math.floor(page.height + 0.5), tile.width)
+        if value ~= paper_values then paper_values = value end
+        return true
+    end
+    return false
+end
+
+if props.part == "page" then
+    effect(function()
+        media_ready = media.available == true and (media.title or "") ~= ""
+        playing = media_ready and media.state.state == "playing"
+        if media_ready then
+            media_lead = playing and t("media.lead_playing") or t("media.lead_paused")
+            media_title = media.title
+            media_artist = (media.artist or "") ~= "" and media.artist or t("media.unknown_artist")
+        else
+            media_lead = t("media.lead_silent")
+            media_title = t("media.silent_title")
+            media_artist = t("media.silent_artist")
+        end
+        refresh_progress()
+    end)
+
+    effect(function()
+        local list = {}
+        local items = notifications.notifications or {}
+        for index, item in items do
+            if index > 5 then break end
+            local summary = (item.summary or "") ~= "" and item.summary or (item.app_name or "")
+            list[#list + 1] = {
+                id = item.id,
+                seed = 50 + index * 3,
+                summary = lower(summary),
+                body = item.body or "",
+                app = "— " .. lower(item.app_name or ""),
+            }
+        end
+        notes = list
+        notes_count = #items
+        notes_count_label = #items > 5 and t("notes.more", { count = tostring(#items - 5) }) or ""
+        dnd = notifications.dnd == true
+    end)
+
+    local second = tick()
+    task.spawn(function()
+        while true do
+            task.sleep((60 - second) * 1000)
+            second = tick()
+        end
+    end)
+
+    task.spawn(function()
+        while true do
+            task.sleep(1000)
+            if playing then refresh_progress() end
+        end
+    end)
+
+    task.spawn(function()
+        for _ = 1, 40 do
+            task.sleep(250)
+            if measure() then break end
+        end
+        while true do
+            task.sleep(5000)
+            measure()
+        end
+    end)
+end
+
+function onPrevious()
+    if media_ready then media.previous() end
+end
+
+function onPlayPause()
+    if media_ready then media.play_pause() end
+end
+
+function onNext()
+    if media_ready then media.next() end
+end
+
+function onDismiss(id)
+    notifications.dismiss(id)
+end
+
+function onClearAll()
+    notifications.clear()
+end
+
+function onQuiet()
+    notifications.set_dnd(not dnd)
+end
+</script>
+
+<style>
+    .gk-page {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        overflow: hidden;
+        background: var(--sketch-paper);
+        font-family: "FantasqueSansM Nerd Font";
+        color: var(--sketch-graphite);
+    }
+
+    .gk-paper {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(ellipse at 40% 35%, var(--sketch-paper), var(--sketch-paper-edge));
+    }
+
+    .gk-anchor {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        pointer-events: none;
+    }
+
+    /* Absolute insets resolve from the content box, so the card outlines
+    step back over the card padding. */
+    .gk-anchor-card { left: -26px; top: -22px; }
+    .gk-anchor-cal { left: -22px; top: -20px; }
+    .gk-anchor-rec { left: -30px; top: -26px; }
+
+    .gk-grow { flex-grow: 1; }
+
+    .gk-script {
+        font-family: "TeX Gyre Chorus";
+        font-weight: 500;
+        color: var(--sketch-graphite-soft);
+    }
+
+    /* Spiral binding along the top edge. */
+    .gk-spiral {
+        position: absolute;
+        left: 40px;
+        right: 140px;
+        top: -14px;
+        height: 60px;
+        gap: 0;
+        justify-content: space-between;
+    }
+
+    .gk-ring-slot {
+        width: 14px;
+        gap: 0;
+        align-items: center;
+        flex-direction: column;
+    }
+
+    .gk-ring {
+        width: 12px;
+        height: 42px;
+        border: 2.5px solid var(--sketch-wire);
+        border-radius: 7px;
+        background: transparent;
+    }
+
+    .gk-hole {
+        width: 8px;
+        height: 8px;
+        margin-top: -9px;
+        border-radius: 4px;
+        background: var(--sketch-hole);
+    }
+
+    /* Cards. */
+    .gk-card {
+        position: absolute;
+        padding: 22px 26px;
+        gap: 4px;
+        background: var(--sketch-card);
+        box-shadow: 3px 4px 0 var(--sketch-smudge);
+    }
+
+    .gk-tape {
+        position: absolute;
+        width: 92px;
+        height: 26px;
+        background: var(--sketch-tape);
+    }
+
+    .gk-tape-a { left: 170px; top: -12px; transform: rotate(-4deg); }
+    .gk-tape-b { left: 128px; top: -14px; transform: rotate(3deg); }
+    .gk-tape-c { left: -26px; top: 16px; transform: rotate(-38deg); }
+    .gk-tape-d { left: 280px; top: -10px; transform: rotate(6deg); }
+
+    .gk-card-title {
+        height: 40px;
+        font-size: 34px;
+        line-height: 1.1;
+        color: var(--sketch-graphite);
+    }
+
+    .gk-card-clock {
+        left: 110px;
+        top: 96px;
+        width: 440px;
+        height: 252px;
+        transform: rotate(-2.2deg);
+    }
+
+    .gk-clock-lead { height: 34px; font-size: 30px; }
+
+    .gk-clock-time {
+        height: 112px;
+        margin-top: -6px;
+        font-size: 108px;
+        font-weight: 700;
+        letter-spacing: -2px;
+        line-height: 1;
+        color: var(--sketch-graphite);
+    }
+
+    .gk-clock-under {
+        position: relative;
+        width: 300px;
+        height: 10px;
+        margin-left: 6px;
+    }
+
+    .gk-clock-date {
+        height: 38px;
+        margin-top: 6px;
+        font-size: 32px;
+        color: var(--sketch-graphite);
+    }
+
+    .gk-card-calendar {
+        left: 640px;
+        top: 120px;
+        width: 340px;
+        height: 334px;
+        padding: 20px 22px;
+        gap: 2px;
+        transform: rotate(1.8deg);
+    }
+
+    .gk-cal-row { gap: 0; }
+    .gk-cal-head { margin: 4px 0 2px; }
+
+    .gk-cal-weekday {
+        width: 42px;
+        height: 18px;
+        font-size: 13px;
+        text-align: center;
+        color: var(--sketch-graphite-soft);
+    }
+
+    .gk-cal-cell {
+        position: relative;
+        width: 42px;
+        height: 38px;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .gk-cal-today { padding: 0; }
+
+    .gk-cal-day {
+        height: 20px;
+        font-size: 16px;
+        text-align: center;
+        color: var(--sketch-graphite);
+    }
+
+    .gk-cal-faint { color: var(--sketch-graphite-faint); }
+    .gk-cal-strong { font-weight: 700; font-size: 18px; }
+
+    .gk-card-record {
+        left: 150px;
+        top: 440px;
+        width: 520px;
+        height: 232px;
+        padding: 26px 26px 22px 30px;
+        gap: 26px;
+        align-items: center;
+        transform: rotate(1.3deg);
+    }
+
+    .gk-record {
+        position: relative;
+        width: 160px;
+        height: 160px;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 80px;
+        background: radial-gradient(circle, var(--sketch-record-sheen), var(--sketch-record));
+        animation: gk-spin 7s linear infinite paused;
+    }
+
+    .gk-record-spinning { animation-play-state: running; }
+
+    .gk-record-grooves {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 160px;
+        height: 160px;
+        border-width: 1px;
+        border-color: var(--sketch-groove);
+    }
+
+    .gk-record-label {
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        border: 1px solid var(--sketch-graphite);
+        background: var(--sketch-card);
+    }
+
+    .gk-record-copy {
+        width: 280px;
+        gap: 2px;
+        flex-direction: column;
+    }
+
+    .gk-record-lead { height: 30px; font-size: 26px; }
+
+    .gk-record-title {
+        height: 30px;
+        font-size: 24px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        color: var(--sketch-graphite);
+    }
+
+    .gk-record-artist {
+        height: 22px;
+        font-size: 16px;
+        text-overflow: ellipsis;
+        color: var(--sketch-graphite-soft);
+    }
+
+    .gk-record-keys {
+        margin-top: 12px;
+        gap: 14px;
+        align-items: center;
+    }
+
+    .gk-key {
+        position: relative;
+        width: 44px;
+        height: 34px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        border-width: 0;
+        background: transparent;
+        color: var(--sketch-graphite);
+        transform: translate(0px, 0px);
+        transition: background-color 120ms ease, transform 90ms ease;
+    }
+
+    .gk-key-main { width: 60px; }
+    .gk-key:hover { background: var(--sketch-smudge); }
+    .gk-key:active { transform: translate(1px, 2px); }
+    .gk-key:disabled { opacity: 0.4; }
+    .gk-key-glyph { width: 20px; height: 20px; color: inherit; }
+
+    .gk-record-time {
+        height: 18px;
+        font-size: 13px;
+        color: var(--sketch-graphite-soft);
+    }
+
+    .gk-progress {
+        width: 260px;
+        height: 10px;
+        margin-top: 10px;
+        gap: 0;
+        align-items: center;
+        border-bottom-width: 1px;
+        border-color: var(--sketch-graphite-faint);
+    }
+
+    .gk-progress-done {
+        height: 3px;
+        margin-top: 8px;
+        border-radius: 2px;
+        background: var(--sketch-graphite);
+        transition: width 900ms linear;
+    }
+
+    .gk-progress-dot {
+        width: 9px;
+        height: 9px;
+        margin-top: 8px;
+        border-radius: 5px;
+        background: var(--sketch-graphite);
+    }
+
+    .gk-card-notes {
+        left: 1080px;
+        top: 100px;
+        width: 380px;
+        height: 424px;
+        gap: 8px;
+        transform: rotate(-1.2deg);
+    }
+
+    .gk-notes-head { align-items: center; }
+
+    .gk-notes-count {
+        height: 18px;
+        font-size: 13px;
+        color: var(--sketch-graphite-soft);
+    }
+
+    .gk-notes-list { gap: 10px; flex-direction: column; }
+
+    .gk-note { gap: 12px; align-items: flex-start; }
+
+    .gk-check {
+        position: relative;
+        width: 18px;
+        height: 18px;
+        margin-top: 3px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        border-width: 0;
+        background: transparent;
+        color: transparent;
+    }
+
+    .gk-check:hover { color: var(--sketch-graphite); background: var(--sketch-smudge); }
+    .gk-check-glyph { width: 14px; height: 14px; color: inherit; }
+
+    .gk-note-copy { width: 300px; gap: 0; flex-direction: column; }
+
+    .gk-note-summary {
+        height: 22px;
+        font-size: 17px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        color: var(--sketch-graphite);
+    }
+
+    .gk-note-body {
+        height: 20px;
+        font-size: 14px;
+        text-overflow: ellipsis;
+        color: var(--sketch-graphite-soft);
+    }
+
+    .gk-note-app { height: 22px; font-size: 19px; }
+
+    .gk-notes-empty {
+        margin-top: 30px;
+        gap: 10px;
+        align-items: center;
+        flex-direction: column;
+    }
+
+    .gk-doodle {
+        width: 120px;
+        height: 120px;
+        border-width: 1.4px;
+        border-color: var(--sketch-graphite-soft);
+    }
+
+    .gk-notes-empty-text { height: 34px; font-size: 28px; }
+
+    .gk-notes-foot { align-items: center; }
+
+    .gk-link {
+        height: 32px;
+        padding: 0 8px;
+        border-radius: 0;
+        border-width: 0;
+        border-bottom-width: 1px;
+        border-color: transparent;
+        background: transparent;
+    }
+
+    .gk-link:hover { border-color: var(--sketch-graphite-soft); background: var(--sketch-smudge); }
+    .gk-link:active { transform: translate(1px, 1px); }
+    .gk-link:disabled { opacity: 0.35; }
+    .gk-link-on { border-color: var(--sketch-graphite); }
+
+    .gk-link-text { height: 28px; font-size: 25px; color: var(--sketch-graphite); }
+
+    /* Perspective study, drawn straight onto the page. */
+    .gk-study {
+        position: absolute;
+        left: 760px;
+        top: 560px;
+        width: 560px;
+        height: 420px;
+        transform: rotate(-0.6deg);
+    }
+
+    .gk-study-guides {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 560px;
+        height: 380px;
+        border-width: 1px;
+        border-color: var(--sketch-construction);
+    }
+
+    .gk-study-lines {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 560px;
+        height: 380px;
+        border-width: 1.6px;
+        border-color: var(--sketch-graphite);
+    }
+
+    .gk-study-hatch {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 560px;
+        height: 380px;
+        border-width: 1px;
+        border-color: var(--sketch-graphite-soft);
+    }
+
+    .gk-study-note {
+        position: absolute;
+        left: 300px;
+        top: 352px;
+        height: 30px;
+        font-family: "TeX Gyre Chorus";
+        font-weight: 500;
+        font-size: 26px;
+        color: var(--sketch-graphite-soft);
+    }
+
+    .gk-signature {
+        position: absolute;
+        left: 120px;
+        bottom: 60px;
+        height: 40px;
+        font-size: 34px;
+        transform: rotate(-3deg);
+    }
+
+    .gk-margin-root {
+        height: 100%;
+        align-items: stretch;
+        background: transparent;
+    }
+
+    /* Narrow outputs (for example 2880 px at scale 2) pull the cards in
+    so none slips under the margin column. */
+    @container (max-width: 1700px) {
+        .gk-card-clock { left: 60px; }
+        .gk-card-calendar { left: 545px; }
+        .gk-card-record { left: 90px; }
+        .gk-card-notes { left: 925px; }
+        .gk-study { left: 660px; top: 500px; }
+    }
+
+    @keyframes gk-spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+</style>

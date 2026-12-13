@@ -1,0 +1,98 @@
+{
+  "name": "@mesh/amber-crt-desktop",
+  "version": "0.1.0",
+  "description": "Amber CRT desktop: the whole screen is a terminal tube in a moulded bezel, with a status line of box-drawing meters across the top, a command-line launcher with function keys along the bottom, and a system monitor, job list, message log and tape-deck player printed on the desktop.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/amber-crt": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/amber-tube": ">=0.1.0",
+        "@mesh/amber-status": ">=0.1.0",
+        "@mesh/amber-console": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/amber-tube#default": {
+          "module": "@mesh/amber-tube",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "bottom",
+            "keyboard_mode": "none"
+          }
+        },
+        "@mesh/amber-status#default": {
+          "module": "@mesh/amber-status",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "top",
+            "keyboard_mode": "none"
+          }
+        },
+        "@mesh/amber-console#default": {
+          "module": "@mesh/amber-console",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "bottom",
+            "layer": "top",
+            "keyboard_mode": "on_demand"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "providers": {
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
+        "mesh.display": "@mesh/hyprland-display",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.wallpapers": "@mesh/wallpaper-directory"
+      },
+      "resources": {
+        "theme": "@mesh/amber-crt",
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ],
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "UbuntuMono Nerd Font Mono"
+          }
+        }
+      }
+    }
+  }
+}

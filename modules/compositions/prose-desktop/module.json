@@ -1,0 +1,81 @@
+{
+  "name": "@mesh/prose-desktop",
+  "version": "0.1.0",
+  "description": "Prose desktop: no bars, no icons, no dock. The interface is a single paragraph along the bottom of an ink-dark page, and every noun phrase in it is a control.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/prose": ">=0.1.0",
+        "@mesh/prose-page": ">=0.1.0",
+        "@mesh/prose-shell": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/prose-page#default": {
+          "module": "@mesh/prose-page",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/prose-shell#default": {
+          "module": "@mesh/prose-shell",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "TeX Gyre Pagella"
+          }
+        }
+      },
+      "providers": {
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.power-profile": "@mesh/power-profiles-daemon",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
+      },
+      "resources": {
+        "theme": "@mesh/prose",
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ]
+    }
+  }
+}

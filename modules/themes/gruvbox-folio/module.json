@@ -1,7 +1,7 @@
 {
   "name": "@mesh/gruvbox-folio",
   "version": "0.1.0",
-  "description": "A two-mode Gruvbox desk journal with olive outlines, ochre accents and square controls.",
+  "description": "Gruvbox Folio: a retro magazine in the Gruvbox palette \u2014 cream newsprint, warm charcoal ink, burnt-orange and red accents with a three-colour stripe, heavy display serif mastheads, book-face body text and monospaced kickers, square corners and offset print shadows.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -27,10 +27,11 @@
           },
           "tokenContract": "1.1",
           "recommends": {
-            "composition": "@mesh/ledger-desktop",
+            "composition": "@mesh/folio-desktop",
             "fonts": [
-              "DejaVu Sans Mono",
-              "monospace"
+              "Noto Serif Display",
+              "TeX Gyre Bonum",
+              "DejaVu Sans Mono"
             ],
             "icons": [
               "Papirus"

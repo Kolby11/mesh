@@ -1,0 +1,510 @@
+<template>
+    <column class="gm-margin" aria-label={t("margin.label")}>
+        <shape class="gm-rule" type="path" path-fill="none" view-box="0 0 14 1000" d={rule_path} aria-hidden="true" />
+
+        <text class="gm-hand gm-section">{t("margin.pages")}</text>
+        <column class="gm-pages" aria-label={t("margin.pages_label")}>
+            {#for page in pages key={page.id}}
+                <button class="gm-page" class:gm-page-used={page.occupied} class:gm-page-on={page.active} onclick={onPage(page.id)} aria-pressed={page.active} title={page.label} aria-label={page.label}>
+                    {#if page.active}
+                        <box class="gm-anchor"><Sketch shape_kind={"loop"} span_x={40} span_y={34} seed_value={page.seed} bleed={8} /></box>
+                    {/if}
+                    <text class="gm-page-num">{page.number}</text>
+                </button>
+            {/for}
+        </column>
+
+        <box class="gm-grow" />
+
+        <button class="gm-apps" ref="glassLauncher" aria-haspopup="true" title={t("margin.apps")} aria-label={t("margin.apps")}>
+            <box class="gm-anchor"><Sketch shape_kind={"loop"} span_x={54} span_y={50} seed_value={17} bleed={8} /></box>
+            <icon class="gm-apps-glyph" name="applications-all" size="22" />
+            <Launcher side="left" />
+        </button>
+        <text class="gm-hand gm-apps-label">{t("margin.apps_short")}</text>
+
+        <column class="gm-time" title={date_label}>
+            <text class="gm-time-part">{hour}</text>
+            <box class="gm-time-rule" />
+            <text class="gm-time-part">{minute}</text>
+        </column>
+
+        <column class="gm-doodles">
+            <column class="gm-doodle" title={network_hint} aria-label={network_hint}>
+                <box class="gm-wifi">
+                    <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_all} />
+                    <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_strong} />
+                </box>
+                <text class="gm-hand gm-doodle-label">{network_label}</text>
+            </column>
+
+            <button class="gm-doodle gm-doodle-button" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume_hint} aria-label={volume_hint}>
+                <box class="gm-speaker">
+                    <shape class="gm-speaker-body" type="path" path-fill="none" view-box="0 0 40 30" d="M 6 11 L 12 11 L 19 5 L 19 25 L 12 19 L 6 19 Z" />
+                    <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={waves_all} />
+                    <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={waves_strong} />
+                </box>
+                <text class="gm-hand gm-doodle-label">{volume_label}</text>
+            </button>
+
+            <column class="gm-doodle" title={battery_hint} aria-label={battery_hint}>
+                <row class="gm-battery">
+                    <box class="gm-battery-body">
+                        <box class="gm-anchor"><Sketch shape_kind={"frame"} span_x={34} span_y={16} seed_value={23} bleed={5} /></box>
+                        <box class="gm-anchor gm-battery-fill"><Sketch shape_kind={"hatch"} span_x={battery_fill} span_y={12} seed_value={29} bleed={2} /></box>
+                    </box>
+                    <box class="gm-battery-nub" />
+                </row>
+                <text class="gm-hand gm-doodle-label" class:gm-low={battery_low}>{battery_label}</text>
+            </column>
+
+            <button class="gm-doodle gm-doodle-button" class:gm-quiet={dnd} onclick={onQuiet} aria-pressed={dnd} title={notes_hint} aria-label={notes_hint}>
+                <box class="gm-envelope">
+                    <box class="gm-anchor"><Sketch shape_kind={"frame"} span_x={30} span_y={20} seed_value={43} bleed={5} /></box>
+                    <shape class="gm-envelope-flap" type="path" path-fill="none" view-box="0 0 30 20" d="M 1 1 L 15 12 L 29 1" />
+                </box>
+                <text class="gm-hand gm-doodle-label">{notes_label}</text>
+            </button>
+        </column>
+
+        <box class="gm-switcher">
+            <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+        </box>
+    </column>
+</template>
+
+<script lang="luau">
+local Sketch = require("./sketch.mesh")
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local audio = require("mesh.audio")
+local notifications = require("mesh.notifications")
+
+local SLOTS = 5
+
+pages = {}
+hour = "00"
+minute = "00"
+date_label = ""
+network_label = ""
+network_hint = ""
+wifi_all = ""
+wifi_strong = ""
+audio_ready = false
+volume_label = ""
+volume_hint = ""
+waves_all = ""
+waves_strong = ""
+battery_fill = 30
+battery_label = ""
+battery_hint = ""
+battery_low = false
+notes_label = ""
+notes_hint = ""
+dnd = false
+
+local function f(n)
+    return string.format("%.1f", n)
+end
+
+rule_path = (function()
+    local out = {}
+    for pass = 0, 1 do
+        local x = 4 + pass * 5
+        local parts = { "M " .. f(x) .. " 0 " }
+        for i = 1, 10 do
+            local y = i * 100
+            parts[#parts + 1] = "Q " .. f(x + ((i + pass) % 2 == 0 and 1.2 or -1.2)) .. " " .. f(y - 50) .. " " .. f(x + ((i * 7 + pass) % 3 - 1) * 0.5) .. " " .. f(y) .. " "
+        end
+        out[#out + 1] = table.concat(parts)
+    end
+    return table.concat(out)
+end)()
+
+local function arc(cx, cy, r, from, to)
+    local a0, a1 = math.rad(from), math.rad(to)
+    return "M " .. f(cx + r * math.cos(a0)) .. " " .. f(cy + r * math.sin(a0))
+        .. " A " .. f(r) .. " " .. f(r) .. " 0 0 1 " .. f(cx + r * math.cos(a1)) .. " " .. f(cy + r * math.sin(a1)) .. " "
+end
+
+local function wifi_arcs(count)
+    local out = { "M 19 26 L 21 26 " }
+    for i = 1, count do
+        out[#out + 1] = arc(20, 27, 6 + i * 6.5, 222 + i, 318 - i)
+    end
+    return table.concat(out)
+end
+
+local function waves(count)
+    local out = {}
+    for i = 1, count do
+        out[#out + 1] = arc(19, 15, 3 + i * 5, -42, 42)
+    end
+    return table.concat(out)
+end
+
+wifi_all = wifi_arcs(3)
+waves_all = waves(3)
+
+effect(function()
+    local occupied = {}
+    local highest = SLOTS
+    local active = wm.available and wm.active_workspace or 1
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, math.min(workspace.id, 9))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            seed = 60 + id * 7,
+            number = tostring(id),
+            label = t("margin.page", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    pages = list
+end)
+
+effect(function()
+    if network.available ~= true or network.kind == "none" or network.kind == nil then
+        network_label = t("margin.offline")
+        network_hint = t("margin.offline_hint")
+        wifi_strong = ""
+    elseif network.kind == "ethernet" then
+        network_label = t("margin.wired")
+        network_hint = t("margin.wired_hint")
+        wifi_strong = wifi_arcs(3)
+    else
+        local signal = network.signal or 0
+        local bars = signal >= 66 and 3 or signal >= 33 and 2 or 1
+        network_label = tostring(signal) .. "%"
+        local name = (network.ssid or "") ~= "" and network.ssid or "Wi-Fi"
+        network_hint = t("margin.wifi_hint", { name = name, signal = tostring(signal) })
+        wifi_strong = wifi_arcs(bars)
+    end
+end)
+
+effect(function()
+    audio_ready = audio.available == true
+    if not audio_ready then
+        volume_label = "—"
+        volume_hint = t("margin.volume_unavailable")
+        waves_strong = ""
+        return
+    end
+    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
+    if audio.muted then
+        volume_label = t("margin.muted")
+        volume_hint = t("margin.volume_muted_hint")
+        waves_strong = ""
+    else
+        volume_label = tostring(level) .. "%"
+        volume_hint = t("margin.volume_hint", { value = tostring(level) })
+        waves_strong = waves(level == 0 and 0 or level < 34 and 1 or level < 67 and 2 or 3)
+    end
+end)
+
+effect(function()
+    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+        battery_fill = 30
+        battery_label = t("margin.mains")
+        battery_hint = t("margin.mains_hint")
+        battery_low = false
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_fill = math.max(2, math.floor(30 * level / 100 + 0.5))
+    battery_low = level <= 15 and not power.charging
+    battery_label = tostring(level) .. "%" .. (power.charging and "+" or "")
+    battery_hint = t(power.charging and "margin.battery_charging" or "margin.battery", { value = tostring(level) })
+end)
+
+effect(function()
+    local count = #(notifications.notifications or {})
+    dnd = notifications.dnd == true
+    notes_label = dnd and t("margin.shh") or tostring(count)
+    notes_hint = dnd and t("margin.quiet_on_hint") or t("margin.notes_hint", { count = tostring(count) })
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        hour = string.format("%02d", parts.hour)
+        minute = string.format("%02d", parts.min)
+    end
+    date_label = mesh.locale.format_date(now, "full")
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onPage(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function onMute()
+    if audio_ready then audio.toggle_mute() end
+end
+
+function onVolumeScroll(event)
+    if not audio_ready then return end
+    local delta = event and event.delta and event.delta.y or 0
+    if delta < 0 then
+        audio.volume_up()
+    elseif delta > 0 then
+        audio.volume_down()
+    end
+end
+
+function onQuiet()
+    notifications.set_dnd(not dnd)
+end
+</script>
+
+<style>
+    .gm-margin {
+        position: relative;
+        width: 104px;
+        padding: 18px 0 16px 14px;
+        gap: 6px;
+        flex-direction: column;
+        align-items: center;
+        background: linear-gradient(to right, var(--sketch-paper-edge), var(--sketch-paper));
+        font-family: "FantasqueSansM Nerd Font";
+        color: var(--sketch-graphite);
+    }
+
+    .gm-rule {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 14px;
+        height: 100%;
+        border-width: 1.2px;
+        border-color: var(--sketch-graphite-soft);
+    }
+
+    .gm-anchor {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        pointer-events: none;
+    }
+
+    .gm-grow { flex-grow: 1; }
+
+    .gm-hand {
+        font-family: "TeX Gyre Chorus";
+        font-weight: 500;
+        color: var(--sketch-graphite-soft);
+    }
+
+    .gm-apps {
+        position: relative;
+        width: 54px;
+        height: 50px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 25px;
+        border-width: 0;
+        background: transparent;
+        color: var(--sketch-graphite);
+        transform: rotate(0deg);
+        transition: background-color 120ms ease, transform 200ms ease;
+    }
+
+    .gm-apps:hover { background: var(--sketch-smudge); transform: rotate(-8deg); }
+    .gm-apps:active,
+    .gm-apps:expanded { background: var(--sketch-smudge); transform: rotate(-14deg); }
+    .gm-apps-glyph { width: 22px; height: 22px; color: inherit; }
+
+    .gm-apps-label { height: 26px; font-size: 22px; margin-top: -2px; margin-bottom: 18px; }
+
+    .gm-section {
+        height: 28px;
+        margin-top: 8px;
+        font-size: 24px;
+    }
+
+    .gm-pages { gap: 2px; flex-direction: column; align-items: center; }
+
+    .gm-page {
+        position: relative;
+        width: 40px;
+        height: 34px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 17px;
+        border-width: 0;
+        background: transparent;
+        color: var(--sketch-graphite-faint);
+    }
+
+    .gm-page:hover { background: var(--sketch-smudge); color: var(--sketch-graphite); }
+    .gm-page-used { color: var(--sketch-graphite-soft); }
+    .gm-page-on { color: var(--sketch-graphite); }
+
+    .gm-page-num {
+        height: 24px;
+        font-size: 20px;
+        font-weight: 700;
+        color: inherit;
+    }
+
+    .gm-time {
+        gap: 0;
+        margin-bottom: 18px;
+        flex-direction: column;
+        align-items: center;
+        transform: rotate(-4deg);
+    }
+
+    .gm-time-part {
+        height: 30px;
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1.05;
+        color: var(--sketch-graphite);
+    }
+
+    .gm-time-rule {
+        width: 34px;
+        height: 2px;
+        margin: 2px 0;
+        border-radius: 1px;
+        background: var(--sketch-graphite-soft);
+    }
+
+    .gm-doodles { gap: 12px; flex-direction: column; align-items: center; }
+
+    .gm-doodle {
+        width: 70px;
+        padding: 4px 0;
+        gap: 0;
+        flex-direction: column;
+        align-items: center;
+        border-radius: 10px;
+        border-width: 0;
+        background: transparent;
+        color: var(--sketch-graphite);
+    }
+
+    .gm-doodle-button:hover { background: var(--sketch-smudge); }
+    .gm-doodle-button:active { transform: translate(1px, 1px); }
+    .gm-doodle-button:disabled { opacity: 0.6; }
+    .gm-quiet { background: var(--sketch-smudge); }
+
+    .gm-doodle-label {
+        height: 24px;
+        font-size: 21px;
+        text-align: center;
+        color: var(--sketch-graphite);
+    }
+
+    .gm-low { color: var(--sketch-alert); }
+
+    .gm-wifi,
+    .gm-speaker {
+        position: relative;
+        width: 40px;
+        height: 30px;
+    }
+
+    .gm-wifi-faint {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 40px;
+        height: 30px;
+        border-width: 1.2px;
+        border-color: var(--sketch-graphite-faint);
+    }
+
+    .gm-wifi-strong {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 40px;
+        height: 30px;
+        border-width: 2px;
+        border-color: var(--sketch-graphite);
+    }
+
+    .gm-speaker-body {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 40px;
+        height: 30px;
+        border-width: 1.6px;
+        border-color: var(--sketch-graphite);
+    }
+
+    .gm-battery {
+        height: 26px;
+        gap: 0;
+        align-items: center;
+    }
+
+    .gm-battery-body {
+        position: relative;
+        width: 34px;
+        height: 16px;
+    }
+
+    .gm-battery-fill { left: 2px; top: 2px; }
+
+    .gm-battery-nub {
+        width: 4px;
+        height: 7px;
+        margin-left: 3px;
+        background: var(--sketch-graphite);
+    }
+
+    .gm-envelope {
+        position: relative;
+        width: 30px;
+        height: 24px;
+        margin-top: 4px;
+    }
+
+    .gm-envelope-flap {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 30px;
+        height: 20px;
+        border-width: 1.3px;
+        border-color: var(--sketch-graphite);
+    }
+
+    .gm-switcher {
+        width: 40px;
+        height: 40px;
+        margin-top: 10px;
+        justify-content: center;
+        align-items: center;
+    }
+</style>

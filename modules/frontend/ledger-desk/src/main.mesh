@@ -1,0 +1,119 @@
+<template>
+    <box class="desk" aria-hidden="true">
+        <box class="desk-pad" />
+        <box class="desk-corner desk-corner-tr"><box class="desk-corner-leather desk-leather-tr" /></box>
+        <box class="desk-corner desk-corner-br"><box class="desk-corner-leather desk-leather-br" /></box>
+        <column class="desk-emblem">
+            <box class="desk-emblem-rule" />
+            <text class="desk-emblem-kicker">{t("emblem.kicker")}</text>
+            <text class="desk-emblem-title">{t("emblem.title")}</text>
+            <text class="desk-emblem-volume">{volume_label}</text>
+            <box class="desk-emblem-rule" />
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local ROMAN = {
+    { 1000, "M" }, { 900, "CM" }, { 500, "D" }, { 400, "CD" }, { 100, "C" }, { 90, "XC" },
+    { 50, "L" }, { 40, "XL" }, { 10, "X" }, { 9, "IX" }, { 5, "V" }, { 4, "IV" }, { 1, "I" },
+}
+
+local function roman(value)
+    local out = {}
+    for _, pair in ROMAN do
+        while value >= pair[1] do
+            out[#out + 1] = pair[2]
+            value -= pair[1]
+        end
+    end
+    return table.concat(out)
+end
+
+local ok, year = pcall(os.date, "%Y")
+volume_label = t("emblem.volume", { year = roman(tonumber(ok and year or "") or 2026) })
+</script>
+
+<style>
+    .desk {
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        background: radial-gradient(ellipse at 62% 40%, var(--desk-felt-light) 0%, var(--desk-felt) 48%, var(--desk-felt-dark) 100%);
+    }
+
+    /* The blotter pad: a slightly lighter felt sheet inset from the desk. */
+    .desk-pad {
+        position: absolute;
+        left: 150px;
+        top: 70px;
+        right: 90px;
+        bottom: 70px;
+        border: 1px solid var(--desk-felt-dark);
+        background: linear-gradient(160deg, var(--desk-felt-light) 0%, var(--desk-felt) 70%);
+        opacity: 0.55;
+    }
+
+    /* Leather corner pockets holding the pad, cut on the diagonal. */
+    .desk-corner {
+        position: absolute;
+        width: 190px;
+        height: 190px;
+        overflow: hidden;
+    }
+
+    .desk-corner-tr { right: 90px; top: 70px; }
+    .desk-corner-br { right: 90px; bottom: 70px; }
+
+    .desk-corner-leather {
+        position: absolute;
+        width: 270px;
+        height: 270px;
+        border: 2px solid var(--desk-gold-dim);
+        background: linear-gradient(135deg, var(--desk-leather) 0%, var(--desk-leather-dark) 100%);
+    }
+
+    .desk-leather-tr { left: 54px; top: -134px; transform: rotate(45deg); }
+    .desk-leather-br { left: 54px; top: 54px; transform: rotate(45deg); }
+
+    .desk-emblem {
+        position: absolute;
+        right: 320px;
+        bottom: 118px;
+        width: 260px;
+        padding: 14px 0;
+        gap: 4px;
+        align-items: center;
+        border: 1px solid var(--desk-gold-dim);
+    }
+
+    .desk-emblem-rule { width: 200px; height: 3px; border-width: 1px 0 1px 0; border-color: var(--desk-gold); }
+
+    .desk-emblem-kicker {
+        height: 20px;
+        font-family: "TeX Gyre Schola";
+        font-size: 13px;
+        letter-spacing: 8px;
+        color: var(--desk-gold);
+    }
+
+    .desk-emblem-title {
+        height: 50px;
+        font-family: "TeX Gyre Schola";
+        font-size: 40px;
+        font-weight: 700;
+        letter-spacing: 10px;
+        color: var(--desk-gold);
+    }
+
+    .desk-emblem-volume {
+        height: 18px;
+        font-family: "TeX Gyre Schola";
+        font-style: italic;
+        font-size: 12px;
+        letter-spacing: 4px;
+        color: var(--desk-gold-dim);
+    }
+</style>

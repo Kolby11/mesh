@@ -1,7 +1,7 @@
 {
   "name": "@mesh/amber-crt",
   "version": "0.1.0",
-  "description": "A monochrome amber terminal palette for the Phosphor desktop tools.",
+  "description": "An amber mainframe terminal: phosphor on a dark tube, square edges, condensed monospace type and quick stepped motion.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
@@ -22,9 +22,9 @@
           },
           "tokenContract": "1.1",
           "recommends": {
-            "composition": "@mesh/phosphor-desktop",
+            "composition": "@mesh/amber-crt-desktop",
             "fonts": [
-              "IBM Plex Mono",
+              "UbuntuMono Nerd Font Mono",
               "monospace"
             ],
             "icons": [

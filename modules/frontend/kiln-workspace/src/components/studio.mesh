@@ -1,0 +1,271 @@
+<template>
+    <box class="kiln-studio">
+        <row class="kiln-wall" aria-hidden="true">
+            {#for tile in wall key={tile.id}}
+                <box class={tile.class} />
+            {/for}
+        </row>
+
+        <column class="kiln-tile kiln-tile-cream kiln-clock-tile" aria-label={clock_label}>
+            <text class="kiln-clock-day">{weekday}</text>
+            <text class="kiln-clock-time">{clock}</text>
+            <row class="kiln-clock-foot">
+                <text class="kiln-clock-date">{date_label}</text>
+                <box class="kiln-fill" />
+                <text class="kiln-clock-mark">{t("studio.mark")}</text>
+            </row>
+        </column>
+
+        <column class="kiln-tile kiln-tile-tenmoku kiln-dials-tile">
+            <row class="kiln-tile-head">
+                <text class="kiln-tile-title kiln-on-dark">{t("studio.firing")}</text>
+                <box class="kiln-fill" />
+                <text class="kiln-tile-note kiln-on-dark">{firing_note}</text>
+            </row>
+            <row class="kiln-dials">
+                <Dial label={t("dial.kiln")} reading={heat_reading} unit={t("dial.celsius")} fraction={heat_fraction} />
+                <Dial label={t("dial.load")} reading={load_reading} unit={t("dial.percent")} fraction={load_fraction} />
+                <Dial label={t("dial.clay")} reading={memory_reading} unit={t("dial.memory")} fraction={memory_fraction} />
+            </row>
+        </column>
+
+        <column class="kiln-tile kiln-tile-cobalt kiln-weather-tile" aria-label={weather_label}>
+            <text class="kiln-tile-title kiln-on-dark">{t("studio.weather")}</text>
+            <row class="kiln-weather-main">
+                <icon class="kiln-weather-glyph" name={weather_icon} size="44" aria-hidden="true" />
+                <text class="kiln-weather-temp">{weather_temp}</text>
+            </row>
+            <text class="kiln-tile-note kiln-on-dark">{weather_condition}</text>
+            <text class="kiln-tile-note kiln-on-dark">{weather_range}</text>
+        </column>
+
+        <row class="kiln-tile kiln-tile-ochre kiln-media-tile">
+            <box class="kiln-record">
+                <image class="kiln-record-art" src={art} hidden={art == ""} alt="" />
+                <icon class="kiln-record-glyph" name="audio-x-generic" size="40" hidden={art ~= ""} aria-hidden="true" />
+            </box>
+            <column class="kiln-media-copy">
+                <text class="kiln-tile-title kiln-on-light">{t("studio.playing")}</text>
+                <text class="kiln-media-title">{track_title}</text>
+                <text class="kiln-media-artist">{track_artist}</text>
+                <row class="kiln-transport">
+                    <button class="kiln-knob" onclick={previous} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}>
+                        <icon name="media-skip-backward" size="18" />
+                    </button>
+                    <button class="kiln-knob kiln-knob-main" onclick={playPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}>
+                        <icon name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
+                    </button>
+                    <button class="kiln-knob" onclick={nextTrack} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}>
+                        <icon name="media-skip-forward" size="18" />
+                    </button>
+                </row>
+            </column>
+        </row>
+    </box>
+</template>
+
+<script lang="luau">
+local Dial = require("./dial.mesh")
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+local media = require("mesh.media")
+local weather_ok, weather = pcall(require, "mesh.weather")
+if not weather_ok then weather = nil end
+
+-- The wall is a fixed 16 x 9 run of 120 px tiles; accent glazes recur on a
+-- prime stride so the pattern never lines up into stripes.
+local accents = { "kiln-wall-celadon", "kiln-wall-cobalt", "kiln-wall-ochre" }
+local tiles = {}
+for index = 1, 16 * 9 do
+    local shade = ({ "kiln-wall-a", "kiln-wall-b", "kiln-wall-c" })[(index * 7) % 3 + 1]
+    if index % 23 == 0 then
+        shade = accents[(index // 23) % #accents + 1]
+    end
+    tiles[index] = { id = index, class = "kiln-wall-tile " .. shade }
+end
+wall = tiles
+
+clock = "00:00"
+weekday = ""
+date_label = ""
+clock_label = ""
+
+local function tick()
+    local now = os.time()
+    clock = os.date("%H:%M", now)
+    weekday = t("day." .. tostring(os.date("*t", now).wday))
+    date_label = mesh.locale.format_date(now, "long")
+    clock_label = clock .. ", " .. date_label
+end
+tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        tick()
+    end
+end)
+
+effect(function()
+    local ready = system.available == true
+    local heat = ready and tonumber(system.temperature) or nil
+    heat_reading = heat and string.format("%d", math.floor(heat + 0.5)) or "—"
+    heat_fraction = heat and math.clamp(heat / 100, 0, 1) or 0
+    local load = ready and (system.cpu or 0) or 0
+    load_reading = ready and string.format("%d", math.floor(load + 0.5)) or "—"
+    load_fraction = math.clamp(load / 100, 0, 1)
+    local used, total = system.memory_used or 0, system.memory_total or 0
+    local memory = total > 0 and used / total or 0
+    memory_reading = ready and total > 0 and string.format("%d", math.floor(memory * 100 + 0.5)) or "—"
+    memory_fraction = memory
+    firing_note = heat and (heat >= 75 and t("studio.hot") or heat >= 50 and t("studio.warm") or t("studio.cool")) or t("studio.idle")
+end)
+
+local function weatherIcon(condition, day)
+    condition = string.lower(condition or "")
+    if string.find(condition, "thunder") or string.find(condition, "storm") then return "weather-storm" end
+    if string.find(condition, "snow") then return "weather-snow" end
+    if string.find(condition, "rain") or string.find(condition, "drizzle") or string.find(condition, "shower") then return "weather-showers" end
+    if string.find(condition, "fog") or string.find(condition, "mist") then return "weather-fog" end
+    if string.find(condition, "cloud") or string.find(condition, "overcast") then return day and "weather-few-clouds" or "weather-overcast" end
+    return day and "weather-clear" or "weather-clear-night"
+end
+
+effect(function()
+    local ready = weather ~= nil and weather.available == true and weather.temperature ~= nil
+    local unit = ready and (weather.unit == "fahrenheit" and "°F" or "°C") or ""
+    weather_temp = ready and string.format("%d%s", math.floor(weather.temperature + 0.5), unit) or "--°"
+    weather_condition = ready and t("condition." .. (weather.condition or "unknown")) or t("studio.no_weather")
+    weather_range = ready and weather.high and weather.low and t("studio.range", {
+        high = string.format("%d", math.floor(weather.high + 0.5)),
+        low = string.format("%d", math.floor(weather.low + 0.5)),
+    }) or ""
+    weather_icon = ready and weatherIcon(weather.condition, weather.is_day ~= false) or "weather-overcast"
+    weather_label = t("studio.weather") .. " " .. weather_temp .. " " .. weather_condition
+end)
+
+effect(function()
+    media_ready = media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media.state.state == "playing"
+    track_title = media_ready and media.title or t("media.silent")
+    track_artist = media_ready and (media.artist or "") or t("media.silent_hint")
+    art = media_ready and (media.art_path or "") or ""
+end)
+
+function previous() if media_ready then media.previous() end end
+function playPause() if media_ready then media.play_pause() end end
+function nextTrack() if media_ready then media.next() end end
+</script>
+
+<style>
+    /* Tiles sit on a 126 px pitch (120 px tile, 6 px grout) starting 6 px in;
+    the desk tiles span whole cells so they read as glazed tiles set into
+    the wall. A tile spanning n cells is 126n - 6 px. */
+    .kiln-studio {
+        position: relative;
+        flex-grow: 1;
+        align-self: stretch;
+        overflow: hidden;
+        exclusive-zone: ignore;
+        background: var(--kiln-grout);
+        color: var(--kiln-glaze-cream);
+        font-family: "TeX Gyre Bonum", serif;
+    }
+
+    .kiln-wall {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 2040px;
+        padding: 6px;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-content: flex-start;
+    }
+
+    .kiln-wall-tile {
+        width: 120px;
+        height: 120px;
+        border-radius: 14px;
+        transition: none;
+    }
+
+    .kiln-wall-a { background: radial-gradient(circle at 30% 24%, var(--kiln-wall-sheen), var(--kiln-wall-a) 46%, var(--kiln-wall-b) 100%); }
+    .kiln-wall-b { background: radial-gradient(circle at 70% 26%, var(--kiln-wall-sheen), var(--kiln-wall-b) 42%, var(--kiln-wall-a) 100%); }
+    .kiln-wall-c { background: radial-gradient(circle at 40% 70%, var(--kiln-wall-c), var(--kiln-wall-a) 70%, var(--kiln-wall-b) 100%); }
+    .kiln-wall-celadon { background: radial-gradient(circle at 30% 24%, var(--kiln-gloss), var(--kiln-glaze-celadon) 30%, var(--kiln-glaze-celadon-deep) 100%); opacity: 0.55; }
+    .kiln-wall-cobalt { background: radial-gradient(circle at 30% 24%, var(--kiln-gloss), var(--kiln-glaze-cobalt) 30%, var(--kiln-glaze-cobalt-deep) 100%); opacity: 0.55; }
+    .kiln-wall-ochre { background: radial-gradient(circle at 30% 24%, var(--kiln-gloss), var(--kiln-glaze-ochre) 30%, var(--kiln-glaze-ochre-deep) 100%); opacity: 0.55; }
+
+    .kiln-tile {
+        position: absolute;
+        padding: 18px 20px;
+        gap: 6px;
+        border-radius: 18px;
+        border: 3px solid var(--kiln-grout);
+        box-shadow: 0 10px 24px rgba(20, 8, 4, 0.55); /* mesh-allow-literal */
+    }
+
+    .kiln-tile-cream { background: radial-gradient(circle at 22% 18%, var(--kiln-gloss), var(--kiln-glaze-cream) 34%, var(--kiln-glaze-cream-deep) 100%); color: var(--kiln-ink); }
+    .kiln-tile-tenmoku { background: radial-gradient(circle at 80% 12%, var(--kiln-glaze-copper-deep), var(--kiln-glaze-tenmoku) 45%, var(--kiln-glaze-tenmoku-deep) 100%); }
+    .kiln-tile-cobalt { background: radial-gradient(circle at 25% 20%, var(--kiln-glaze-cobalt), var(--kiln-glaze-cobalt) 30%, var(--kiln-glaze-cobalt-deep) 100%); }
+    .kiln-tile-ochre { background: radial-gradient(circle at 25% 20%, var(--kiln-gloss), var(--kiln-glaze-ochre) 32%, var(--kiln-glaze-ochre-deep) 100%); color: var(--kiln-ink); }
+
+    .kiln-fill { flex-grow: 1; }
+    .kiln-tile-head { width: 100%; align-items: center; }
+    .kiln-tile-title { height: 22px; font-size: 15px; font-weight: 700; letter-spacing: 2px; }
+    .kiln-tile-note { height: 20px; font-size: 14px; font-style: italic; }
+    .kiln-on-dark { color: var(--kiln-glaze-cream); }
+    .kiln-on-light { color: var(--kiln-ink); }
+
+    .kiln-clock-tile { left: 132px; top: 132px; width: 372px; height: 246px; justify-content: center; }
+    .kiln-clock-day { height: 30px; font-size: 24px; font-style: italic; color: var(--kiln-glaze-copper-deep); }
+    .kiln-clock-time { height: 112px; font-size: 104px; font-weight: 700; line-height: 1.05; color: var(--kiln-ink); font-features: "tnum"; }
+    .kiln-clock-foot { width: 100%; align-items: center; }
+    .kiln-clock-date { height: 22px; font-size: 16px; color: var(--kiln-ink); }
+    .kiln-clock-mark { height: 22px; font-size: 13px; letter-spacing: 2px; color: var(--kiln-glaze-copper-deep); }
+
+    .kiln-dials-tile { left: 510px; top: 132px; width: 498px; height: 246px; }
+    .kiln-dials { width: 100%; justify-content: space-between; padding-top: 4px; }
+
+    .kiln-weather-tile { left: 132px; top: 384px; width: 246px; height: 246px; gap: 4px; }
+    .kiln-weather-main { align-items: center; gap: 12px; padding: 14px 0 8px; }
+    .kiln-weather-glyph { width: 44px; height: 44px; color: var(--kiln-glaze-cream); }
+    .kiln-weather-temp { height: 64px; font-size: 56px; font-weight: 700; color: var(--kiln-gloss); }
+
+    .kiln-media-tile { left: 384px; top: 384px; width: 624px; height: 246px; gap: 22px; align-items: center; }
+    .kiln-record {
+        width: 180px;
+        height: 180px;
+        flex-shrink: 0;
+        border-radius: 9999px;
+        overflow: hidden;
+        justify-content: center;
+        align-items: center;
+        border: 8px solid var(--kiln-glaze-tenmoku);
+        background: radial-gradient(circle at 50% 50%, var(--kiln-glaze-copper), var(--kiln-glaze-copper-deep) 40%, var(--kiln-glaze-tenmoku) 100%);
+    }
+    .kiln-record-art { width: 180px; height: 180px; }
+    .kiln-record-glyph { width: 40px; height: 40px; color: var(--kiln-glaze-cream); }
+    .kiln-media-copy { flex-grow: 1; min-width: 0; gap: 4px; }
+    .kiln-media-title { height: 38px; font-size: 30px; font-weight: 700; color: var(--kiln-ink); text-overflow: ellipsis; }
+    .kiln-media-artist { height: 24px; font-size: 18px; font-style: italic; color: var(--kiln-glaze-copper-deep); text-overflow: ellipsis; }
+    .kiln-transport { gap: 12px; padding-top: 12px; align-items: center; }
+
+    .kiln-knob {
+        width: 46px;
+        height: 46px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        color: var(--kiln-glaze-cream);
+        background: radial-gradient(circle at 35% 28%, var(--kiln-glaze-tenmoku), var(--kiln-glaze-tenmoku-deep) 90%);
+        transform: scale(1);
+        transition: transform 260ms spring(320, 14), background-color 150ms ease-out;
+    }
+    .kiln-knob-main { width: 58px; height: 58px; background: radial-gradient(circle at 35% 28%, var(--kiln-fire), var(--kiln-glaze-copper) 50%, var(--kiln-glaze-copper-deep) 100%); }
+    .kiln-knob:hover { transform: scale(1.1); }
+    .kiln-knob:active { transform: scale(0.92); }
+    .kiln-knob:disabled { opacity: 0.5; transform: scale(1); }
+    .kiln-knob:focus-visible { outline: 3px solid var(--kiln-fire); }
+</style>

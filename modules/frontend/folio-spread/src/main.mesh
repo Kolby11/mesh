@@ -1,0 +1,699 @@
+<template>
+    <column class="folio">
+        <row class="folio-stripes" aria-hidden="true">
+            <box class="folio-stripe folio-stripe-red" />
+            <box class="folio-stripe folio-stripe-orange" />
+            <box class="folio-stripe folio-stripe-yellow" />
+        </row>
+
+        <row class="folio-issue">
+            <text class="folio-issue-text folio-issue-name">{t("issue.name")}</text>
+            <box class="folio-fill" />
+            <text class="folio-issue-text">{issue_label}</text>
+            <box class="folio-fill" />
+            <text class="folio-issue-text">{t("issue.price")}</text>
+        </row>
+        <box class="folio-rule-thick" />
+        <box class="folio-rule-thin" />
+
+        <row class="folio-masthead">
+            <text class="folio-clock" aria-label={t("masthead.time", { time = clock_label })}>{clock_label}</text>
+            <column class="folio-masthead-side">
+                <text class="folio-weekday">{weekday_label}</text>
+                <text class="folio-date">{date_label}</text>
+                <box class="folio-rule-short" />
+                <text class="folio-edition">{edition_label}</text>
+            </column>
+            <box class="folio-fill" />
+            <column class="folio-weather" hidden={not weather_present}>
+                <text class="folio-kicker">{t("weather.kicker")}</text>
+                <row class="folio-weather-main">
+                    <text class="folio-weather-temp">{weather_temp}</text>
+                    <column class="folio-weather-side">
+                        <text class="folio-weather-condition">{weather_condition}</text>
+                        <text class="folio-weather-place">{weather_place}</text>
+                    </column>
+                </row>
+                <text class="folio-weather-detail">{weather_detail}</text>
+            </column>
+            <column class="folio-weather" hidden={weather_present}>
+                <text class="folio-kicker">{t("cover.kicker")}</text>
+                <row class="folio-weather-main">
+                    <text class="folio-weather-temp">{issue_number}</text>
+                    <column class="folio-weather-side">
+                        <text class="folio-weather-condition">{t("cover.line")}</text>
+                        <text class="folio-weather-place">{t("cover.subline")}</text>
+                    </column>
+                </row>
+            </column>
+        </row>
+        <box class="folio-rule-thin" />
+
+        <row class="folio-pages">
+            <column class="folio-page folio-page-left">
+                <text class="folio-kicker">{media_kicker}</text>
+                <row class="folio-story">
+                    <column class="folio-quote-block">
+                        <text class="folio-quote-mark" aria-hidden="true">“</text>
+                        <text class="folio-quote">{quote_text}</text>
+                        <text class="folio-attribution">{quote_attribution}</text>
+                    </column>
+                    {#if art_present}
+                        <column class="folio-art-frame">
+                            <image class="folio-art" src={art_src} alt={t("media.art")} />
+                            <text class="folio-caption">{art_caption}</text>
+                        </column>
+                    {/if}
+                </row>
+                {#if media_present}
+                    <row class="folio-progress" aria-hidden="true">
+                        <box class="folio-progress-fill" style:width={progress_width} />
+                    </row>
+                    <row class="folio-transport">
+                        <button class="folio-link" onclick={onPrevious} aria-label={t("media.previous")}>{t("media.previous_short")}</button>
+                        <text class="folio-dot" aria-hidden="true">/</text>
+                        <button class="folio-link folio-link-strong" onclick={onPlayPause} aria-label={t("media.toggle")}>{media_playing and t("media.pause") or t("media.play")}</button>
+                        <text class="folio-dot" aria-hidden="true">/</text>
+                        <button class="folio-link" onclick={onNext} aria-label={t("media.next")}>{t("media.next_short")}</button>
+                        <box class="folio-fill" />
+                        <text class="folio-timecode">{timecode_label}</text>
+                    </row>
+                {/if}
+                <box class="folio-fill" />
+                <column class="folio-colophon">
+                    <box class="folio-rule-short" />
+                    <text class="folio-colophon-text">{colophon_label}</text>
+                </column>
+            </column>
+
+            <column class="folio-gutter" aria-hidden="true">
+                <box class="folio-gutter-rule" />
+            </column>
+
+            <column class="folio-page folio-page-right">
+                <text class="folio-kicker">{t("contents.kicker")}</text>
+                <column class="folio-contents" aria-label={t("contents.kicker")}>
+                    {#for app in contents key={app.id}}
+                        <button class="folio-entry" onclick={onLaunch(app.id)} title={t("contents.open", { name = app.name })} aria-label={t("contents.open", { name = app.name })}>
+                            <text class="folio-entry-name">{app.name}</text>
+                            <text class="folio-entry-leader" aria-hidden="true">. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .</text>
+                            <text class="folio-entry-page">{app.page}</text>
+                        </button>
+                    {/for}
+                </column>
+                <button class="folio-archive" ref="glassLauncher" aria-haspopup="true" title={t("contents.archive")} aria-label={t("contents.archive")}>
+                    <text class="folio-archive-text">{t("contents.archive")}</text>
+                    <Launcher side="left" />
+                </button>
+
+                <text class="folio-kicker folio-kicker-gap">{t("letters.kicker")}</text>
+                {#if #letters > 0}
+                    {#for letter in letters key={letter.id}}
+                        <button class="folio-letter" onclick={onDismiss(letter.id)} title={t("letters.dismiss")} aria-label={t("letters.dismiss_aria", { summary = letter.summary })}>
+                            <text class="folio-letter-summary">{letter.summary}</text>
+                            <text class="folio-letter-body">{letter.body}</text>
+                            <text class="folio-letter-sign">{letter.sign}</text>
+                        </button>
+                    {/for}
+                {:else}
+                    <text class="folio-letter-body folio-letter-empty">{t("letters.none")}</text>
+                {/if}
+            </column>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local apps = optional("mesh.apps")
+local media = optional("mesh.media")
+local notifications = optional("mesh.notifications")
+local weather = optional("mesh.weather")
+local device = optional("mesh.device")
+
+local ROMAN = {
+    { 1000, "M" }, { 900, "CM" }, { 500, "D" }, { 400, "CD" }, { 100, "C" }, { 90, "XC" },
+    { 50, "L" }, { 40, "XL" }, { 10, "X" }, { 9, "IX" }, { 5, "V" }, { 4, "IV" }, { 1, "I" },
+}
+
+local function roman(value)
+    local out = {}
+    for _, pair in ROMAN do
+        while value >= pair[1] do
+            out[#out + 1] = pair[2]
+            value -= pair[1]
+        end
+    end
+    return table.concat(out)
+end
+
+clock_label = "00:00"
+weekday_label = ""
+date_label = ""
+edition_label = ""
+issue_label = ""
+weather_label = ""
+
+media_present = false
+media_playing = false
+media_kicker = ""
+quote_text = ""
+quote_attribution = ""
+progress_width = "0%"
+timecode_label = ""
+local now = os.time()
+
+contents = {}
+issue_number = ""
+colophon_label = ""
+
+effect(function()
+    local host = device and device.available and (device.hostname or "") or ""
+    colophon_label = string.upper(host ~= "" and t("colophon.host", { host = host }) or t("colophon.plain"))
+end)
+letters = {}
+
+weather_present = false
+weather_temp = ""
+weather_condition = ""
+weather_place = ""
+weather_detail = ""
+art_present = false
+art_src = ""
+art_caption = ""
+
+local function hhmm(stamp)
+    if type(stamp) ~= "number" or stamp <= 0 then return nil end
+    local ok, text = pcall(os.date, "%H:%M", math.floor(stamp))
+    return ok and text or nil
+end
+
+effect(function()
+    weather_present = weather ~= nil and weather.available == true
+    if not weather_present then return end
+    weather_temp = string.format("%d°", math.floor((weather.temperature or 0) + 0.5))
+    local condition = t("weather." .. (weather.condition or "clear"))
+    weather_condition = string.upper(string.sub(condition, 1, 1)) .. string.sub(condition, 2)
+    weather_place = t("weather.place", { place = weather.location or "" })
+    local parts = {}
+    if weather.high and weather.low then
+        parts[#parts + 1] = t("weather.range", { high = string.format("%d°", math.floor(weather.high + 0.5)), low = string.format("%d°", math.floor(weather.low + 0.5)) })
+    end
+    local sunset = hhmm(weather.sunset)
+    if sunset then parts[#parts + 1] = t("weather.sunset", { time = sunset }) end
+    weather_detail = string.upper(table.concat(parts, "  ·  "))
+end)
+
+local function clock(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+media_tick = 0
+effect(function()
+    local _ = media_tick
+    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    if not media_present then
+        media_playing = false
+        art_present = false
+        media_kicker = t("media.kicker_quiet")
+        quote_text = t("media.quiet_quote")
+        quote_attribution = t("media.quiet_sign")
+        return
+    end
+    media_playing = media.state == "playing"
+    art_src = media.art_path or ""
+    art_present = art_src ~= ""
+    art_caption = string.upper(media.player or "")
+    media_kicker = media_playing and t("media.kicker_playing") or t("media.kicker_paused")
+    quote_text = media.title or ""
+    local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+    if (media.album or "") ~= "" then
+        quote_attribution = t("media.sign_album", { artist = artist, album = media.album })
+    else
+        quote_attribution = t("media.sign", { artist = artist })
+    end
+    local position = media.position or 0
+    if media_playing and (media.updated_at or 0) > 0 then
+        position += math.max(0, os.time() - media.updated_at)
+    end
+    local length = media.length or 0
+    if length > 0 then
+        position = math.min(position, length)
+        progress_width = string.format("%.2f%%", position / length * 100)
+        timecode_label = clock(position) .. " / " .. clock(length)
+    else
+        progress_width = "0%"
+        timecode_label = clock(position)
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.sleep(1000)
+        if media_playing then media_tick += 1 end
+    end
+end)
+
+effect(function()
+    local list = {}
+    if apps ~= nil then
+        local source = apps.apps or {}
+        if #source == 0 then source = apps.installed or {} end
+        for index, app in source do
+            if #list >= 7 then break end
+            list[#list + 1] = { id = app.id, name = app.name or app.id, page = tostring(index * 4 + 2) }
+        end
+    end
+    contents = list
+end)
+
+effect(function()
+    local list = {}
+    if notifications ~= nil and notifications.available == true then
+        for _, note in notifications.notifications or {} do
+            if #list >= 3 then break end
+            local body = note.body or ""
+            if #body > 140 then body = string.sub(body, 1, 137) .. "…" end
+            list[#list + 1] = {
+                id = note.id,
+                summary = (note.summary or "") ~= "" and note.summary or (note.app_name or ""),
+                body = body,
+                sign = t("letters.sign", { app = note.app_name or "" }),
+            }
+        end
+    end
+    letters = list
+end)
+
+local function tick()
+    now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        clock_label = string.format("%02d:%02d", parts.hour, parts.min)
+        local okDay, weekday = pcall(os.date, "%A", now)
+        weekday_label = okDay and weekday or ""
+        local okDate, date = pcall(os.date, "%d %B %Y", now)
+        date_label = okDate and date or ""
+        edition_label = parts.hour < 12 and t("masthead.morning") or parts.hour < 18 and t("masthead.afternoon") or t("masthead.late")
+        issue_label = t("issue.number", { volume = roman(parts.year - 2000), number = tostring(parts.yday) })
+        issue_number = tostring(parts.yday)
+    end
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onLaunch(id)
+    if apps then apps.activate(id) end
+end
+
+function onPlayPause()
+    if media and media.available then media.play_pause() end
+end
+
+function onPrevious()
+    if media and media.available then media.previous() end
+end
+
+function onNext()
+    if media and media.available then media.next() end
+end
+
+function onDismiss(id)
+    if notifications and notifications.available then notifications.dismiss(id) end
+end
+</script>
+
+<style>
+    .folio {
+        width: 100%;
+        height: 100%;
+        padding: 0 80px 64px 80px;
+        gap: 0;
+        exclusive-zone: ignore;
+        background: radial-gradient(ellipse at 50% 40%, var(--folio-paper) 55%, var(--folio-paper-shade) 100%);
+        color: var(--folio-ink);
+    }
+
+    .folio-fill { flex-grow: 1; }
+
+    .folio-stripes { width: 100%; height: 26px; gap: 6px; padding: 0; margin-bottom: 18px; }
+    .folio-stripe { flex-grow: 1; height: 8px; }
+    .folio-stripe-red { background: var(--folio-red); }
+    .folio-stripe-orange { background: var(--folio-orange); }
+    .folio-stripe-yellow { background: var(--folio-yellow); }
+
+    .folio-issue { width: 100%; height: 24px; align-items: center; }
+
+    .folio-issue-text {
+        height: 18px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 12px;
+        letter-spacing: 2px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-issue-name { font-weight: 700; color: var(--folio-red); }
+
+    .folio-rule-thick { width: 100%; height: 6px; background: var(--folio-ink); margin-top: 4px; }
+    .folio-rule-thin { width: 100%; height: 1px; background: var(--folio-ink); margin-top: 3px; }
+    .folio-rule-short { width: 120px; height: 3px; background: var(--folio-orange); }
+
+    .folio-masthead { width: 100%; height: 250px; align-items: center; gap: 44px; }
+
+    .folio-clock {
+        height: 250px;
+        font-family: "Noto Serif Display";
+        font-size: 236px;
+        font-weight: 900;
+        letter-spacing: -6px;
+        line-height: 1.05;
+        color: var(--folio-ink);
+    }
+
+    .folio-masthead-side { gap: 10px; padding-top: 18px; }
+
+    .folio-weekday {
+        height: 70px;
+        font-family: "Noto Serif Display";
+        font-style: italic;
+        font-size: 60px;
+        font-weight: 300;
+        color: var(--folio-orange);
+    }
+
+    .folio-date {
+        height: 34px;
+        font-family: "TeX Gyre Bonum";
+        font-size: 26px;
+        color: var(--folio-ink);
+    }
+
+    .folio-edition {
+        height: 20px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 13px;
+        letter-spacing: 3px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-pages { width: 100%; flex-grow: 1; min-height: 0; gap: 0; padding-top: 34px; }
+
+    .folio-page { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 8px; }
+    .folio-page-left { padding-right: 28px; }
+    .folio-page-right { padding-left: 28px; }
+
+    /* The binding fold: a soft shadow on both sides of a hairline. */
+    .folio-gutter {
+        width: 120px;
+        height: 100%;
+        align-items: center;
+        opacity: 0.55;
+        background: linear-gradient(90deg, transparent 0%, var(--folio-paper-shade) 46%, var(--folio-paper-shade) 54%, transparent 100%);
+    }
+
+    .folio-gutter-rule { width: 1px; height: 100%; background: var(--folio-fold); }
+
+    .folio-kicker {
+        height: 22px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 4px;
+        color: var(--folio-red);
+    }
+
+    .folio-kicker-gap { margin-top: 26px; }
+
+    .folio-story { width: 100%; gap: 36px; align-items: flex-start; margin-top: 6px; }
+    .folio-quote-block { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 0; }
+
+    .folio-art-frame { width: 236px; flex-shrink: 0; gap: 8px; padding-top: 34px; }
+
+    .folio-art {
+        width: 236px;
+        height: 236px;
+        border: 1px solid var(--folio-ink);
+        box-shadow: 8px 8px 0 var(--folio-orange);
+    }
+
+    .folio-caption {
+        height: 16px;
+        margin-top: 6px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 10px;
+        letter-spacing: 2px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-weather {
+        width: 520px;
+        padding-left: 28px;
+        gap: 6px;
+        border-width: 0 0 0 1px;
+        border-color: var(--folio-ink);
+    }
+
+    .folio-weather-main { gap: 18px; align-items: center; }
+
+    .folio-weather-temp {
+        height: 120px;
+        font-family: "Noto Serif Display";
+        font-size: 112px;
+        font-weight: 300;
+        line-height: 1.05;
+        color: var(--folio-ink);
+    }
+
+    .folio-weather-side { flex-shrink: 1; min-width: 0; gap: 2px; }
+
+    .folio-weather-condition {
+        height: 42px;
+        font-family: "TeX Gyre Bonum";
+        font-style: italic;
+        font-weight: 700;
+        font-size: 32px;
+        color: var(--folio-ink);
+    }
+
+    .folio-weather-place {
+        height: 26px;
+        font-family: "TeX Gyre Bonum";
+        font-size: 19px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-weather-detail {
+        height: 18px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 12px;
+        letter-spacing: 2px;
+        color: var(--folio-aqua);
+    }
+
+    .folio-quote-mark {
+        height: 120px;
+        margin-bottom: -24px;
+        font-family: "Noto Serif Display";
+        font-size: 190px;
+        font-weight: 900;
+        line-height: 1;
+        color: var(--folio-orange);
+    }
+
+    .folio-quote {
+        width: 100%;
+        height: auto;
+        font-family: "TeX Gyre Bonum";
+        font-style: italic;
+        font-weight: 700;
+        font-size: 60px;
+        line-height: 1.1;
+        color: var(--folio-ink);
+    }
+
+    .folio-attribution {
+        width: 100%;
+        height: auto;
+        margin-top: 6px;
+        font-family: "TeX Gyre Bonum";
+        font-size: 22px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-progress {
+        width: 100%;
+        height: 4px;
+        margin-top: 22px;
+        background: var(--folio-paper-shade);
+    }
+
+    .folio-progress-fill { height: 4px; background: var(--folio-orange); }
+
+    .folio-transport { width: 100%; height: 34px; gap: 10px; align-items: center; margin-top: 4px; }
+
+    .folio-link {
+        height: 30px;
+        padding: 0 4px;
+        border-radius: 0;
+        border-width: 0 0 2px 0;
+        border-color: transparent;
+        background: transparent;
+        color: var(--folio-ink);
+        font-family: "DejaVu Sans Mono";
+        font-size: 13px;
+        letter-spacing: 2px;
+        transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .folio-link:hover { border-color: var(--folio-orange); color: var(--folio-orange); }
+    .folio-link:active { color: var(--folio-red); }
+    .folio-link-strong { font-weight: 700; }
+
+    .folio-dot { height: 22px; font-family: "DejaVu Sans Mono"; font-size: 14px; font-weight: 700; color: var(--folio-orange); }
+
+    .folio-colophon { gap: 8px; }
+
+    .folio-colophon-text {
+        height: 16px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 10px;
+        letter-spacing: 2px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-timecode {
+        height: 20px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 13px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-contents { width: 100%; gap: 0; }
+
+    .folio-entry {
+        width: 100%;
+        height: 40px;
+        padding: 0;
+        gap: 8px;
+        align-items: flex-end;
+        border-radius: 0;
+        background: transparent;
+        color: var(--folio-ink);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .folio-entry:hover { background: var(--folio-paper-shade); }
+    .folio-entry:active { background: var(--folio-fold); }
+
+    .folio-entry-name {
+        height: 32px;
+        flex-shrink: 0;
+        font-family: "TeX Gyre Bonum";
+        font-size: 24px;
+        color: var(--folio-ink);
+    }
+
+    .folio-entry-leader {
+        height: 26px;
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-align: right;
+        font-family: "TeX Gyre Bonum";
+        font-size: 16px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-entry-page {
+        height: 30px;
+        flex-shrink: 0;
+        font-family: "Noto Serif Display";
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--folio-orange);
+    }
+
+    .folio-archive {
+        height: 34px;
+        align-items: center;
+        margin-top: 12px;
+        padding: 0 14px;
+        align-self: flex-start;
+        border-radius: 0;
+        background: var(--folio-ink);
+        color: var(--folio-paper);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .folio-archive:hover { background: var(--folio-orange); }
+    .folio-archive:active { background: var(--folio-red); }
+
+    .folio-archive-text {
+        height: 20px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        color: var(--folio-paper);
+    }
+
+    .folio-letter {
+        width: 100%;
+        padding: 6px 0 10px 14px;
+        gap: 2px;
+        flex-direction: column;
+        align-items: flex-start;
+        border-radius: 0;
+        border-width: 0 0 0 3px;
+        border-color: var(--folio-aqua);
+        background: transparent;
+        color: var(--folio-ink);
+    }
+
+    .folio-letter:hover { border-color: var(--folio-red); background: var(--folio-paper-shade); }
+
+    .folio-letter-summary {
+        width: 100%;
+        height: auto;
+        font-family: "TeX Gyre Bonum";
+        font-weight: 700;
+        font-size: 18px;
+        color: var(--folio-ink);
+    }
+
+    .folio-letter-body {
+        width: 100%;
+        height: auto;
+        font-family: "TeX Gyre Bonum";
+        font-size: 15px;
+        color: var(--folio-ink-soft);
+    }
+
+    .folio-letter-empty { font-style: italic; }
+
+    .folio-letter-sign {
+        height: 18px;
+        font-family: "DejaVu Sans Mono";
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: var(--folio-aqua);
+    }
+</style>

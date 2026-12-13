@@ -1,22 +1,44 @@
 {
   "name": "@mesh/kiln-workspace",
-  "version": "0.1.0",
-  "description": "An ochre weather station with a daylight clock, wind scale, heat reading, humidity dial and sun-exposure index.",
+  "version": "0.2.0",
+  "description": "Ceramics studio desktop: a wall of glazed tiles with clock, kiln-temperature dials, weather and now-playing set into it, and a curved shelf of glazed-pot buttons for apps, workspaces, sound, status, notifications and power.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
       "optionalInterfaces": {
+        "mesh.wm": ">=1.0",
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.system": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.session": ">=1.0",
         "mesh.weather": ">=1.0"
       },
       "capabilities": [
         "shell.surface",
         "locale.read",
         "theme.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.network.read",
+        "service.power.read",
+        "service.system.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
         "service.weather.read"
       ],
       "resources": {
@@ -25,12 +47,46 @@
         ]
       }
     },
+    "theme": {
+      "tokens": {
+        "kiln.grout": "#1d110c",
+        "kiln.wall.a": "#7a3d26",
+        "kiln.wall.b": "#6b3420",
+        "kiln.wall.c": "#83482c",
+        "kiln.wall.sheen": "#c98a5c",
+        "kiln.glaze.celadon": "#8fbfa6",
+        "kiln.glaze.celadon.deep": "#4f7f6a",
+        "kiln.glaze.cobalt": "#3f6fa8",
+        "kiln.glaze.cobalt.deep": "#1f3d66",
+        "kiln.glaze.ochre": "#e0a33c",
+        "kiln.glaze.ochre.deep": "#9a6416",
+        "kiln.glaze.tenmoku": "#3b2118",
+        "kiln.glaze.tenmoku.deep": "#170b07",
+        "kiln.glaze.copper": "#c2452d",
+        "kiln.glaze.copper.deep": "#7a1f12",
+        "kiln.glaze.cream": "#f3e6cf",
+        "kiln.glaze.cream.deep": "#cdb48e",
+        "kiln.gloss": "#fff7e8",
+        "kiln.fire": "#ffb347",
+        "kiln.fire.hot": "#ff5a1f",
+        "kiln.ink": "#2a1408",
+        "kiln.shelf.top": "#b07a4f",
+        "kiln.shelf.front": "#7d4f2e",
+        "kiln.shelf.shadow": "#3b2214"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
     "provides": {
       "layout": [
         {
           "id": "main",
           "entrypoint": "src/main.mesh",
-          "label": "Kiln"
+          "label": "Kiln studio"
         }
       ]
     },
@@ -39,16 +95,8 @@
     },
     "contributes": {
       "i18n": [
-        {
-          "id": "en",
-          "locale": "en",
-          "path": "config/i18n/en.json"
-        },
-        {
-          "id": "sk",
-          "locale": "sk",
-          "path": "config/i18n/sk.json"
-        }
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
       ]
     }
   }

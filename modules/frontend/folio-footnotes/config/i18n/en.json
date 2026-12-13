@@ -1,0 +1,21 @@
+{
+  "notes.label": "Folio footnotes",
+  "notes.battery": "Battery {value}%",
+  "notes.battery_charging": "Battery {value}%, charging",
+  "notes.volume": "Volume {value}%",
+  "notes.volume_muted": "Volume muted",
+  "notes.volume_none": "Volume unavailable",
+  "notes.volume_hint": "Click to mute, scroll to adjust",
+  "notes.offline": "Offline",
+  "notes.wired": "Wired network",
+  "notes.wifi": "Wi-Fi",
+  "notes.wifi_value": "{name} {signal}%",
+  "notes.memory": "Memory {used} GB",
+  "notes.letter": "1 letter",
+  "notes.letters": "{count} letters",
+  "notes.index": "INDEX",
+  "notes.index_hint": "Open an application",
+  "notes.settings": "Settings",
+  "pages.label": "Workspaces",
+  "pages.page": "Page {id}"
+}

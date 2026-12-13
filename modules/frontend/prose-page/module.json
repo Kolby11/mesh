@@ -1,0 +1,58 @@
+{
+  "name": "@mesh/prose-page",
+  "version": "0.1.0",
+  "description": "The page the prose desktop is printed on: a full-output wallpaper with a running head, a folio counting the days of the year, a gutter rule and a large faint pilcrow.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "prose.display": "Noto Serif Display",
+        "prose.text": "TeX Gyre Pagella"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Prose page"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "presentation"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "name": "@mesh/amber-tube",
+  "version": "0.1.0",
+  "description": "The amber terminal's tube and bezel, spanning the output beneath windows: a scanlined, vignetted CRT screen showing a glowing clock, a system monitor with box-drawing meters, running jobs, a message log and a tape-deck media player.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/crt-material": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.system": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.media": ">=1.0",
+        "mesh.apps": ">=1.0",
+        "mesh.notifications": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.system.read",
+        "service.power.read",
+        "service.media.read",
+        "service.media.control",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.notifications.read",
+        "service.notifications.control"
+      ]
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "bottom",
+      "keyboard_mode": "none",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Amber tube"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "presentation"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

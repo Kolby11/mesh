@@ -44,5 +44,10 @@
   "encodeInput": "Text to encode",
   "decodeInput": "Component to decode",
   "decodeError": "Invalid UTF-8 percent encoding.",
-  "encodeError": "This text contains an incomplete Unicode character."
+  "encodeError": "This text contains an incomplete Unicode character.",
+  "lab.title": "INSTRUMENT LAB",
+  "lab.close": "Close the lab",
+  "keybind.close.label": "Close the lab",
+  "keybind.close.description": "Hide the instrument lab",
+  "keybind.category": "Phosphor"
 }

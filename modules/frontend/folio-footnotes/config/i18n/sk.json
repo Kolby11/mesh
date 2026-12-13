@@ -1,0 +1,21 @@
+{
+  "notes.label": "Poznámky pod čiarou",
+  "notes.battery": "Batéria {value} %",
+  "notes.battery_charging": "Batéria {value} %, nabíja sa",
+  "notes.volume": "Hlasitosť {value} %",
+  "notes.volume_muted": "Stlmené",
+  "notes.volume_none": "Zvuk nedostupný",
+  "notes.volume_hint": "Kliknutím stlmíte, posunom upravíte",
+  "notes.offline": "Offline",
+  "notes.wired": "Káblová sieť",
+  "notes.wifi": "Wi-Fi",
+  "notes.wifi_value": "{name} {signal} %",
+  "notes.memory": "Pamäť {used} GB",
+  "notes.letter": "1 list",
+  "notes.letters": "Listy: {count}",
+  "notes.index": "REGISTER",
+  "notes.index_hint": "Otvoriť aplikáciu",
+  "notes.settings": "Nastavenia",
+  "pages.label": "Pracovné plochy",
+  "pages.page": "Strana {id}"
+}

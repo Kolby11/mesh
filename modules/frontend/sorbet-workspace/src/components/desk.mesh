@@ -1,0 +1,123 @@
+<template>
+    <box class="sorbet-desk">
+        <box class="sorbet-blob sorbet-blob-strawberry" aria-hidden="true" />
+        <box class="sorbet-blob sorbet-blob-mint" aria-hidden="true" />
+        <box class="sorbet-blob sorbet-blob-lemon" aria-hidden="true" />
+        <box class="sorbet-blob sorbet-blob-lilac" aria-hidden="true" />
+        <box class="sorbet-blob sorbet-blob-peach" aria-hidden="true" />
+
+        {#for sprinkle in sprinkles key={sprinkle.id}}
+            <box class={sprinkle.class} style:left={sprinkle.left} style:top={sprinkle.top} style:transform={sprinkle.turn} aria-hidden="true" />
+        {/for}
+
+        <column class="sorbet-hello" aria-label={clock_label}>
+            <text class="sorbet-hello-greeting">{greeting}</text>
+            <row class="sorbet-hello-clock">
+                <text class="sorbet-hello-time">{hours}</text>
+                <box class="sorbet-hello-colon">
+                    <box class="sorbet-hello-dot" />
+                    <box class="sorbet-hello-dot sorbet-hello-dot-low" />
+                </box>
+                <text class="sorbet-hello-time sorbet-hello-minutes">{minutes}</text>
+            </row>
+            <row class="sorbet-hello-date">
+                <box class="sorbet-hello-chip"><text class="sorbet-hello-chip-text">{weekday}</text></box>
+                <text class="sorbet-hello-day">{date_label}</text>
+            </row>
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+-- Sprinkles are scattered with a fixed linear congruential sequence so the
+-- wallpaper is the same on every start and never lands on the clock.
+local colours = { "sorbet-sprinkle-strawberry", "sorbet-sprinkle-mint", "sorbet-sprinkle-lemon", "sorbet-sprinkle-lilac", "sorbet-sprinkle-sky", "sorbet-sprinkle-peach" }
+local seed = 7
+local function nextRandom()
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed / 2147483648
+end
+local list = {}
+while #list < 46 do
+    local x = math.floor(nextRandom() * 1860)
+    local y = math.floor(nextRandom() * 1040)
+    local clearOfClock = not (x < 980 and y > 100 and y < 560) and not (x > 1440 and y < 440)
+    if clearOfClock then
+        local index = #list + 1
+        list[index] = {
+            id = index,
+            class = "sorbet-sprinkle " .. colours[index % #colours + 1],
+            left = tostring(x) .. "px",
+            top = tostring(y) .. "px",
+            turn = string.format("rotate(%ddeg)", math.floor(nextRandom() * 180)),
+        }
+    end
+end
+sprinkles = list
+
+hours = "00"
+minutes = "00"
+greeting = ""
+weekday = ""
+date_label = ""
+clock_label = ""
+
+local function tick()
+    local now = os.time()
+    local parts = os.date("*t", now)
+    hours = string.format("%02d", parts.hour)
+    minutes = string.format("%02d", parts.min)
+    greeting = parts.hour < 5 and t("greet.night") or parts.hour < 12 and t("greet.morning")
+        or parts.hour < 18 and t("greet.afternoon") or parts.hour < 22 and t("greet.evening") or t("greet.night")
+    weekday = t("day." .. tostring(parts.wday))
+    date_label = mesh.locale.format_date(now, "long")
+    clock_label = hours .. ":" .. minutes .. ", " .. date_label
+end
+tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        tick()
+    end
+end)
+</script>
+
+<style>
+    .sorbet-desk {
+        position: relative;
+        flex-grow: 1;
+        align-self: stretch;
+        font-family: "Gabarito", sans-serif;
+        color: var(--sorbet-plum);
+    }
+
+    .sorbet-blob { position: absolute; border-radius: 9999px; transition: none; }
+    .sorbet-blob-strawberry { left: -180px; top: -220px; width: 760px; height: 760px; background: radial-gradient(circle at 50% 50%, var(--sorbet-strawberry), var(--sorbet-strawberry-clear) 68%); }
+    .sorbet-blob-mint { left: 1180px; top: 560px; width: 900px; height: 900px; background: radial-gradient(circle at 50% 50%, var(--sorbet-mint), var(--sorbet-mint-clear) 66%); }
+    .sorbet-blob-lemon { left: 640px; top: -260px; width: 700px; height: 700px; background: radial-gradient(circle at 50% 50%, var(--sorbet-lemon), var(--sorbet-lemon-clear) 66%); }
+    .sorbet-blob-lilac { left: 1260px; top: -280px; width: 820px; height: 820px; background: radial-gradient(circle at 50% 50%, var(--sorbet-lilac), var(--sorbet-lilac-clear) 66%); }
+    .sorbet-blob-peach { left: -240px; top: 560px; width: 900px; height: 900px; background: radial-gradient(circle at 50% 50%, var(--sorbet-peach), var(--sorbet-peach-clear) 66%); }
+
+    .sorbet-sprinkle { position: absolute; width: 30px; height: 10px; border-radius: 5px; transition: none; }
+    .sorbet-sprinkle-strawberry { background: var(--sorbet-strawberry-deep); }
+    .sorbet-sprinkle-mint { background: var(--sorbet-mint-deep); }
+    .sorbet-sprinkle-lemon { background: var(--sorbet-lemon-deep); }
+    .sorbet-sprinkle-lilac { background: var(--sorbet-lilac-deep); }
+    .sorbet-sprinkle-sky { background: var(--sorbet-sky-deep); }
+    .sorbet-sprinkle-peach { background: var(--sorbet-peach-deep); }
+
+    .sorbet-hello { position: absolute; left: 120px; top: 150px; gap: 4px; }
+    .sorbet-hello-greeting { height: 52px; font-size: 44px; font-weight: 700; color: var(--sorbet-strawberry-deep); padding-left: 8px; }
+    .sorbet-hello-clock { align-items: center; gap: 14px; }
+    .sorbet-hello-time { height: 220px; font-size: 220px; font-weight: 900; line-height: 1; letter-spacing: -6px; color: var(--sorbet-plum); font-features: "tnum"; }
+    .sorbet-hello-minutes { color: var(--sorbet-lilac-deep); }
+    .sorbet-hello-colon { width: 40px; height: 150px; flex-direction: column; justify-content: center; align-items: center; gap: 36px; }
+    .sorbet-hello-dot { width: 36px; height: 36px; border-radius: 18px; background: var(--sorbet-strawberry); }
+    .sorbet-hello-dot-low { background: var(--sorbet-mint); }
+    .sorbet-hello-date { gap: 14px; align-items: center; padding-left: 8px; }
+    .sorbet-hello-chip { height: 46px; padding: 0 22px; justify-content: center; align-items: center; border-radius: 23px; background: var(--sorbet-plum); }
+    .sorbet-hello-chip-text { height: 28px; font-size: 22px; font-weight: 700; color: var(--sorbet-lemon); }
+    .sorbet-hello-day { height: 32px; font-size: 26px; font-weight: 600; color: var(--sorbet-plum-soft); }
+</style>

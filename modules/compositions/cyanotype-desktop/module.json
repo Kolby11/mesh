@@ -1,0 +1,129 @@
+{
+  "name": "@mesh/cyanotype-desktop",
+  "version": "0.1.0",
+  "description": "Cyanotype desktop: the screen is an architectural blueprint sheet. A gridded Prussian-blue canvas carries a zoned drawing border and a flange drawing; edge strips keep windows inside the border; the bottom-right title block holds the clock, date, sheet (workspace) numbers, network, power, the drawing index launcher and profile switcher, beside general notes for media and revisions and dimension-line meters for volume, power and processor load.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/cyanotype-sheet": ">=0.1.0",
+        "@mesh/cyanotype": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/cyanotype-sheet#default": {
+          "module": "@mesh/cyanotype-sheet",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/cyanotype-sheet#top": {
+          "module": "@mesh/cyanotype-sheet",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "background",
+            "keyboard_mode": "none"
+          }
+        },
+        "@mesh/cyanotype-sheet#left": {
+          "module": "@mesh/cyanotype-sheet",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "left",
+            "layer": "background",
+            "keyboard_mode": "none"
+          }
+        },
+        "@mesh/cyanotype-sheet#right": {
+          "module": "@mesh/cyanotype-sheet",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right",
+            "layer": "background",
+            "keyboard_mode": "none"
+          }
+        },
+        "@mesh/cyanotype-sheet#title": {
+          "module": "@mesh/cyanotype-sheet",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "bottom",
+            "layer": "top",
+            "keyboard_mode": "on_demand"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/cyanotype-sheet#top": {
+          "props": {
+            "global": {
+              "part": "reserve-top"
+            }
+          }
+        },
+        "@mesh/cyanotype-sheet#left": {
+          "props": {
+            "global": {
+              "part": "reserve-left"
+            }
+          }
+        },
+        "@mesh/cyanotype-sheet#right": {
+          "props": {
+            "global": {
+              "part": "reserve-right"
+            }
+          }
+        },
+        "@mesh/cyanotype-sheet#title": {
+          "props": {
+            "global": {
+              "part": "title"
+            }
+          }
+        },
+        "shell": {
+          "fonts": {
+            "ui_family": "TeX Gyre Heros Cn"
+          }
+        }
+      },
+      "providers": {
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.wallpapers": "@mesh/wallpaper-directory"
+      },
+      "resources": {
+        "theme": "@mesh/cyanotype",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/timedatectl-time"
+      ]
+    }
+  }
+}

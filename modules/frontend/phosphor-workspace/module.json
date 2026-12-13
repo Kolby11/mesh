@@ -1,14 +1,14 @@
 {
   "name": "@mesh/phosphor-workspace",
   "version": "0.1.0",
-  "description": "A violet terminal console for number bases, Unix timestamps, Unicode code points, RGB decoding and permission bits.",
+  "description": "The phosphor instrument lab: a drawer beside the instrument rail with an epoch decoder, radix viewer, Unix permission bits, a Unicode reader, an RGB decoder and a URL component tool.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/crt-material": ">=0.1.0"
       },
       "optionalInterfaces": {},
       "capabilities": [
@@ -27,7 +27,7 @@
         {
           "id": "main",
           "entrypoint": "src/main.mesh",
-          "label": "Phosphor"
+          "label": "Phosphor lab"
         }
       ]
     },
@@ -46,7 +46,33 @@
           "locale": "sk",
           "path": "config/i18n/sk.json"
         }
-      ]
+      ],
+      "keybinds": {
+        "close": {
+          "label": {
+            "t": "keybind.close.label",
+            "fallback": "Close the lab"
+          },
+          "description": {
+            "t": "keybind.close.description",
+            "fallback": "Hide the instrument lab"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Phosphor"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
+    },
+    "surface": {
+      "anchor": "left",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": false
     }
   }
 }

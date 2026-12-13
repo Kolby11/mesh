@@ -44,5 +44,10 @@
   "encodeInput": "Text na zakódovanie",
   "decodeInput": "Časť URL na dekódovanie",
   "decodeError": "Neplatné percentuálne kódovanie UTF-8.",
-  "encodeError": "Text obsahuje neúplný znak Unicode."
+  "encodeError": "Text obsahuje neúplný znak Unicode.",
+  "lab.title": "PRÍSTROJOVÉ LABORATÓRIUM",
+  "lab.close": "Zavrieť laboratórium",
+  "keybind.close.label": "Zavrieť laboratórium",
+  "keybind.close.description": "Skryť prístrojové laboratórium",
+  "keybind.category": "Phosphor"
 }

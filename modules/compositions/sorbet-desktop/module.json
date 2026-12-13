@@ -1,38 +1,123 @@
 {
   "name": "@mesh/sorbet-desktop",
-  "version": "0.1.0",
-  "description": "A pastel break station with a breathing pacer, stretch prompts, a water log, an elapsed timer and a desk reset checklist.",
+  "version": "0.2.0",
+  "description": "Playful pastel desktop: a sprinkle-strewn sorbet wallpaper with a big friendly clock and a cluster of pastel bubbles in the top-right corner that swell on hover into clock, music, workspace, volume, status, notification, app and power controls.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "extends": "@mesh/prism-desktop",
     "uses": {
       "modules": {
-        "@mesh/sorbet-workspace": ">=0.1.0",
-        "@mesh/sorbet": ">=0.1.0"
+        "@mesh/sorbet-workspace": ">=0.2.0",
+        "@mesh/sorbet": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/debug-inspector": {
+          "version": ">=0.1.0",
+          "optional": true
+        }
       }
     },
     "compose": {
       "roots": {
-        "@mesh/sorbet-workspace#default": {
+        "@mesh/sorbet-workspace#desk": {
           "module": "@mesh/sorbet-workspace",
           "entrypoint": "main",
+          "active": true,
           "surface": {
             "anchor": "top",
-            "layer": "bottom",
+            "layer": "background",
+            "keyboard_mode": "none",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/sorbet-workspace#bubbles": {
+          "module": "@mesh/sorbet-workspace",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right",
+            "layer": "top",
             "keyboard_mode": "on_demand",
             "visible_on_start": true
           }
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/debug-inspector#default": {
+          "module": "@mesh/debug-inspector",
+          "entrypoint": "main",
+          "active": true
         }
       },
-      "providers": {},
+      "providers": {
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
+        "mesh.display": "@mesh/hyprland-display",
+        "mesh.session": "@mesh/systemd-session"
+      },
       "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ],
         "theme": "@mesh/sorbet"
       },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ],
       "settings": {
         "shell": {
           "fonts": {
-            "ui_family": "Nunito"
+            "ui_family": "Gabarito"
+          }
+        },
+        "@mesh/sorbet-workspace#bubbles": {
+          "props": {
+            "global": {
+              "view": "bubbles"
+            }
+          }
+        },
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "right_aligned": false
+            }
           }
         }
       }

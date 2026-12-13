@@ -1,0 +1,29 @@
+<template>
+    <row class="prose-line">
+        {#for tok in tokens key={tok.id}}
+            <row class="prose-tok">
+                <text class="prose-punct" hidden={tok.pre == ""}>{tok.pre}</text>
+                <text class="prose-word" class:prose-word-quiet={tok.quiet} hidden={tok.phrase}>{tok.text}</text>
+                <button
+                    class="prose-link"
+                    class:prose-link-on={tok.active}
+                    hidden={not tok.phrase}
+                    title={tok.hint}
+                    aria-label={tok.label}
+                    aria-pressed={tok.active}
+                    onclick={function(event) if onpick then onpick(tok.key, event) end end}
+                >
+                    <text class="prose-link-text">{tok.text}</text>
+                </button>
+                <text class="prose-punct" hidden={tok.post == ""}>{tok.post}</text>
+            </row>
+        {/for}
+    </row>
+</template>
+
+<script lang="luau">
+-- A run of prose whose phrases are links: `tokens` comes from the paragraph's
+-- sentence builder and `onpick(key, event)` receives the chosen phrase.
+tokens = {}
+onpick = nil
+</script>

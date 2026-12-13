@@ -1,0 +1,724 @@
+<template>
+    <row class="ct-strip" aria-label={t("title.label")}>
+        <column class="ct-notes" aria-label={t("notes.heading")}>
+            <text class="ct-notes-head">{t("notes.heading")}</text>
+            <row class="ct-note">
+                <text class="ct-note-num">1.</text>
+                <column class="ct-note-body">
+                    <text class="ct-note-text">{media_line}</text>
+                    <row class="ct-transport">
+                        <button class="ct-key" disabled={not media_ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
+                            <icon class="ct-key-glyph" name="media-skip-backward" size="16" />
+                        </button>
+                        <button class="ct-key ct-key-wide" disabled={not media_ready} onclick={onPlayPause} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")} aria-pressed={playing}>
+                            <icon class="ct-key-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="16" />
+                            <text class="ct-key-text">{playing and t("media.pause") or t("media.play")}</text>
+                        </button>
+                        <button class="ct-key" disabled={not media_ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
+                            <icon class="ct-key-glyph" name="media-skip-forward" size="16" />
+                        </button>
+                        <row class="ct-progress" aria-hidden="true">
+                            <box class="ct-progress-ext" />
+                            <box class="ct-progress-run" style:width={progress_width} />
+                            <shape class="ct-progress-tip" type="polygon" points="0,0 100,50 0,100" />
+                            <text class="ct-progress-text">{progress_label}</text>
+                        </row>
+                    </row>
+                </column>
+            </row>
+            <row class="ct-note">
+                <text class="ct-note-num">2.</text>
+                <button class="ct-revisions" ref="cyRevisions" class:ct-revisions-open={revisions_count > 0} aria-haspopup="true" title={t("notes.revisions_open")} aria-label={revisions_line}>
+                    <text class="ct-note-text" class:ct-alert-text={revisions_count > 0}>{revisions_line}</text>
+                    <text class="ct-cloud" hidden={revisions_count == 0}>{revisions_count}</text>
+                    <Revisions />
+                </button>
+            </row>
+            <row class="ct-note">
+                <text class="ct-note-num">3.</text>
+                <text class="ct-note-text ct-note-quiet">{t("notes.units")}</text>
+            </row>
+        </column>
+
+        <box class="ct-grow" />
+
+        <column class="ct-dims" aria-label={t("dims.label")}>
+            {#for meter in meters key={meter.id}}
+                <button class="ct-dim" class:ct-dim-alert={meter.alert} onclick={onMeter(meter.id)} onscroll={onMeterScroll(meter.id)} disabled={not meter.interactive} title={meter.hint} aria-label={meter.hint}>
+                    <text class="ct-dim-label">{meter.label}</text>
+                    <column class="ct-dim-measure">
+                        <text class="ct-dim-caption" class:ct-alert-text={meter.alert} style:width={meter.width}>{meter.caption}</text>
+                        <row class="ct-dim-line" style:width={meter.width}>
+                            <box class="ct-dim-ext" class:ct-alert-fill={meter.alert} />
+                            <shape class="ct-dim-arrow" class:ct-alert-fill={meter.alert} type="polygon" points="0,50 100,0 100,100" />
+                            <box class="ct-dim-rule" class:ct-alert-fill={meter.alert} />
+                            <shape class="ct-dim-arrow" class:ct-alert-fill={meter.alert} type="polygon" points="100,50 0,0 0,100" />
+                            <box class="ct-dim-ext" class:ct-alert-fill={meter.alert} />
+                        </row>
+                    </column>
+                </button>
+            {/for}
+        </column>
+
+        <column class="tb" aria-label={t("tb.label")}>
+            <row class="tb-row">
+                <column class="tb-cell tb-grow">
+                    <text class="tb-label">{t("tb.project")}</text>
+                    <text class="tb-project">{t("tb.project_name")}</text>
+                    <text class="tb-sub">{t("tb.project_sub")}</text>
+                </column>
+                <column class="tb-cell tb-fixed tb-last" title={date_full}>
+                    <text class="tb-label">{t("tb.time")}</text>
+                    <text class="tb-time">{time_label}</text>
+                </column>
+            </row>
+            <row class="tb-row">
+                <column class="tb-cell tb-grow">
+                    <text class="tb-label">{t("tb.sheet")}</text>
+                    <row class="tb-sheets" aria-label={t("tb.sheets")}>
+                        {#for sheet in sheets key={sheet.id}}
+                            <button class="tb-sheet" class:tb-sheet-used={sheet.occupied} class:tb-sheet-on={sheet.active} onclick={onSheet(sheet.id)} aria-pressed={sheet.active} title={sheet.label} aria-label={sheet.label}>
+                                <text class="tb-sheet-num">{sheet.number}</text>
+                            </button>
+                        {/for}
+                        <text class="tb-of">{sheets_of}</text>
+                    </row>
+                </column>
+                <column class="tb-cell tb-fixed tb-last">
+                    <text class="tb-label">{t("tb.date")}</text>
+                    <text class="tb-value">{date_label}</text>
+                </column>
+            </row>
+            <row class="tb-row tb-row-last">
+                <column class="tb-cell tb-net" title={network_hint}>
+                    <text class="tb-label">{t("tb.net")}</text>
+                    <text class="tb-value">{network_label}</text>
+                </column>
+                <column class="tb-cell tb-pwr" class:tb-alert={battery_low} title={battery_hint}>
+                    <text class="tb-label">{t("tb.pwr")}</text>
+                    <text class="tb-value" class:ct-alert-text={battery_low}>{battery_label}</text>
+                </column>
+                <button class="tb-cell tb-index" ref="glassLauncher" aria-haspopup="true" title={t("tb.index_hint")} aria-label={t("tb.index_hint")}>
+                    <text class="tb-label">{t("tb.index")}</text>
+                    <text class="tb-value">{t("tb.index_open")}</text>
+                    <Launcher side="top" />
+                </button>
+                <column class="tb-cell tb-grow tb-last tb-profile">
+                    <text class="tb-label">{t("tb.issue")}</text>
+                    <row class="tb-profile-row">
+                        <text class="tb-value">{t("tb.issue_value")}</text>
+                        <ProfileSwitcher trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                    </row>
+                </column>
+            </row>
+        </column>
+    </row>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local Revisions = require("./revisions.mesh")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local audio = require("mesh.audio")
+local media = require("mesh.media")
+local notifications = require("mesh.notifications")
+local system_ok, system = pcall(require, "mesh.system")
+if not system_ok then system = nil end
+
+local SLOTS = 5
+local DIM_MIN, DIM_SPAN = 46, 190
+
+sheets = {}
+sheets_of = ""
+time_label = "00:00"
+date_label = ""
+date_full = ""
+network_label = ""
+network_hint = ""
+battery_label = ""
+battery_hint = ""
+battery_low = false
+meters = {}
+media_ready = false
+media_line = ""
+playing = false
+progress_width = "0px"
+progress_label = ""
+revisions_count = 0
+revisions_line = ""
+
+local function upper(value)
+    return string.upper(tostring(value or ""))
+end
+
+effect(function()
+    local occupied = {}
+    local highest = SLOTS
+    local active = wm.available and wm.active_workspace or 1
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, math.min(workspace.id, 9))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            number = string.format("%02d", id),
+            label = t("tb.sheet_n", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    sheets = list
+    sheets_of = t("tb.of", { total = string.format("%02d", highest) })
+end)
+
+effect(function()
+    if network.available ~= true or network.kind == "none" or network.kind == nil then
+        network_label = t("net.none")
+        network_hint = t("net.none_hint")
+    elseif network.kind == "ethernet" then
+        network_label = t("net.wired")
+        network_hint = network.interface_name or ""
+    else
+        local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
+        network_label = upper(name) .. " · " .. tostring(network.signal or 0) .. "%"
+        network_hint = t("net.wifi_hint", { name = name, signal = tostring(network.signal or 0) })
+    end
+end)
+
+effect(function()
+    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+        battery_label = t("pwr.mains")
+        battery_hint = t("pwr.mains_hint")
+        battery_low = false
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_low = level <= 15 and not power.charging
+    battery_label = tostring(level) .. "%" .. (power.charging and (" · " .. t("pwr.charging")) or "")
+    battery_hint = t(power.charging and "pwr.hint_charging" or "pwr.hint", { value = tostring(level) })
+end)
+
+local function dimension_width(percent)
+    return string.format("%dpx", math.floor(DIM_MIN + DIM_SPAN * math.clamp(percent, 0, 100) / 100 + 0.5))
+end
+
+effect(function()
+    local list = {}
+    local volume = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
+    local muted = audio.muted == true
+    list[#list + 1] = {
+        id = "vol",
+        label = t("dims.vol"),
+        width = dimension_width(muted and 0 or volume),
+        caption = audio.available ~= true and "—" or muted and t("dims.muted") or (tostring(volume) .. " %"),
+        hint = muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
+        interactive = audio.available == true,
+        alert = muted,
+    }
+    local on_battery = power.available == true and ((power.level or 0) > 0 or power.charging == true)
+    local level = on_battery and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 100
+    list[#list + 1] = {
+        id = "pwr",
+        label = t("dims.pwr"),
+        width = dimension_width(level),
+        caption = on_battery and (tostring(level) .. " %") or t("dims.mains"),
+        hint = battery_hint,
+        interactive = false,
+        alert = on_battery and level <= 15 and not power.charging,
+    }
+    if system ~= nil then
+        local cpu = math.clamp(math.floor((system.cpu or 0) + 0.5), 0, 100)
+        list[#list + 1] = {
+            id = "cpu",
+            label = t("dims.cpu"),
+            width = dimension_width(cpu),
+            caption = system.available == true and (tostring(cpu) .. " %") or "—",
+            hint = t("dims.cpu_hint", { value = tostring(cpu) }),
+            interactive = false,
+            alert = cpu >= 90,
+        }
+    end
+    meters = list
+end)
+
+local function format_clock(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local function refresh_progress()
+    local length = media.length or 0
+    if not media_ready or length <= 0 then
+        progress_width = "0px"
+        progress_label = ""
+        return
+    end
+    local position = media.position or 0
+    if media.state.state == "playing" and (media.updated_at or 0) > 0 then
+        position += math.max(0, os.time() - media.updated_at)
+    end
+    position = math.clamp(position, 0, length)
+    progress_width = string.format("%dpx", math.floor(150 * position / length + 0.5))
+    progress_label = format_clock(position) .. " / " .. format_clock(length)
+end
+
+effect(function()
+    media_ready = media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media.state.state == "playing"
+    if media_ready then
+        local artist = (media.artist or "") ~= "" and (" — " .. upper(media.artist)) or ""
+        media_line = t("media.line", { title = upper(media.title) }) .. artist
+    else
+        media_line = t("media.silent")
+    end
+    refresh_progress()
+end)
+
+effect(function()
+    local items = notifications.notifications or {}
+    revisions_count = #items
+    if #items == 0 then
+        revisions_line = t("notes.no_revisions")
+    else
+        local latest = items[1]
+        local summary = (latest.summary or "") ~= "" and latest.summary or (latest.app_name or "")
+        revisions_line = t("notes.revisions", { count = tostring(#items), latest = upper(summary) })
+    end
+end)
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        time_label = string.format("%02d:%02d", parts.hour, parts.min)
+        date_label = string.format("%02d.%02d.%04d", parts.day, parts.month, parts.year)
+    end
+    date_full = mesh.locale.format_date(now, "full")
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.sleep(1000)
+        if playing then refresh_progress() end
+    end
+end)
+
+function onSheet(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function onPrevious()
+    if media_ready then media.previous() end
+end
+
+function onPlayPause()
+    if media_ready then media.play_pause() end
+end
+
+function onNext()
+    if media_ready then media.next() end
+end
+
+function onMeter(id)
+    if id == "vol" and audio.available then audio.toggle_mute() end
+end
+
+function onMeterScroll(id, event)
+    if id ~= "vol" or not audio.available then return end
+    local delta = event and event.delta and event.delta.y or 0
+    if delta < 0 then
+        audio.volume_up()
+    elseif delta > 0 then
+        audio.volume_down()
+    end
+end
+
+</script>
+
+<style>
+    .ct-strip {
+        width: 100%;
+        padding: 0 28px 28px 28px;
+        gap: 0;
+        flex-direction: row;
+        align-items: flex-end;
+        background: transparent;
+        font-family: "TeX Gyre Heros Cn";
+        color: var(--sheet-ink);
+    }
+
+    .ct-grow { flex-grow: 1; }
+
+    /* General notes: hand-lettered list in the lower-left of the sheet. */
+    .ct-notes {
+        width: 720px;
+        padding: 0 0 16px 22px;
+        gap: 6px;
+        flex-direction: column;
+    }
+
+    .ct-notes-head {
+        height: 20px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        color: var(--sheet-ink);
+    }
+
+    .ct-note {
+        gap: 10px;
+        align-items: flex-start;
+    }
+
+    .ct-note-num {
+        width: 18px;
+        height: 18px;
+        font-size: 13px;
+        color: var(--sheet-ink-faint);
+    }
+
+    .ct-note-body { gap: 6px; flex-direction: column; }
+
+    .ct-note-text {
+        height: 18px;
+        max-width: 640px;
+        font-size: 14px;
+        letter-spacing: 1px;
+        text-overflow: ellipsis;
+        color: var(--sheet-ink);
+    }
+
+    .ct-note-quiet { color: var(--sheet-ink-faint); }
+
+    .ct-transport {
+        gap: 6px;
+        align-items: center;
+    }
+
+    .ct-key {
+        height: 24px;
+        min-width: 28px;
+        padding: 0 8px;
+        gap: 6px;
+        justify-content: center;
+        align-items: center;
+        border: 1px solid var(--sheet-ink-faint);
+        border-radius: 0;
+        background: transparent;
+        color: var(--sheet-ink);
+    }
+
+    .ct-key:hover {
+        border-color: var(--sheet-ink);
+        background: var(--color-surface-container-high);
+    }
+
+    .ct-key:active { background: var(--color-surface-container-highest); }
+    .ct-key:disabled { opacity: 0.4; }
+    .ct-key-on { border-color: var(--sheet-redline); color: var(--sheet-redline); }
+
+    .ct-key-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .ct-key-text {
+        height: 16px;
+        font-size: 12px;
+        letter-spacing: 2px;
+        color: inherit;
+    }
+
+    .ct-progress {
+        margin-left: 10px;
+        gap: 0;
+        align-items: center;
+    }
+
+    .ct-progress-ext {
+        width: 1px;
+        height: 14px;
+        background: var(--sheet-ink-faint);
+    }
+
+    .ct-progress-run {
+        height: 1px;
+        background: var(--sheet-ink);
+        transition: width 900ms linear;
+    }
+
+    .ct-progress-tip {
+        width: 9px;
+        height: 7px;
+        background: var(--sheet-ink);
+    }
+
+    .ct-progress-text {
+        height: 16px;
+        margin-left: 8px;
+        font-size: 12px;
+        letter-spacing: 1px;
+        color: var(--sheet-ink-faint);
+    }
+
+    .ct-revisions {
+        height: 22px;
+        padding: 0 4px;
+        margin-left: -4px;
+        gap: 8px;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+        border-bottom-width: 1px;
+        border-color: transparent;
+    }
+
+    .ct-revisions:hover { border-color: var(--sheet-ink); }
+    .ct-revisions:expanded { border-color: var(--sheet-redline); }
+
+    .ct-cloud {
+        height: 18px;
+        min-width: 18px;
+        padding: 0 5px;
+        font-size: 12px;
+        font-weight: 700;
+        text-align: center;
+        border: 1px solid var(--sheet-redline);
+        border-radius: 9px;
+        color: var(--sheet-redline);
+    }
+
+    /* Dimension-line meters. */
+    .ct-dims {
+        padding: 0 26px 14px 0;
+        gap: 4px;
+        flex-direction: column;
+        align-items: flex-end;
+    }
+
+    .ct-dim {
+        height: 34px;
+        border-width: 0;
+        padding: 0 4px;
+        gap: 10px;
+        align-items: flex-end;
+        border-radius: 0;
+        background: transparent;
+        color: var(--sheet-ink);
+    }
+
+    .ct-dim:hover { background: var(--color-surface-container-high); }
+    .ct-dim:disabled { opacity: 1; }
+
+    .ct-dim-label {
+        width: 34px;
+        height: 16px;
+        margin-bottom: 2px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: var(--sheet-ink-faint);
+    }
+
+    .ct-dim-measure {
+        width: 240px;
+        gap: 1px;
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .ct-dim-caption {
+        height: 16px;
+        font-size: 13px;
+        letter-spacing: 1px;
+        text-align: center;
+        color: var(--sheet-ink);
+        transition: width 420ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ct-dim-line {
+        height: 12px;
+        gap: 0;
+        align-items: center;
+        transition: width 420ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ct-dim-ext {
+        width: 1px;
+        height: 12px;
+        background: var(--sheet-ink);
+    }
+
+    .ct-dim-arrow {
+        width: 10px;
+        height: 7px;
+        background: var(--sheet-ink);
+    }
+
+    .ct-dim-rule {
+        flex-grow: 1;
+        height: 1px;
+        background: var(--sheet-ink);
+    }
+
+
+    /* Title block. */
+    .tb {
+        width: 640px;
+        gap: 0;
+        flex-direction: column;
+        border: 2px solid var(--sheet-ink);
+        background: var(--sheet-paper);
+    }
+
+    .tb-row {
+        gap: 0;
+        flex-direction: row;
+        align-items: stretch;
+        border-bottom-width: 1px;
+        border-color: var(--sheet-ink);
+    }
+
+    .tb-row-last { border-bottom-width: 0; }
+
+    .tb-cell {
+        padding: 4px 10px 6px 8px;
+        gap: 0;
+        flex-direction: column;
+        border-right-width: 1px;
+        border-color: var(--sheet-ink);
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .tb-last { border-right-width: 0; }
+    .tb-grow { flex-grow: 1; flex-basis: 0; }
+    .tb-fixed { width: 150px; }
+    .tb-net { width: 170px; }
+    .tb-pwr { width: 120px; }
+    .tb-index { width: 112px; align-items: flex-start; }
+
+    .tb-index:hover { background: var(--color-surface-container-high); }
+    .tb-index:active,
+    .tb-index:expanded { background: var(--color-surface-container-highest); }
+
+    .tb-label {
+        height: 13px;
+        font-size: 10px;
+        letter-spacing: 2px;
+        line-height: 1.2;
+        color: var(--sheet-ink-faint);
+    }
+
+    .tb-project {
+        height: 26px;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        color: var(--sheet-ink);
+    }
+
+    .tb-sub {
+        height: 15px;
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: var(--sheet-ink-faint);
+    }
+
+    .tb-time {
+        height: 40px;
+        font-size: 36px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        line-height: 1.1;
+        color: var(--sheet-ink);
+    }
+
+    .tb-value {
+        height: 20px;
+        font-size: 16px;
+        letter-spacing: 1px;
+        text-overflow: ellipsis;
+        color: var(--sheet-ink);
+    }
+
+
+    .tb-sheets {
+        margin-top: 3px;
+        gap: 4px;
+        align-items: center;
+    }
+
+    .tb-sheet {
+        width: 34px;
+        height: 24px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border: 1px solid var(--sheet-ink-faint);
+        border-radius: 0;
+        background: transparent;
+        color: var(--sheet-ink-faint);
+    }
+
+    .tb-sheet:hover { border-color: var(--sheet-ink); color: var(--sheet-ink); }
+    .tb-sheet-used { color: var(--sheet-ink); border-color: var(--sheet-ink); }
+
+    .tb-sheet-on {
+        border-color: var(--sheet-ink);
+        background: var(--sheet-ink);
+        color: var(--sheet-paper);
+    }
+
+    .tb-sheet-on:hover { color: var(--sheet-paper); }
+
+    .tb-sheet-num {
+        height: 16px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: inherit;
+    }
+
+    .tb-of {
+        height: 18px;
+        margin-left: 6px;
+        font-size: 13px;
+        letter-spacing: 2px;
+        color: var(--sheet-ink-faint);
+    }
+
+    .tb-profile-row {
+        gap: 6px;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    /* Narrow outputs (for example 2880 px at scale 2) keep the title block
+    whole and give up note width instead. */
+    @container (max-width: 1700px) {
+        .ct-notes { width: 330px; }
+        .ct-note-text { max-width: 300px; }
+        .ct-progress { margin-left: 4px; }
+        .ct-progress-text { width: 0px; }
+    }
+
+    .ct-alert-text { color: var(--sheet-redline); }
+    .ct-alert-fill { background: var(--sheet-redline); }
+</style>

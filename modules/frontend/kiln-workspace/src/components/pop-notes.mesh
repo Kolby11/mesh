@@ -1,0 +1,59 @@
+<template>
+    <popover class="kiln-pop" open={notes_open} anchor-ref="kilnNotes" anchor="top" gravity="top" offset-y="-14" open-on="click" grab="click" onopenchange={onNotesOpen} aria-label={t("notes.label")}>
+        <column class="kiln-slab kiln-slab-tenmoku kiln-notes-slab">
+            <row class="kiln-slab-head">
+                <text class="kiln-slab-title kiln-on-dark">{t("notes.label")}</text>
+                <box class="kiln-fill" />
+                <button class="kiln-chip" onclick={toggleDnd} disabled={not notes_ready} aria-pressed={dnd} title={t("notes.dnd")} aria-label={t("notes.dnd")}>
+                    <icon name={dnd and "notifications-disabled" or "notifications"} size="16" />
+                </button>
+                <button class="kiln-chip" onclick={clearNotes} disabled={note_count == 0} title={t("notes.clear")} aria-label={t("notes.clear")}>
+                    <icon name="edit-clear-all" size="16" />
+                </button>
+            </row>
+            {#if note_count == 0}
+                <text class="kiln-empty">{t("notes.empty")}</text>
+            {:else}
+                <scroll-area class="kiln-notes-scroll">
+                    {#for note in notes key={note.id}}
+                        <row class="kiln-note">
+                            <column class="kiln-note-copy">
+                                <text class="kiln-note-app">{note.app}</text>
+                                <text class="kiln-note-summary">{note.summary}</text>
+                                <text class="kiln-note-body" hidden={note.body == ""}>{note.body}</text>
+                            </column>
+                            <button class="kiln-chip" onclick={dismiss(note.id)} aria-label={t("notes.dismiss")} title={t("notes.dismiss")}><icon name="window-close" size="14" /></button>
+                        </row>
+                    {/for}
+                </scroll-area>
+            {/if}
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local notifications = require("mesh.notifications")
+notes_open = false
+
+effect(function()
+    notes_ready = notifications.available == true
+    dnd = notes_ready and notifications.dnd == true
+    local list = {}
+    for _, note in (notes_ready and notifications.notifications or {}) do
+        list[#list + 1] = {
+            id = note.id,
+            app = (note.app_name or "") ~= "" and note.app_name or t("notes.app"),
+            summary = note.summary or "",
+            body = note.body or "",
+        }
+    end
+    notes = list
+    note_count = #list
+end)
+
+function onNotesOpen() end
+function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
+function clearNotes() if notes_ready then notifications.clear() end end
+function dismiss(id) if notes_ready then notifications.dismiss(id) end end
+</script>

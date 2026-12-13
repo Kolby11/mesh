@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/prose-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "fonts": {
+        "ui_family": "TeX Gyre Pagella"
+      },
+      "theme": {
+        "active": "@mesh/prose:prose"
+      }
+    }
+  }
+}

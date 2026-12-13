@@ -1,0 +1,71 @@
+<template>
+    <popover class="kiln-pop" open={calendar_open} anchor-ref="kilnJar" anchor="top" gravity="top" offset-y="-14" open-on="click" grab="click" onopenchange={onCalendar} aria-label={t("calendar.label")}>
+        <column class="kiln-slab kiln-slab-cream kiln-calendar">
+            <row class="kiln-slab-head">
+                <button class="kiln-chip" onclick={shiftMonth(-1)} aria-label={t("calendar.previous")} title={t("calendar.previous")}><icon name="go-previous" size="16" /></button>
+                <text class="kiln-slab-title kiln-month">{month_label}</text>
+                <button class="kiln-chip" onclick={shiftMonth(1)} aria-label={t("calendar.next")} title={t("calendar.next")}><icon name="go-next" size="16" /></button>
+            </row>
+            <row class="kiln-week">
+                {#for name in weekday_names key={name.id}}
+                    <text class="kiln-week-name">{name.label}</text>
+                {/for}
+            </row>
+            <row class="kiln-days">
+                {#for day in days key={day.id}}
+                    <box class="kiln-day" class:kiln-day-blank={day.blank} class:kiln-day-today={day.today}>
+                        <text class="kiln-day-number">{day.label}</text>
+                    </box>
+                {/for}
+            </row>
+            <text class="kiln-slab-foot">{date_label}</text>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+calendar_open = false
+month_offset = 0
+date_label = ""
+
+local function buildCalendar()
+    local now = os.date("*t")
+    local month = now.month + month_offset
+    local year = now.year + (month - 1) // 12
+    month = (month - 1) % 12 + 1
+    local first = os.time({ year = year, month = month, day = 1, hour = 12 })
+    local next_first = os.time({ year = year + (month == 12 and 1 or 0), month = month % 12 + 1, day = 1, hour = 12 })
+    local length = math.floor((next_first - first) / 86400 + 0.5)
+    local lead = (os.date("*t", first).wday + 5) % 7
+    local list = {}
+    for blank = 1, lead do
+        list[#list + 1] = { id = "b" .. blank, label = "", blank = true, today = false }
+    end
+    for day = 1, length do
+        list[#list + 1] = { id = "d" .. day, label = tostring(day), blank = false, today = month_offset == 0 and day == now.day }
+    end
+    days = list
+    month_label = t("month." .. tostring(month)) .. " " .. tostring(year)
+    date_label = mesh.locale.format_date(os.time(), "full")
+end
+
+weekday_names = {}
+for index = 1, 7 do
+    weekday_names[index] = { id = index, label = t("weekday." .. tostring(index)) }
+end
+buildCalendar()
+
+function onCalendar(event)
+    if event.open then
+        month_offset = 0
+        buildCalendar()
+    end
+end
+
+function shiftMonth(step)
+    month_offset += step
+    buildCalendar()
+end
+</script>

@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/phosphor-desktop"
+    "module": "@mesh/amber-crt-desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -17,7 +17,7 @@
         "active": "@mesh/amber-crt:amber-crt"
       },
       "fonts": {
-        "ui_family": "IBM Plex Mono"
+        "ui_family": "UbuntuMono Nerd Font Mono"
       }
     }
   }

@@ -1,0 +1,22 @@
+{
+  "status.label": "Stavový riadok",
+  "status.badge": "MESH/80",
+  "status.settings": "Otvoriť nastavenia",
+  "status.workspaces": "Pracovné plochy",
+  "status.workspace": "Pracovná plocha {id}",
+  "status.idle": "ŽIADNE AKTÍVNE OKNO",
+  "status.cpu": "Zaťaženie procesora",
+  "status.offline": "Offline",
+  "status.wired": "Káblové pripojenie",
+  "status.wifi": "Wi-Fi {name}, {signal} %",
+  "status.mute": "Stlmiť",
+  "status.unmute": "Zrušiť stlmenie",
+  "status.set_volume": "Nastaviť hlasitosť na {value} %",
+  "status.volume": "Hlasitosť {value} %",
+  "status.no_audio": "Zvuk nie je dostupný",
+  "status.mains": "Sieťové napájanie",
+  "status.battery": "Batéria {value} %",
+  "status.charging": "Nabíja sa, {value} %",
+  "status.messages": "Neprečítané správy: {count}",
+  "status.no_messages": "Žiadne neprečítané správy"
+}

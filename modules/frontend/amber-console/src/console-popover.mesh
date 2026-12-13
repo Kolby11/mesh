@@ -1,0 +1,108 @@
+<template>
+    <popover class="pr-pop-shell" open={open} anchor-ref="amberPrompt" anchor="top-left" gravity="top-right" offset-x={22} offset-y={-6} onopenchange={onOpenChange} aria-label={t("prompt.console")}>
+        <column class="pr-pop">
+            <text class="pr-pop-title">{heading}</text>
+            {#for line in lines key={line.id}}
+                {#if line.app}
+                    <button class="pr-out pr-out-app" class:pr-out-on={line.selected} onclick={onPick(line.app)} aria-label={line.label}>
+                        <text class="pr-out-text">{line.text}</text>
+                    </button>
+                {:else}
+                    <text class="pr-out-line" class:pr-out-dim={line.dim}>{line.text}</text>
+                {/if}
+            {/for}
+            <text class="pr-pop-foot">{foot}</text>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+open = false
+heading = ""
+foot = ""
+lines = {}
+onlaunch = nil
+onopenchange = nil
+
+function onPick(id)
+    if onlaunch then onlaunch(id) end
+end
+
+function onOpenChange(event)
+    if onopenchange then onopenchange(event) end
+end
+</script>
+
+<style>
+    .pr-pop-shell {
+        padding: 0;
+        background: transparent;
+    }
+
+    .pr-pop {
+        min-width: 520px;
+        padding: 10px 12px;
+        gap: 0;
+        border: 1px solid var(--crt-phosphor);
+        border-radius: 0;
+        background: var(--crt-screen);
+        box-shadow: 0 0 18px 2px var(--crt-halo);
+        color: var(--crt-phosphor);
+        font-family: var(--typography-family);
+    }
+
+    .pr-power { min-width: 300px; }
+
+    .pr-pop-title {
+        height: 22px;
+        margin-bottom: 6px;
+        padding: 0 6px;
+        font-size: 16px;
+        letter-spacing: 2px;
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .pr-pop-foot {
+        height: 20px;
+        margin-top: 6px;
+        font-size: 15px;
+        color: var(--crt-phosphor-dim);
+    }
+
+    .pr-out {
+        width: 100%;
+        height: 24px;
+        padding: 0 6px;
+        border-width: 0;
+        border-radius: 0;
+        align-items: center;
+        background: transparent;
+        color: var(--crt-phosphor);
+        transition: background-color 60ms steps(1), color 60ms steps(1);
+    }
+
+    .pr-out-on {
+        background: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-bright);
+    }
+
+    .pr-out:hover,
+    .pr-out:focus-visible {
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .pr-out:disabled { color: var(--crt-phosphor-dim); background: transparent; }
+
+    .pr-out-text,
+    .pr-out-line {
+        height: 22px;
+        font-size: 17px;
+        color: inherit;
+    }
+
+    .pr-out-line { padding: 0 6px; color: var(--crt-phosphor); }
+    .pr-out-dim { color: var(--crt-phosphor-dim); }</style>

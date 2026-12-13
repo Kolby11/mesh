@@ -1,61 +1,94 @@
 {
   "name": "@mesh/paper-desktop",
-  "version": "0.1.0",
-  "description": "Paper desktop with a thin menu strip and a compact application shelf.",
+  "version": "0.2.0",
+  "description": "Paper desktop: a calm e-ink page with one large typographic clock and a hand-kept agenda column; all other chrome waits in a hairline left margin that opens on hover. Flat, no shadows, one ink and one red.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "extends": "@mesh/glass",
     "uses": {
       "modules": {
         "@mesh/paper": ">=0.1.0",
-        "@mesh/level-osd": ">=0.1.0"
+        "@mesh/paper-page": ">=0.1.0",
+        "@mesh/paper-margin": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0"
       }
     },
     "compose": {
-      "resources": {
-        "theme": "@mesh/paper"
-      },
-      "settings": {
-        "@mesh/glass-bar": {
-          "props": {
-            "global": {
-              "desktop_layout": "paper"
-            }
-          }
+      "roots": {
+        "@mesh/paper-page#default": {
+          "module": "@mesh/paper-page",
+          "entrypoint": "main",
+          "active": true
         },
-        "@mesh/glass-dock": {
-          "props": {
-            "global": {
-              "desktop_layout": "paper"
-            }
-          }
-        },
-        "@mesh/glass-widgets": {
-          "props": {
-            "global": {
-              "desktop_layout": "paper"
-            }
-          }
+        "@mesh/paper-margin#default": {
+          "module": "@mesh/paper-margin",
+          "entrypoint": "main",
+          "active": true
         },
         "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
           "surface": {
             "anchor": "right"
           }
         },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true
+              "right_aligned": true,
+              "right_inset": "40px"
             }
+          }
+        },
+        "shell": {
+          "fonts": {
+            "ui_family": "TeX Gyre Pagella"
           }
         }
       },
-      "roots": {
-        "@mesh/level-osd#default": {
-          "module": "@mesh/level-osd"
-        }
-      }
+      "providers": {
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.device": "@mesh/device-info",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
+      },
+      "resources": {
+        "theme": "@mesh/paper",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices"
+      ]
     }
   }
 }

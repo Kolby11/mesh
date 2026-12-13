@@ -1,0 +1,32 @@
+<template>
+    <popover class="kiln-pop" open={media_open} anchor-ref="kilnMedia" anchor="top" gravity="top" offset-y="-14" open-on="hover" onopenchange={onMediaOpen} aria-label={t("media.label")}>
+        <column class="kiln-slab kiln-slab-ochre kiln-media-slab">
+            <text class="kiln-slab-kicker">{t("studio.playing")}</text>
+            <text class="kiln-slab-title kiln-ellipsis">{track_title}</text>
+            <text class="kiln-slab-sub kiln-ellipsis">{track_artist}</text>
+            <row class="kiln-slab-row">
+                <button class="kiln-chip" onclick={previous} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}><icon name="media-skip-backward" size="18" /></button>
+                <button class="kiln-chip kiln-chip-fire" onclick={playPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="20" /></button>
+                <button class="kiln-chip" onclick={nextTrack} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}><icon name="media-skip-forward" size="18" /></button>
+            </row>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local media = require("mesh.media")
+media_open = false
+
+effect(function()
+    media_ready = media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media.state.state == "playing"
+    track_title = media_ready and media.title or t("media.silent")
+    track_artist = media_ready and (media.artist or "") or t("media.silent_hint")
+end)
+
+function onMediaOpen() end
+function previous() if media_ready then media.previous() end end
+function playPause() if media_ready then media.play_pause() end end
+function nextTrack() if media_ready then media.next() end end
+</script>

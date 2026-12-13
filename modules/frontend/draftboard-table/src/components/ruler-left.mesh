@@ -1,0 +1,381 @@
+<template>
+    <row class="dl-vruler" aria-label={t("ruler.left_label")}>
+        <column class="dl-controls">
+            <text class="dl-caption">{t("ruler.sheets")}</text>
+            {#for sheet in sheets key={sheet.id}}
+                <button class="dl-stop" class:dl-stop-on={sheet.active} class:dl-stop-used={sheet.occupied} onclick={onSheet(sheet.id)} aria-pressed={sheet.active} title={sheet.label} aria-label={sheet.label}>
+                    <shape class="dl-stop-mark" class:dl-stop-mark-on={sheet.active} class:dl-stop-mark-used={sheet.occupied} type="polygon" points="0,0 100,50 0,100" />
+                    <text class="dl-stop-num">{sheet.number}</text>
+                </button>
+            {/for}
+
+            <button class="dl-compass" ref="glassLauncher" aria-haspopup="true" title={t("ruler.apps")} aria-label={t("ruler.apps")}>
+                <shape class="dl-compass-mark" type="path" path-fill="none" view-box="0 0 40 40" d="M 20 3 L 9 37 M 20 3 L 31 37 M 20 3 m -3 0 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0 M 12 27 Q 20 31 28 27" />
+                <Launcher side="right" />
+            </button>
+            <text class="dl-caption">{t("ruler.apps_short")}</text>
+
+            <box class="dl-grow" />
+
+            <column class="dl-reading" title={network_hint} aria-label={network_hint}>
+                <icon class="dl-glyph" name={network_glyph} size="18" />
+                <text class="dl-value">{network_label}</text>
+            </column>
+            <button class="dl-reading dl-key" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume_hint} aria-label={volume_hint}>
+                <icon class="dl-glyph" name={volume_glyph} size="18" />
+                <text class="dl-value">{volume_label}</text>
+            </button>
+            <column class="dl-reading" title={battery_hint} aria-label={battery_hint}>
+                <icon class="dl-glyph" class:dl-alert={battery_low} name={battery_glyph} size="18" />
+                <text class="dl-value" class:dl-alert={battery_low}>{battery_label}</text>
+            </column>
+            <button class="dl-reading dl-key" class:dl-key-on={dnd} onclick={onQuiet} aria-pressed={dnd} title={notes_hint} aria-label={notes_hint}>
+                <box class="dl-pin" class:dl-pin-quiet={dnd} />
+                <text class="dl-value">{notes_label}</text>
+            </button>
+            <box class="dl-switcher">
+                <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+            </box>
+        </column>
+
+        <column class="dl-scale" aria-hidden="true">
+            <shape class="dl-scale-ticks" type="path" path-fill="none" view-box="0 0 18 1120" d={scale_ticks} />
+            {#for cell in scale key={cell}}
+                <text class="dl-cm-num">{cell}</text>
+            {/for}
+        </column>
+    </row>
+</template>
+
+<script lang="luau">
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local Launcher = require("@mesh/app-launcher")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local audio = require("mesh.audio")
+local notifications = require("mesh.notifications")
+
+local SLOTS = 5
+
+scale = {}
+for i = 1, 14 do scale[i] = i end
+
+scale_ticks = (function()
+    local out = {}
+    for i = 0, 140 do
+        local y = i * 8 + 0.5
+        local length = i % 10 == 0 and 14 or i % 5 == 0 and 9 or 5
+        out[#out + 1] = string.format("M %d %.1f L 18 %.1f ", 18 - length, y, y)
+    end
+    return table.concat(out)
+end)()
+
+sheets = {}
+network_glyph = "network-wireless-offline"
+network_label = ""
+network_hint = ""
+audio_ready = false
+volume_glyph = "audio-volume-muted"
+volume_label = ""
+volume_hint = ""
+battery_glyph = "battery-full"
+battery_label = ""
+battery_hint = ""
+battery_low = false
+notes_label = ""
+notes_hint = ""
+dnd = false
+
+effect(function()
+    local occupied = {}
+    local highest = SLOTS
+    local active = wm.available and wm.active_workspace or 1
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, math.min(workspace.id, 9))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            number = tostring(id),
+            label = t("ruler.sheet", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    sheets = list
+end)
+
+effect(function()
+    if network.available ~= true or network.kind == "none" or network.kind == nil then
+        network_glyph = "network-wireless-offline"
+        network_label = t("ruler.offline")
+        network_hint = t("ruler.offline_hint")
+    elseif network.kind == "ethernet" then
+        network_glyph = "network-wired"
+        network_label = t("ruler.wired")
+        network_hint = t("ruler.wired_hint")
+    else
+        local signal = network.signal or 0
+        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
+            or signal >= 33 and "network-wireless-signal-ok"
+            or "network-wireless-signal-weak"
+        network_label = tostring(signal) .. "%"
+        local name = (network.ssid or "") ~= "" and network.ssid or "Wi-Fi"
+        network_hint = t("ruler.wifi_hint", { name = name, signal = tostring(signal) })
+    end
+end)
+
+effect(function()
+    audio_ready = audio.available == true
+    if not audio_ready then
+        volume_glyph = "audio-volume-muted"
+        volume_label = "—"
+        volume_hint = t("ruler.volume_unavailable")
+        return
+    end
+    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
+    if audio.muted or level == 0 then
+        volume_glyph = "audio-volume-muted"
+    elseif level < 34 then
+        volume_glyph = "audio-volume-low"
+    elseif level < 67 then
+        volume_glyph = "audio-volume-medium"
+    else
+        volume_glyph = "audio-volume-high"
+    end
+    volume_label = audio.muted and t("ruler.muted") or (tostring(level) .. "%")
+    volume_hint = audio.muted and t("ruler.volume_muted_hint") or t("ruler.volume_hint", { value = tostring(level) })
+end)
+
+effect(function()
+    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+        battery_glyph = "battery-full-charging"
+        battery_label = t("ruler.mains")
+        battery_hint = t("ruler.mains_hint")
+        battery_low = false
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_low = level <= 15 and not power.charging
+    battery_glyph = power.charging and "battery-full-charging"
+        or level >= 90 and "battery-full"
+        or level >= 50 and "battery-good"
+        or level >= 20 and "battery-low"
+        or "battery-caution"
+    battery_label = tostring(level) .. "%"
+    battery_hint = t(power.charging and "ruler.battery_charging" or "ruler.battery", { value = tostring(level) })
+end)
+
+effect(function()
+    local count = #(notifications.notifications or {})
+    dnd = notifications.dnd == true
+    notes_label = tostring(count)
+    notes_hint = dnd and t("ruler.quiet_on_hint") or t("ruler.notes_hint", { count = tostring(count) })
+end)
+
+function onSheet(id)
+    if wm.available then wm.focus_workspace(id) end
+end
+
+function onMute()
+    if audio_ready then audio.toggle_mute() end
+end
+
+function onVolumeScroll(event)
+    if not audio_ready then return end
+    local delta = event and event.delta and event.delta.y or 0
+    if delta < 0 then
+        audio.volume_up()
+    elseif delta > 0 then
+        audio.volume_down()
+    end
+end
+
+function onQuiet()
+    notifications.set_dnd(not dnd)
+end
+</script>
+
+<style>
+    .dl-vruler {
+        width: 62px;
+        gap: 0;
+        align-items: stretch;
+        background: linear-gradient(to right, var(--board-acrylic), var(--board-acrylic-hi));
+        border-right-width: 1px;
+        border-color: var(--board-acrylic-edge);
+        box-shadow: 3px 0 6px var(--board-shadow);
+        overflow: hidden;
+        font-family: "TeX Gyre Adventor";
+        color: var(--board-ink);
+    }
+
+    .dl-grow { flex-grow: 1; }
+
+    .dl-controls {
+        width: 44px;
+        padding: 10px 0 10px 2px;
+        gap: 4px;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .dl-caption {
+        height: 12px;
+        font-size: 8px;
+        letter-spacing: 1px;
+        font-weight: 700;
+        color: var(--board-ink-soft);
+    }
+
+    .dl-stop {
+        width: 40px;
+        height: 30px;
+        padding: 0 0 0 4px;
+        gap: 4px;
+        align-items: center;
+        border-radius: 3px;
+        border-width: 0;
+        background: transparent;
+        color: var(--board-ink-soft);
+    }
+
+    .dl-stop:hover { background: var(--board-acrylic-shade); color: var(--board-ink); }
+    .dl-stop-used { color: var(--board-ink); }
+    .dl-stop-on { color: var(--board-red); }
+
+    .dl-stop-mark {
+        width: 11px;
+        height: 14px;
+        border-width: 1.2px;
+        border-color: var(--board-ink-soft);
+        background: transparent;
+    }
+
+    .dl-stop-mark-used { border-color: var(--board-ink); }
+    .dl-stop-mark-on { border-color: var(--board-red); background: var(--board-red); }
+
+    .dl-stop-num {
+        height: 18px;
+        font-size: 15px;
+        font-weight: 700;
+        color: inherit;
+    }
+
+    .dl-key {
+        width: 42px;
+        padding: 4px 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 4px;
+        border-width: 0;
+        background: transparent;
+        color: var(--board-ink);
+    }
+
+    .dl-key:hover { background: var(--board-acrylic-shade); }
+    .dl-key:active { background: var(--board-acrylic-edge); }
+    .dl-key:disabled { opacity: 0.55; }
+    .dl-key-on { background: var(--board-acrylic-shade); }
+
+    .dl-compass {
+        width: 42px;
+        height: 42px;
+        margin-top: 10px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 21px;
+        border: 1px solid var(--board-brass-lo);
+        background: radial-gradient(circle at 35% 30%, var(--board-brass-hi), var(--board-brass));
+        color: var(--board-ink);
+        transform: rotate(0deg);
+        transition: transform 260ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms ease;
+    }
+
+    .dl-compass:hover { transform: rotate(-20deg); }
+    .dl-compass:active,
+    .dl-compass:expanded { transform: rotate(-40deg); background: var(--board-brass-lo); }
+
+    .dl-compass-mark {
+        width: 26px;
+        height: 26px;
+        border-width: 1.6px;
+        border-color: var(--board-ink);
+    }
+
+    .dl-reading {
+        width: 42px;
+        padding: 3px 0;
+        gap: 1px;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .dl-glyph { width: 18px; height: 18px; color: var(--board-ink); }
+
+    .dl-value {
+        height: 14px;
+        font-size: 10px;
+        font-weight: 700;
+        text-align: center;
+        color: var(--board-ink);
+    }
+
+    .dl-alert { color: var(--board-red); }
+
+    .dl-pin {
+        width: 14px;
+        height: 14px;
+        margin: 2px 0;
+        border-radius: 7px;
+        background: radial-gradient(circle at 35% 35%, var(--board-pin-hi), var(--board-red));
+        box-shadow: 1px 2px 2px var(--board-shadow);
+    }
+
+    .dl-pin-quiet { background: var(--board-ink-soft); }
+
+    .dl-switcher {
+        width: 40px;
+        height: 36px;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .dl-scale {
+        position: relative;
+        width: 18px;
+        overflow: hidden;
+        gap: 0;
+        flex-direction: column;
+        border-left-width: 1px;
+        border-color: var(--board-acrylic-edge);
+    }
+
+    .dl-scale-ticks {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 18px;
+        height: 1120px;
+        border-width: 1px;
+        border-color: var(--board-ink);
+    }
+
+    .dl-cm-num {
+        height: 80px;
+        flex-shrink: 0;
+        padding: 3px 0 0 1px;
+        font-size: 8px;
+        font-weight: 700;
+        color: var(--board-ink-soft);
+    }
+</style>

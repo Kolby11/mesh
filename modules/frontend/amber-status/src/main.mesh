@@ -1,0 +1,348 @@
+<template>
+    <box class="st-strip" style="width: 100%;" aria-label={t("status.label")}>
+        <row class="st-screen">
+            <button class="st-badge" onclick={onSettings} title={t("status.settings")} aria-label={t("status.settings")}>
+                <text class="st-badge-text">{t("status.badge")}</text>
+            </button>
+
+            <row class="st-group" aria-label={t("status.workspaces")}>
+                {#for workspace in workspaces key={workspace.id}}
+                    <button class="st-ws" class:st-ws-busy={workspace.occupied} class:st-ws-on={workspace.active} onclick={onWorkspace(workspace.id)} title={workspace.label} aria-label={workspace.label} aria-pressed={workspace.active}>
+                        <text class="st-ws-text">{workspace.glyph}</text>
+                    </button>
+                {/for}
+            </row>
+
+            <text class="st-sep" aria-hidden="true">│</text>
+            <text class="st-title" title={window_title}>{window_line}</text>
+
+            <text class="st-field" font-features="tnum" title={t("status.cpu")}>{cpu_field}</text>
+            <text class="st-sep" aria-hidden="true">│</text>
+            <text class="st-field" title={net_label} aria-label={net_label}>{net_field}</text>
+            <text class="st-sep" aria-hidden="true">│</text>
+
+            <row class="st-group st-volume" aria-label={volume_label}>
+                <button class="st-cell st-vol-label" onclick={onMute} disabled={not audio_ready} title={muted and t("status.unmute") or t("status.mute")} aria-label={muted and t("status.unmute") or t("status.mute")} aria-pressed={muted}>
+                    <text class="st-cell-text">{muted and "MUT" or "VOL"}</text>
+                </button>
+                <text class="st-bracket" aria-hidden="true">[</text>
+                {#for cell in volume_cells key={cell.id}}
+                    <button class="st-cell" class:st-cell-on={cell.on} onclick={onVolume(cell.value)} disabled={not audio_ready} title={cell.label} aria-label={cell.label}>
+                        <text class="st-cell-text">{cell.on and "█" or "░"}</text>
+                    </button>
+                {/for}
+                <text class="st-bracket" aria-hidden="true">]</text>
+                <text class="st-field st-pct" font-features="tnum">{volume_pct}</text>
+            </row>
+
+            <text class="st-sep" aria-hidden="true">│</text>
+            <text class="st-field" class:st-alarm={battery_low} font-features="tnum" title={battery_label} aria-label={battery_label}>{battery_field}</text>
+            <text class="st-sep" aria-hidden="true">│</text>
+            <text class="st-field" class:st-msg-on={message_count > 0} font-features="tnum" title={message_label} aria-label={message_label}>{message_field}</text>
+            <text class="st-sep" aria-hidden="true">│</text>
+            <text class="st-clock" font-features="tnum" title={date_label} aria-label={date_label}>{clock}</text>
+        </row>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local audio = optional("mesh.audio")
+local network = optional("mesh.network")
+local power = optional("mesh.power")
+local system = optional("mesh.system")
+local notifications = optional("mesh.notifications")
+
+local SETTINGS = "@mesh/settings"
+
+local function meter(percent, cells)
+    local filled = math.clamp(math.floor((percent or 0) / 100 * cells + 0.5), 0, cells)
+    return string.rep("█", filled) .. string.rep("░", cells - filled)
+end
+
+workspaces = {}
+effect(function()
+    local occupied = {}
+    local highest = 5
+    local active = 1
+    if wm ~= nil and wm.available then
+        active = wm.active_workspace or 1
+        for _, workspace in wm.workspaces or {} do
+            if workspace.id > 0 then
+                occupied[workspace.id] = (workspace.windows or 0) > 0
+                highest = math.max(highest, math.min(workspace.id, 10))
+            end
+        end
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            glyph = tostring(id % 10),
+            label = t("status.workspace", { id = tostring(id) }),
+            active = active == id,
+            occupied = occupied[id] == true,
+        }
+    end
+    workspaces = list
+end)
+
+window_title = ""
+window_line = ""
+effect(function()
+    local window = wm ~= nil and wm.available and wm.active_window or nil
+    window_title = window and (window.title or "") or ""
+    local class = window and (window.class or window.app_id or "") or ""
+    if window_title == "" then
+        window_line = t("status.idle")
+    else
+        window_line = "» " .. string.upper(class ~= "" and (class .. ": ") or "") .. window_title
+    end
+end)
+
+cpu_field = "CPU ---%"
+effect(function()
+    if system == nil or system.available ~= true then
+        cpu_field = "CPU ---%"
+        return
+    end
+    cpu_field = string.format("CPU %s %3d%%", meter(system.cpu or 0, 6), math.floor((system.cpu or 0) + 0.5))
+end)
+
+net_field = ""
+net_label = ""
+effect(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        net_field = "NET ---- OFF"
+        net_label = t("status.offline")
+    elseif network.kind == "ethernet" then
+        net_field = "NET ████ " .. string.upper(network.interface_name or "ETH")
+        net_label = t("status.wired")
+    else
+        local signal = network.signal or 0
+        local bars = signal >= 75 and "▂▄▆█" or signal >= 50 and "▂▄▆_" or signal >= 25 and "▂▄__" or "▂___"
+        local ssid = string.gsub(network.ssid or "", "[^%w%-_ ]", "")
+        net_field = "NET " .. bars .. " " .. string.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12))
+        net_label = t("status.wifi", { name = network.ssid or "", signal = tostring(signal) })
+    end
+end)
+
+audio_ready = false
+muted = false
+volume_cells = {}
+volume_pct = "---%"
+volume_label = ""
+effect(function()
+    audio_ready = audio ~= nil and audio.available == true
+    local level = audio_ready and math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100) or 0
+    muted = audio_ready and audio.muted == true
+    local lit = muted and 0 or math.floor(level / 10 + 0.5)
+    local cells = {}
+    for index = 1, 10 do
+        cells[index] = {
+            id = index,
+            value = index * 10,
+            on = index <= lit,
+            label = t("status.set_volume", { value = tostring(index * 10) }),
+        }
+    end
+    volume_cells = cells
+    volume_pct = audio_ready and string.format("%3d%%", level) or "---%"
+    volume_label = audio_ready and t("status.volume", { value = tostring(level) }) or t("status.no_audio")
+end)
+
+battery_field = ""
+battery_label = ""
+battery_low = false
+effect(function()
+    if power == nil or power.available ~= true then
+        battery_field = "PWR AC"
+        battery_label = t("status.mains")
+        battery_low = false
+        return
+    end
+    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    battery_low = level <= 15 and not power.charging
+    battery_field = string.format("BAT %s %3d%%%s", meter(level, 6), level, power.charging and "+" or "")
+    battery_label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) })
+end)
+
+message_count = 0
+message_field = "MSG 00"
+message_label = ""
+effect(function()
+    local count = 0
+    if notifications ~= nil and notifications.available == true then
+        count = #(notifications.notifications or {})
+    end
+    message_count = count
+    message_field = string.format("MSG %02d", math.min(count, 99))
+    message_label = count > 0 and t("status.messages", { count = tostring(count) }) or t("status.no_messages")
+end)
+
+clock = "00:00"
+date_label = ""
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        clock = string.format("%02d:%02d", parts.hour, parts.min)
+    end
+    date_label = mesh.locale.format_date(now, "full")
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onWorkspace(id)
+    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+end
+
+function onVolume(value)
+    if audio_ready then audio.set_volume("default", value) end
+end
+
+function onMute()
+    if audio_ready then audio.toggle_mute() end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, SETTINGS)
+end
+</script>
+
+<style>
+    /* The strip is the tube's top edge: bezel above and beside, then the
+    first row of the screen with the tube's rounded corners. */
+    .st-strip {
+        flex-direction: column;
+        width: 100%;
+        padding: 18px 18px 0 18px;
+        gap: 0;
+        background: var(--crt-bezel);
+        font-family: var(--typography-family);
+    }
+
+    .st-screen {
+        width: 100%;
+        height: 32px;
+        padding: 6px 30px 0 30px;
+        gap: 8px;
+        align-items: center;
+        border-radius: 28px 28px 0 0;
+        border-bottom: 1px solid var(--crt-phosphor-dim);
+        background: var(--crt-screen);
+        color: var(--crt-phosphor);
+    }
+
+    .st-group {
+        gap: 0;
+        align-items: center;
+    }
+
+    .st-badge,
+    .st-ws,
+    .st-cell {
+        height: 22px;
+        padding: 0 4px;
+        align-items: center;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--crt-phosphor);
+        transition: background-color 60ms steps(1), color 60ms steps(1);
+    }
+
+    .st-badge {
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .st-badge:hover,
+    .st-badge:focus-visible { background: var(--crt-phosphor-bright); }
+
+    .st-badge-text,
+    .st-ws-text,
+    .st-cell-text,
+    .st-field,
+    .st-sep,
+    .st-bracket,
+    .st-title,
+    .st-clock {
+        height: 20px;
+        font-size: 17px;
+        line-height: 1.15;
+        color: inherit;
+    }
+
+    .st-badge-text { letter-spacing: 2px; font-weight: 700; }
+
+    .st-ws { padding: 0 6px; color: var(--crt-phosphor-dim); }
+    .st-ws-busy { color: var(--crt-phosphor); }
+    .st-ws-on,
+    .st-ws-on:hover {
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .st-ws:hover,
+    .st-ws:focus-visible,
+    .st-cell:hover,
+    .st-cell:focus-visible {
+        background: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-bright);
+    }
+
+    .st-ws:active,
+    .st-cell:active {
+        background: var(--crt-phosphor-bright);
+        color: var(--crt-inverse);
+    }
+
+    .st-sep,
+    .st-bracket { color: var(--crt-phosphor-dim); }
+
+    .st-title {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        text-overflow: ellipsis;
+        color: var(--crt-phosphor-dim);
+    }
+
+    .st-field { color: var(--crt-phosphor); flex-shrink: 0; }
+    .st-alarm { color: var(--crt-alarm); }
+
+    .st-msg-on {
+        padding: 0 4px;
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+
+    .st-cell { padding: 0; color: var(--crt-phosphor-dim); }
+    .st-cell-on { color: var(--crt-phosphor); }
+    .st-vol-label { padding: 0 4px 0 0; color: var(--crt-phosphor); }
+    .st-cell:disabled { color: var(--crt-phosphor-dim); background: transparent; }
+    .st-pct { margin-left: 4px; }
+
+    .st-clock {
+        padding: 0 6px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        background: var(--crt-phosphor);
+        color: var(--crt-inverse);
+    }
+</style>

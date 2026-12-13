@@ -1,52 +1,27 @@
+<props>
+{
+    view = { type = "enum", options = { "studio", "shelf" }, default = "studio", label = t("var.view", "Surface") },
+}
+</props>
+
 <template>
-    <column class="surface-area">
-        <scroll-area class="panel-scroll">
-            <column class="frame">
-                <row class="crown">
-                    <DaylightClock />
-                    <box class="fill" />
-                    <box class="profile">
-                        <Switcher />
-                    </box>
-                </row>
-                <row class="tray">
-                    <WindScale />
-                    <HeatReading />
-                </row>
-                <row class="tray">
-                    <HumidityDial />
-                    <ExposureIndex />
-                </row>
-                <ForecastBrowser />
-            </column>
-        </scroll-area>
-    </column>
+    {#if props.view == "shelf"}
+        <row class="kiln-root-shelf">
+            <Shelf />
+        </row>
+    {:else}
+        <box class="kiln-root-studio">
+            <Studio />
+        </box>
+    {/if}
 </template>
 
-<script>
-local Switcher = require("@mesh/profile-switcher")
-local ForecastBrowser = require("./components/forecast-browser.mesh")
-local DaylightClock = require("./components/daylight-clock.mesh")
-local WindScale = require("./components/wind-scale.mesh")
-local HeatReading = require("./components/heat-reading.mesh")
-local HumidityDial = require("./components/humidity-dial.mesh")
-local ExposureIndex = require("./components/exposure-index.mesh")
+<script lang="luau">
+local Shelf = require("./components/shelf.mesh")
+local Studio = require("./components/studio.mesh")
 </script>
 
 <style>
-.frame { width: 100%; max-width: 480px; margin: 6px; padding: 14px; border-radius: 30px; background: var(--color-background); border: 2px solid var(--color-secondary); gap: 10px; }
-.crown, .tray { gap: 12px; align-items: center; }
-.fill { flex-grow: 1; }
-@container (max-width: 520px) { .frame { width: 98%; margin: 2px; } }
-.profile { width: 36px; height: 36px; }
-.instrument { flex-grow: 1; padding: 8px; border-radius: 15px; background: var(--color-surface); min-width: 0; gap: 5px; }
-.name { color: var(--color-secondary); font-size: 14px; min-height: 21px; }
-.reading { font-size: 21px; min-height: 28px; color: var(--color-primary); }
-.panel-scroll { width: 100%; max-width: 500px; height: 100%; overflow-y: auto; align-items: flex-start; }
-.surface-area { width: 100%; height: 100%; align-items: flex-start; background: transparent; exclusive-zone: none; color: var(--color-on-surface); }
-.instrument { width: 188px; flex-grow: 0; }
-.daylight-clock { width: 300px; flex-grow: 0; }
-
-@container (max-width: 650px) { .instrument { width: 146px; }
-.daylight-clock { width: 220px; } }
+    .kiln-root-shelf { width: fit; height: fit; }
+    .kiln-root-studio { width: 100%; height: 100%; overflow: hidden; exclusive-zone: ignore; background: var(--kiln-grout); }
 </style>

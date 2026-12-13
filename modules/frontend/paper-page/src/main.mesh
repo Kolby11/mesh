@@ -1,0 +1,512 @@
+<template>
+    <row class="pp">
+        <column class="pp-face">
+            <row class="pp-clock" aria-label={t("clock.aria", { time = hour .. ":" .. minute })}>
+                <text class="pp-clock-digits">{hour}</text>
+                <text class="pp-clock-colon">:</text>
+                <text class="pp-clock-digits">{minute}</text>
+            </row>
+            <text class="pp-date">{date_label}</text>
+            <box class="pp-short-rule" />
+            <text class="pp-almanac">{almanac_label}</text>
+            <text class="pp-weather" hidden={weather_label == ""}>{weather_label}</text>
+            <text class="pp-hint">{t("hint")}</text>
+        </column>
+
+        <box class="pp-rule" aria-hidden="true" />
+
+        <column class="pp-agenda">
+            <row class="pp-heading">
+                <text class="pp-heading-title">{t("agenda.title")}</text>
+                <box class="pp-fill" />
+                <text class="pp-heading-count">{open_label}</text>
+            </row>
+            <box class="pp-hairline" />
+
+            <column class="pp-items" aria-label={t("agenda.title")}>
+                {#for item in items key={item.id}}
+                    <row class="pp-item">
+                        <button class="pp-check" class:pp-check-done={item.done} onclick={onToggle(item.id)}
+                            role="checkbox" aria-checked={item.done} aria-label={item.text} title={item.done and t("agenda.undo") or t("agenda.done")}>
+                            <box class="pp-check-mark" class:pp-check-mark-on={item.done} />
+                        </button>
+                        <text class="pp-item-text" class:pp-item-done={item.done}>{item.text}</text>
+                        <button class="pp-remove" onclick={onRemove(item.id)} title={t("agenda.remove")} aria-label={t("agenda.remove_aria", { text = item.text })}>
+                            <text class="pp-remove-text">{t("agenda.remove_mark")}</text>
+                        </button>
+                    </row>
+                {/for}
+                <text class="pp-empty" hidden={has_items}>{t("agenda.empty")}</text>
+            </column>
+            <input class="pp-input" ref="agendaInput" value={draft} oninput={onDraft} onkeydown={onDraftKey}
+                placeholder={t("agenda.placeholder")} aria-label={t("agenda.placeholder")} />
+            <row class="pp-actions" hidden={done_count == 0}>
+                <button class="pp-link" onclick={onClearDone}>{t("agenda.clear_done")}</button>
+            </row>
+
+            <text class="pp-section">{t("letters.title")}</text>
+            <box class="pp-hairline" />
+            {#if #letters > 0}
+                {#for letter in letters key={letter.id}}
+                    <button class="pp-letter" onclick={onDismiss(letter.id)} title={t("letters.dismiss")} aria-label={t("letters.dismiss_aria", { summary = letter.summary })}>
+                        <text class="pp-letter-time">{letter.time}</text>
+                        <text class="pp-letter-summary">{letter.summary}</text>
+                    </button>
+                {/for}
+            {:else}
+                <text class="pp-empty">{t("letters.none")}</text>
+            {/if}
+
+            <text class="pp-section">{t("listening.title")}</text>
+            <box class="pp-hairline" />
+            <text class="pp-listening">{listening_label}</text>
+        </column>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local media = optional("mesh.media")
+local notifications = optional("mesh.notifications")
+local weather = optional("mesh.weather")
+
+local store
+
+hour = "00"
+minute = "00"
+date_label = ""
+almanac_label = ""
+weather_label = ""
+items = {}
+has_items = false
+draft = ""
+open_label = ""
+done_count = 0
+letters = {}
+listening_label = ""
+
+local function publish(list)
+    local open = 0
+    local done = 0
+    for _, item in list do
+        if item.done then done += 1 else open += 1 end
+    end
+    items = list
+    has_items = #list > 0
+    done_count = done
+    open_label = open == 1 and t("agenda.one_open") or t("agenda.open", { count = tostring(open) })
+    if store then store.agenda = list end
+end
+
+local function copyItems()
+    local list = {}
+    for _, item in items do
+        list[#list + 1] = { id = item.id, text = item.text, done = item.done }
+    end
+    return list
+end
+
+function init(self)
+    store = self.storage
+    local saved = store.agenda
+    local list = {}
+    if type(saved) == "table" then
+        for _, item in saved do
+            if type(item) == "table" and type(item.text) == "string" then
+                list[#list + 1] = { id = tostring(item.id or #list + 1), text = item.text, done = item.done == true }
+            end
+        end
+    end
+    publish(list)
+end
+
+effect(function()
+    if weather == nil or weather.available ~= true then
+        weather_label = ""
+        return
+    end
+    local place = weather.location or ""
+    weather_label = t(place ~= "" and "weather.line" or "weather.line_here", {
+        temperature = string.format("%d°", math.floor((weather.temperature or 0) + 0.5)),
+        condition = t("weather." .. (weather.condition or "clear")),
+        place = weather.location or "",
+    })
+end)
+
+effect(function()
+    if media == nil or media.available ~= true or (media.title or "") == "" then
+        listening_label = t("listening.none")
+        return
+    end
+    local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+    local key = media.state == "playing" and "listening.playing" or "listening.paused"
+    listening_label = t(key, { title = media.title, artist = artist })
+end)
+
+effect(function()
+    local list = {}
+    if notifications ~= nil and notifications.available == true then
+        for _, note in notifications.notifications or {} do
+            if #list >= 4 then break end
+            local ok, stamp = pcall(os.date, "%H:%M", math.floor(note.time or 0))
+            list[#list + 1] = {
+                id = note.id,
+                time = ok and stamp or "",
+                summary = (note.summary or "") ~= "" and note.summary or (note.app_name or ""),
+            }
+        end
+    end
+    letters = list
+end)
+
+-- ISO 8601 week: the week holding the year's first Thursday is week 1.
+local function isoWeek(parts)
+    local weekday = (parts.wday + 5) % 7 + 1
+    local week = math.floor((parts.yday - weekday + 10) / 7)
+    if week < 1 then return 52 end
+    if week == 53 then
+        local yearDays = (parts.year % 4 == 0 and (parts.year % 100 ~= 0 or parts.year % 400 == 0)) and 366 or 365
+        if yearDays - parts.yday < 4 - weekday then return 1 end
+    end
+    return week
+end
+
+local function tick()
+    local now = os.time()
+    local ok, parts = pcall(os.date, "*t", now)
+    if ok and parts then
+        hour = string.format("%02d", parts.hour)
+        minute = string.format("%02d", parts.min)
+        local yearDays = (parts.year % 4 == 0 and (parts.year % 100 ~= 0 or parts.year % 400 == 0)) and 366 or 365
+        almanac_label = t("almanac", {
+            week = tostring(isoWeek(parts)),
+            day = tostring(parts.yday),
+            left = tostring(yearDays - parts.yday),
+        })
+    end
+    date_label = mesh.locale.format_date(now, "full")
+    return ok and parts and parts.sec or 0
+end
+
+local second = tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - second) * 1000)
+        second = tick()
+    end
+end)
+
+function onDraft(event)
+    draft = tostring(type(event) == "table" and event.value or event or "")
+end
+
+local function addDraft()
+    local text = string.gsub(draft, "^%s+", "")
+    text = string.gsub(text, "%s+$", "")
+    if text == "" then return end
+    local list = copyItems()
+    list[#list + 1] = { id = tostring(os.time()) .. "-" .. tostring(#list + 1), text = text, done = false }
+    publish(list)
+    draft = ""
+    -- The field applies its own key handling after this handler returns, so
+    -- clearing it waits for the next tick.
+    task.delay(0, function()
+        if refs.agendaInput.present then refs.agendaInput:set_value("") end
+    end)
+end
+
+function onDraftKey(event)
+    if event.key == "Enter" or event.key == "Return" then addDraft() end
+end
+
+function onToggle(id)
+    local list = copyItems()
+    for _, item in list do
+        if item.id == id then item.done = not item.done end
+    end
+    publish(list)
+end
+
+function onRemove(id)
+    local list = {}
+    for _, item in copyItems() do
+        if item.id ~= id then list[#list + 1] = item end
+    end
+    publish(list)
+end
+
+function onClearDone()
+    local list = {}
+    for _, item in copyItems() do
+        if not item.done then list[#list + 1] = item end
+    end
+    publish(list)
+end
+
+function onDismiss(id)
+    if notifications and notifications.available then notifications.dismiss(id) end
+end
+</script>
+
+<style>
+    .pp {
+        width: 100%;
+        height: 100%;
+        gap: 0;
+        exclusive-zone: ignore;
+        background: radial-gradient(ellipse at 35% 45%, var(--page-paper) 60%, var(--page-paper-warm) 100%);
+        color: var(--page-ink);
+    }
+
+    .pp-fill { flex-grow: 1; }
+
+    .pp-face {
+        flex-grow: 1;
+        height: 100%;
+        padding: 0 0 40px 190px;
+        gap: 0;
+        justify-content: center;
+    }
+
+    .pp-clock { gap: 0; align-items: center; height: 330px; }
+
+    .pp-clock-digits {
+        height: 330px;
+        font-family: "Noto Serif Display";
+        font-size: 310px;
+        font-weight: 100;
+        letter-spacing: -4px;
+        line-height: 1.05;
+        color: var(--page-ink);
+    }
+
+    .pp-clock-colon {
+        height: 330px;
+        padding: 0 6px;
+        font-family: "Noto Serif Display";
+        font-size: 250px;
+        font-weight: 100;
+        line-height: 1.2;
+        color: var(--page-accent);
+    }
+
+    .pp-date {
+        height: 46px;
+        margin-top: 8px;
+        padding-left: 14px;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 36px;
+        color: var(--page-ink);
+    }
+
+    .pp-short-rule { width: 72px; height: 1px; margin: 26px 0 22px 16px; background: var(--page-ink); }
+
+    .pp-almanac,
+    .pp-weather {
+        height: 24px;
+        padding-left: 16px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 16px;
+        letter-spacing: 1px;
+        color: var(--page-ink-soft);
+    }
+
+    .pp-hint {
+        position: absolute;
+        left: 64px;
+        bottom: 48px;
+        height: 20px;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 14px;
+        color: var(--page-ink-faint);
+    }
+
+    .pp-rule { width: 1px; height: 76%; align-self: center; background: var(--page-rule); }
+
+    .pp-agenda {
+        width: 600px;
+        height: 100%;
+        padding: 150px 150px 0 72px;
+        gap: 0;
+    }
+
+    .pp-heading { width: 100%; height: 44px; align-items: flex-end; }
+
+    .pp-heading-title {
+        height: 42px;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 32px;
+        color: var(--page-ink);
+    }
+
+    .pp-heading-count {
+        height: 22px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 14px;
+        letter-spacing: 1px;
+        color: var(--page-ink-soft);
+    }
+
+    .pp-hairline { width: 100%; height: 1px; margin: 10px 0 8px 0; background: var(--page-ink); }
+
+    .pp-items { width: 100%; gap: 0; }
+
+    .pp-item { width: 100%; min-height: 40px; gap: 14px; align-items: center; }
+
+    .pp-check {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        border: 1px solid var(--page-ink);
+        background: transparent;
+    }
+
+    .pp-check:hover { background: var(--page-paper-warm); }
+    .pp-check:focus-visible { outline: 2px solid var(--page-accent); }
+
+    .pp-check-mark { width: 12px; height: 12px; background: transparent; }
+    .pp-check-mark-on { background: var(--page-ink); }
+
+    .pp-item-text {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        font-family: "TeX Gyre Pagella";
+        font-size: 20px;
+        color: var(--page-ink);
+    }
+
+    .pp-item-done { color: var(--page-ink-faint); font-style: italic; }
+
+    .pp-remove {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+        opacity: 0.35;
+    }
+
+    .pp-remove:hover { opacity: 1; background: var(--page-paper-warm); }
+
+    .pp-remove-text {
+        height: 22px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 18px;
+        color: var(--page-ink);
+    }
+
+    .pp-empty {
+        height: auto;
+        padding: 6px 0;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 17px;
+        color: var(--page-ink-faint);
+    }
+
+    .pp-input {
+        width: 100%;
+        height: 42px;
+        margin-top: 6px;
+        padding: 6px 0;
+        border-radius: 0;
+        border-width: 0 0 1px 0;
+        border-color: var(--page-rule);
+        background: transparent;
+        color: var(--page-ink);
+        font-family: "TeX Gyre Pagella";
+        font-size: 18px;
+    }
+
+    .pp-input:focus { border-color: var(--page-ink); }
+    .pp-input:focus-visible { outline: none; border-color: var(--page-ink); }
+
+    .pp-actions { width: 100%; height: 30px; margin-top: 6px; }
+
+    .pp-link {
+        height: 28px;
+        padding: 0;
+        border-radius: 0;
+        border-width: 0 0 1px 0;
+        border-color: var(--page-ink-faint);
+        background: transparent;
+        color: var(--page-ink-soft);
+        font-family: "TeX Gyre Pagella";
+        font-size: 15px;
+    }
+
+    .pp-link:hover { color: var(--page-accent); border-color: var(--page-accent); }
+
+    .pp-section {
+        height: 22px;
+        margin-top: 52px;
+        font-family: "TeX Gyre Pagella";
+        font-size: 13px;
+        letter-spacing: 4px;
+        color: var(--page-ink-soft);
+    }
+
+    .pp-letter {
+        width: 100%;
+        min-height: 34px;
+        padding: 4px 0;
+        gap: 14px;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .pp-letter:hover { background: var(--page-paper-warm); }
+
+    .pp-letter-time {
+        width: 52px;
+        height: 22px;
+        flex-shrink: 0;
+        font-family: "TeX Gyre Pagella";
+        font-size: 15px;
+        color: var(--page-ink-soft);
+    }
+
+    .pp-letter-summary {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        font-family: "TeX Gyre Pagella";
+        font-size: 18px;
+        color: var(--page-ink);
+    }
+
+    .pp-listening {
+        width: 100%;
+        height: auto;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 20px;
+        color: var(--page-ink);
+    }
+
+    @container (max-width: 1600px) {
+        .pp-face { padding: 0 0 40px 96px; }
+        .pp-clock { height: 270px; }
+        .pp-clock-digits { height: 270px; font-size: 250px; }
+        .pp-clock-colon { height: 270px; font-size: 200px; }
+        .pp-agenda { width: 500px; padding: 110px 80px 0 56px; }
+    }
+</style>

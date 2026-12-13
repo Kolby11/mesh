@@ -27,9 +27,9 @@
           },
           "tokenContract": "1.1",
           "recommends": {
-            "composition": "@mesh/draftboard-desktop",
+            "composition": "@mesh/cyanotype-desktop",
             "fonts": [
-              "DejaVu Sans Mono",
+              "TeX Gyre Heros Cn",
               "monospace"
             ],
             "icons": [

@@ -13,6 +13,9 @@
     "shell": {
       "theme": {
         "active": "@mesh/draftboard:draftboard"
+      },
+      "fonts": {
+        "ui_family": "Gabarito"
       }
     }
   }

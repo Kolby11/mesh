@@ -1,0 +1,387 @@
+<template>
+    <box class="sorbet-cluster" aria-label={t("cluster.label")} role="toolbar">
+        <row class="sorbet-bubble sorbet-b-clock" title={date_label} aria-label={t("cluster.clock", { time = clock })}>
+            <column class="sorbet-face sorbet-face-clock">
+                <text class="sorbet-clock-time">{clock}</text>
+                <text class="sorbet-clock-day">{weekday}</text>
+            </column>
+            <column class="sorbet-detail">
+                <text class="sorbet-detail-title">{month_day}</text>
+                <text class="sorbet-detail-sub">{year_label}</text>
+            </column>
+        </row>
+
+        <column class="sorbet-bubble sorbet-b-music" aria-label={music_label}>
+            <row class="sorbet-face sorbet-face-music">
+                <box class="sorbet-art">
+                    <image class="sorbet-art-image" src={art} hidden={art == ""} alt="" />
+                    <icon class="sorbet-glyph-big" name={playing and "media-playback-start" or "audio-x-generic"} size="34" hidden={art ~= ""} />
+                </box>
+            </row>
+            <column class="sorbet-detail sorbet-detail-card">
+                <text class="sorbet-detail-title sorbet-ellipsis">{track_title}</text>
+                <text class="sorbet-detail-sub sorbet-ellipsis">{track_artist}</text>
+                <row class="sorbet-mini-row">
+                    <button class="sorbet-mini" onclick={previous} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}><icon name="media-skip-backward" size="16" /></button>
+                    <button class="sorbet-mini sorbet-mini-main" onclick={playPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="18" /></button>
+                    <button class="sorbet-mini" onclick={nextTrack} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}><icon name="media-skip-forward" size="16" /></button>
+                </row>
+            </column>
+        </column>
+
+        <column class="sorbet-bubble sorbet-b-spaces" aria-label={t("cluster.spaces", { id = tostring(active_space) })}>
+            <column class="sorbet-face sorbet-face-spaces">
+                <text class="sorbet-space-number">{active_space}</text>
+                <text class="sorbet-space-word">{t("cluster.space")}</text>
+            </column>
+            <row class="sorbet-space-row">
+                {#for space in spaces key={space.id}}
+                    <button class="sorbet-space-dot" class:sorbet-space-on={space.active} class:sorbet-space-used={space.occupied} onclick={focusSpace(space.id)} aria-pressed={space.active} aria-label={space.label} title={space.label}>
+                        <text class="sorbet-space-dot-text" class:sorbet-space-dot-text-on={space.active}>{space.id}</text>
+                    </button>
+                {/for}
+            </row>
+        </column>
+
+        <row class="sorbet-bubble sorbet-b-volume" onscroll={onVolumeScroll} aria-label={volume_label}>
+            <column class="sorbet-face sorbet-face-volume">
+                <button class="sorbet-icon-button" onclick={toggleMute} disabled={not audio_ready} aria-pressed={muted} aria-label={muted and t("volume.unmute") or t("volume.mute")} title={muted and t("volume.unmute") or t("volume.mute")}>
+                    <icon class="sorbet-glyph" name={volume_icon} size="26" />
+                </button>
+                <text class="sorbet-figure">{volume}</text>
+            </column>
+            <row class="sorbet-detail sorbet-detail-row">
+                <slider class="sorbet-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume.label")} />
+            </row>
+        </row>
+
+        <column class="sorbet-bubble sorbet-b-status" aria-label={network_label .. ", " .. battery_label}>
+            <column class="sorbet-face sorbet-face-status">
+                <icon class="sorbet-glyph-small" name={network_icon} size="20" />
+                <icon class="sorbet-glyph-small" name={battery_icon} size="20" />
+            </column>
+            <column class="sorbet-detail sorbet-detail-card sorbet-detail-small">
+                <text class="sorbet-detail-title sorbet-ellipsis-short">{network_label}</text>
+                <text class="sorbet-detail-sub sorbet-ellipsis-short">{battery_label}</text>
+            </column>
+        </column>
+
+        <button class="sorbet-bubble sorbet-b-apps" ref="glassLauncher" aria-haspopup="true" title={t("cluster.apps")} aria-label={t("cluster.apps")}>
+            <icon class="sorbet-glyph" name="applications-all" size="28" />
+            <Launcher side="left" />
+        </button>
+
+        <button class="sorbet-bubble sorbet-b-notes" ref="sorbetNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
+            <icon class="sorbet-glyph" name={dnd and "notifications-disabled" or "notifications"} size="26" />
+            <box class="sorbet-count" hidden={note_count == 0}><text class="sorbet-count-text">{note_count}</text></box>
+        </button>
+
+        <button class="sorbet-bubble sorbet-b-power" ref="sorbetPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
+            <icon class="sorbet-glyph" name="system-shutdown" size="24" />
+        </button>
+
+        <box class="sorbet-bubble sorbet-b-profile">
+            <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-highest)" />
+        </box>
+
+        <NotesPop />
+        <PowerPop />
+    </box>
+</template>
+
+<script lang="luau">
+local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
+local NotesPop = require("./pop-notes.mesh")
+local PowerPop = require("./pop-power.mesh")
+local t = import("mesh.i18n", "t")
+local wm = require("mesh.wm")
+local media = require("mesh.media")
+local audio = require("mesh.audio")
+local network = require("mesh.network")
+local power = require("mesh.power")
+local notifications = require("mesh.notifications")
+
+clock = "00:00"
+weekday = ""
+month_day = ""
+year_label = ""
+date_label = ""
+
+local function tick()
+    local now = os.time()
+    local parts = os.date("*t", now)
+    clock = string.format("%02d:%02d", parts.hour, parts.min)
+    weekday = t("day." .. tostring(parts.wday))
+    month_day = mesh.locale.format_date(now, "month_day")
+    year_label = tostring(parts.year)
+    date_label = mesh.locale.format_date(now, "full")
+end
+tick()
+task.spawn(function()
+    while true do
+        task.sleep((60 - os.time() % 60) * 1000)
+        tick()
+    end
+end)
+
+
+effect(function()
+    local active = wm.available and wm.active_workspace or 1
+    local occupied = {}
+    if wm.available then
+        for _, workspace in wm.workspaces or {} do
+            occupied[workspace.id] = (workspace.windows or 0) > 0
+        end
+    end
+    local list = {}
+    for id = 1, 5 do
+        list[id] = { id = id, active = active == id, occupied = occupied[id] == true, label = t("cluster.spaces", { id = tostring(id) }) }
+    end
+    spaces = list
+    active_space = active
+end)
+
+effect(function()
+    media_ready = media.available == true and (media.title or "") ~= ""
+    playing = media_ready and media.state.state == "playing"
+    track_title = media_ready and media.title or t("media.idle")
+    track_artist = media_ready and (media.artist or "") or t("media.idle_hint")
+    art = media_ready and (media.art_path or "") or ""
+    music_label = media_ready and t("media.now", { title = media.title }) or t("media.idle")
+end)
+
+effect(function()
+    audio_ready = audio.available == true
+    volume = math.floor((audio.percent or 0) + 0.5)
+    muted = audio_ready and audio.muted == true
+    volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
+        or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
+    volume_label = audio_ready and t("volume.value", { value = mesh.locale.format_percent(volume) }) or t("volume.none")
+end)
+
+effect(function()
+    local online = network.available == true and network.kind ~= "none"
+    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent"
+    network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
+        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
+    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
+    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+    battery_icon = not present and "battery-full-charging" or power.charging and "battery-full-charging"
+        or level >= 80 and "battery-full" or level >= 40 and "battery-good" or level >= 15 and "battery-low" or "battery-caution"
+    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+end)
+
+effect(function()
+    local ready = notifications.available == true
+    dnd = ready and notifications.dnd == true
+    note_count = ready and #(notifications.notifications or {}) or 0
+    notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.title")
+end)
+
+function focusSpace(id) if wm.available then wm.focus_workspace(id) end end
+function previous() if media_ready then media.previous() end end
+function playPause() if media_ready then media.play_pause() end end
+function nextTrack() if media_ready then media.next() end end
+function toggleMute() if audio_ready then audio.toggle_mute() end end
+function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function onVolumeScroll(event)
+    local dy = tonumber(event and event.delta and event.delta.y) or 0
+    if not audio_ready or dy == 0 then return end
+    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+end
+</script>
+
+<style>
+    .sorbet-cluster {
+        position: relative;
+        width: 480px;
+        height: 420px;
+        margin: 10px 10px 0 0;
+        exclusive-zone: none;
+        font-family: "Gabarito", sans-serif;
+        color: var(--sorbet-plum);
+    }
+
+    .sorbet-bubble {
+        position: absolute;
+        padding: 0;
+        gap: 12px;
+        flex-direction: row;
+        justify-content: flex-start;
+        align-items: flex-start;
+        overflow: hidden;
+        border-radius: 9999px;
+        border: 3px solid var(--sorbet-shine);
+        box-shadow: 0 6px 14px rgba(120, 60, 110, 0.18); /* mesh-allow-literal */
+        color: var(--sorbet-plum);
+        transform: scale(1);
+        z-index: 1;
+        animation: sorbet-pop 620ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+        transition: width 520ms spring(220, 13), height 520ms spring(220, 13), border-radius 300ms ease-out, transform 420ms spring(300, 11), background-color 200ms ease-out;
+    }
+    .sorbet-bubble:hover { transform: scale(1.04); z-index: 8; }
+    .sorbet-bubble:active { transform: scale(0.93); }
+    .sorbet-bubble:focus-visible { outline: 3px solid var(--sorbet-plum); }
+
+    @keyframes sorbet-pop {
+        0% { opacity: 0; transform: scale(0.3); }
+        70% { opacity: 1; transform: scale(1.08); }
+        100% { opacity: 1; transform: scale(1); }
+    }
+
+    .sorbet-b-clock { right: 14px; top: 12px; width: 168px; height: 168px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-strawberry) 34%, var(--sorbet-strawberry-deep) 130%); }
+    .sorbet-b-music { right: 196px; top: 20px; width: 122px; height: 122px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 36%, var(--sorbet-lilac-deep) 140%); animation-delay: 60ms; }
+    .sorbet-b-spaces { right: 168px; top: 150px; width: 106px; height: 106px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lemon) 36%, var(--sorbet-lemon-deep) 160%); animation-delay: 120ms; }
+    .sorbet-b-volume { right: 28px; top: 194px; width: 98px; height: 98px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-mint) 36%, var(--sorbet-mint-deep) 160%); animation-delay: 180ms; }
+    .sorbet-b-status { right: 302px; top: 142px; width: 86px; height: 86px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-peach) 36%, var(--sorbet-peach-deep) 170%); animation-delay: 240ms; }
+    .sorbet-b-apps { right: 292px; top: 244px; width: 78px; height: 78px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-sky) 36%, var(--sorbet-sky-deep) 170%); animation-delay: 300ms; }
+    .sorbet-b-notes { right: 152px; top: 268px; width: 76px; height: 76px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-peach) 30%, var(--sorbet-strawberry-deep) 150%); animation-delay: 360ms; }
+    .sorbet-b-power { right: 44px; top: 306px; width: 64px; height: 64px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 30%, var(--sorbet-plum-soft) 140%); animation-delay: 420ms; }
+    .sorbet-b-profile { right: 236px; top: 326px; width: 60px; height: 60px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-cream) 40%, var(--sorbet-peach) 150%); animation-delay: 480ms; }
+
+    .sorbet-face { flex-shrink: 0; gap: 0; justify-content: center; align-items: center; }
+    .sorbet-face-clock { width: 162px; height: 162px; }
+    .sorbet-face-music { width: 116px; height: 116px; }
+    .sorbet-face-spaces { width: 100px; height: 100px; }
+    .sorbet-face-volume { width: 92px; height: 92px; gap: 0; }
+    .sorbet-face-status { width: 80px; height: 80px; gap: 4px; }
+    .sorbet-b-music, .sorbet-b-spaces, .sorbet-b-status { flex-direction: column; }
+    .sorbet-b-apps, .sorbet-b-notes, .sorbet-b-power, .sorbet-b-profile { justify-content: center; align-items: center; overflow: visible; }
+    .sorbet-b-clock:hover { width: 330px; }
+    .sorbet-b-music:hover { width: 270px; height: 268px; border-radius: 64px; align-items: center; }
+    .sorbet-b-spaces:hover { width: 290px; height: 166px; border-radius: 56px; align-items: center; }
+    .sorbet-b-volume:hover { width: 330px; }
+    .sorbet-b-status:hover { width: 176px; height: 176px; align-items: center; justify-content: center; }
+    .sorbet-clock-time { height: 50px; font-size: 46px; font-weight: 900; letter-spacing: -1px; color: var(--sorbet-plum); font-features: "tnum"; }
+    .sorbet-clock-day { height: 22px; font-size: 17px; font-weight: 700; color: var(--sorbet-shine); }
+
+    .sorbet-detail { gap: 2px; min-width: 0; flex-shrink: 0; height: 162px; justify-content: center; }
+    .sorbet-detail-card { width: 264px; height: fit; gap: 2px; align-items: center; }
+    .sorbet-detail-small { width: 150px; }
+    .sorbet-detail-row { width: 210px; height: 92px; flex-direction: row; align-items: center; gap: 8px; }
+    @keyframes sorbet-fade {
+        0% { opacity: 0; transform: translateX(10px); }
+        100% { opacity: 1; transform: translateX(0px); }
+    }
+    .sorbet-detail-title { height: 26px; font-size: 21px; font-weight: 800; color: var(--sorbet-plum); }
+    .sorbet-detail-sub { height: 20px; font-size: 15px; font-weight: 600; color: var(--sorbet-plum-soft); }
+    .sorbet-ellipsis { max-width: 226px; text-align: center; text-overflow: ellipsis; }
+    .sorbet-ellipsis-short { max-width: 130px; text-align: center; text-overflow: ellipsis; }
+
+    .sorbet-art { width: 86px; height: 86px; flex-shrink: 0; overflow: hidden; border-radius: 9999px; justify-content: center; align-items: center; background: var(--sorbet-lilac); border: 3px solid var(--sorbet-shine); }
+    .sorbet-art-image { width: 86px; height: 86px; }
+    .sorbet-glyph-big { width: 34px; height: 34px; color: var(--sorbet-plum); }
+    .sorbet-glyph { width: 26px; height: 26px; color: var(--sorbet-plum); }
+    .sorbet-glyph-small { width: 20px; height: 20px; color: var(--sorbet-plum); }
+    .sorbet-status-face { gap: 4px; align-items: center; flex-shrink: 0; }
+
+    .sorbet-mini-row { gap: 6px; padding-top: 2px; align-items: center; }
+    .sorbet-mini {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--sorbet-shine);
+        color: var(--sorbet-plum);
+        transform: scale(1);
+        transition: transform 300ms spring(380, 10), background-color 150ms ease-out;
+    }
+    .sorbet-mini:hover { transform: scale(1.15); background: var(--sorbet-lemon); }
+    .sorbet-mini:active { transform: scale(0.88); }
+    .sorbet-mini:disabled { opacity: 0.5; transform: scale(1); }
+    .sorbet-mini-main { width: 40px; height: 40px; background: var(--sorbet-plum); color: var(--sorbet-shine); }
+    .sorbet-mini-main:hover { background: var(--sorbet-strawberry-deep); }
+
+    .sorbet-space-face { gap: 0; align-items: center; }
+    .sorbet-space-number { height: 46px; font-size: 44px; font-weight: 900; color: var(--sorbet-plum); }
+    .sorbet-space-word { height: 18px; font-size: 13px; font-weight: 700; color: var(--sorbet-plum-soft); }
+    .sorbet-space-row { width: 284px; gap: 8px; justify-content: center; align-items: center; }
+    .sorbet-space-dot {
+        width: 46px;
+        height: 46px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--sorbet-shine);
+        transform: scale(1);
+        transition: transform 320ms spring(380, 10), background-color 160ms ease-out;
+    }
+    .sorbet-space-dot:hover { transform: scale(1.18); }
+    .sorbet-space-dot:active { transform: scale(0.88); }
+    .sorbet-space-used { background: var(--sorbet-cream); border: 3px solid var(--sorbet-lemon-deep); }
+    .sorbet-space-on { background: var(--sorbet-plum); }
+    .sorbet-space-dot-text { height: 22px; font-size: 18px; font-weight: 800; color: var(--sorbet-plum); }
+    .sorbet-space-dot-text-on { color: var(--sorbet-lemon); }
+
+    .sorbet-icon-button {
+        width: 48px;
+        height: 48px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        transition: background-color 150ms ease-out;
+    }
+    .sorbet-icon-button:hover { background: var(--sorbet-shine); }
+    .sorbet-figure { height: 22px; font-size: 18px; font-weight: 800; color: var(--sorbet-plum); }
+    .sorbet-slider { flex-grow: 1; height: 32px; padding: 0; }
+    .sorbet-slider::track { height: 14px; border-radius: 7px; background: var(--sorbet-shine); }
+    .sorbet-slider::fill { height: 14px; border-radius: 7px; background: var(--sorbet-mint-deep); }
+    .sorbet-slider::thumb { width: 28px; height: 28px; border-radius: 14px; background: var(--sorbet-plum); border: 4px solid var(--sorbet-shine); }
+
+    .sorbet-count { position: absolute; right: -4px; top: -4px; min-width: 26px; height: 26px; padding: 0 7px; justify-content: center; align-items: center; border-radius: 13px; background: var(--sorbet-plum); border: 2px solid var(--sorbet-shine); }
+    .sorbet-count-text { height: 18px; font-size: 13px; font-weight: 800; color: var(--sorbet-shine); }
+
+    .sorbet-pop { width: fit; height: fit; background: transparent; }
+    .sorbet-card {
+        padding: 18px;
+        gap: 10px;
+        border-radius: 34px;
+        border: 3px solid var(--sorbet-shine);
+        background: var(--sorbet-paper);
+        box-shadow: 0 16px 34px rgba(120, 60, 110, 0.25); /* mesh-allow-literal */
+        font-family: "Gabarito", sans-serif;
+        color: var(--sorbet-plum);
+        animation: sorbet-pop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+    .sorbet-card-head { width: 100%; gap: 8px; align-items: center; }
+    .sorbet-card-title { height: 30px; font-size: 24px; font-weight: 900; color: var(--sorbet-plum); }
+    .sorbet-fill { flex-grow: 1; }
+    .sorbet-chip {
+        height: 42px;
+        min-width: 42px;
+        padding: 0 16px;
+        gap: 8px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 21px;
+        background: var(--sorbet-cream);
+        color: var(--sorbet-plum);
+        font-size: 16px;
+        font-weight: 700;
+        transform: scale(1);
+        transition: transform 300ms spring(380, 11), background-color 150ms ease-out;
+    }
+    .sorbet-chip:hover { transform: scale(1.05); background: var(--sorbet-lemon); }
+    .sorbet-chip:active { transform: scale(0.92); }
+    .sorbet-chip:disabled { opacity: 0.45; transform: scale(1); }
+    .sorbet-chip:pressed { background: var(--sorbet-lilac); }
+    .sorbet-chip-wide { flex-grow: 1; justify-content: flex-start; }
+    .sorbet-chip-danger { background: var(--sorbet-strawberry); }
+    .sorbet-chip-danger:hover { background: var(--sorbet-strawberry-deep); color: var(--sorbet-shine); }
+    .sorbet-empty { height: 24px; font-size: 16px; font-weight: 600; color: var(--sorbet-plum-soft); }
+    .sorbet-notes-card { width: 360px; }
+    .sorbet-notes-scroll { width: 100%; max-height: 320px; gap: 8px; }
+    .sorbet-note { width: 100%; padding: 12px 14px; gap: 8px; align-items: flex-start; border-radius: 22px; background: var(--sorbet-cream); }
+    .sorbet-note-copy { flex-grow: 1; min-width: 0; gap: 2px; }
+    .sorbet-note-app { height: 16px; font-size: 12px; font-weight: 700; color: var(--sorbet-strawberry-deep); }
+    .sorbet-note-summary { height: 22px; font-size: 16px; font-weight: 800; text-overflow: ellipsis; }
+    .sorbet-note-body { height: 20px; font-size: 14px; color: var(--sorbet-plum-soft); text-overflow: ellipsis; }
+    .sorbet-power-card { width: 270px; }
+</style>

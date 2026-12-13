@@ -1,26 +1,79 @@
 {
   "name": "@mesh/sorbet-workspace",
-  "version": "0.1.0",
-  "description": "A pastel break station with a breathing pacer, stretch prompts, a water log, an elapsed timer and a desk reset checklist.",
+  "version": "0.2.0",
+  "description": "Playful pastel desktop: a sprinkle-strewn sorbet wallpaper with a big friendly clock, and a cluster of pastel bubbles in the top-right corner that swell on hover into clock, music, workspace, volume, status, notification, app and power controls.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/app-launcher": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
-      "optionalInterfaces": {},
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.0",
+        "mesh.media": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.session": ">=1.0"
+      },
       "capabilities": [
         "shell.surface",
         "locale.read",
-        "theme.read"
+        "theme.read",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.network.read",
+        "service.power.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control"
       ],
       "resources": {
         "icons": [
           "@mesh/icons-material-symbols"
         ]
       }
+    },
+    "theme": {
+      "tokens": {
+        "sorbet.cream": "#fff6ee",
+        "sorbet.paper": "#fffdfb",
+        "sorbet.strawberry": "#ff9cbb",
+        "sorbet.strawberry.deep": "#e2558f",
+        "sorbet.lilac": "#cdb9ff",
+        "sorbet.lilac.deep": "#7f5fe0",
+        "sorbet.mint": "#a9ecd2",
+        "sorbet.mint.deep": "#2f9c78",
+        "sorbet.lemon": "#ffe68f",
+        "sorbet.lemon.deep": "#c98d0e",
+        "sorbet.peach": "#ffc6a3",
+        "sorbet.peach.deep": "#e0703f",
+        "sorbet.sky": "#b2dcff",
+        "sorbet.sky.deep": "#3a86cc",
+        "sorbet.plum": "#4b2d4a",
+        "sorbet.plum.soft": "#86647f",
+        "sorbet.shine": "#ffffff",
+        "sorbet.strawberry.clear": "#ff9cbb00",
+        "sorbet.mint.clear": "#a9ecd200",
+        "sorbet.lemon.clear": "#ffe68f00",
+        "sorbet.lilac.clear": "#cdb9ff00",
+        "sorbet.peach.clear": "#ffc6a300"
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "background",
+      "keyboard_mode": "none",
+      "visible_on_start": true
     },
     "provides": {
       "layout": [
