@@ -332,7 +332,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
             "pocket",
             "pocket-workspace",
             Some("home"),
-            &["72%", "Studio", "Night train · Studio session", "Pull the handle on the right edge for controls"],
+            &["72%", "Studio", "Night train · Studio session", "Use the handle at the right edge to show or tuck away the controls"],
         ),
         (
             "pocket",
