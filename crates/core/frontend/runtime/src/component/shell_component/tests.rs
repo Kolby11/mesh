@@ -923,3 +923,29 @@ fn closed_child_surface_requests_skip_clean_descendants() {
     }
     assert_eq!(visits[0], visits[1]);
 }
+
+#[test]
+fn percent_roots_span_or_fill_the_output_whatever_their_element() {
+    use crate::component::testing::PaintRaster;
+    for tag in ["box", "column", "row"] {
+        for (style, fills, spans) in [
+            ("width: 100%; height: 40px;", false, true),
+            ("width: 100%; height: 100%;", true, true),
+        ] {
+            let mut component = crate::component::testing::test_frontend_component(&format!(
+                r#"<template><{tag} class="root"><text>x</text></{tag}></template>
+<style>.root {{ {style} }}</style>"#
+            ));
+            let theme = mesh_core_theme::default_theme();
+            let mut buffer = PixelBuffer::new(1920, 1080);
+            component
+                .paint_raster(&theme, SurfaceExtent::unpadded(1920, 1080), &mut buffer, 1.0)
+                .unwrap();
+            assert_eq!(
+                (component.surface_fills_output, component.surface_spans_width),
+                (fills, spans),
+                "<{tag}> root with `{style}`"
+            );
+        }
+    }
+}

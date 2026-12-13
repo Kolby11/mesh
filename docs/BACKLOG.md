@@ -30,7 +30,9 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Icons named `*-symbolic` do not draw on the GPU render path (they do on CPU); Glass pins Material Symbols overrides as a workaround.
 - [ ] A click-opened popover stays open, and Escape and desktop clicks stop reaching it, once another MESH surface is clicked; only its own trigger closes it.
 - [ ] Tooltips stay visible after a click opens another surface, and a pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind.
-- [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row); percentage insets (`left: 50%`) are ignored.
+- [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds.
+- [ ] Paint per-side border colors: `border-<side>` shorthands set per-side widths, but the painter draws one `border_color`, so a conflicting side color is only diagnosed.
+- [ ] Full-screen background/bottom-layer surfaces sometimes never appear after a profile switch, or take over 7 s; a fresh start at scale 1 and 2 under headless sway did not reproduce it.
 - [ ] A component root's `width/height: 100%` does not resolve against the parent component, and material layers above 4 MP (`MAX_LAYER_PIXELS`) silently drop the effect at 2880×1800.
 - [ ] Sway leaves repositioned layer-shell popups unconstrained: a launcher centred under a trigger at x=50 is configured at x=-247 (positioner slide flags set; every open is an `xdg_popup.reposition`). Recreate the popup on open where the compositor does not constrain repositions, or clamp the offset against the output when the parent's position is known; check Hyprland's behaviour first.
 - [ ] Continue extending the theme and component collection and improving shell interactions after the first ten themes and fifty components.
