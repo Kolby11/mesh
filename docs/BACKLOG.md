@@ -31,6 +31,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Tooltips stay visible after a click opens another surface, and a pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind.
 - [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds.
 - [ ] Paint per-side border colors: `border-<side>` shorthands set per-side widths, but the painter draws one `border_color`, so a conflicting side color is only diagnosed.
+- [ ] Opening the Glass wallpaper picker leaves 75–90 MB of decoded previews in the image (96 MiB) and raster (48 MiB) caches after it closes (headless Glass, 2880×1800); the live shell grew 120 MB the same way. Release entries no visible surface references on idle reclaim without making on-screen images repaint blank.
 - [ ] Full-screen background/bottom-layer surfaces sometimes never appear after a profile switch, or take over 7 s; a fresh start at scale 1 and 2 under headless sway did not reproduce it.
 - [ ] A component root's `width/height: 100%` does not resolve against the parent component, and material layers above 4 MP (`MAX_LAYER_PIXELS`) silently drop the effect at 2880×1800.
 - [ ] Continue extending the theme and component collection and improving shell interactions after the first ten themes and fifty components.
