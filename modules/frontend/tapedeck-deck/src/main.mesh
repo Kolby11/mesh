@@ -472,9 +472,9 @@ end
         box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(0, 0, 0, 0.35);
     }
 
-    .deck-screw-tl { left: 7px; top: 7px; }
-    .deck-screw-bl { left: 7px; bottom: 7px; }
-    .deck-screw-tr { right: 7px; top: 7px; }
+    .deck-screw-tl { left: 29px; top: 21px; }
+    .deck-screw-bl { left: 29px; bottom: 7px; }
+    .deck-screw-tr { right: 7px; top: 21px; }
     .deck-screw-br { right: 7px; bottom: 7px; }
 
     .deck-screw-slot {
