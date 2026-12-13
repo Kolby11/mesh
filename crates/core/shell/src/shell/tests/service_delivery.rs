@@ -1061,3 +1061,66 @@ fn every_service_starts_with_demand_before_consumers_report() {
     shell.update_service_demand_at(now + std::time::Duration::from_secs(11));
     assert!(!*demand.borrow());
 }
+
+/// A track change while the dashboard is closed must show when it reopens.
+#[test]
+fn reopened_dashboard_shows_the_track_that_changed_while_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_glass_profile(dir.path());
+    let media = |title: &str| {
+        service_update(
+            "mesh.media",
+            "@mesh/mpris-media",
+            serde_json::json!({
+                "available": true,
+                "title": title,
+                "artist": "Test Artist",
+                "album": "",
+                "art_path": "",
+                "player": "test",
+                "state": "playing",
+                "position": 0.0,
+                "length": 200.0,
+                "updated_at": 0.0,
+            }),
+        )
+    };
+    let dashboard = shell
+        .components
+        .iter()
+        .position(|runtime| runtime.surface_id.starts_with("@mesh/glass-dashboard"))
+        .expect("the Glass profile mounts the dashboard");
+    let surface_id = shell.components[dashboard].surface_id.clone();
+    let requests = shell.broadcast_service_event(media("First Track")).unwrap();
+    shell.enqueue_effects(requests);
+    for request in [
+        CoreRequest::ShowSurface { surface_id: surface_id.clone() },
+        CoreRequest::HideSurface { surface_id: surface_id.clone() },
+    ] {
+        let mut emitted = shell.apply_request(request).unwrap();
+        shell.drain_requests(&mut emitted).unwrap();
+        for _ in 0..4 {
+            shell.render_components().unwrap();
+        }
+    }
+    let requests = shell.broadcast_service_event(media("Second Track")).unwrap();
+    shell.enqueue_effects(requests);
+    for _ in 0..4 {
+        shell.render_components().unwrap();
+    }
+    let mut emitted = shell
+        .apply_request(CoreRequest::ShowSurface { surface_id })
+        .unwrap();
+    shell.drain_requests(&mut emitted).unwrap();
+    shell.render_components().unwrap();
+    shell.render_components().unwrap();
+    let tree = shell.components[dashboard]
+        .component
+        .last_widget_tree()
+        .expect("the shown dashboard has a tree");
+    assert!(
+        format!("{tree:?}").contains("Second Track"),
+        "the dashboard player shows the track from before it was opened"
+    );
+}
