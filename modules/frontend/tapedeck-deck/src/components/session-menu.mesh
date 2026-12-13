@@ -1,43 +1,68 @@
 <template>
-    <popover class="deck-session-pop" open={session_open} anchor-ref="deckPower" anchor="top" gravity="top" offset-y={-10} open-on="click" grab="click" aria-label={t("deck.power")}>
+    <popover class="deck-session-pop" open={session_open} anchor-ref="deckPower" anchor="top-left" gravity="top-right" offset-x={-8} offset-y={-10} open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("deck.power")}>
         <column class="deck-session">
-            <text class="deck-session-title">{t("session.title")}</text>
-            <row class="deck-session-keys">
-                <button class="deck-session-key" onclick={onSuspend} disabled={not session_available} aria-label={t("session.suspend")}>
-                    <icon class="deck-session-glyph" name="system-suspend" size="18" />
-                    <text class="deck-session-label">{t("session.suspend")}</text>
-                </button>
-                <button class="deck-session-key" onclick={onReboot} disabled={not session_available} aria-label={t("session.reboot")}>
-                    <icon class="deck-session-glyph" name="system-reboot" size="18" />
-                    <text class="deck-session-label">{t("session.reboot")}</text>
-                </button>
-                <button class="deck-session-key deck-session-key-off" onclick={onPoweroff} disabled={not session_available} aria-label={t("session.poweroff")}>
-                    <icon class="deck-session-glyph" name="system-shutdown" size="18" />
-                    <text class="deck-session-label">{t("session.poweroff")}</text>
-                </button>
-            </row>
+            <text class="deck-session-title">{pending == "" and t("session.title") or t("session.confirm_" .. pending)}</text>
+            {#if pending == ""}
+                <row class="deck-session-keys">
+                    <button class="deck-session-key" onclick={ask("suspend")} disabled={not session_available} aria-label={t("session.suspend")}>
+                        <icon class="deck-session-glyph" name="system-suspend" size="18" />
+                        <text class="deck-session-label">{t("session.suspend")}</text>
+                    </button>
+                    <button class="deck-session-key" onclick={ask("reboot")} disabled={not session_available} aria-label={t("session.reboot")}>
+                        <icon class="deck-session-glyph" name="system-reboot" size="18" />
+                        <text class="deck-session-label">{t("session.reboot")}</text>
+                    </button>
+                    <button class="deck-session-key deck-session-key-off" onclick={ask("poweroff")} disabled={not session_available} aria-label={t("session.poweroff")}>
+                        <icon class="deck-session-glyph" name="system-shutdown" size="18" />
+                        <text class="deck-session-label">{t("session.poweroff")}</text>
+                    </button>
+                </row>
+            {:else}
+                <row class="deck-session-keys">
+                    <button class="deck-session-key" onclick={cancel} aria-label={t("session.cancel")}>
+                        <text class="deck-session-label">{t("session.cancel")}</text>
+                    </button>
+                    <button class="deck-session-key deck-session-key-off" onclick={confirm} aria-label={t("session." .. pending)}>
+                        <icon class="deck-session-glyph" name={GLYPHS[pending]} size="18" />
+                        <text class="deck-session-label">{t("session." .. pending)}</text>
+                    </button>
+                </row>
+            {/if}
         </column>
     </popover>
 </template>
 
 <script lang="luau">
+-- The power key's menu. It opens up and to the right of the key, which sits
+-- at the deck's left edge, and asks once more before acting.
 local t = import("mesh.i18n", "t")
 local ok, session = pcall(require, "mesh.session")
 if not ok then session = nil end
 
+GLYPHS = { suspend = "system-suspend", reboot = "system-reboot", poweroff = "system-shutdown" }
+
 session_open = false
 session_available = false
+pending = ""
 
 effect(function()
     session_available = session ~= nil and session.available == true
 end)
 
-local function run(action)
-    session_open = false
-    if session_available and action then action() end
+function onOpenChange(event)
+    if event and event.open == false then pending = "" end
 end
 
-function onSuspend() run(session and session.suspend) end
-function onReboot() run(session and session.reboot) end
-function onPoweroff() run(session and session.poweroff) end
+function ask(action) pending = action end
+function cancel() pending = "" end
+
+function confirm()
+    local action = pending
+    pending = ""
+    session_open = false
+    if not session_available or not session then return end
+    if action == "suspend" then session.suspend()
+    elseif action == "reboot" then session.reboot()
+    elseif action == "poweroff" then session.poweroff() end
+end
 </script>

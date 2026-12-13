@@ -100,6 +100,7 @@
                             <shape class="deck-eject-tri" type="polygon" points="50,0 100,100 0,100" />
                             <box class="deck-eject-bar" />
                         </column>
+                        <text class="deck-tkey-caption" aria-hidden="true">{t("deck.eject_caption")}</text>
                         <Launcher side="top" />
                     </button>
                 </row>
@@ -146,6 +147,7 @@
                     <row class="deck-meter-foot">
                         <text class="deck-meter-name">{t("deck.volume")}</text>
                         <box class="deck-lamp deck-lamp-small" class:deck-lamp-red={muted} aria-hidden="true" />
+                        <text class="deck-meter-value deck-level-value">{volume_value}</text>
                         <button class="deck-rocker" onclick={onVolumeDown} disabled={not audio_present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
                             <text class="deck-rocker-text">−</text>
                         </button>
@@ -238,6 +240,7 @@ audio_present = false
 muted = false
 volume_label = t("deck.volume")
 volume_needle = "rotate(-50deg)"
+volume_value = "--"
 
 charging = false
 battery_low = false
@@ -305,6 +308,7 @@ effect(function()
     muted = audio_present and audio.muted == true
     local percent = audio_present and math.floor((audio.percent or 0) + 0.5) or 0
     volume_needle = needle(muted and 0 or percent / 100)
+    volume_value = not audio_present and "--" or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%")
     if not audio_present then
         volume_label = t("deck.volume_unavailable")
     elseif muted then
@@ -895,7 +899,17 @@ end
     .deck-tkey-eject { color: var(--deck-ink); }
     .deck-tglyph { width: 18px; height: 18px; color: inherit; }
 
+    .deck-tkey-eject { width: fit; min-width: 74px; padding: 0 12px; gap: 7px; }
     .deck-eject-glyph { gap: 2px; align-items: center; }
+    .deck-tkey-caption {
+        height: 12px;
+        font-family: "TeX Gyre Heros Cn";
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        line-height: 1.2;
+        color: var(--deck-ink);
+    }
     .deck-eject-tri { width: 16px; height: 9px; background: var(--deck-ink); }
     .deck-eject-bar { width: 16px; height: 3px; background: var(--deck-ink); }
 
@@ -1205,10 +1219,11 @@ end
     }
 
     .deck-meter-value { font-family: "DejaVu Sans Mono"; letter-spacing: 0; color: var(--deck-ink); }
+    .deck-level-value { width: 34px; text-align: center; }
 
     .deck-rocker {
-        width: 24px;
-        height: 18px;
+        width: 30px;
+        height: 24px;
         padding: 0;
         justify-content: center;
         align-items: center;
@@ -1226,8 +1241,8 @@ end
     .deck-rocker:disabled { opacity: 0.55; }
 
     .deck-rocker-text {
-        height: 16px;
-        font-size: 14px;
+        height: 20px;
+        font-size: 18px;
         font-weight: 700;
         line-height: 1.1;
         color: var(--deck-ink);
