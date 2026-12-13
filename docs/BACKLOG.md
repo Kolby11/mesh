@@ -27,7 +27,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] An `effect` does not re-run when a table written by another effect changes; the prose shell's notifications sentence never appeared until one effect built the whole paragraph.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] Document or lift the rule that function props must be named `on…` (`pick={fn}` fails with "unsupported value type function"), and stop `{#name` inside an attribute expression from parsing as a control-flow tag.
-- [ ] Icons named `*-symbolic` do not draw on the GPU render path (they do on CPU); Glass pins Material Symbols overrides as a workaround.
 - [ ] A click-opened popover stays open, and Escape and desktop clicks stop reaching it, once another MESH surface is clicked; only its own trigger closes it.
 - [ ] Tooltips stay visible after a click opens another surface, and a pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind.
 - [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds.

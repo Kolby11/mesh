@@ -1054,6 +1054,22 @@ fn blit_variant_on_canvas(canvas: &Canvas, variant: &RasterVariant, dest_x: i32,
 
 /// Draws `variant` into `dest`. A `tint` recolours the raster's alpha mask, so
 /// monochrome icons share one raster across colours.
+/// Replace a monochrome raster's colour with `tint`, keeping its coverage.
+/// A colour matrix rather than a `SrcIn` blend filter: the GPU scene path
+/// drew nothing for images under the blend filter, while the matrix paints
+/// the same pixels on both paths.
+fn tint_filter(tint: Color) -> skia_safe::ColorFilter {
+    let channel = |value: u8| f32::from(value) / 255.0;
+    #[rustfmt::skip]
+    let matrix = [
+        0.0, 0.0, 0.0, 0.0, channel(tint.r),
+        0.0, 0.0, 0.0, 0.0, channel(tint.g),
+        0.0, 0.0, 0.0, 0.0, channel(tint.b),
+        0.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+    skia_safe::color_filters::matrix_row_major(&matrix, None)
+}
+
 fn blit_variant_into_rect(
     canvas: &Canvas,
     variant: &RasterVariant,
@@ -1064,10 +1080,7 @@ fn blit_variant_into_rect(
     let mut paint = Paint::default();
     paint.set_anti_alias(false);
     if let Some(tint) = tint {
-        paint.set_color_filter(skia_safe::color_filters::blend(
-            skia_safe::Color::from_argb(255, tint.r, tint.g, tint.b),
-            skia_safe::BlendMode::SrcIn,
-        ));
+        paint.set_color_filter(tint_filter(tint));
     }
     let (image, source) = crate::surface::image_pages::resolve(&variant.image);
     crate::prepared_scene::retain_image(&image);

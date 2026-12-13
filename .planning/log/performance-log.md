@@ -1584,6 +1584,7 @@ section noted.
 
 | Date | Experiment | Section | Result |
 | --- | --- | --- | --- |
+| 2026-12-13 | mimalloc as the Rust global allocator (default and with immediate purge) | memory | Headless Glass, release: glibc 287/409/351 MB (settled/after debug overlay/after switches), mimalloc 499/624/598, purge-tuned 302/423/391 |
 | 2026-12-13 | Replace glibc malloc with jemalloc or mimalloc (`LD_PRELOAD`) to return free heap | memory | Headless Glass, release, settled/after debug-overlay cycle/after four switches: glibc 228/341/302 MB, jemalloc 274/383/338 MB; mimalloc crashed at start when preloaded |
 | 2026-12-09 | Closed-form `pow` for circle/squircle bezels; skip specular `pow` for circles; `tilt^5` by multiplication | rendering | Same-process SkSL variants on the 860x90 Liquid dock lens, release, 3 runs: 16.5–17.8 ms vs 16.2–17.7 ms. The closed-form profile drifts 3 levels from the `pow` reference (`refracted_bezel_matches_reference_on_sharp_color_boundaries` allows 1). A separate-binary A/B (17.4 → 14.2) was a build artefact. Reverted; lens tiles landed instead |
 | 2026-12-09 | Bake `glass_tone` into the prepared wallpaper copy | rendering | Removing the per-sample tone saves 3.5–4 ms of 17 ms on the dock lens, but toning before bilinear refraction differs by up to 35 levels at sharp edges for blur ≤ 1 px (≤ 1 at blur ≥ 6 px), adds 20–40 MiB of copies and pushes Liquid's working set to about 119 MiB, over the 96 MiB budget. Reverted |
