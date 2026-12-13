@@ -13,7 +13,7 @@
         <row class="settings-control-row audio-meter">
             <icon name={volume_icon} size="22" />
             <slider class="settings-slider" min="0" max="100" value={volume_percent}
-                onrelease={onVolumeCommit} disabled={controls_disabled} aria-label={t('audio.volume')} />
+                onchange={onVolumeChange} onrelease={onVolumeCommit} disabled={controls_disabled} aria-label={t('audio.volume')} />
             <text class="settings-value">{volume_label}</text>
         </row>
         <column class="settings-card-copy" hidden={not sound_available}>
@@ -176,13 +176,26 @@ effect(function()
     sync_volume(audio.percent, muted)
 end)
 
-function onVolumeCommit(value)
-    if not audio or audio.available == false or type(audio.set_volume) ~= "function" then
-        return
-    end
+local function can_set_volume()
+    return audio and audio.available ~= false and type(audio.set_volume) == "function"
+end
+
+-- The shell paces the backend writes and shows each value to every other
+-- volume control at once, so a drag writes on every whole-percent step.
+local function set_volume(value)
     local percent = clamp_percent(event_value(value))
-    sync_volume(percent, false)
+    if percent == volume_percent then return end
+    sync_volume(percent, muted_state)
     audio.set_volume("default", percent)
+end
+
+function onVolumeChange(value)
+    if can_set_volume() then set_volume(value) end
+end
+
+function onVolumeCommit(value)
+    if not can_set_volume() then return end
+    set_volume(value)
     if effects_enabled and effects_volume > 0 and supportsCue("volume") then sounds.play("volume") end
 end
 

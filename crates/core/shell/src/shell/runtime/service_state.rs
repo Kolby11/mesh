@@ -359,9 +359,11 @@ impl Shell {
 
     /// Apply a terminal result to the optimistic write that owns `call_id`.
     /// Success leaves the optimistic overlay in place until the provider
-    /// snapshot confirms it. Every non-success outcome restores the value that
-    /// was visible before that write, but only when the call still owns the
-    /// field; a newer write is never overwritten by an older completion.
+    /// snapshot confirms it. A superseded write is replaced by the newer write
+    /// that displaced it, so it publishes nothing. Every other outcome restores
+    /// the value that was visible before that write, but only when the call
+    /// still owns the field; a newer write is never overwritten by an older
+    /// completion.
     pub(in crate::shell) fn settle_bound_service_state(
         &mut self,
         call_id: mesh_core_backend::CallId,
@@ -386,6 +388,14 @@ impl Shell {
         }
         if let Some(pending) = self.bound_service_state_transactions.get_mut(&call_id) {
             pending.terminal_status = Some(status.to_string());
+        }
+        // The throttle supersedes a parked write only while dispatching the
+        // write that replaces it, which takes ownership of the field next.
+        // Rolling back here would publish an older value to every observer
+        // on each drag step. Its failed status still lets a later rollback
+        // skip it.
+        if status == "superseded" {
+            return;
         }
         let is_current = self
             .pending_bound_service_state

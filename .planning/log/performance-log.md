@@ -12345,3 +12345,41 @@ heaptrack cannot drive this workload: under it every Luau backend exceeds its
 sandbox frame-time budget at start, so the wallpaper backend fails and the
 picker reports that the folder cannot be read. The remaining ~45 MB is
 unattributed.
+
+## 2026-12-13 — Volume drags reach every volume control at once
+
+area: bound service state, Settings audio page
+
+Dragging volume in one place left other volume controls visibly behind. Two
+causes:
+
+- **The Settings slider wrote only on release.** Its `<slider>` had
+  `onrelease` and no `onchange`, so the bar, control center and OSD kept the
+  old value for the whole drag. It now writes on each whole-percent change;
+  the shell's 100 ms coalescing (2026-08-15 entry) still paces the backend,
+  and the `stateBinding` on `set_volume` publishes each value to every
+  observer in the same turn. The sound cue still plays on release.
+- **Each throttled drag step published an older value first.** A write parked
+  in the throttle window was answered `superseded`, which rolled the bound
+  field back to the window's leading-edge value and delivered it to every
+  observer before the replacing write published the new value. A superseded
+  write now publishes nothing; a later failure still rolls back past it.
+  `throttled_drag_publishes_each_step_once_and_rolls_back_past_superseded_writes`
+  saw `[50, 55, 50, 60, 50, 65]` before and `[50, 55, 60, 65]` after: one
+  delivery per step instead of two.
+
+**Measured.** Release build, `tools/headless-shell` Glass profile at
+1920×1080 scale 1, PipeWire state read live and writes blocked by the guard.
+A virtual pointer pressed the Settings volume thumb and held four steps of
+500 ms each; `grim` captured the bar pill and the Settings label in one
+region every 23 ms. Before: neither changed during the 2.0 s drag, and both
+changed at release. After: both changed in the same captured frame as each
+of the four steps. Dragging the control-center slider already updated the bar
+in the same frame before and after. Not yet checked on the live Hyprland
+session with real PipeWire writes.
+
+`settings_volume_slider_writes_while_dragging` fails against the old page.
+Shell `commands`/`service_state` slice: 49 passed. Frontend `real_surfaces`
+settings/glass/audio: 96 passed; `toasts_drop_from_the_top_and_stack_newest_first`
+also fails without this change, and
+`liquid_glass_launcher_keeps_results_viewport_with_many_apps` passed on rerun.

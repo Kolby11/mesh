@@ -138,6 +138,62 @@ fn settings_audio_static_import_keeps_unrelated_page_generations_stable() {
     );
 }
 
+/// Other volume controls follow a drag only if the drag writes the volume, so
+/// the Settings slider must not wait for release.
+#[test]
+fn settings_volume_slider_writes_while_dragging() {
+    let theme = default_theme();
+    let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    settings
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .unwrap();
+    settings
+        .handle_service_event(&ServiceEvent::Updated {
+            service: "mesh.audio".into(),
+            source_module: "@mesh/pipewire-audio".into(),
+            payload: serde_json::json!({"available":true, "muted":false, "percent":50}),
+        })
+        .unwrap();
+    let mut buffer = PixelBuffer::new(920, 900);
+    settings
+        .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
+        .unwrap();
+    let tree = settings
+        .last_tree
+        .take()
+        .expect("rendered audio settings tree");
+    let slider = first_node_with_class_token(&tree, "settings-slider")
+        .and_then(|node| node.mesh_key())
+        .expect("volume slider")
+        .to_owned();
+    let volume_writes = |requests: &[CoreRequest]| {
+        requests
+            .iter()
+            .filter_map(|request| {
+                service_request_parts(request)
+                    .filter(|(service, method, _)| {
+                        *service == "mesh.audio" && *method == "set_volume"
+                    })
+                    .map(|(_, _, args)| args["percent"].clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    // The shell publishes each bound write back to every observer at once.
+    for (value, expected) in [(37.4, vec![serde_json::json!(37)]), (37.2, Vec::new())] {
+        let requests = settings
+            .call_node_handler(&tree, &slider, "change", &[serde_json::json!(value)])
+            .unwrap();
+        assert_eq!(volume_writes(&requests), expected, "change to {value}");
+        settings
+            .handle_service_event(&ServiceEvent::Updated {
+                service: "mesh.audio".into(),
+                source_module: "@mesh/pipewire-audio".into(),
+                payload: serde_json::json!({"available":true, "muted":false, "percent":37}),
+            })
+            .unwrap();
+    }
+}
+
 #[test]
 fn settings_page_title_keeps_its_full_line_box() {
     let theme = default_theme();

@@ -583,6 +583,9 @@ contract-less binding.
   shell updates that field in the interface's canonical shared state,
   publishes it to every observer, retains it across stale provider snapshots,
   and releases the pending binding when the provider confirms the value.
+  A failed write restores the value of the last earlier write that can still
+  reach the provider, or the provider's value. A coalesced write that a newer
+  call supersedes publishes nothing, so observers of a drag see each step once.
   A hidden observer can issue shell requests from an effect on an optimistic
   change or its rollback. The shell schedules these requests with the observer’s
   identity and generation, as it does for provider updates.
