@@ -437,7 +437,7 @@ impl WaylandSurfaceBackend {
             if let Some(entry) = self.state.surfaces.get_mut(surface_id) {
                 entry.padding = config.padding;
                 entry.input_passthrough = config.input_passthrough;
-                if placement_changed && let WaylandRole::Popup(role) = &mut entry.role {
+                if let WaylandRole::Popup(role) = &mut entry.role {
                     role.placement = config.placement;
                 }
             }
@@ -667,8 +667,16 @@ impl WaylandSurfaceBackend {
                 config.parent_surface_id
             )));
         }
+        // Padding alone moves no content: each commit stages the window
+        // geometry, so an animation growing the transparent envelope needs no
+        // `xdg_popup.reposition` round trip.
         let entry = &self.state.surfaces[surface_id];
-        Ok(placement != config.placement || entry.padding != config.padding)
+        let current = PopupConfig {
+            placement,
+            padding: entry.padding,
+            ..config.clone()
+        };
+        Ok(current.positioner_placement() != config.positioner_placement())
     }
 
     fn reposition_popup(

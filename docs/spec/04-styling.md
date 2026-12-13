@@ -914,7 +914,8 @@ motion, windowed list range changes, and geometry a drag moves land at once; a d
 part that resizes for its pressed state resizes about its final centre.
 A promoted popup keeps its final content size; while it animates, the room the
 painted box needs joins its transparent padding, so it is reconfigured once
-when the animation starts and once when it ends.
+when the animation starts and once when it ends. The compositor's placement of
+its content does not change.
 
 A hovered element stays `:hover` while the pointer is inside its untransformed
 layout box and no other element is hit there, so a hover transform that moves

@@ -145,7 +145,8 @@ nodes through snapshot paths on retained repaint frames, without another
 Taffy pass. CSS box-geometry transitions only supply its timing. A promoted
 popup keeps its final content size and grows its transparent padding to the
 animation's envelope, so it is reconfigured once when the animation starts
-and once when it ends.
+and once when it ends. The padding reaches the compositor as window geometry
+on the next commit; only a changed positioner sends `xdg_popup.reposition`.
 Pointer hit tests skip a subtree whose painted extent, taken from the retained display list, excludes the point, but only while no change is pending and no layout animation runs; nodes without a recorded extent are always visited.
 Text-only binding patches also retain focus scopes, disclosures and interaction
 targets when all dirty paths preserve styles, state, geometry and non-text

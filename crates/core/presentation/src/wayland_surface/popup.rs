@@ -261,6 +261,43 @@ mod tests {
         }
     }
 
+    /// An opening animation grows only the transparent envelope; the positioner
+    /// the compositor places must not change, so no reposition is sent.
+    #[test]
+    fn growing_the_paint_envelope_keeps_the_positioner() {
+        let resting = PopupConfig {
+            parent_surface_id: "bar".into(),
+            placement: PopupPlacement {
+                anchor_rect: (14, 16, 600, 64),
+                size: (596, 512),
+                offset: (0, 12),
+                ..Default::default()
+            },
+            padding: super::super::SurfacePadding::default(),
+            input_passthrough: false,
+            grab: false,
+            grab_identity: None,
+        };
+        let animating = PopupConfig {
+            placement: PopupPlacement {
+                size: (596 + 40, 512 + 64),
+                ..resting.placement
+            },
+            padding: super::super::SurfacePadding {
+                left: 20,
+                top: 24,
+                right: 20,
+                bottom: 40,
+            },
+            ..resting.clone()
+        };
+        assert_eq!(
+            animating.positioner_placement(),
+            resting.positioner_placement()
+        );
+        assert_ne!(animating.window_geometry(), resting.window_geometry());
+    }
+
     #[test]
     fn anchor_maps_to_wayland_enum() {
         assert_eq!(
