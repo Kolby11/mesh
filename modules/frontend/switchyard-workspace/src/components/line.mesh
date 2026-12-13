@@ -1,10 +1,13 @@
 <template>
     <row class="yard-line" aria-label={t("line.label")} role="toolbar">
-        <button class="yard-roundel" ref="glassLauncher" aria-haspopup="true" title={t("line.apps")} aria-label={t("line.apps")}>
-            <box class="yard-roundel-ring" />
-            <box class="yard-roundel-bar"><text class="yard-roundel-text">{t("line.apps_short")}</text></box>
+        <box class="yard-roundel-slot" />
+        <box class="yard-apps-anchor" ref="glassLauncher">
+            <button class="yard-roundel" aria-haspopup="true" title={t("line.apps")} aria-label={t("line.apps")}>
+                <box class="yard-roundel-ring" />
+                <box class="yard-roundel-bar"><text class="yard-roundel-text">{t("line.apps_short")}</text></box>
+            </button>
             <Launcher side="bottom" />
-        </button>
+        </box>
 
         <column class="yard-track-area">
             <box class="yard-track" />
@@ -29,13 +32,16 @@
                 </column>
                 <text class="yard-signal-label">{t("signal.net")}</text>
             </column>
-            <button class="yard-signal yard-signal-button" ref="yardSound" onclick={toggleMute} onscroll={onVolumeScroll} aria-haspopup="true" title={snd_label} aria-label={snd_label}>
+            <button class="yard-signal yard-signal-button" ref="yardSound" onscroll={onVolumeScroll} aria-haspopup="true" title={snd_label} aria-label={snd_label}>
                 <column class="yard-signal-head">
                     <box class="yard-lamp" class:yard-lamp-red={snd_state == "red"} />
                     <box class="yard-lamp" class:yard-lamp-amber={snd_state == "amber"} />
                     <box class="yard-lamp" class:yard-lamp-green={snd_state == "green"} />
                 </column>
-                <text class="yard-signal-label">{t("signal.snd")}</text>
+                <row class="yard-signal-tag">
+                    <text class="yard-signal-label yard-signal-label-live">{t("signal.snd")}</text>
+                    <shape class="yard-signal-caret" type="polygon" points="0,0 100,0 50,100" aria-hidden="true" />
+                </row>
             </button>
             <column class="yard-signal" title={pwr_label} aria-label={pwr_label} role="img">
                 <column class="yard-signal-head">
@@ -51,9 +57,22 @@
                     <box class="yard-lamp" class:yard-lamp-amber={msg_state == "amber"} />
                     <box class="yard-lamp" class:yard-lamp-green={msg_state == "green"} />
                 </column>
-                <text class="yard-signal-label">{t("signal.msg")}</text>
+                <row class="yard-signal-tag">
+                    <text class="yard-signal-label yard-signal-label-live">{t("signal.msg")}</text>
+                    <shape class="yard-signal-caret" type="polygon" points="0,0 100,0 50,100" aria-hidden="true" />
+                </row>
             </button>
         </row>
+
+        <button class="yard-tool" ref="profileButton" aria-haspopup="true" title={t("line.desk_hint")} aria-label={t("line.desk_hint")}>
+            <box class="yard-tool-face"><icon class="yard-tool-glyph" name="video-display" size="18" /></box>
+            <text class="yard-signal-label yard-signal-label-live">{t("line.desk")}</text>
+        </button>
+        <ProfileMenu side="bottom" />
+        <button class="yard-tool" onclick={openSettings} title={t("line.settings_hint")} aria-label={t("line.settings_hint")}>
+            <box class="yard-tool-face"><icon class="yard-tool-glyph" name="settings" size="18" /></box>
+            <text class="yard-signal-label yard-signal-label-live">{t("line.settings")}</text>
+        </button>
 
         <row class="yard-mini-clock" aria-label={clock}>
             <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 1, 1)}</text></box>
@@ -63,13 +82,10 @@
             <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 5, 5)}</text></box>
         </row>
 
-        <box class="yard-switch">
-            <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-highest)" />
-        </box>
-
         <button class="yard-buffer" ref="yardPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
             <box class="yard-buffer-beam" />
             <icon class="yard-buffer-glyph" name="system-shutdown" size="18" />
+            <text class="yard-signal-label yard-buffer-label">{t("line.power")}</text>
         </button>
 
         <VolumePop />
@@ -80,7 +96,7 @@
 
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
-local ProfileSwitcher = require("@mesh/profile-switcher")
+local ProfileMenu = require("@mesh/profile-menu")
 local VolumePop = require("./pop-volume.mesh")
 local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
@@ -164,7 +180,7 @@ effect(function()
 end)
 
 function focusStation(id) if wm.available then wm.focus_workspace(id) end end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
+function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
     if not audio_ready or dy == 0 then return end
@@ -186,7 +202,14 @@ end
         color: var(--yard-ink);
     }
 
+    /* The shared launcher centres itself under its anchor. The anchor is a
+    click-through strip as wide as the launcher, starting at the roundel, so
+    the centred launcher drops from the roundel and stays on screen; only the
+    roundel inside it takes clicks. */
+    .yard-roundel-slot { width: 74px; height: 64px; flex-shrink: 0; }
+    .yard-apps-anchor { position: absolute; left: 0px; top: 16px; width: 600px; height: 64px; pointer-events: none; background: transparent; }
     .yard-roundel {
+        pointer-events: auto;
         position: relative;
         width: 74px;
         height: 64px;
@@ -243,7 +266,14 @@ end
 
     .yard-signals { gap: 6px; align-items: flex-start; flex-shrink: 0; padding: 0 6px; border-width: 0 2px; border-color: var(--yard-panel-edge); }
     .yard-signal { width: 44px; height: 88px; padding: 6px 0 0; gap: 4px; align-items: center; flex-direction: column; background: transparent; border-radius: 4px; }
-    .yard-signal-button:hover { background: var(--yard-ghost); }
+    /* The signals that open a panel sit on a raised plate with an orange
+    caption and caret, so they read as controls beside the plain ones. */
+    .yard-signal-button { border: 2px solid var(--yard-panel-edge); background: var(--yard-panel); }
+    .yard-signal-button:hover { background: var(--yard-ghost); border-color: var(--yard-orange); }
+    .yard-signal-button:expanded { border-color: var(--yard-orange); }
+    .yard-signal-tag { gap: 3px; align-items: center; }
+    .yard-signal-label-live { color: var(--yard-orange); }
+    .yard-signal-caret { width: 7px; height: 5px; background: var(--yard-orange); }
     .yard-signal-button:active { background: var(--yard-panel-edge); }
     .yard-signal-button:focus-visible { outline: 2px solid var(--yard-amber); }
     .yard-signal-head { width: 26px; padding: 5px 0; gap: 4px; align-items: center; border-radius: 13px; background: var(--yard-board); border: 2px solid var(--yard-panel-edge); }
@@ -258,11 +288,28 @@ end
     .yard-mini-digit { height: 32px; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 27px; font-weight: 700; line-height: 1.15; color: var(--yard-flap-ink); }
     .yard-mini-colon { height: 32px; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 24px; font-weight: 700; color: var(--yard-flap-ink); }
 
-    .yard-switch { width: 40px; height: 40px; flex-shrink: 0; justify-content: center; align-items: center; border-radius: 4px; border: 2px solid var(--yard-panel-edge); }
+    .yard-tool {
+        width: 64px;
+        height: 76px;
+        padding: 6px 0 0;
+        gap: 6px;
+        flex-shrink: 0;
+        flex-direction: column;
+        align-items: center;
+        border-radius: 4px;
+        border: 2px solid var(--yard-panel-edge);
+        background: var(--yard-panel);
+        color: var(--yard-ink);
+    }
+    .yard-tool:hover { background: var(--yard-ghost); border-color: var(--yard-orange); }
+    .yard-tool:expanded { border-color: var(--yard-orange); }
+    .yard-tool:focus-visible { outline: 2px solid var(--yard-amber); }
+    .yard-tool-face { width: 38px; height: 38px; justify-content: center; align-items: center; border-radius: 19px; background: var(--yard-board); border: 2px solid var(--yard-panel-edge); }
+    .yard-tool-glyph { width: 18px; height: 18px; color: var(--yard-station); }
 
     .yard-buffer {
-        width: 46px;
-        height: 58px;
+        width: 64px;
+        height: 76px;
         padding: 0;
         gap: 6px;
         flex-shrink: 0;
@@ -278,6 +325,7 @@ end
     .yard-buffer:focus-visible { outline: 2px solid var(--yard-amber); }
     .yard-buffer-beam { width: 34px; height: 8px; background: linear-gradient(90deg, var(--yard-red) 25%, var(--yard-station) 25%, var(--yard-station) 50%, var(--yard-red) 50%, var(--yard-red) 75%, var(--yard-station) 75%); }
     .yard-buffer-glyph { width: 18px; height: 18px; color: var(--yard-red); }
+    .yard-buffer-label { color: var(--yard-red); }
 
     .yard-pop { width: fit; height: fit; background: transparent; }
     .yard-panel {

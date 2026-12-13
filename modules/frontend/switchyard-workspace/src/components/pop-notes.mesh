@@ -4,11 +4,15 @@
             <row class="yard-panel-head">
                 <text class="yard-panel-title">{t("notes.label")}</text>
                 <box class="yard-fill" />
-                <button class="yard-chip" onclick={toggleDnd} disabled={not notes_ready} aria-pressed={dnd} title={t("notes.dnd")} aria-label={t("notes.dnd")}>
+            </row>
+            <row class="yard-panel-head">
+                <button class="yard-chip yard-chip-wide" onclick={toggleDnd} disabled={not notes_ready} aria-pressed={dnd} title={t("notes.dnd_hint")} aria-label={t("notes.dnd")}>
                     <icon name={dnd and "notifications-disabled" or "notifications"} size="16" />
+                    <text>{t("notes.dnd")}</text>
                 </button>
-                <button class="yard-chip" onclick={clearNotes} disabled={note_count == 0} title={t("notes.clear")} aria-label={t("notes.clear")}>
+                <button class="yard-chip yard-chip-wide" onclick={clearNotes} disabled={note_count == 0} title={t("notes.clear")} aria-label={t("notes.clear")}>
                     <icon name="edit-clear-all" size="16" />
+                    <text>{t("notes.clear")}</text>
                 </button>
             </row>
             {#if note_count == 0}

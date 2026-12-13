@@ -1,5 +1,5 @@
 <template>
-    <popover class="yard-pop" open={volume_open} anchor-ref="yardSound" anchor="bottom" gravity="bottom" offset-y="10" open-on="hover" onopenchange={onVolumeOpen} aria-label={t("volume.label")}>
+    <popover class="yard-pop" open={volume_open} anchor-ref="yardSound" anchor="bottom" gravity="bottom" offset-y="10" open-on="click" grab="click" onopenchange={onVolumeOpen} aria-label={t("volume.label")}>
         <column class="yard-panel yard-volume-panel">
             <row class="yard-panel-head">
                 <text class="yard-panel-title">{t("volume.label")}</text>

@@ -84,5 +84,11 @@
   "station.7": "Viadukt",
   "station.8": "Vlečky",
   "station.9": "Depo",
-  "station.10": "Križovatka"
+  "station.10": "Križovatka",
+  "line.desk": "STÔL",
+  "line.desk_hint": "Prepni stôl",
+  "line.settings": "NAST",
+  "line.settings_hint": "Nastavenia",
+  "line.power": "VYPNI",
+  "notes.dnd_hint": "Podrž správy počas tichých hodín"
 }

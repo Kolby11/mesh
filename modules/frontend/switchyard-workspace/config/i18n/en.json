@@ -84,5 +84,11 @@
   "station.7": "Viaduct",
   "station.8": "Sidings",
   "station.9": "Depot",
-  "station.10": "Junction"
+  "station.10": "Junction",
+  "line.desk": "DESK",
+  "line.desk_hint": "Switch desk",
+  "line.settings": "SET",
+  "line.settings_hint": "Settings",
+  "line.power": "POWER",
+  "notes.dnd_hint": "Hold messages during quiet hours"
 }
