@@ -1,5 +1,5 @@
 <template>
-    <box class="chrome" style:width={tostring(size_width) .. "px"} style:height={tostring(size_height) .. "px"}>
+    <box class="chrome" class:default-media={default_kind == "media"} class:default-weather={default_kind == "weather"} style:width={default_kind == "" and tostring(size_width) .. "px" or nil} style:height={default_kind == "" and tostring(size_height) .. "px" or nil}>
         {#if editing}
             <box class="edit-scrim" onpointerdown={onMoveStart} onpointermove={onMoveDrag} onpointerup={onMoveEnd} onkeydown={onMoveKey} aria-hidden="true" />
             <button class="edit-grip" ref="moveHandle" onpointerdown={onMoveStart} onpointermove={onMoveDrag} onpointerup={onMoveEnd} onkeydown={onMoveKey} aria-label={t("board.move", { name = widget_name })} title={t("board.move-title", { name = widget_name })}>
@@ -10,7 +10,7 @@
                 <icon class="edit-glyph" name="window-close" size="16" />
             </button>
             <box class="size-host">
-                <SizeControls label={t("resize.label", { name = widget_name })} preset={preset} actual_width={size_width} actual_height={size_height} min_width={min_width} min_height={min_height} max_width={max_width} max_height={max_height} onsize={onResize} onpreset={onPreset} ondone={onDone} />
+                <SizeControls label={t("resize.label", { name = widget_name })} preset={preset} default_kind={default_kind} actual_width={size_width} actual_height={size_height} min_width={min_width} min_height={min_height} max_width={max_width} max_height={max_height} onsize={onResize} onpreset={onPreset} ondone={onDone} />
             </box>
         {:else}
             <button class="widget-edit" ref="editToggle" onclick={onEdit} aria-label={t("board.edit")} title={t("board.edit")}>
@@ -34,6 +34,8 @@ min_height = 110
 max_width = 720
 max_height = 480
 preset = ""
+-- "media" or "weather" while that card has its default size, else "".
+default_kind = ""
 editing = false
 -- Board callbacks, each taking widget_id first: onmove(id, x, y, done),
 -- onresize(id, width, height, done), onpreset(id, preset), onremove(id),
@@ -106,6 +108,14 @@ end
     /* The card's own size: the scrim, controls and edit toggle sit inside
     its outline. Only they take the pointer, so the card stays usable. */
     .chrome { position: relative; pointer-events: none; transition: none; }
+    /* A media or weather card at its default size takes its stylesheet size,
+    which is smaller on narrow outputs; the controls follow it. */
+    .default-media { width: 480px; height: 186px; }
+    .default-weather { width: 384px; height: 268px; }
+    @container (max-width: 800px) {
+        .default-media { width: 360px; height: 168px; }
+        .default-weather { width: 360px; height: 248px; }
+    }
     .widget-edit { position: absolute; right: 8px; top: 8px; pointer-events: auto; width: 28px; height: 28px; padding: 7px; border-radius: 14px; background: var(--glass-fill-artwork); transition: none; }
     .widget-edit-glyph { width: 14px; height: 14px; color: var(--glass-text-muted); }
     .widget-edit:hover { background: var(--glass-hover); }

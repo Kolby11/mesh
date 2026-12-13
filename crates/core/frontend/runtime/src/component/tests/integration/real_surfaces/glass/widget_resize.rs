@@ -40,7 +40,7 @@ fn widget_resize_drag_profile() {
         paint(&mut component, width, height);
         std::thread::sleep(Duration::from_millis(16));
     }
-    press(&mut component, "resizeToggle", width, height);
+    press(&mut component, "editToggle", width, height);
     for _ in 0..10 {
         paint(&mut component, width, height);
         std::thread::sleep(Duration::from_millis(16));
@@ -105,13 +105,20 @@ fn widgets(label: &str) -> FrontendSurfaceComponent {
     component
 }
 
-fn resize_to(component: &mut FrontendSurfaceComponent, kind: &str, width: u32, height: u32) {
+/// Resizes a widget on the default board (`media-1`, `weather-1`) as a
+/// finished drag would.
+fn resize_widget(component: &mut FrontendSurfaceComponent, id: &str, width: u32, height: u32) {
     let key = component.root_instance_key().to_owned();
-    for (name, value) in [("Width", width), ("Height", height)] {
-        component
-            .call_namespaced_handler(&format!("__mesh_embed__::{key}::on{kind}{name}"), &[serde_json::json!(value)])
-            .unwrap();
-    }
+    component
+        .call_namespaced_handler(
+            &format!("__mesh_embed__::{key}::onResize"),
+            &[serde_json::json!(id), serde_json::json!(width), serde_json::json!(height), serde_json::json!(true)],
+        )
+        .unwrap();
+}
+
+fn resize_to(component: &mut FrontendSurfaceComponent, id: &str, width: u32, height: u32) {
+    resize_widget(component, id, width, height);
     paint(component, 1920, 1000);
     paint(component, 1920, 1000);
 }
@@ -143,7 +150,7 @@ fn desktop_cards_lay_their_content_out_for_their_own_size() {
     let mut component = widgets("layout");
     paint(&mut component, 1920, 1000);
     for (width, height, stacked) in [(360, 168, false), (480, 186, false), (640, 320, false), (720, 480, false), (360, 420, true), (420, 480, true)] {
-        resize_to(&mut component, "Media", width, height);
+        resize_to(&mut component, "media-1", width, height);
         let label = format!("media {width}x{height}");
         let tree = component.last_tree.as_ref().unwrap();
         let card = first_node_by_class(tree, "media-card").unwrap().layout;
@@ -154,14 +161,14 @@ fn desktop_cards_lay_their_content_out_for_their_own_size() {
         assert_contained(&component, "media-card", &label);
     }
     let art_at = |component: &mut FrontendSurfaceComponent, width, height| {
-        resize_to(component, "Media", width, height);
+        resize_to(component, "media-1", width, height);
         first_node_by_class(component.last_tree.as_ref().unwrap(), "media-art-frame").unwrap().layout.width
     };
     assert!(art_at(&mut component, 720, 480) > art_at(&mut component, 480, 186) * 1.8, "artwork grows with the card");
 
     let mut points = Vec::new();
     for (width, height) in [(320, 248), (384, 268), (520, 360), (720, 480), (720, 248)] {
-        resize_to(&mut component, "Weather", width, height);
+        resize_to(&mut component, "weather-1", width, height);
         let label = format!("weather {width}x{height}");
         let tree = component.last_tree.as_ref().unwrap();
         let card = first_node_by_class(tree, "weather-card").unwrap().layout;
@@ -206,18 +213,13 @@ fn desktop_cards_preview() {
             }
         };
         frame(&mut component, &mut pixels);
-        let key = component.root_instance_key().to_owned();
-        for (kind, (width, height)) in [("Media", media), ("Weather", weather)] {
+        for (id, (width, height)) in [("media-1", media), ("weather-1", weather)] {
             if width == 0 { continue; }
-            for (name, value) in [("Width", width), ("Height", height)] {
-                component
-                    .call_namespaced_handler(&format!("__mesh_embed__::{key}::on{kind}{name}"), &[serde_json::json!(value)])
-                    .unwrap();
-            }
+            resize_widget(&mut component, id, width, height);
             frame(&mut component, &mut pixels);
         }
         if editing {
-            component.focused_key = Some(reference(&component, "resizeToggle"));
+            component.focused_key = Some(reference(&component, "editToggle"));
             component
                 .handle_input(&theme(), 1920, 1000, ComponentInput::KeyPressed { key: "Enter".into(), modifiers: Default::default() })
                 .unwrap();
@@ -232,7 +234,7 @@ fn editing_a_card_offers_presets_and_keeps_the_surface_height_while_dragging() {
     let mut component = widgets("presets");
     paint(&mut component, 1920, 1000);
     let resting = root_height(&component);
-    press(&mut component, "resizeToggle", 1920, 1000);
+    press(&mut component, "editToggle", 1920, 1000);
     paint(&mut component, 1920, 1000);
     let editing = root_height(&component);
     assert!(editing >= 640.0, "editing reserves the cards' largest extent: {editing}");
@@ -287,7 +289,7 @@ fn editing_a_card_offers_presets_and_keeps_the_surface_height_while_dragging() {
     component
         .handle_input(&theme(), 1920, 1000, ComponentInput::PointerButton { x: x + 60.0, y: y + 60.0, button: 0x110, pressed: false })
         .unwrap();
-    press(&mut component, "resizeToggle", 1920, 1000);
+    press(&mut component, "libraryDone", 1920, 1000);
     paint(&mut component, 1920, 1000);
     assert!(first_node_with_ref(component.last_tree.as_ref().unwrap(), "resizeHandle").is_none());
     assert!(root_height(&component) < editing && root_height(&component) >= resting);
@@ -308,15 +310,7 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
         pixels
     };
     frame(&mut component);
-    let key = component.root_instance_key().to_owned();
-    for (name, value) in [("Width", 640), ("Height", 360)] {
-        component
-            .call_namespaced_handler(
-                &format!("__mesh_embed__::{key}::onMedia{name}"),
-                &[serde_json::json!(value)],
-            )
-            .unwrap();
-    }
+    resize_widget(&mut component, "media-1", 640, 360);
     frame(&mut component);
     frame(&mut component);
     let size = component.measured_size.unwrap();

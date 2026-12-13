@@ -1565,6 +1565,45 @@ fn wallpaper_carousel_is_a_top_widget_driven_by_the_keyboard() {
     );
 }
 
+/// The default board's widget slots in paint order.
+fn widget_slots(tree: &WidgetNode) -> Vec<&WidgetNode> {
+    fn walk<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
+        if node
+            .attributes
+            .get_by_name("class")
+            .is_some_and(|class| class.split_whitespace().any(|class| class == "widget-slot"))
+        {
+            out.push(node);
+        }
+        node.children.iter().for_each(|child| walk(child, out));
+    }
+    let mut out = Vec::new();
+    walk(tree, &mut out);
+    out
+}
+
+/// `onResize` arguments for a finished resize of one board widget.
+fn resize_args(id: &str, width: u32, height: u32) -> [serde_json::Value; 4] {
+    [
+        serde_json::json!(id),
+        serde_json::json!(width),
+        serde_json::json!(height),
+        serde_json::json!(true),
+    ]
+}
+
+/// One widget record of the board's `widgets` list.
+fn board_widget(component: &FrontendSurfaceComponent, id: &str) -> serde_json::Value {
+    component
+        .runtime_state(component.root_instance_key())
+        .unwrap()
+        .get_ref("widgets")
+        .and_then(|widgets| widgets.as_array())
+        .and_then(|widgets| widgets.iter().find(|widget| widget["id"] == id))
+        .cloned()
+        .unwrap_or_else(|| panic!("board has no {id}"))
+}
+
 #[test]
 fn liquid_glass_desktop_cards_fit_laptop_and_large_outputs() {
     for width in [640, 800, 960, 1200, 1440, 1920, 2880] {
@@ -1587,8 +1626,8 @@ fn liquid_glass_desktop_cards_fit_laptop_and_large_outputs() {
             preview(&mut component, width, 1000, "widgets");
         }
         let tree = component.last_tree.as_ref().unwrap();
-        let media = first_node_by_class(tree, "slot").expect("media slot");
-        let weather = first_node_by_class(tree, "slot-weather").expect("weather slot");
+        let slots = widget_slots(tree);
+        let (media, weather) = (slots[0], slots[1]);
         for card in [media, weather] {
             assert!(card.layout.x >= 0.0);
             assert!(
@@ -1647,14 +1686,9 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
     frame(&mut component, 1920, 1000);
     let instance_key = component.root_instance_key().to_owned();
     let handler = |name: &str| format!("__mesh_embed__::{instance_key}::{name}");
-    for (name, value) in [
-        ("onMediaWidth", 600),
-        ("onMediaHeight", 280),
-        ("onWeatherWidth", 440),
-        ("onWeatherHeight", 340),
-    ] {
+    for (id, width, height) in [("media-1", 600, 280), ("weather-1", 440, 340)] {
         component
-            .call_namespaced_handler(&handler(name), &[serde_json::json!(value)])
+            .call_namespaced_handler(&handler("onResize"), &resize_args(id, width, height))
             .unwrap();
         frame(&mut component, 1920, 1000);
     }
@@ -1697,11 +1731,11 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
         );
         frame(&mut small, width, 1000);
         let key = small.root_instance_key().to_owned();
-        for (name, value) in [("onMediaWidth", 600), ("onWeatherWidth", 440)] {
+        for (id, width, height) in [("media-1", 600, 186), ("weather-1", 440, 268)] {
             small
                 .call_namespaced_handler(
-                    &format!("__mesh_embed__::{key}::{name}"),
-                    &[serde_json::json!(value)],
+                    &format!("__mesh_embed__::{key}::onResize"),
+                    &resize_args(id, width, height),
                 )
                 .unwrap();
         }
@@ -1717,10 +1751,10 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
         }
     }
     component
-        .call_namespaced_handler(&handler("onMediaWidth"), &[serde_json::json!(1)])
+        .call_namespaced_handler(&handler("onResize"), &resize_args("media-1", 1, 280))
         .unwrap();
     component
-        .call_namespaced_handler(&handler("onWeatherHeight"), &[serde_json::json!(10000)])
+        .call_namespaced_handler(&handler("onResize"), &resize_args("weather-1", 440, 10000))
         .unwrap();
     frame(&mut component, 1920, 1000);
     let tree = component.last_tree.as_ref().unwrap();
@@ -1738,9 +1772,12 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
             .height,
         480.0
     );
-    for name in ["onMediaReset", "onWeatherReset"] {
+    for id in ["media-1", "weather-1"] {
         component
-            .call_namespaced_handler(&handler(name), &[])
+            .call_namespaced_handler(
+                &handler("onPreset"),
+                &[serde_json::json!(id), serde_json::json!("medium")],
+            )
             .unwrap();
     }
     frame(&mut component, 1920, 1000);
@@ -1753,7 +1790,7 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
         (384.0, 268.0)
     );
 
-    press(&mut component, "resizeToggle", 1920, 1000);
+    press(&mut component, "editToggle", 1920, 1000);
     frame(&mut component, 1920, 1000);
     assert!(component.child_surface_requests().is_empty());
     let tree = component.last_tree.as_ref().unwrap();
@@ -1785,7 +1822,7 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
         find_node_bounds_by_key(tree, handle.mesh_key().unwrap(), 0.0, 0.0).unwrap();
     assert!(((left + right) / 2.0 - (x + 80.0)).abs() < 5.0);
     assert_eq!(
-        first_node_by_class(tree, "card-frame")
+        first_node_by_class(tree, "widget-card")
             .unwrap()
             .layout
             .height,
@@ -2088,7 +2125,7 @@ fn desktop_widgets_resize_during_playback_without_forced_rebuilds() {
     let mut media = serde_json::json!({"available":true,"state":"playing","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
     paint(&mut component, 1920, 1000);
-    press(&mut component, "resizeToggle", 1920, 1000);
+    press(&mut component, "editToggle", 1920, 1000);
     let tree = component.last_tree.as_ref().unwrap();
     let handle = first_node_with_ref(tree, "resizeHandle").unwrap();
     let (left, top, right, bottom) =
@@ -2149,26 +2186,14 @@ fn desktop_widgets_resize_during_playback_without_forced_rebuilds() {
                 "a weather update must preserve its responsive default dimensions"
             );
 
+            let media = board_widget(&component, "media-1");
             assert_eq!(
                 (card.layout.width, card.layout.height),
                 (
-                    component
-                        .runtime_state(component.root_instance_key())
-                        .unwrap()
-                        .get_ref("media_width")
-                        .unwrap()
-                        .as_f64()
-                        .unwrap() as f32,
+                    media["width"].as_f64().unwrap() as f32,
                     186.0 + delta
                 ),
-                "delta={delta}; root={:?}; child={:?}; style={:?}",
-                component
-                    .runtime_state(component.root_instance_key())
-                    .map(|state| (
-                        state.get_ref("media_width").cloned(),
-                        state.get_ref("media_height").cloned(),
-                        state.get_ref("media_display_width").cloned()
-                    )),
+                "delta={delta}; widget={media:?}; child={:?}; style={:?}",
                 card.template_bindings()
                     .and_then(|bindings| component.runtime_state(&bindings.instance_key))
                     .map(|state| state.get_ref("props").cloned()),

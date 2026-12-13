@@ -1365,7 +1365,7 @@ fn live_desktop_widget_resize() {
                 }
                 1 => {
                     if let Some((x, y)) =
-                        tree_for(shell, &surface).and_then(|tree| center(tree, "resizeToggle"))
+                        tree_for(shell, &surface).and_then(|tree| center(tree, "editToggle"))
                     {
                         for pressed in [true, false] {
                             shell

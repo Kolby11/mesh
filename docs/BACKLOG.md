@@ -126,13 +126,11 @@ October log.
 - [ ] Restyle the Glass profile's layout after the liquid-glass desktop reference: one frosted top bar with system readouts, tray and a quick-icons pill, a top-right control center of pill tiles, and a left column of media, clock, weather and calendar widgets. The frosted material and its tokens have landed; the bar, control center and widget layout have not. [Design](../.planning/todos/pending/2026-12-09-liquid-glass-desktop.md).
 - [ ] **Settings theme switch may not repaint:** reported 2026-10-21 as needing a tab change; not
       reproduced on `1d50170a` (layer and window roles, file and click paths). Capture a repro.
-- [ ] **Glass widget board tests:** `widget_resize.rs`, the `liquid_glass_desktop_cards_*` and
-      `desktop_widgets_resize_during_playback_*` tests in `real_surfaces/glass.rs`, and the `live_replay`
-      widget-resize drive still use the removed two-slot API (`onMediaWidth`, `media_width`, `resizeToggle`,
-      `slot`, `card-frame`). Port them to the board's `onResize`/`onPreset` handlers and `editToggle` ref.
-- [ ] **Child effects miss parent field writes:** a component `effect()` that reads a public field set
-      by its parent's markup (a table, as `notes`) ran once with the default and never re-ran; template
-      bindings saw the value. `@mesh/glass-widgets` notes now derive rows in template calls instead.
+- [ ] **Effects miss some writes:** a component `effect()` that reads a public field set by its
+      parent's markup (a table, as `notes`) ran once with the default and never re-ran, and a root
+      handler run through `call_namespaced_handler` wrote `widgets` without re-running the effect that
+      reads it; template bindings and input-dispatched handlers were fine. `@mesh/glass-widgets` works
+      around both (template-derived note rows, explicit `refresh_board`).
 - [ ] **Absolute component roots:** `position: absolute` on a component's root element is resolved
       against an in-flow wrapper, so it lands after its parent's in-flow siblings; hosts wrap it in a
       positioned box today. Either position the root itself or document the wrapper.

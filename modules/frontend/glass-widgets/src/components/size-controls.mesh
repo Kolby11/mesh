@@ -1,5 +1,5 @@
 <template>
-    <box class="size-tools" style:width={tostring(actual_width) .. "px"} style:height={tostring(actual_height) .. "px"}>
+    <box class="size-tools" class:default-media={default_kind == "media"} class:default-weather={default_kind == "weather"} style:width={default_kind == "" and tostring(actual_width) .. "px" or nil} style:height={default_kind == "" and tostring(actual_height) .. "px" or nil}>
         <row class="size-bar" role="toolbar" aria-label={label}>
             <button class="size-chip" class:size-chip-on={preset == "small"} onclick={onSmall} aria-label={t("resize.small")} aria-pressed={preset == "small"} title={t("resize.small")}><text class="size-chip-text" class:size-chip-text-on={preset == "small"}>S</text></button>
             <button class="size-chip" class:size-chip-on={preset == "medium"} onclick={onMedium} aria-label={t("resize.medium")} aria-pressed={preset == "medium"} title={t("resize.medium")}><text class="size-chip-text" class:size-chip-text-on={preset == "medium"}>M</text></button>
@@ -15,6 +15,8 @@
 local t = import("mesh.i18n", "t")
 label = ""
 preset = ""
+-- "media" or "weather" while that card has its default size, else "".
+default_kind = ""
 actual_width = 480
 actual_height = 186
 min_width = 200
@@ -80,6 +82,14 @@ function onReset() choose("medium") end
     its outline and never reach a neighbouring widget. Presses elsewhere fall
     through to the move surface beneath. */
     .size-tools { position: relative; pointer-events: none; transition: none; }
+    /* A media or weather card at its default size takes its stylesheet size,
+    which is smaller on narrow outputs; the controls follow it. */
+    .default-media { width: 480px; height: 186px; }
+    .default-weather { width: 384px; height: 268px; }
+    @container (max-width: 800px) {
+        .default-media { width: 360px; height: 168px; }
+        .default-weather { width: 360px; height: 248px; }
+    }
     .size-glyph { width: 14px; height: 14px; color: var(--glass-text-strong); }
     .size-bar { position: absolute; left: 10px; bottom: 10px; height: 32px; padding: 3px; gap: 2px; align-items: center; border-radius: 16px; border: 1px solid var(--glass-rim); background-image: var(--glass-surface-control); box-shadow: var(--glass-shadow-card); pointer-events: auto; transition: none; }
     .size-chip { width: 30px; height: 26px; padding: 0; justify-content: center; align-items: center; border-radius: 13px; background: transparent; transition: none; }
