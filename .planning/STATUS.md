@@ -9,8 +9,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 Parallel lanes share one working tree; each owns its files and leaves the others' alone.
 
-- **Profile redesigns (2026-12-13 night):** every profile gets its own layout and art style; amber-crt, phosphor, ledger, gruvbox-folio, paper and the new prose shell are done; drafting (cyanotype, draftboard, graphite), warm (kiln, pocket, sorbet, switchyard) and studio (tapedeck, nocturne, workbench, spool) lanes are running. The `showcase_workspaces_mount_their_localized_controls` and ledger focus-timer tests still describe the old workspace panels.
-- **Glass UX fixes** from a headless click-through run in the `glass-ux` worktree; **engine fixes** for authoring defects found by the redesigns run in the `engine-fixes` worktree. Both merge into main when verified.
+- **Profile redesigns (2026-12-13 night):** done and committed for 17 profiles plus the new prose shell; a second usability round fixed prose, pocket, tapedeck and switchyard. Gallery of all 28: https://claude.ai/artifact/PjCHWYeLC241NwgvVXUo8X. Open: profile switches sometimes leave a background surface missing or a bar at content width (backlog).
 - **Headless sessions:** `tools/headless-shell` is the way to run, screenshot and click a profile without touching the live desktop.
 
 - **Layout animation:** lay out once at the final state and animate changed nodes' painted rects; size content-measured surfaces to the start/end envelope.
