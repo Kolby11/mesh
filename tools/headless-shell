@@ -366,6 +366,14 @@ EOF
     sleep 0.1
     session_env
   done
+}
+
+# (Re)starts the input anchor. A seat whose active keyboard is destroyed (each
+# wtype run) is left with none, and a client binding wl_keyboard then gets no
+# keymap and drops every key. A newly added keyboard becomes the seat's active
+# one, so each shell start gets a fresh anchor and with it a usable keymap.
+start_anchor() {
+  stop_anchor
   local keymap="$CACHE/keymap-us.xkb"
   if [[ ! -s "$keymap" ]]; then
     mkdir -p "$CACHE"
@@ -380,6 +388,21 @@ EOF
   fi
   setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/anchor.pid" \
     python3 "$ROOT/tools/headless-input-anchor.py" "$keymap" >"$LOG/anchor.log" 2>&1 </dev/null &
+  local deadline=$((SECONDS + 10))
+  until grep -qx ready "$LOG/anchor.log" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      warn "the input anchor did not come up; see $LOG/anchor.log"
+      return
+    fi
+    sleep 0.05
+  done
+}
+
+stop_anchor() {
+  if [[ -f "$BASE/anchor.pid" ]]; then
+    kill "$(cat "$BASE/anchor.pid")" 2>/dev/null || true
+    rm -f "$BASE/anchor.pid"
+  fi
 }
 
 mesh_pid() {
@@ -396,6 +419,7 @@ start_mesh() {
   write_guards
   start_buses
   rm -f "$BASE/mesh.pid" "$MESH_IPC_SOCKET"
+  start_anchor
   if [[ -n "$profile" ]]; then
     [[ -f "$SANDBOX/profiles/$profile.json" ]] || die "no profile '$profile' in $SANDBOX/profiles"
     echo "$profile" >"$SANDBOX/active-profile"
@@ -582,10 +606,7 @@ gallery() {
 session_down() {
   local pid
   stop_mesh
-  if [[ -f "$BASE/anchor.pid" ]]; then
-    kill "$(cat "$BASE/anchor.pid")" 2>/dev/null || true
-    rm -f "$BASE/anchor.pid"
-  fi
+  stop_anchor
   if [[ -f "$BASE/dbus.pids" ]]; then
     xargs -r kill <"$BASE/dbus.pids" 2>/dev/null || true
     rm -f "$BASE/dbus.pids" "$RUNTIME/bus" "$RUNTIME/system_bus"

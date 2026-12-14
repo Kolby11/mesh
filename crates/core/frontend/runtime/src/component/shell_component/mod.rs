@@ -2972,8 +2972,9 @@ impl FrontendSurfaceComponent {
                     self.retained_tree.dirty_node_ids(),
                     &self.element_metric_nodes.borrow(),
                 ));
-        if self.element_metric_usage.any() && element_metrics_changed {
-            self.publish_element_metrics(&tree, self.element_metric_usage);
+        let element_metric_usage = self.surface_element_metric_usage();
+        if element_metric_usage.any() && element_metrics_changed {
+            self.publish_element_metrics(&tree, element_metric_usage);
         }
 
         // A list can first appear in a narrow rebuild (a popover opening), so

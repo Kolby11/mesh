@@ -59,7 +59,8 @@ Component rules (shipped):
   plus imperative actions (`focus`, `blur`, `click`, `scroll_into_view`,
   `scroll_to`, `set_value`) routed through the real interaction paths. Ref
   names resolve surface-wide, and actions from any component instance on the
-  surface apply; geometry reads are published to the root instance only.
+  surface apply. Geometry reads are published to the root and to every child
+  instance whose own script or template reads `refs`.
 - Service data comes from interface proxies (`require("mesh.audio@>=1.0")`);
   display state (icon names, labels) is computed in the component's own
   script — never injected by the core.

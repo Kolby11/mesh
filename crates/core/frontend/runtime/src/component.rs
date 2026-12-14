@@ -1421,6 +1421,13 @@ impl ElementMetricUsage {
     fn any(self) -> bool {
         self.elements || self.refs
     }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            elements: self.elements || other.elements,
+            refs: self.refs || other.refs,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1434,6 +1441,8 @@ struct EmbeddedFrontendRuntime {
     source_path: PathBuf,
     script_source_span: Option<DiagnosticSourceSpan>,
     script_ctx: ScriptContext,
+    /// The host metric tables this instance's own script and template read.
+    element_metric_usage: ElementMetricUsage,
     /// Whether the authored component has a script in which lifecycle hooks
     /// can exist. Template-only components should not initialize a Luau VM
     /// merely to discover that they have no hooks during teardown.

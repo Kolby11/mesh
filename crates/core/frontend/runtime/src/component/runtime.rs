@@ -1007,6 +1007,10 @@ impl FrontendSurfaceComponent {
                 mesh_core_diagnostics::DiagnosticSourceSpan::new(script.span.start, script.span.end)
             }),
             script_ctx,
+            element_metric_usage: super::component_element_metric_usage(
+                &component.script,
+                &component.template,
+            ),
             has_script: component.script.is_some(),
             prop_definitions: component
                 .props
