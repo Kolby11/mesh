@@ -12403,3 +12403,37 @@ NVIDIA device descriptors 5 → 0, NVIDIA library mappings 50 → 0. The discret
 is no longer opened, so it can stay in runtime D3. Headless sessions already set
 the variable, so earlier headless numbers did not include this cost; the live
 shell did.
+
+## 2026-12-14 — Idle reclaim drops images nothing draws and hidden canvases
+
+Three things kept memory after a surface closed or the shell settled:
+
+- **Hidden surfaces kept their canvas.** A surface hidden after being shown
+  kept its scene canvas: node recordings, the images they draw and its GPU
+  targets. Hiding now drops the canvas; showing again records into a new one
+  (the retained tree and script state stay).
+- **The image and raster caches kept every decoded picture.** Idle reclaim
+  now removes cache entries whose Skia image has no other owner (no scene,
+  recording or upload holds it), so on-screen images keep their pixels and a
+  surface that shows again decodes what it needs. Wallpapers prewarmed for a
+  never-shown surface are released too.
+- **Skia's resource cache kept the wallpaper source's mipmaps** (a third of
+  the decoded source, 12.3 MB for 3840×2400) after the source pixels were
+  released, because Skia drops entries of a freed image only on its next cache
+  access. Idle reclaim purges it after releasing the source.
+
+Profiling build, `tools/headless-shell` Glass, 1920×1080, GPU path, RssAnon
+in MiB (KiB/1024), two sessions per binary:
+
+| Workload | Before | After |
+| --- | --- | --- |
+| Settled (15 s) | 186.5–187.4 | 174.2–177.3 |
+| Wallpaper picker open, 8 steps right | 245.3–256.6 | 254.0–255.2 |
+| 10 s after the picker closed | 241.8–242.1 | 197.3–199.7 |
+
+The reopened picker had painted all five visible cards 0.4 s after the toggle
+in both builds (screenshots). Whole-session check, same harness: open and close
+the dashboard, wallpaper picker, radial launcher and Settings, then the debug
+inspector: VmRSS settled 311–320 → 299–300 MB, after the four surfaces 374–382
+→ 330–341 MB, after the inspector 485–491 → 428–441 MB. Desk and Material
+were unchanged within noise (settled 211/225 MB both builds).

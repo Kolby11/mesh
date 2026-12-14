@@ -27,6 +27,7 @@ pub use backdrop::{
     set_backdrop_image,
 };
 pub use blur_cache::BackdropCacheMetrics;
+pub use icon::release_unreferenced_images;
 pub use buffer::{PixelBuffer, PixelCanvasSession};
 pub use canvas::{RasterCanvas, RasterReplay, SurfaceCanvas};
 pub use debug_overlay::{DebugOverlay, DebugOverlayRestore, DebugPerfHudSnapshot};

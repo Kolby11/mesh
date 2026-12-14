@@ -74,9 +74,15 @@ impl Shell {
         runtime.spawn_blocking(|| {
             let started = std::time::Instant::now();
             mesh_core_render::release_backdrop_source_pixels();
+            let images = mesh_core_render::release_unreferenced_images();
             // SAFETY: glibc's malloc_trim is thread-safe and takes no pointers.
             let released = unsafe { libc::malloc_trim(0) } != 0;
-            tracing::debug!(released, elapsed = ?started.elapsed(), "reclaimed idle heap pages");
+            tracing::debug!(
+                released,
+                images,
+                elapsed = ?started.elapsed(),
+                "reclaimed idle heap pages"
+            );
         });
         sleep
     }

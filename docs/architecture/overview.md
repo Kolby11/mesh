@@ -196,6 +196,9 @@ On glibc, the shell caps malloc at two arenas, so memory freed by one thread
 serves the next allocation on another; startup, hidden-surface prewarm and
 surface visibility changes schedule a worker to return free heap pages to the OS. Memory reclamation
 waits until those changes have settled and the event loop has an idle turn.
+It first drops cached decoded images and raster variants that no scene,
+recording or upload still holds, and Skia's resource cache; a surface that
+finishes hiding releases its canvas, so its recordings stop pinning images.
 A hiding surface stays mapped while its `mesh-surface-exiting` styles animate
 and unmaps once it has painted them with no transition or keyframe animation
 still running; its root's opacity transition duration bounds the wait.

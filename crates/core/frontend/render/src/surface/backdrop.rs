@@ -160,11 +160,18 @@ pub fn backdrop_pixel_bytes() -> Option<(usize, usize)> {
 /// directly. Prepared copies stay cached; one not yet built decodes the
 /// encoded file again. The shell calls this once startup and idle prewarm
 /// have settled, when every visible blur radius has its copy.
+///
+/// Also purges Skia's process-wide resource cache. Cover-fitting a larger
+/// wallpaper into a prepared copy builds mipmaps of the source there (a third
+/// of the source again, 12 MiB for 3840×2400), and Skia drops entries of a
+/// freed image only on its next cache access, which a settled shell may never
+/// make.
 pub fn release_backdrop_source_pixels() {
     let source = SOURCE.lock().ok().and_then(|source| source.clone());
     if let Some(source) = source {
         source.pixels.release();
     }
+    skia_safe::graphics::purge_resource_cache();
 }
 
 /// The wallpaper's pixels: decoded on demand from the file's bytes (~1 MiB

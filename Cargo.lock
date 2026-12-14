@@ -2527,6 +2527,7 @@ dependencies = [
  "peniko 0.6.1",
  "rayon",
  "resvg",
+ "skia-bindings",
  "skia-safe",
  "smallvec",
  "swash",

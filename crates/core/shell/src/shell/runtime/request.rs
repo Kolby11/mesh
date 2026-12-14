@@ -3562,6 +3562,10 @@ impl Shell {
                     }
                 }
                 self.destroy_all_child_surfaces(index);
+                // The canvas pins the hidden surface's node recordings, the
+                // images they draw and its GPU targets. Showing again records
+                // into a new canvas; the retained tree and its state stay.
+                self.components[index].parent.paint_buffer = None;
                 if is_window {
                     // A hidden xdg_toplevel is destroyed rather than detached.
                     // Invalidate the shell-side description of that object at
