@@ -1976,6 +1976,7 @@ fn shape_commands(
             color: style.outline.color,
             width: style.outline.width * scale,
             gap: style.outline.offset.max(0.0) * scale,
+            filled: shape.is_filled(),
             clip,
         });
     }
