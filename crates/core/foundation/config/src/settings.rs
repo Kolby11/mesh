@@ -43,24 +43,26 @@ const SCHEMA_VERSION_KEY: &str = "schemaVersion";
 const REVISION_KEY: &str = "revision";
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// A schema registered by the owner of one settings namespace.
+/// A schema registered by the owner of one settings namespace. Namespaces
+/// with the same document (every module without its own settings shares the
+/// module fields) may share one allocation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsNamespaceSchema {
     pub namespace: String,
     pub owner: String,
-    pub schema: JsonValue,
+    pub schema: Arc<JsonValue>,
 }
 
 impl SettingsNamespaceSchema {
     pub fn new(
         namespace: impl Into<String>,
         owner: impl Into<String>,
-        schema: JsonValue,
+        schema: impl Into<Arc<JsonValue>>,
     ) -> Result<Self, SettingsSchemaError> {
         let candidate = Self {
             namespace: namespace.into(),
             owner: owner.into(),
-            schema,
+            schema: schema.into(),
         };
         candidate.validate()?;
         Ok(candidate)
@@ -105,10 +107,10 @@ impl SettingsNamespaceSchema {
             .as_object()
             .is_some_and(|schema| !schema.contains_key("type"))
         {
-            self.schema = serde_json::json!({
+            self.schema = Arc::new(serde_json::json!({
                 "type": "object",
-                "properties": self.schema,
-            });
+                "properties": (*self.schema).clone(),
+            }));
         }
         self
     }

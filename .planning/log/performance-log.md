@@ -12509,3 +12509,17 @@ checks zero producer visits and full-layout parity, and that a changed button
 width still lays out. Small in absolute terms: the tick's remaining ~1 ms is
 spread across script (~0.3 ms), scene recording of the pill's eight nodes and
 display-list repair, with no single pass dominating.
+
+## 2026-12-14 — Modules without settings share one settings schema
+
+`register_graph_settings_schemas` gave every installed module (225 in the
+checkout) its own JSON copy of the module namespace fields, so the settings
+store held ~4.7 MB of identical schema documents. A namespace schema is now an
+`Arc<serde_json::Value>`, and every module without contributed settings shares
+one document; modules with props still get their own merged copy.
+
+Profiling build, `tools/headless-shell` Desk at 1920×1080, GPU, gperftools heap
+profile (`LD_PRELOAD=libtcmalloc.so`, `HEAPPROFILESIGNAL`) dumped 30 s after the
+shell went idle, one session per binary (the count is deterministic): live
+bytes under `register_graph_settings_schemas` 4.79 → 0.20 MB, whole live heap
+76.7 → 73.0 MB. Config (67) and shell lib (508) tests pass.
