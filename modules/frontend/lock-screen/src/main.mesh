@@ -335,9 +335,6 @@ end
         transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
-    .field:focus-visible {
-        border-color: var(--color-primary);
-    }
 
     .field-error {
         border-color: var(--color-error);
@@ -363,9 +360,6 @@ end
         transform: scale(var(--animation-scale-press));
     }
 
-    .submit:focus-visible {
-        border: 2px solid var(--color-on-surface);
-    }
 
     .caps {
         gap: var(--spacing-xs);
