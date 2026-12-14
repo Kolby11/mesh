@@ -1497,6 +1497,16 @@ impl ShellComponent for FrontendSurfaceComponent {
         if state.version == self.frontend_catalog_version {
             return false;
         }
+        // A root whose module left the catalog belongs to a retiring profile:
+        // it keeps painting its own runtime and tree until the hand-off
+        // removes it. Unmounting it here would rebuild the template with no
+        // script, leaving every bound attribute empty for the exit fade.
+        if self.frontend_catalog.module(self.id()).is_some()
+            && state.catalog.module(self.id()).is_none()
+        {
+            self.frontend_catalog_version = state.version;
+            return false;
+        }
 
         // Another surface can reload this module through the shared catalog.
         // The initiating surface already owns this compilation and must not

@@ -101,3 +101,20 @@ fn display_paint_payload_retains_all_corner_radii() {
 
     assert_eq!(paint.style.border_radius, root.computed_style.border_radius);
 }
+
+#[test]
+fn an_icon_with_an_empty_name_or_source_names_no_icon() {
+    let mut icon = node(1, "icon", 0.0, 0.0, 24.0, 24.0);
+    icon.attributes.insert(Prop::Name, String::new());
+    icon.attributes.insert(Prop::Src, String::new());
+    let DisplayPaintContent::Icon(paint) = build_paint_content(&icon) else {
+        panic!("icon node must produce icon paint content");
+    };
+    assert_eq!((paint.name, paint.src), (None, None));
+
+    icon.attributes.insert(Prop::Name, "system-reboot".into());
+    let DisplayPaintContent::Icon(paint) = build_paint_content(&icon) else {
+        panic!("icon node must produce icon paint content");
+    };
+    assert_eq!(paint.name.as_deref(), Some("system-reboot"));
+}
