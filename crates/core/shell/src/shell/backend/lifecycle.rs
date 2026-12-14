@@ -123,6 +123,49 @@ impl Shell {
         })
     }
 
+    /// Routes a state snapshot queued by the active runtime under an older tag.
+    ///
+    /// A profile candidate sends under its candidate event id, and committing an
+    /// activation retags every kept runtime's activation generation. Snapshots
+    /// the bridge queued before either change still come from the same
+    /// incarnation (same provider epoch), so they are routed to the current tag
+    /// rather than dropped as obsolete; the last one may be the only update the
+    /// provider ever sends.
+    pub(in crate::shell) fn current_incarnation_update_route(
+        &self,
+        interface: &str,
+        provider_id: String,
+        identity: mesh_core_backend::BackendIdentity,
+    ) -> (String, mesh_core_backend::BackendIdentity) {
+        let Some(slot) = self.backend_runtimes.get(interface) else {
+            return (provider_id, identity);
+        };
+        let current_identity = *slot
+            .identity
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let current_event_id = slot
+            .event_provider_id
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if current_identity.provider_epoch != identity.provider_epoch
+            || identity.activation_generation > current_identity.activation_generation
+        {
+            return (provider_id, identity);
+        }
+        let same_runtime = provider_id == current_event_id
+            || provider_id
+                .strip_prefix(crate::shell::profile::PROFILE_CANDIDATE_EVENT_PREFIX)
+                .and_then(|rest| rest.rsplit_once(&format!("/{interface}/")))
+                .is_some_and(|(_, module_id)| module_id == slot.provider_id);
+        if same_runtime {
+            (current_event_id, current_identity)
+        } else {
+            (provider_id, identity)
+        }
+    }
+
     pub(in crate::shell) fn backend_runtime_status(
         &self,
         interface: &str,

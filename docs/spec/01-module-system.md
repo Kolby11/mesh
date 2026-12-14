@@ -197,6 +197,17 @@ shipped vocabulary is `launcher`, `control-center`, `notifications`,
 `session`, `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`,
 `inspector` and `layout-editor`.
 
+**Shipped — exclusive groups.** `exclusive_group` (both roles) names a set of
+mutually exclusive overlays. When a show or toggle request makes a root
+surface visible, the shell first hides every other visible root surface whose
+manifest declares the same group; surfaces in other groups or in none are
+untouched, and hiding never shows anything. The shipped `overlay` group holds
+Settings, the Glass dashboard, the wallpaper picker and the radial launcher, so
+their translucent panels never stack. The group is the module's own statement
+about its surface: it is author-only, never a user setting, and grants no
+privilege — any surface may join a group, and joining only lets other members
+hide it. Popovers are not root surfaces and do not take part.
+
 ```json
 "surface": {
   "role": "window",

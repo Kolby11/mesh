@@ -1390,6 +1390,69 @@ fn stateful_provider_waits_for_valid_initial_snapshot_before_activation() {
 }
 
 #[test]
+fn snapshots_queued_before_a_profile_commit_reach_the_committed_runtime() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    shell
+        .interfaces
+        .register_contract(test_contract("mesh.audio"));
+    let (slot, _rx) = backend_runtime_slot(&runtime, "mesh.audio", "@mesh/new-audio");
+    *slot.identity.write().unwrap() = BackendIdentity::new(3, 2);
+    shell.replace_backend_runtime("mesh.audio".to_string(), slot);
+    let send = |shell: &mut Shell, provider_id: &str, identity, percent: f64| {
+        shell
+            .handle_shell_message(
+                &mut VecDeque::new(),
+                super::types::ShellMessage::BackendServiceUpdate {
+                    interface: "mesh.audio".to_string(),
+                    provider_id: provider_id.to_string(),
+                    identity,
+                    event: service_update(
+                        "mesh.audio",
+                        "@mesh/new-audio",
+                        serde_json::json!({ "available": true, "percent": percent, "muted": false }),
+                    ),
+                },
+            )
+            .unwrap();
+        shell
+            .latest_service_state
+            .get("mesh.audio")
+            .map(|latest| latest.state["percent"].clone())
+    };
+
+    // Queued by the candidate bridge before the switch committed.
+    assert_eq!(
+        send(
+            &mut shell,
+            "@mesh/profile-candidate/glass/mesh.audio/@mesh/new-audio",
+            BackendIdentity::new(3, 2),
+            40.0,
+        ),
+        Some(serde_json::json!(40.0))
+    );
+    // Queued by a kept runtime before the commit retagged its activation.
+    assert_eq!(
+        send(&mut shell, "@mesh/new-audio", BackendIdentity::new(2, 2), 45.0),
+        Some(serde_json::json!(45.0))
+    );
+    // Another incarnation, or another provider's candidate, stays rejected.
+    assert_eq!(
+        send(&mut shell, "@mesh/new-audio", BackendIdentity::new(3, 1), 50.0),
+        Some(serde_json::json!(45.0))
+    );
+    assert_eq!(
+        send(
+            &mut shell,
+            "@mesh/profile-candidate/glass/mesh.audio/@mesh/old-audio",
+            BackendIdentity::new(3, 2),
+            55.0,
+        ),
+        Some(serde_json::json!(45.0))
+    );
+}
+
+#[test]
 fn invalid_prepared_snapshot_keeps_current_provider_active() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

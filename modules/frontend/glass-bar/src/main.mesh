@@ -162,37 +162,23 @@ effect(function()
     wm.set_glass_strength(blur, liquid)
 end)
 
--- Settings, the dashboard, the wallpaper picker and the radial launcher are
--- full overlays of this desktop; opening one hides the others, so their
--- translucent glass never stacks.
-local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
-local function openOverlay(surface, toggle)
-    for _, other in OVERLAYS do
-        if other ~= surface then
-            pcall(mesh.shell.hide_surface, other)
-        end
-    end
-    if toggle then
-        mesh.shell.toggle_surface(surface)
-    else
-        mesh.shell.show_surface(surface)
-    end
-end
-
+-- Settings, the dashboard, the wallpaper picker and the radial launcher share
+-- the `overlay` exclusive group, so showing one hides the others.
 function onSettings()
-    openOverlay("@mesh/settings", false)
+    mesh.shell.show_surface("@mesh/settings")
 end
 
 function onDashboard()
-    openOverlay("@mesh/glass-dashboard", true)
+    mesh.shell.toggle_surface("@mesh/glass-dashboard")
 end
 
 function onWallpapers()
-    openOverlay("@mesh/wallpaper-parallax", true)
+    mesh.shell.toggle_surface("@mesh/wallpaper-parallax")
 end
 
--- The launcher popover opens through its own disclosure; this only clears
--- the overlays it would otherwise sit on.
+-- The launcher is a popover, not an overlay surface, so it clears the
+-- overlays it would otherwise sit on itself.
+local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
 function onLauncher()
     for _, other in OVERLAYS do
         pcall(mesh.shell.hide_surface, other)

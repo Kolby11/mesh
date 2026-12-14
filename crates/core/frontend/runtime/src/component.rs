@@ -2561,10 +2561,31 @@ fn declared_service_names(
         }
     };
 
-    collect(&compiled.manifest);
-    for module_id in compiled.module_component_imports.values() {
-        if let Some(entry) = frontend_catalog.modules.get(module_id) {
-            collect(&entry.compiled.manifest);
+    // Embedded modules and contributions placed into hosted slots (including
+    // profile `nodeSlots` placements) run inside this surface, so their
+    // declarations count too, transitively.
+    let mut visited: HashSet<*const CompiledFrontendModule> = HashSet::new();
+    let mut pending: Vec<&CompiledFrontendModule> = vec![compiled];
+    while let Some(module) = pending.pop() {
+        if !visited.insert(module as *const CompiledFrontendModule) {
+            continue;
+        }
+        collect(&module.manifest);
+        for module_id in module.module_component_imports.values() {
+            if let Some(entry) = frontend_catalog.modules.get(module_id) {
+                pending.push(&entry.compiled);
+            }
+        }
+        for point in module.manifest.hosted_extension_points.keys() {
+            for contribution in frontend_catalog
+                .extension_point_contributions_for(&module.manifest.package.id, point)
+            {
+                if let Some(entry) = frontend_catalog
+                    .contribution_entry(&contribution.source_module_id, &contribution.contribution_id)
+                {
+                    pending.push(entry);
+                }
+            }
         }
     }
     names

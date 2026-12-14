@@ -711,6 +711,13 @@ fn memo_slot_surface(contribution_count: usize) -> FrontendSurfaceComponent {
 /// A host whose slot holds one contribution per `(source module, local id,
 /// label)` entry, each rendering its label.
 fn slot_surface(entries: &[(String, String, String)]) -> FrontendSurfaceComponent {
+    slot_surface_with_widget_capabilities(entries, &[])
+}
+
+fn slot_surface_with_widget_capabilities(
+    entries: &[(String, String, String)],
+    widget_capabilities: &[&str],
+) -> FrontendSurfaceComponent {
     const POINT: &str = "test.memo.slot";
     let mut parent_manifest = minimal_test_manifest(PARENT_ID);
     parent_manifest.hosted_extension_points.insert(
@@ -732,6 +739,10 @@ fn slot_surface(entries: &[(String, String, String)]) -> FrontendSurfaceComponen
     };
     let mut widget_manifest = minimal_test_manifest("@test/memo-slot-widget");
     widget_manifest.package.module_type = mesh_core_module::ModuleType::Widget;
+    widget_manifest
+        .capabilities
+        .required
+        .extend(widget_capabilities.iter().map(|capability| capability.to_string()));
     let contribution_compiled = CompiledFrontendModule {
         manifest: widget_manifest,
         source_path: PathBuf::from("src/main.mesh"),
@@ -829,6 +840,19 @@ fn equal_local_contribution_ids_from_different_modules_get_separate_instances() 
     assert!(keys.iter().any(|key| key.ends_with("/@alice/weather:status")), "{keys:?}");
     assert!(keys.iter().any(|key| key.ends_with("/@bob/battery:status")), "{keys:?}");
     assert!(keys.iter().any(|key| key.ends_with("/clock")), "{keys:?}");
+}
+
+#[test]
+fn slot_contribution_services_are_cached_for_the_host_surface() {
+    let entries = [("@test/memo-slot-widget", "status", "status")]
+        .map(|(source, id, label)| (source.to_string(), id.to_string(), label.to_string()));
+    let component =
+        slot_surface_with_widget_capabilities(&entries, &["service.mesh.packages.read"]);
+    assert!(
+        component.declared_service_names.contains("mesh.packages"),
+        "a slotted contribution's declared service must keep the host's payload cache warm: {:?}",
+        component.declared_service_names
+    );
 }
 
 #[test]

@@ -1914,6 +1914,7 @@ impl Shell {
             pending_control_plane_commit: None,
             pending_profile_write: None,
             parked_durable_writes: Vec::new(),
+            pending_profile_switch_calls: Vec::new(),
             candidate_preview: None,
             activation_generation: 0,
             active_snapshot: None,

@@ -480,6 +480,9 @@ pub(super) struct ProfileHandoff {
     retire_by: Option<std::time::Instant>,
 }
 
+/// Event id prefix a profile candidate's bridge sends under until it commits.
+pub(in crate::shell) const PROFILE_CANDIDATE_EVENT_PREFIX: &str = "@mesh/profile-candidate/";
+
 /// How long the old profile waits for the new one's first frames.
 const HANDOFF_PAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(800);
 /// The fade the platform stylesheet gives a retiring surface, plus a frame.
@@ -490,6 +493,10 @@ const HANDOFF_EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(
 pub(super) struct PendingProfileSwitch {
     plan: Arc<ActivationPlan>,
     prepared_frontends: Vec<PreparedProfileFrontend>,
+    /// Service snapshots the prepared frontends were seeded with. Kept
+    /// providers keep publishing while candidates start, and those updates are
+    /// delivered only to mounted components.
+    seeded_services: HashMap<String, super::runtime::SeededServiceState>,
     pub(in crate::shell) candidate_backends: HashMap<String, BackendRuntimeSlot>,
     waiting_backends: HashSet<String>,
     candidate_started: HashSet<String>,
@@ -2070,6 +2077,7 @@ impl Shell {
         let retained_grants_changed =
             grants_changed(&self.effective_capabilities, &effective_capabilities);
         let mut prepared_frontends = Vec::new();
+        let seeded_services = self.service_state_marks();
         for (instance_id, root) in profile.roots.iter().filter(|(_, root)| root.is_active()) {
             // A retained surface keeps the manifest it was built from, including
             // its `mesh.surface` placement, so a changed manifest re-mounts it.
@@ -2253,6 +2261,7 @@ impl Shell {
         let mut pending = PendingProfileSwitch {
             plan: plan.clone(),
             prepared_frontends,
+            seeded_services,
             candidate_backends: HashMap::new(),
             waiting_backends: HashSet::new(),
             candidate_started: HashSet::new(),
@@ -2295,7 +2304,7 @@ impl Shell {
             for candidate in changed {
                 let interface = candidate.interface.clone();
                 let event_provider_id = format!(
-                    "@mesh/profile-candidate/{}/{}/{}",
+                    "{PROFILE_CANDIDATE_EVENT_PREFIX}{}/{}/{}",
                     profile_id, interface, candidate.module_id
                 );
                 let identity = self.next_backend_identity(&interface, plan.generation);
@@ -2610,8 +2619,20 @@ impl Shell {
             });
         }
         let mut requests = retired_effects;
-        for prepared in pending.prepared_frontends {
+        for mut prepared in pending.prepared_frontends {
             requests.extend(prepared.requests);
+            let origin = EffectOrigin {
+                module_id: prepared.component.id().to_string(),
+                runtime_id: prepared.component.surface_id().to_string(),
+            };
+            match self.seed_frontend_services_since(&mut prepared.component, &pending.seeded_services)
+            {
+                Ok(next) => requests.extend(origin.attribute(next)),
+                Err(error) => tracing::warn!(
+                    surface = prepared.component.surface_id(),
+                    "failed to deliver service updates published during the profile switch: {error}"
+                ),
+            }
             self.register_component(Box::new(prepared.component));
         }
         let mut prepared_states = Vec::new();
