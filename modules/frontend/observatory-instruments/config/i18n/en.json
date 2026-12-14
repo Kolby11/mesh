@@ -15,7 +15,6 @@
   "beforeCaptureEnd": "{seconds} s before end",
   "previousSample": "Previous transfer sample",
   "nextSample": "Next transfer sample",
-  "sampleRate": "Sample · {rate}",
   "recentPeak": "Peak · {rate}",
   "showBitRates": "Show rates in bits per second",
   "switchToBytes": "Show rates in bytes per second",
@@ -43,7 +42,7 @@
   "lastQuarter": "Last quarter",
   "waningCrescent": "Waning crescent",
   "units": "Rate units",
-  "pausedInspect": "Paused · sample {index} of {count}",
+  "pausedInspect": "Sample {index} of {count}",
   "settings": "Settings",
   "tools": "Desktop controls"
 }

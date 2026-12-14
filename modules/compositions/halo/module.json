@@ -33,7 +33,10 @@
         "@mesh/settings#default": {
           "module": "@mesh/settings",
           "entrypoint": "main",
-          "active": true
+          "active": true,
+          "surface": {
+            "anchor": "top"
+          }
         },
         "@mesh/debug-inspector#default": {
           "module": "@mesh/debug-inspector",

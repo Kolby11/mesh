@@ -68,6 +68,16 @@ local display = require("mesh.display")
 local session = require("mesh.session")
 pending_action = ""
 open = false
+local RATE_UNITS = {"B/s", "KiB/s", "MiB/s", "GiB/s"}
+local function rate(bytes)
+    local value = math.max(0, tonumber(bytes) or 0)
+    local index = 1
+    while value >= 1024 and index < #RATE_UNITS do
+        value /= 1024
+        index += 1
+    end
+    return mesh.locale.format_number(string.format(index == 1 and "%.0f" or "%.1f", value)) .. " " .. RATE_UNITS[index]
+end
 local function timeNow()
     clock = os.date("%H:%M")
     date = mesh.locale.format_date(os.time(), "long")
@@ -89,10 +99,13 @@ effect(function()
     ram = total > 0 and math.round(100 * used / total) or 0
     cpu_label = system.available and mesh.locale.format_percent(cpu) or "—"
     ram_label = system.available and string.format("%.1f/%.0fG", used / 1073741824, total / 1073741824) or "—"
-    local online = network.available and network.kind ~= "none"
-    network_icon = online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
-    connection = online and ((network.ssid or "") ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
-    traffic = system.available and string.format("↓ %.0f KB/s     ↑ %.0f KB/s", (system.net_rx or 0)/1024, (system.net_tx or 0)/1024) or ""
+    -- Without a network provider the connection state is unknown, not
+    -- offline: traffic counters come from mesh.system and may still move.
+    local known = network.available == true
+    local online = known and network.kind ~= "none"
+    network_icon = not known and "network-wireless" or online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
+    connection = not known and t("network_unknown") or online and ((network.ssid or "") ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
+    traffic = system.available and string.format("↓ %s     ↑ %s", rate(system.net_rx), rate(system.net_tx)) or ""
     bt_ready = bluetooth.available == true
     bt_on = bt_ready and bluetooth.powered == true
     focus_ready = notifications.available == true
