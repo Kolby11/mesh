@@ -12474,3 +12474,17 @@ start, the same binary with and without `AMD_DEBUG=useaco`, alternating: VmRSS
 shipped: setting a driver debug variable for users is a product decision (see
 the backlog); the shell could set it in the same pre-thread step that picks the
 EGL vendor.
+
+## 2026-12-14 — Profile round trips after the idle-reclaim change
+
+Profiling build, headless at 1920×1080, GPU, start on Desk then switch
+Desk → Glass three times, sampling 15 s after each switch, VmRSS/RssAnon MiB,
+two sessions per binary. Before this branch: final Desk 360–366 / 240–247.
+With idle image release and hidden-canvas drop (merged with main): final Desk
+320–323 / 199–203; Glass visits 303–337. Desk starts at 209–214 / 98–104, so
+about 110 MB still stays after the first Glass visit; `malloc_info` at Desk
+after one Glass visit showed 199 MB of arena memory of which 62 MB was free, so
+roughly half is allocator slack and half live data.
+
+Tried and reverted: scheduling an idle reclaim when a profile handoff retires
+its components. Final Desk 317–322 / 197–202, the same as without it.
