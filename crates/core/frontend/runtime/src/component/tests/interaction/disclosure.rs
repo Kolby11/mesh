@@ -532,3 +532,44 @@ function toggle() open = not open end
     click_at(&mut component, (x, y));
     assert!(!is_open(&component), "a script write closes the popup");
 }
+
+#[test]
+fn pressing_a_tooltip_owner_dismisses_its_tooltip() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+    <row class="bar">
+        <button class="tipped" title="Open settings" aria-label="Settings" />
+        <box class="spacer" />
+    </row>
+</template>
+<style>
+.bar { width: 200px; height: 30px; }
+.tipped { width: 24px; height: 24px; flex-shrink: 0; }
+.spacer { flex-grow: 1; }
+</style>
+"#,
+    );
+    component.visible = true;
+    repaint(&mut component);
+    hover(&mut component, "tipped");
+    assert!(component.hovered_tooltip.is_some(), "hovering arms the tooltip");
+    component.tooltip_visible = true;
+
+    let (x, y) = center_of(&component, "tipped");
+    input(
+        &mut component,
+        ComponentInput::PointerButton {
+            x,
+            y,
+            button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
+            pressed: true,
+        },
+    );
+    assert!(!component.tooltip_visible, "a press hides the tooltip");
+    assert_eq!(component.hovered_tooltip, None);
+    assert_eq!(component.hover_start, None, "and does not re-arm it");
+
+    input(&mut component, ComponentInput::PointerMove { x: x + 1.0, y });
+    assert!(!component.tooltip_visible && component.hover_start.is_none());
+}

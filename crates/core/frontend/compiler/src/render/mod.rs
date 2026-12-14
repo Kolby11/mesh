@@ -29,7 +29,10 @@ pub(crate) use elements::parse_attributes;
 pub(crate) use elements::template_has_dynamic_structure;
 pub(crate) use expr_eval::collect_component_tags;
 pub(crate) use style_context::BuildStyleContext;
-pub use style_context::{PreparedComponentStyleRules, props_settings_schema, resolve_css_props};
+pub use style_context::{
+    PreparedComponentStyleRules, declare_instance_css_props, props_settings_schema,
+    resolve_css_props,
+};
 
 thread_local! {
     static CURRENT_COMPONENT_SOURCE_PATH: std::cell::RefCell<Option<PathBuf>> =
@@ -204,8 +207,8 @@ fn build_widget_tree_from_component_inner(
     owner_source_path: Option<&Path>,
 ) -> WidgetNode {
     let _source_path_guard = ComponentSourcePathGuard::enter(owner_source_path);
-    let resolver =
-        StyleResolver::new(theme).with_props(resolve_css_props(component.props.as_ref(), state));
+    let css_props = resolve_css_props(component.props.as_ref(), state);
+    let resolver = StyleResolver::new(theme).with_props(css_props.clone());
     let component_rules = component
         .style
         .as_ref()
@@ -255,6 +258,7 @@ fn build_widget_tree_from_component_inner(
         }
         let mut container = WidgetNode::new("box");
         attach_module_id(&mut container, &host_manifest.package.id);
+        style_context::declare_instance_css_props(&mut container, &css_props);
         container.children = children.into();
         normalize_accessibility(&mut container);
         container

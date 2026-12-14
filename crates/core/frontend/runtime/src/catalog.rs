@@ -1035,6 +1035,8 @@ impl FrontendCatalog {
                 .unwrap_or_default(),
         };
 
+        catalog.isolate_invalid_modules(graph);
+
         // Host↔contribution matching is the graph's job: it owns the contract
         // declarations, the version check, and the enabled set. The catalog only
         // compiles what the graph resolved, so no module id is named here.
@@ -1181,41 +1183,6 @@ impl FrontendCatalog {
                         .extension_point_contributions
                         .insert(extension_point_key(host_module_id, point), resolved);
                 }
-            }
-        }
-
-        for (module_id, entry) in &catalog.modules {
-            for (alias, target_module_id) in &entry.compiled.module_component_imports {
-                catalog
-                    .validate_component_module_import(&entry.compiled.manifest, target_module_id)
-                    .map_err(|message| FrontendCatalogError::FrontendComposition {
-                        message: format!(
-                            "module '{module_id}' cannot import {alias} from '{target_module_id}': {message}"
-                        ),
-                    })?;
-            }
-            catalog.validate_imported_component_props(module_id, &entry.compiled)?;
-            for component_tag in entry.compiled.referenced_component_tags() {
-                if entry.compiled.has_local_component(None, &component_tag) {
-                    continue;
-                }
-                if entry
-                    .compiled
-                    .module_component_imports
-                    .contains_key(&component_tag)
-                {
-                    continue;
-                }
-                return Err(FrontendCatalogError::FrontendComposition {
-                    message: format!(
-                        "module '{module_id}' references <{component_tag}> but no explicit component import was compiled for that tag"
-                    ),
-                });
-            }
-            if let Some(graph) = graph {
-                catalog
-                    .validate_interface_imports(module_id, &entry.compiled, graph)
-                    .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
             }
         }
 
@@ -1564,6 +1531,96 @@ impl FrontendCatalog {
         entries
     }
 
+    /// Drop every module that fails composition validation, recording why,
+    /// until the remaining set is consistent. A module whose source failed to
+    /// compile is already absent; its importers keep running and render a
+    /// bounded error widget in place of the missing component, so one broken
+    /// module never takes the rest of the catalog down with it.
+    fn isolate_invalid_modules(&mut self, graph: Option<&InstalledModuleGraph>) {
+        let mut module_ids = self.modules.keys().cloned().collect::<Vec<_>>();
+        module_ids.sort();
+        loop {
+            let mut failed = Vec::new();
+            for module_id in &module_ids {
+                let Some(entry) = self.modules.get(module_id) else {
+                    continue;
+                };
+                if let Err(error) = self.validate_module_composition(module_id, entry, graph) {
+                    failed.push((module_id.clone(), entry.module_dir.clone(), error));
+                }
+            }
+            if failed.is_empty() {
+                return;
+            }
+            for (module_id, module_dir, error) in failed {
+                self.modules.remove(&module_id);
+                self.diagnostics
+                    .push(FrontendCatalogDiagnostic::module(&module_id, module_dir, &error));
+            }
+        }
+    }
+
+    fn validate_module_composition(
+        &self,
+        module_id: &str,
+        entry: &FrontendCatalogEntry,
+        graph: Option<&InstalledModuleGraph>,
+    ) -> Result<(), FrontendCatalogError> {
+        for (alias, target_module_id) in &entry.compiled.module_component_imports {
+            match self.validate_component_module_import(&entry.compiled.manifest, target_module_id) {
+                Ok(()) => {}
+                // A dependency that failed to load is reported on its own;
+                // the importer shows an error widget where it would render.
+                Err(_) if self.module_failed_to_load(target_module_id) => {}
+                Err(message) => {
+                    return Err(FrontendCatalogError::FrontendComposition {
+                        message: format!(
+                            "module '{module_id}' cannot import {alias} from '{target_module_id}': {message}"
+                        ),
+                    });
+                }
+            }
+        }
+        self.validate_imported_component_props(module_id, &entry.compiled)?;
+        for component_tag in entry.compiled.referenced_component_tags() {
+            if entry.compiled.has_local_component(None, &component_tag)
+                || entry
+                    .compiled
+                    .module_component_imports
+                    .contains_key(&component_tag)
+            {
+                continue;
+            }
+            return Err(FrontendCatalogError::FrontendComposition {
+                message: format!(
+                    "module '{module_id}' references <{component_tag}> but no explicit component import was compiled for that tag"
+                ),
+            });
+        }
+        if let Some(graph) = graph {
+            self.validate_interface_imports(module_id, &entry.compiled, graph)
+                .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
+        }
+        Ok(())
+    }
+
+    fn module_failed_to_load(&self, module_id: &str) -> bool {
+        let resolved = self
+            .dependency_forks
+            .get(module_id)
+            .map(String::as_str)
+            .unwrap_or(module_id);
+        self.module_failure(resolved).is_some()
+    }
+
+    /// Why `module_id` is missing from the catalog, if it failed to compile or
+    /// to compose.
+    pub fn module_failure(&self, module_id: &str) -> Option<&FrontendCatalogDiagnostic> {
+        self.diagnostics.iter().find(|diagnostic| {
+            diagnostic.module_id == module_id && diagnostic.contribution_id.is_none()
+        })
+    }
+
     fn validate_component_module_import(
         &self,
         host: &mesh_core_module::Manifest,
@@ -1892,6 +1949,54 @@ mod performance_tests {
             validate_contribution_props("@mesh/navigation-bar:settings", &invalid, &compiled)
                 .expect_err("invalid contribution prop accepted");
         assert!(error.contains("expects boolean"), "{error}");
+    }
+
+    fn copy_module_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_module_dir(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_module_that_fails_to_parse_is_isolated_and_its_importers_keep_loading() {
+        let mut modules = shipped_frontend_modules();
+        let shipped = modules.get("@mesh/profile-menu").unwrap().path.clone();
+        let temp = tempfile::tempdir().unwrap();
+        let broken_dir = temp.path().join("profile-menu");
+        copy_module_dir(&shipped, &broken_dir);
+        let entry = broken_dir.join("src/main.mesh");
+        let source = std::fs::read_to_string(&entry).unwrap();
+        std::fs::write(&entry, format!("<<<<<<< HEAD\n{source}=======\n>>>>>>> theirs\n"))
+            .unwrap();
+        let loaded = mesh_core_module::manifest::load_canonical_manifest(&broken_dir).unwrap();
+        modules.insert(
+            "@mesh/profile-menu".into(),
+            ModuleInstance::new(loaded.manifest, broken_dir, loaded.path, loaded.source),
+        );
+
+        let catalog = FrontendCatalog::from_modules(&modules, None)
+            .expect("one unparsable module must not reject the catalog");
+
+        assert!(!catalog.modules.contains_key("@mesh/profile-menu"));
+        assert!(catalog.module_failure("@mesh/profile-menu").is_some());
+        assert!(
+            catalog.modules.contains_key("@mesh/profile-switcher"),
+            "the importer of the broken module keeps loading; {:?}",
+            catalog.module_failure("@mesh/profile-switcher")
+        );
+        assert!(catalog.modules.contains_key("@mesh/navigation-bar"));
+        let switcher = catalog.module("@mesh/profile-switcher").unwrap();
+        let error = catalog
+            .imported_component_module_id(&switcher.compiled.manifest, None, "ProfileMenu")
+            .expect_err("the broken import resolves to the error widget");
+        assert!(error.contains("not loaded"), "{error}");
     }
 
     #[test]

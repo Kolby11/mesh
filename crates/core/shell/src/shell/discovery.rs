@@ -2378,6 +2378,31 @@ impl Shell {
             .map(|(id, inst)| (id.as_str(), inst.state))
     }
 
+    /// Whether a profile root whose module failed to compile is left out
+    /// instead of failing the whole activation. The failure is recorded
+    /// against the module, so the rest of the profile keeps running.
+    pub(super) fn skip_failed_frontend_root(
+        &mut self,
+        catalog: &FrontendCatalog,
+        instance_id: &str,
+        module_id: &str,
+    ) -> bool {
+        let Some(failure) = catalog.module_failure(module_id) else {
+            return false;
+        };
+        let message = format!(
+            "profile root {instance_id} is not mounted: module '{module_id}' failed to load: {}",
+            failure.message
+        );
+        tracing::error!("{message}");
+        self.diagnostics
+            .record_lifecycle_error(module_id, "frontend_load_failed", message.clone());
+        if let Some(module) = self.modules.get_mut(module_id) {
+            let _ = module.mark_failed(message);
+        }
+        true
+    }
+
     pub(super) fn load_frontend_components(&mut self) -> Result<(), ShellRunError> {
         if !self.components.is_empty() {
             return Ok(());
@@ -2398,6 +2423,11 @@ impl Shell {
             let profile = resolve_profile(&paths.load(&profile_id)?, &graph)?;
             let entries = frontend_catalog.mountable_roots();
             for (instance_id, root) in profile.roots.iter().filter(|(_, root)| root.is_active()) {
+                if !entries.contains_key(&root.module)
+                    && self.skip_failed_frontend_root(&frontend_catalog, instance_id, &root.module)
+                {
+                    continue;
+                }
                 let entry = entries.get(&root.module).ok_or_else(|| {
                     ShellRunError::FrontendComposition {
                         message: format!(

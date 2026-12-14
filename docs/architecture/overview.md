@@ -334,14 +334,17 @@ own; it can only select among what its member modules already declare.
 
 Live switching is transactional: validate and prepare a candidate graph,
 preserve identical service instances, initialize new surfaces, commit the
-visible switch, and only then remove orphaned runtime objects. A provider is
+visible switch, and only then remove orphaned runtime objects. A root whose
+module fails to compile is left out with a diagnostic rather than rejecting
+the switch. A provider is
 identical when its module, authored settings and grants match; running ones
 receive the new theme and locale as their ambient `__shell` context instead
 of restarting. The previous profile's surfaces stay mapped until every visible
 new surface has painted (at most 800 ms), then hide through the
 `.mesh-profile-exiting` class (opacity 0 in the platform stylesheet; themes
 such as `liquid-glass` add a 240 ms fade) and retire, so the desktop never
-shows a gap between the two shells. Durable service-owned data remains shared while
+shows a gap between the two shells. Until they retire they paint with the
+theme and icon registry they were mounted with. Durable service-owned data remains shared while
 configuration is profile-scoped.
 
 The root `config/module.json` remains the installed-module inventory and

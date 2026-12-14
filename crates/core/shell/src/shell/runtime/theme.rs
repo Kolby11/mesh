@@ -745,7 +745,9 @@ impl Shell {
         let snapshot = self.theme.active_snapshot().clone();
         self.refresh_backend_ambient_context();
         for component_index in 0..self.components.len() {
-            if self.component_is_quarantined(component_index) {
+            if self.component_is_quarantined(component_index)
+                || self.components[component_index].pinned_theme.is_some()
+            {
                 continue;
             }
             match self.components[component_index].component.theme_changed() {

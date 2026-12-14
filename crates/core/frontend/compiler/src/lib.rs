@@ -851,10 +851,11 @@ impl CompiledFrontendModule {
         accessibility_baseline.description = root.accessibility.description.clone();
         root.set_accessibility_baseline(accessibility_baseline);
 
-        let resolver = StyleResolver::new(theme).with_props(render::resolve_css_props(
-            self.component.props.as_ref(),
-            state,
-        ));
+        let css_props = render::resolve_css_props(self.component.props.as_ref(), state);
+        if mode == FrontendRenderMode::Embedded {
+            render::declare_instance_css_props(&mut root, &css_props);
+        }
+        let resolver = StyleResolver::new(theme).with_props(css_props);
         let rules = self
             .component
             .style

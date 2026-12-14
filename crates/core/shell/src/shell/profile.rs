@@ -480,6 +480,27 @@ pub(super) struct ProfileHandoff {
     retire_by: Option<std::time::Instant>,
 }
 
+/// Keeps the modules the incoming icon registry no longer binds resolving
+/// against the outgoing one while their surfaces hand off.
+fn pin_outgoing_icon_modules(
+    outgoing: &mesh_core_icon::IconRegistryHandle,
+    incoming: &mesh_core_icon::IconRegistryHandle,
+) {
+    if Arc::ptr_eq(outgoing, incoming) {
+        return;
+    }
+    let incoming = incoming.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let modules = outgoing
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .frontend_module_ids()
+        .filter(|module| incoming.frontend_bindings(module).is_none())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    drop(incoming);
+    mesh_core_icon::pin_module_registries(modules, outgoing.clone());
+}
+
 /// Event id prefix a profile candidate's bridge sends under until it commits.
 pub(in crate::shell) const PROFILE_CANDIDATE_EVENT_PREFIX: &str = "@mesh/profile-candidate/";
 
@@ -2089,6 +2110,11 @@ impl Shell {
             {
                 continue;
             }
+            if !entries.contains_key(&root.module)
+                && self.skip_failed_frontend_root(&catalog, instance_id, &root.module)
+            {
+                continue;
+            }
             let Some(entry) = entries.get(&root.module) else {
                 reject_candidate!(format!(
                     "profile root {instance_id} has no mountable frontend or component entrypoint"
@@ -2526,6 +2552,8 @@ impl Shell {
                 }
             }
         }
+        let outgoing_theme = Arc::new(self.theme.active().clone());
+        let outgoing_icons = self.resource_snapshot.icon_registry.clone();
         if let Err(error) = self.commit_resource_snapshot_for_settings(
             &plan.resources,
             plan.settings.shell().icons.default_pack.clone(),
@@ -2608,9 +2636,11 @@ impl Shell {
                 retired_effects.extend(self.retire_component(index, "profile replacement"));
             } else if !plan.desired_surfaces.contains(surface_id) {
                 handed_off.push(surface_id.clone());
+                self.components[index].pinned_theme = Some(outgoing_theme.clone());
             }
         }
         if !handed_off.is_empty() {
+            pin_outgoing_icon_modules(&outgoing_icons, &plan.resources.snapshot.icon_registry);
             self.profile_handoff = Some(ProfileHandoff {
                 retiring: handed_off,
                 incoming: prepared_surfaces.iter().cloned().collect(),
@@ -2904,6 +2934,7 @@ impl Shell {
         let Some(handoff) = self.profile_handoff.take() else {
             return VecDeque::new();
         };
+        mesh_core_icon::clear_module_registry_pins();
         let mut requests = VecDeque::new();
         for surface_id in handoff.retiring {
             if let Some(index) = self

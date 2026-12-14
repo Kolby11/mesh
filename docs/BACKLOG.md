@@ -28,7 +28,8 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] Document or lift the rule that function props must be named `on…` (`pick={fn}` fails with "unsupported value type function"), and stop `{#name` inside an attribute expression from parsing as a control-flow tag.
 - [ ] A click-opened popover stays open, and Escape and desktop clicks stop reaching it, once another MESH surface is clicked; only its own trigger closes it.
-- [ ] Tooltips stay visible after a click opens another surface, and a pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind.
+- [ ] Nine bar modules (glass-power, prism-shelf, spool-strip, tapedeck-deck, ...) request an icon named `''` while they retire after a profile switch (`gallery all`, 2026-12-14); find the binding that goes empty and skip the lookup.
+- [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.
 - [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds.
 - [ ] Paint per-side border colors: `border-<side>` shorthands set per-side widths, but the painter draws one `border_color`, so a conflicting side color is only diagnosed.
 - [ ] Opening the Glass wallpaper picker leaves 75–90 MB of decoded previews in the image (96 MiB) and raster (48 MiB) caches after it closes (headless Glass, 2880×1800); the live shell grew 120 MB the same way. Release entries no visible surface references on idle reclaim without making on-screen images repaint blank.
@@ -38,7 +39,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] `mesh.locale` has no weekday or month-name formatter, so the Glass bar clock prints C-locale "MON DEC" under a Slovak locale and keeps its own `%H` hour while the radial launcher and widgets use `format_time`.
 - [ ] Under sway, a surface opened from another surface gets no keys until clicked when no MESH surface holds compositor focus (headless Orbit, first Settings open after start; a second open works). `request_keyboard_focus` needs `hyprland_focus_grab_v1` and otherwise falls back to xdg-activation, which sway ignores for layer surfaces; a temporary `exclusive` mode was tried and did not take focus on that first open (2026-12-14 log). Not caused by the session-lock routing, which is unchanged while unlocked.
 - [ ] Remaining minor findings from UX report 1 (2026-12-14): a thin grey bar at the right screen edge (x≈1915, y≈480–545) in glass, desk and liquid-glass; Settings' selected sidebar item keeps a focus ring after mouse navigation and pages clip mid-line with no fade; Shell Layout cards have no preview; control-center sliders have no filled track and say "unavailable" twice.
-- [ ] `prop()` whose value is a `var()` reference paints nothing with the 2026-12-14 release binary (the profile switcher's `trigger_color` left its glyph transparent; it now routes colours through custom properties). Find the regression; `blur_background` in theme-selector, navigation-bar and language-popover uses the same pattern.
 - [ ] In headless sway a surface opened from another surface (Settings from a bar button) and promoted popovers (launcher, profile menu) receive no keys until clicked, so Escape and typing do nothing; report 2's tester typed into Orbit's profile popover with an earlier binary. Check on Hyprland and against the earlier build.
 - [ ] Orbit's top-anchored widgets surface lays out at output width on some starts (cards right, the Usage card cut at the edge) and below 700 px on others (its narrow container query: cards left at y=190), with the same config; surface sizing timing, unverified on Hyprland.
 - [ ] Liquid Glass Settings shows other surfaces' text through its panel in headless sway; raising `--glass-settings-surface` alpha to `f8` changed nothing visible, so find what composes the surface's transparency.
@@ -154,16 +154,6 @@ October log.
 - [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
       settings, but `self.storage` still lands in `~/.local/state/mesh/runtime-storage`, so a test board
       changes the live desktop's saved state. Point the session's state directory at its sandbox.
-- [ ] **Retiring profile surfaces restyle against the incoming profile:** during the profile
-      handoff, `mark_components_theme_changed` (`shell/runtime/theme.rs`) restyles every component,
-      including the previous profile's retiring surfaces, with the theme prepared from the
-      candidate graph. Their module tokens and token families (`crt.*`, `ledger.*`, `deck.*`) are
-      gone, so they lose those colors while held and fading, and icons resolve with an empty pack
-      chain. Gallery 2026-12-14: 30–1000 such warnings per switch; cold starts log none. Keep the
-      outgoing theme and resource snapshot for `ProfileHandoff::retiring` components.
-- [ ] **Unresolved-token warnings flood the log:** `resolve_theme_reference`
-      (`ui/elements/src/style/resolve/value.rs`) warns for every node on every restyle, so one
-      missing token logs hundreds of identical lines. Warn once per token and theme revision.
 - [ ] **Click headless controls by accessible name:** testers hunt pixel coordinates. A
       `headless-shell click-text` needs a raw `tree.find` ([11 §3.1](spec/11-automation-ipc.md))
       returning output-space geometry; the shell knows surface-local bounds but not where the

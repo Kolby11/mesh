@@ -262,6 +262,7 @@ start ([01 §9](01-module-system.md)). Severity policy:
 | Missing required binary | Module loads; health `unavailable` until present |
 | Missing optional binary / optional icon / pack coverage gap | Health `degraded` or informational diagnostic |
 | Capability misdeclaration, undeclared events, unknown shell channels | Non-fatal typed diagnostics with author actions |
+| Frontend source that fails to parse or compile | That module is left out of the frontend catalog with a diagnostic; a profile root using it is not mounted (`frontend_load_failed`) and the rest of the profile activates; components importing it load and show a bounded error widget where it would render (shipped) |
 
 Missing things degrade visibly; they do not block unrelated modules.
 

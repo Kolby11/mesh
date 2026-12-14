@@ -178,6 +178,10 @@ pub(super) struct ComponentRuntime {
     /// Whether the parent surface has painted at least once, shown or
     /// prewarmed, so its content measurement comes from a retained tree.
     pub(super) painted: bool,
+    /// The theme an outgoing profile surface keeps until it retires, so its
+    /// exit frames resolve its own module tokens rather than the incoming
+    /// profile's. See [`super::profile::ProfileHandoff`].
+    pub(super) pinned_theme: Option<std::sync::Arc<mesh_core_theme::Theme>>,
 }
 
 #[derive(Debug)]
@@ -489,6 +493,7 @@ impl ComponentRuntime {
             quarantined: false,
             prewarmed: false,
             painted: false,
+            pinned_theme: None,
         }
     }
 

@@ -598,3 +598,36 @@ fn pointer_events_and_cursor_resolve_and_leave_unset_values_inherited() {
     assert!(supported_css_properties().contains(&"pointer-events"));
     assert!(supported_css_properties().contains(&"cursor"));
 }
+
+#[test]
+fn color_prop_holding_a_var_reference_resolves_through_the_theme() {
+    use mesh_core_component::style::prop_variable_key;
+    let theme = mesh_core_theme::default_theme();
+    let primary = Color::from_css(&theme.token("color.primary").unwrap().to_string()).unwrap();
+    for property in ["background", "background-color", "color"] {
+        let resolver = StyleResolver::new(&theme).with_props(std::collections::HashMap::from([(
+            prop_variable_key("tint"),
+            StyleValue::Literal("var(--color-primary)".to_string()),
+        )]));
+        let rules = parse_fixture_style(&format!(
+            r#"
+<props>
+{{ tint = {{ type = "color", default = "var(--color-primary)" }}, }}
+</props>
+<style>
+.glyph {{ {property}: prop(tint); }}
+.wrapped {{ {property}: var(--unset-override, prop(tint)); }}
+</style>
+"#
+        ));
+        for class in ["glyph", "wrapped"] {
+            let (style, diagnostics) = resolve_class(&resolver, &rules, class);
+            let color = if property == "color" {
+                style.color
+            } else {
+                style.background_color
+            };
+            assert_eq!(color, primary, "{property} on .{class}: {diagnostics:?}");
+        }
+    }
+}

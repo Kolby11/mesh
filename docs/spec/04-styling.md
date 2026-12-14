@@ -187,7 +187,11 @@ module's own declaration of a name shadows the same name from a family.
   surfaces re-resolve `var(--…)` on the next frame. No module code runs
   during a swap.
 - Uninstalling a module simply drops its layer; remaining references to its
-  tokens become unresolved-token warnings.
+  tokens become unresolved-token warnings, one per token and theme revision.
+- A profile switch restyles only the incoming profile's surfaces. The
+  outgoing profile's surfaces keep the theme and icon pack chains they were
+  mounted with until they retire, so their exit frames keep their own
+  module tokens. **Shipped.**
 - The base shell defaults pack is the template and recovery point: creating a
   theme = copy base, edit `theme.css`, select in settings.
 

@@ -403,3 +403,97 @@ fn a_script_prop_override_survives_a_host_value_that_once_matched_it() {
     );
     assert_eq!(merged["size"], 11);
 }
+
+/// An embedded component's `prop()` must keep resolving against that
+/// instance's props when the surface restyles without rebuilding, not against
+/// the surface root's props.
+#[test]
+fn embedded_color_prop_survives_restyle() {
+    use crate::component::catalog::FrontendCatalog;
+    use mesh_core_frontend::compile_frontend_module;
+
+    let temp = tempfile::tempdir().unwrap();
+    let module_dir = temp.path();
+    std::fs::create_dir_all(module_dir.join("src/components")).unwrap();
+    std::fs::write(
+        module_dir.join("src/main.mesh"),
+        r#"
+<template><box class="host"><Glyph tint="var(--color-error)" /><Glyph /></box></template>
+<script lang="luau">
+local Glyph = require("./components/glyph.mesh")
+</script>
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        module_dir.join("src/components/glyph.mesh"),
+        r#"
+<props>
+{ tint = { type = "color", default = "var(--color-primary)" }, }
+</props>
+<template><box class="glyph" /></template>
+<style>
+.glyph { width: 10px; height: 10px; background: prop(tint); }
+</style>
+"#,
+    )
+    .unwrap();
+
+    let manifest = minimal_test_manifest("@test/embedded-prop-restyle");
+    let compiled = compile_frontend_module(&manifest, module_dir).unwrap();
+    let catalog = FrontendCatalog {
+        modules: HashMap::from([(
+            manifest.package.id.clone(),
+            crate::component::catalog::FrontendCatalogEntry {
+                module_dir: module_dir.to_path_buf(),
+                compiled: compiled.clone().into(),
+            },
+        )]),
+        ..Default::default()
+    };
+    let mut component = FrontendSurfaceComponent::new_for_test(
+        compiled,
+        module_dir.to_path_buf(),
+        catalog,
+        mesh_core_service::InterfaceCatalog::default(),
+        test_settings_store(),
+    );
+    component
+        .mount(ComponentContext {
+            component_id: "@test/embedded-prop-restyle".into(),
+            surface_id: "@test/embedded-prop-restyle".into(),
+            diagnostics: Diagnostics::new("@test/embedded-prop-restyle"),
+        })
+        .unwrap();
+    component.visible = true;
+
+    let theme = default_theme();
+    let token = |name: &str| {
+        mesh_core_elements::style::Color::from_css(&theme.token(name).unwrap().to_string()).unwrap()
+    };
+    let glyph_colors = |component: &FrontendSurfaceComponent| {
+        let mut colors = Vec::new();
+        fn walk(node: &WidgetNode, colors: &mut Vec<mesh_core_elements::style::Color>) {
+            if node.class_tokens().iter().any(|class| class == "glyph") {
+                colors.push(node.computed_style.background_color);
+            }
+            for child in node.children.iter() {
+                walk(child, colors);
+            }
+        }
+        walk(component.last_tree.as_ref().unwrap(), &mut colors);
+        colors
+    };
+    let expected = vec![token("color.error"), token("color.primary")];
+    let mut buffer = PixelBuffer::new(100, 40);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(100, 40), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(glyph_colors(&component), expected, "first build");
+
+    component.invalidate_interaction_restyle();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(100, 40), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(glyph_colors(&component), expected, "after a restyle");
+}

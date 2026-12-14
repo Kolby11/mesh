@@ -276,6 +276,11 @@ impl FrontendSurfaceComponent {
                 self.handle_component_input_with_tree(tree, ComponentInput::PointerMove { x, y })?,
             );
         }
+        if matches!(input, ComponentInput::PointerButton { pressed: true, .. }) {
+            // A press acts on the control; its tooltip has done its job and
+            // must not linger over whatever the press opens.
+            self.dismiss_hovered_tooltip();
+        }
         if matches!(input, ComponentInput::KeyPressed { .. } | ComponentInput::PointerButton { pressed: true, .. }) {
             let focus = matches!(input, ComponentInput::KeyPressed { .. })
                 .then(|| self.focused_key.as_deref()).flatten();
