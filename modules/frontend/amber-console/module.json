@@ -123,6 +123,24 @@
             "key": "F3"
           }
         },
+        "shell": {
+          "label": {
+            "t": "keybind.shell.label",
+            "fallback": "Shell"
+          },
+          "description": {
+            "t": "keybind.shell.description",
+            "fallback": "Switch the shell profile"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Terminal"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "F4"
+          }
+        },
         "power": {
           "label": {
             "t": "keybind.power.label",

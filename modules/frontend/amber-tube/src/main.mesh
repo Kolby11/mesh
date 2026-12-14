@@ -124,7 +124,7 @@ local function sparkline(history, width)
         out[#out + 1] = SPARK[math.clamp(math.floor(value / 100 * 7 + 0.5) + 1, 1, 8)]
     end
     for _ = #out + 1, width do
-        table.insert(out, 1, " ")
+        table.insert(out, 1, "·")
     end
     return table.concat(out)
 end
@@ -187,7 +187,7 @@ effect(function()
     if ready then
         local cpu = system.cpu or 0
         cpu_line = string.format("CPU %s %3d%%", meter(cpu), math.floor(cpu + 0.5))
-        cpu_spark = "    " .. sparkline(system.cpu_history or {}, CELLS + 2)
+        cpu_spark = "HST [" .. sparkline(system.cpu_history or {}, CELLS) .. "]"
         local memory = percent(system.memory_used, system.memory_total)
         mem_line = string.format("MEM %s %sG", meter(memory), gib(system.memory_used))
         local disk = percent(system.disk_used, system.disk_total)
@@ -387,7 +387,7 @@ function onClear() if notifications ~= nil then notifications.clear() end end
         height: 20px;
         font-size: 16px;
         letter-spacing: 2px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .crt-ready {
@@ -461,7 +461,7 @@ function onClear() if notifications ~= nil then notifications.clear() end end
         color: var(--crt-phosphor);
     }
 
-    .crt-dim { color: var(--crt-phosphor-dim); }
+    .crt-dim { color: var(--crt-phosphor-muted); }
     .crt-spark { color: var(--crt-phosphor-bright); }
     .crt-track { color: var(--crt-phosphor-bright); text-overflow: ellipsis; }
 
@@ -506,7 +506,7 @@ function onClear() if notifications ~= nil then notifications.clear() end end
     }
 
     .crt-key:disabled {
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
         background: transparent;
     }
 

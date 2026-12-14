@@ -16,9 +16,9 @@
                 <button class="pr-key" onclick={onSetup} keybind="setup" onkeybind={onSetup} title={t("prompt.setup")} aria-label={t("prompt.setup")}>
                     <text class="pr-key-num">F3</text><text class="pr-key-label">{t("prompt.setup_key")}</text>
                 </button>
-                <row class="pr-key pr-key-shell" title={t("prompt.shell")}>
+                <row class="pr-key pr-key-shell" keybind="shell" onkeybind={onShell} title={t("prompt.shell")}>
                     <text class="pr-key-num">F4</text>
-                    <box class="pr-switcher"><Switcher side="bottom" trigger_color="var(--color-primary)" trigger_hover="var(--color-surface-container-high)" /></box>
+                    <box class="pr-switcher"><Switcher bind:this={switcher} side="top" label={t("prompt.shell_key")} trigger_color="var(--color-primary)" trigger_hover="transparent" /></box>
                 </row>
                 <button class="pr-key pr-key-power" ref="amberPower" keybind="power" onkeybind={onPower} title={t("prompt.power")} aria-label={t("prompt.power")} aria-haspopup="true">
                     <text class="pr-key-num">F10</text><text class="pr-key-label">{t("prompt.power_key")}</text>
@@ -66,6 +66,7 @@ console_title = ""
 console_foot = ""
 output = {}
 power_menu = nil
+switcher = nil
 busy = false
 
 -- The idle cursor blinks from a timer rather than a CSS animation, so the
@@ -255,6 +256,10 @@ local function run(command)
     task.delay(0, function() query = "" end)
 end
 
+local function focus_command()
+    if refs.amberCommand.present then refs.amberCommand:focus() end
+end
+
 function onInput(value)
     query = tostring(value or "")
     local verb = string.lower(string.match(query, "^%s*(%S+)") or "")
@@ -301,10 +306,6 @@ function onLaunch(id)
     launch(id)
 end
 
-local function focus_command()
-    if refs.amberCommand.present then refs.amberCommand:focus() end
-end
-
 function onConsoleOpenChange(event)
     console_open = event and event.open == true
     if event and event.reason == "escape" then
@@ -329,8 +330,12 @@ function onSetup()
     pcall(mesh.shell.toggle_surface, SETTINGS)
 end
 
+function onShell()
+    if switcher then switcher.toggle() end
+end
+
 function onPower()
-    if power_menu then power_menu.open = not power_menu.open end
+    if power_menu then power_menu.toggle() end
 end
 </script>
 
@@ -454,8 +459,9 @@ end
     .pr-key-shell:hover { background: transparent; color: var(--crt-phosphor); }
 
     .pr-switcher {
-        width: 24px;
         height: 24px;
+        font-size: 16px;
+        letter-spacing: 1px;
     }
 
     .pr-bezel {

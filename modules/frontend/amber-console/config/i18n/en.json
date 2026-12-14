@@ -61,5 +61,8 @@
   "prompt.poweroff_line": "H  HALT SYSTEM",
   "prompt.power_foot": "SELECT AN OPERATION",
   "prompt.power_unavailable": "SESSION SERVICE OFFLINE",
-  "prompt.position": "  ·  {index}/{count}"
+  "prompt.position": "  ·  {index}/{count}",
+  "prompt.shell_key": "SHELL",
+  "keybind.shell.label": "Shell",
+  "keybind.shell.description": "Switch the shell profile"
 }

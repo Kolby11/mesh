@@ -22,6 +22,10 @@ effect(function()
     ready = session ~= nil and session.available == true
 end)
 
+function toggle()
+    open = not open
+end
+
 local function run(action)
     open = false
     if ready and action then action() end
