@@ -749,6 +749,8 @@ pub(super) struct FocusRecordingState {
     pub(super) window_states: Vec<mesh_core_wayland::WindowStates>,
     /// Every role this surface was told it had been realized under, in order.
     pub(super) applied_roles: Vec<mesh_core_wayland::SurfaceRole>,
+    /// Primary presses the shell reported on other components' surfaces.
+    pub(super) presses_elsewhere: usize,
 }
 
 pub(super) struct FocusRecordingComponent {
@@ -905,6 +907,13 @@ impl super::types::ShellComponent for FocusRecordingComponent {
 
     fn release_focus_for_transfer(&mut self) {
         self.state.lock().unwrap().releases += 1;
+    }
+
+    fn pointer_pressed_on_other_surface(
+        &mut self,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        self.state.lock().unwrap().presses_elsewhere += 1;
+        Ok(Vec::new())
     }
 
     fn register_popover_trigger(&mut self, trigger_key: String, popover_surface: String) {

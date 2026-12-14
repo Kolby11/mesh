@@ -280,8 +280,9 @@ Both managed modes also:
   has no `onclick` of its own, then move focus into the popup;
 - close on Escape while focus is on the trigger or inside the popup, returning
   focus to the trigger;
-- close on a press outside trigger and popup, and when Tab moves focus out of
-  both while the pointer is not over them;
+- close on a press outside trigger and popup, including a press on another
+  MESH surface, and when Tab moves focus out of both while the pointer is not
+  over them;
 - close when the compositor dismisses the popup (for example, when a grab ends),
   so the next trigger press opens it again.
 

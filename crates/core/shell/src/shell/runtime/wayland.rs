@@ -472,6 +472,14 @@ impl Shell {
                     at: std::time::Instant::now(),
                 });
             }
+            if matches!(
+                &event,
+                RoutedWindowEvent::PointerButton { button, pressed: true, .. }
+                | RoutedWindowEvent::PointerButtonWithIdentity { button, pressed: true, .. }
+                    if *button == mesh_core_presentation::PRIMARY_POINTER_BUTTON
+            ) {
+                self.dismiss_popovers_for_press_on(index);
+            }
 
             let input = match event {
                 RoutedWindowEvent::PointerButtonWithIdentity {
@@ -742,6 +750,26 @@ impl Shell {
         if self.keyboard_focus_surface.as_deref() != Some(owner.as_str()) {
             tracing::debug!(surface_id = owner, "[focus] key routing follows compositor focus");
             self.claim_keyboard_focus_for_surface(&owner);
+        }
+    }
+
+    /// A press on one component's surface is outside every popover another
+    /// component shows. The compositor cannot tell: its popup grab lets
+    /// presses through to surfaces of the same client, so those popovers
+    /// would otherwise stay open with their keyboard focus gone.
+    fn dismiss_popovers_for_press_on(&mut self, pressed_index: usize) {
+        for index in 0..self.components.len() {
+            if index == pressed_index || self.component_is_quarantined(index) {
+                continue;
+            }
+            match self.components[index].component.pointer_pressed_on_other_surface() {
+                Ok(emitted) if !emitted.is_empty() => {
+                    let origin = self.components[index].effect_origin();
+                    self.enqueue_effects(origin.attribute(emitted));
+                }
+                Ok(_) => {}
+                Err(error) => self.contain_component_failure(index, "callback", &error),
+            }
         }
     }
 }

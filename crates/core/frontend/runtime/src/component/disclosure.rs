@@ -499,6 +499,31 @@ impl FrontendSurfaceComponent {
         Ok(requests)
     }
 
+    /// Close every open managed popover for a press on another component's
+    /// surface, which lies outside all of them.
+    pub(in crate::component) fn disclosure_pressed_elsewhere(
+        &mut self,
+        tree: &WidgetNode,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.disclosures.captured = None;
+        let open = self
+            .disclosures
+            .managed()
+            .filter(|(_, disclosure)| disclosure.open)
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let mut requests = Vec::new();
+        for key in open {
+            requests.extend(self.set_disclosure_open(
+                tree,
+                &key,
+                false,
+                DisclosureReason::Outside,
+            )?);
+        }
+        Ok(requests)
+    }
+
     /// Release a press captured by a popup; hover intent resumes from the
     /// pointer's current position.
     pub(super) fn disclosure_pointer_released(&mut self) {

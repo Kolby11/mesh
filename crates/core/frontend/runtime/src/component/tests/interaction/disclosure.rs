@@ -384,6 +384,21 @@ fn escape_from_a_keyboard_opened_popover_restores_the_ring_on_the_trigger() {
     assert_eq!(component.focus_visible_key.as_deref(), Some(trigger.as_str()));
 }
 
+#[test]
+fn a_press_on_another_surface_closes_an_open_popover_as_outside() {
+    let mut component = host(&disclosure_popover("click"));
+    hover(&mut component, "trigger");
+    let trigger_center = center_of(&component, "trigger");
+    click_at(&mut component, trigger_center);
+    assert!(is_open(&component));
+
+    component.pointer_pressed_on_other_surface().unwrap();
+    repaint(&mut component);
+
+    assert!(!is_open(&component));
+    assert_eq!(last_reason(&component), "outside");
+}
+
 fn click_at(component: &mut FrontendSurfaceComponent, (x, y): (f32, f32)) {
     for pressed in [true, false] {
         input(

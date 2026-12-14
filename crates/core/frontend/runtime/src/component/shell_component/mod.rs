@@ -2099,6 +2099,20 @@ impl ShellComponent for FrontendSurfaceComponent {
         result.map(|requests| self.record_frontend_host_effects(requests))
     }
 
+    fn pointer_pressed_on_other_surface(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
+        if !self.disclosures.has_entries() {
+            return Ok(Vec::new());
+        }
+        let Some(tree) = self.last_tree.take() else {
+            return Ok(Vec::new());
+        };
+        let held = self.begin_held_tree_dispatch();
+        let result = self.disclosure_pressed_elsewhere(&tree);
+        self.last_tree = Some(tree);
+        self.end_held_tree_dispatch(held);
+        result.map(|requests| self.record_frontend_host_effects(requests))
+    }
+
     fn set_closing_child_keys_from_slice(&mut self, keys: &[&str]) {
         if self.closing_child_keys.len() == keys.len()
             && keys

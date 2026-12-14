@@ -2192,6 +2192,13 @@ pub trait ShellComponent: Send {
     ) -> Result<Vec<CoreRequest>, ComponentError> {
         Ok(Vec::new())
     }
+    /// A primary press landed on a surface owned by another component. A
+    /// component should treat it as a press outside every popover it shows:
+    /// the compositor does not dismiss a popup for presses on surfaces of its
+    /// own client, and keyboard focus has moved to the pressed surface.
+    fn pointer_pressed_on_other_surface(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
+        Ok(Vec::new())
+    }
     /// Borrowed variant for hot reconciliation paths. Implementations can
     /// compare against their existing state before allocating an owned set.
     fn set_closing_child_keys_from_slice(&mut self, keys: &[&str]) {
