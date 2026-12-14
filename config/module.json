@@ -790,7 +790,7 @@
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/halo-orb": ["shell.surface", "theme.read"],
+      "@mesh/halo-orb": ["locale.read", "shell.surface", "theme.read"],
       "@mesh/radial-launcher": [
         "locale.read",
         "service.apps.launch",

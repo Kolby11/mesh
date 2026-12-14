@@ -93,5 +93,15 @@
   "condition.rain": "Rain",
   "condition.snow": "Snow",
   "condition.storm": "Storm",
-  "condition.unknown": "Unknown sky"
+  "condition.unknown": "Unknown sky",
+  "name.apps": "Apps",
+  "name.media": "Music",
+  "name.volume": "Volume",
+  "name.network": "Network",
+  "name.battery": "Battery",
+  "name.notes": "Alerts",
+  "name.shell": "Shell",
+  "name.settings": "Settings",
+  "name.power": "Session",
+  "shelf.settings": "Settings"
 }

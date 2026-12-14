@@ -8,6 +8,7 @@
                     <box class="kiln-pot-foot" />
                     <Launcher side="top" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.apps")}</text></row>
             </box>
 
             {#for cup in cups key={cup.id}}
@@ -36,6 +37,7 @@
                     <box class="kiln-pot-body kiln-body-ochre"><icon class="kiln-pot-glyph" name={playing and "media-playback-pause" or "audio-x-generic"} size="26" /></box>
                     <box class="kiln-pot-foot" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.media")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(9)}>
@@ -44,6 +46,7 @@
                     <box class="kiln-pot-body kiln-body-celadon" class:kiln-body-muted={muted}><icon class="kiln-pot-glyph" name={volume_icon} size="26" /></box>
                     <box class="kiln-pot-foot" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.volume")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(10)}>
@@ -52,6 +55,7 @@
                     <box class="kiln-pot-body kiln-body-tenmoku"><icon class="kiln-pot-glyph" name={network_icon} size="24" /></box>
                     <box class="kiln-pot-foot" />
                 </box>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.network")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(11)}>
@@ -63,6 +67,7 @@
                     </column>
                     <box class="kiln-pot-foot" />
                 </box>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.battery")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(12)}>
@@ -72,6 +77,7 @@
                     <box class="kiln-pot-foot" />
                     <box class="kiln-badge" hidden={note_count == 0}><text class="kiln-badge-text">{note_count}</text></box>
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.notes")}</text></row>
             </box>
 
             <box class="kiln-slot kiln-switch-slot" style:transform={lift(13)}>
@@ -82,14 +88,25 @@
                     </box>
                     <box class="kiln-pot-foot" />
                 </column>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.shell")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(14)}>
+                <button class="kiln-pot" onclick={onSettings} title={t("shelf.settings")} aria-label={t("shelf.settings")}>
+                    <box class="kiln-pot-rim kiln-rim-celadon" />
+                    <box class="kiln-pot-body kiln-body-celadon"><icon class="kiln-pot-glyph" name="settings" size="24" /></box>
+                    <box class="kiln-pot-foot" />
+                </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.settings")}</text></row>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(15)}>
                 <button class="kiln-pot" ref="kilnPower" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
                     <box class="kiln-pot-rim kiln-rim-ash" />
                     <box class="kiln-pot-body kiln-body-ash"><icon class="kiln-pot-glyph" name="system-shutdown" size="24" /></box>
                     <box class="kiln-pot-foot" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.power")}</text></row>
             </box>
         </row>
         <shape class="kiln-plank" type="path" d="M0,4 Q50,74 100,4 L100,32 Q50,102 0,32 Z" aria-hidden="true" />
@@ -121,7 +138,7 @@ local notifications = require("mesh.notifications")
 -- Slot widths in shelf order; the plank's top edge is the quadratic
 -- y = 4 + 140 t (1 - t) in a 100-unit view box drawn 80 px tall, so a slot
 -- whose centre sits at fraction t of the shelf drops by 0.8 * 140 t (1 - t).
-local WIDTHS = { 70, 50, 50, 50, 50, 50, 156, 70, 70, 70, 70, 70, 60, 70 }
+local WIDTHS = { 70, 50, 50, 50, 50, 50, 156, 70, 70, 70, 70, 70, 60, 70, 70 }
 local GAP, PAD = 12, 54
 local total = PAD * 2 + GAP * (#WIDTHS - 1)
 for _, width in WIDTHS do total += width end
@@ -133,6 +150,10 @@ do
         drops[index] = string.format("translateY(%dpx)", math.floor(112 * centre * (1 - centre) + 0.5))
         x += width + GAP
     end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
 end
 
 function lift(index)
@@ -251,7 +272,7 @@ end
 <style>
     .kiln-shelf {
         position: relative;
-        width: 1220px;
+        width: 1302px;
         height: 165px;
         flex-direction: column;
         gap: 0;
@@ -261,10 +282,12 @@ end
         exclusive-zone: 96px;
     }
 
-    .kiln-plank { width: 1220px; height: 80px; margin-top: -3px; flex-shrink: 0; background: linear-gradient(180deg, var(--kiln-shelf-top) 20%, var(--kiln-shelf-front) 60%, var(--kiln-shelf-shadow) 100%); }
-    .kiln-plank-lip { width: 1220px; height: 80px; margin-top: -80px; flex-shrink: 0; background: linear-gradient(90deg, var(--kiln-shelf-top), var(--kiln-gloss) 30%, var(--kiln-wall-sheen) 60%, var(--kiln-shelf-top)); }
+    .kiln-plank { width: 1302px; height: 80px; margin-top: -3px; flex-shrink: 0; background: linear-gradient(180deg, var(--kiln-shelf-top) 20%, var(--kiln-shelf-front) 60%, var(--kiln-shelf-shadow) 100%); }
+    .kiln-plank-lip { width: 1302px; height: 80px; margin-top: -80px; flex-shrink: 0; background: linear-gradient(90deg, var(--kiln-shelf-top), var(--kiln-gloss) 30%, var(--kiln-wall-sheen) 60%, var(--kiln-shelf-top)); }
 
     .kiln-pots {
+        position: relative;
+        z-index: 1;
         width: 100%;
         height: 88px;
         padding: 0 54px;
@@ -272,7 +295,11 @@ end
         align-items: flex-end;
     }
 
-    .kiln-slot { width: 70px; height: 88px; justify-content: center; align-items: flex-end; flex-shrink: 0; }
+    .kiln-slot { position: relative; width: 70px; height: 88px; justify-content: center; align-items: flex-end; flex-shrink: 0; }
+    /* Names sit on the plank under their pot, on a dark glaze chip so they
+    stay legible over the plank's gradient. */
+    .kiln-name { position: absolute; left: -16px; top: 88px; width: 102px; height: 18px; justify-content: center; pointer-events: none; }
+    .kiln-name-text { height: 18px; padding: 0 7px; border-radius: 9px; font-size: 12px; line-height: 1.5; background: var(--kiln-ink); color: var(--kiln-glaze-cream); }
     .kiln-cup-slot { width: 50px; }
     .kiln-jar-slot { width: 156px; }
     .kiln-switch-slot { width: 60px; }
