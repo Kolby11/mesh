@@ -372,15 +372,33 @@ impl FrontendSurfaceComponent {
     /// A handler run by input dispatch executes while the dispatch holds the
     /// tree; its actions wait in `pending_element_actions` until the dispatch
     /// calls this again with the tree back in place.
+    ///
+    /// Every component instance on the surface queues into its own context, and
+    /// ref names resolve surface-wide, so a child component's `refs.x:focus()`
+    /// is applied like the root's: root first, then children in key order.
     pub(super) fn apply_element_actions(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
-        let drained = match self
-            .runtimes
-            .lock()
-            .unwrap()
-            .get_mut(self.root_instance_key())
-        {
-            Some(runtime) => runtime.script_ctx.drain_element_actions(),
-            None => Vec::new(),
+        let drained = {
+            let mut runtimes = self.runtimes.lock().unwrap();
+            let root = self.root_instance_key();
+            let mut drained = runtimes
+                .get_mut(root)
+                .map(|runtime| runtime.script_ctx.drain_element_actions())
+                .unwrap_or_default();
+            let mut children = Vec::new();
+            for (key, runtime) in runtimes.iter_mut() {
+                if key.as_ref() == root {
+                    continue;
+                }
+                let actions = runtime.script_ctx.drain_element_actions();
+                if !actions.is_empty() {
+                    children.push((Arc::clone(key), actions));
+                }
+            }
+            children.sort_by(|(left, _), (right, _)| left.cmp(right));
+            for (_, actions) in children {
+                drained.extend(actions);
+            }
+            drained
         };
         self.pending_element_actions.extend(drained);
         if self.pending_element_actions.is_empty() {

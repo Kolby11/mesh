@@ -11,7 +11,10 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
 
 **Status: shipped.**
 
-- `Tab` / `Shift+Tab` move through the final rendered visual order. Controls
+- `Tab` / `Shift+Tab` move through the final rendered visual order: rows top
+  to bottom, each left to right. Two controls share a row only when each one's
+  vertical centre lies within the other, so a full-height edge control is a
+  row of its own rather than pulling its neighbours into one band. Controls
   scrolled outside a scroll container's viewport stay in the order, and
   focusing one scrolls each scrollable ancestor just enough to show it
   (smoothly, unless reduced motion is on). Content clipped by `overflow: hidden`

@@ -308,3 +308,46 @@ local function choose(value) selected = value.id; return value.id end
         1
     );
 }
+
+#[test]
+fn child_component_ref_focus_moves_surface_focus() {
+    // Ref names resolve surface-wide, so a child component's own
+    // `refs.<name>:focus()` must reach the real focus path like the root's.
+    let mut component = bind_live_surface(
+        r#"
+<template>
+    <box>
+        <Child />
+    </box>
+</template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+</script>
+"#,
+        r#"
+<template>
+    <button ref="inner">Inner</button>
+</template>
+<script lang="luau">
+function focus_inner()
+    refs.inner:focus()
+end
+</script>
+"#,
+    );
+
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(120, 40);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(120, 40), &mut buffer, 1.0)
+        .unwrap();
+    let inner = component.ref_node_keys.borrow().get("inner").cloned();
+    assert!(inner.is_some(), "the child's ref is indexed surface-wide");
+    assert_eq!(component.focused_key, None);
+
+    let child_handler = format!("__mesh_embed__::{PARENT_ID}/local:Child::focus_inner");
+    component
+        .call_namespaced_handler(&child_handler, &[])
+        .unwrap();
+    assert_eq!(component.focused_key, inner);
+}
