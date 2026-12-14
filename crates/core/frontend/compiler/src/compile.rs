@@ -535,7 +535,8 @@ fn validate_component_pseudo_states(
             mesh_core_component::style::Selector::Universal
             | mesh_core_component::style::Selector::Tag(_)
             | mesh_core_component::style::Selector::Class(_)
-            | mesh_core_component::style::Selector::Id(_) => Ok(()),
+            | mesh_core_component::style::Selector::Id(_)
+            | mesh_core_component::style::Selector::Module(_) => Ok(()),
         }
     }
 

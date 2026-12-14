@@ -204,6 +204,11 @@ ComputedStyle::default()
 → local stylesheet rules → pseudo-state rules → inline styles → user part rules
 ```
 
+Local stylesheet rules are the surface module's own `<style>` blocks, which
+reach every node in the surface, and those of the modules it imports, which
+match only nodes that module's templates authored. A class an imported
+component also uses (`.status`) therefore never restyles the host's elements.
+
 ## 4. Module theme contributions (`mesh.theme`)
 
 **Status: shipped shape; storage moves to the load-time cascade (§3).**

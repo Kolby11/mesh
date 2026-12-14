@@ -226,12 +226,16 @@ impl FrontendSurfaceComponent {
                 let Some(entry) = self.frontend_catalog.modules.get(&module_id) else {
                     continue;
                 };
+                // An imported module's styles stay on its own nodes, as they
+                // do when its subtree is built; otherwise a class it shares
+                // with the host (`.status`) restyles the host's elements.
+                let owner = entry.compiled.manifest.package.id.as_str();
                 if let Some(style) = entry.compiled.component.style.as_ref() {
-                    rules.extend(style.rules.iter().cloned());
+                    rules.extend(style.rules.iter().map(|rule| scoped_to_module(rule, owner)));
                 }
                 for component in entry.compiled.all_local_components() {
                     if let Some(style) = component.style.as_ref() {
-                        rules.extend(style.rules.iter().cloned());
+                        rules.extend(style.rules.iter().map(|rule| scoped_to_module(rule, owner)));
                     }
                 }
                 imported_module_ids.extend(
@@ -2199,5 +2203,29 @@ fn layer_surface_request_size(
             (measured_size.0, 0)
         }
         mesh_core_wayland::Edge::Left | mesh_core_wayland::Edge::Right => measured_size,
+    }
+}
+
+fn scoped_to_module(
+    rule: &mesh_core_component::style::StyleRule,
+    module_id: &str,
+) -> mesh_core_component::style::StyleRule {
+    use mesh_core_component::style::Selector;
+    fn scope(selector: &Selector, module_id: &str) -> Selector {
+        let owner = Selector::Module(module_id.to_owned());
+        match selector {
+            // A part's host carries the module; the part node itself has none.
+            Selector::PseudoElement(host, part) => {
+                Selector::PseudoElement(Box::new(scope(host, module_id)), part.clone())
+            }
+            Selector::Compound(parts) => {
+                Selector::Compound(std::iter::once(owner).chain(parts.iter().cloned()).collect())
+            }
+            other => Selector::Compound(vec![owner, other.clone()]),
+        }
+    }
+    mesh_core_component::style::StyleRule {
+        selector: scope(&rule.selector, module_id),
+        ..rule.clone()
     }
 }

@@ -70,6 +70,7 @@ fn host_selector_matches(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
             tag_matches && state_matches
         }
         Selector::Compound(parts) => parts.iter().all(|s| host_selector_matches(s, attrs)),
+        Selector::Module(module) => attrs.module_id == Some(module.as_str()),
         // A part cannot host another part.
         Selector::PseudoElement(..) => false,
     }
@@ -161,13 +162,13 @@ pub(super) fn selector_index_key(selector: &Selector) -> Option<SelectorIndexKey
                     Selector::State(_, state) if best.is_none() => {
                         best = Some(SelectorIndexKey::State(state));
                     }
-                    Selector::Universal => {}
+                    Selector::Universal | Selector::Module(_) => {}
                     Selector::Tag(_) | Selector::State(_, _) => {}
                     Selector::Compound(_) | Selector::PseudoElement(..) => return None,
                 }
             }
             best
         }
-        Selector::Universal => None,
+        Selector::Universal | Selector::Module(_) => None,
     }
 }

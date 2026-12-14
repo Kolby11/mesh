@@ -37,6 +37,10 @@ pub enum Selector {
     /// `host::name`: a named part of a native control (`slider::thumb`). The
     /// host half matches the control element, including its states.
     PseudoElement(Box<Selector>, String),
+    /// Matches nodes authored by this module. Only the runtime adds it, as a
+    /// compound part, to keep an imported module's component styles on that
+    /// module's own nodes; it is never parsed and prints as nothing.
+    Module(String),
 }
 
 impl Selector {
@@ -47,7 +51,7 @@ impl Selector {
             Self::Class(_) | Self::Id(_) => true,
             Self::Compound(parts) => parts.iter().any(Self::targets_internals),
             Self::PseudoElement(host, _) => host.targets_internals(),
-            Self::Tag(_) | Self::State(..) | Self::Universal => false,
+            Self::Tag(_) | Self::State(..) | Self::Universal | Self::Module(_) => false,
         }
     }
 }
@@ -63,6 +67,7 @@ impl std::fmt::Display for Selector {
             Self::Compound(parts) => parts.iter().try_for_each(|part| write!(f, "{part}")),
             Self::Universal => write!(f, "*"),
             Self::PseudoElement(host, name) => write!(f, "{host}::{name}"),
+            Self::Module(_) => Ok(()),
         }
     }
 }
@@ -496,7 +501,7 @@ fn declarations_bytes(declarations: &Vec<Declaration>) -> usize {
 
 fn selector_bytes(selector: &Selector) -> usize {
     match selector {
-        Selector::Tag(s) | Selector::Class(s) | Selector::Id(s) => s.capacity(),
+        Selector::Tag(s) | Selector::Class(s) | Selector::Id(s) | Selector::Module(s) => s.capacity(),
         Selector::State(tag, state) => tag.capacity() + state.capacity(),
         Selector::Compound(parts) => {
             parts.capacity() * std::mem::size_of::<Selector>()

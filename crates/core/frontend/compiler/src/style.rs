@@ -109,7 +109,7 @@ fn selector_key(selector: &Selector) -> SelectorKey<'_> {
             .map(selector_key)
             .find(|key| !matches!(key, SelectorKey::Unkeyed))
             .unwrap_or(SelectorKey::Unkeyed),
-        Selector::State(_, _) | Selector::Universal => SelectorKey::Unkeyed,
+        Selector::State(_, _) | Selector::Universal | Selector::Module(_) => SelectorKey::Unkeyed,
         // Keyed by its host; the matcher keeps it off ordinary nodes.
         Selector::PseudoElement(host, _) => selector_key(host),
     }

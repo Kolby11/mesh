@@ -3,6 +3,7 @@ use crate::component::catalog::FrontendCatalog;
 use mesh_core_frontend_shell_adapter::ComponentContext;
 mod cpu_timing;
 mod dock_shelf;
+mod status_scope;
 mod launcher;
 mod parallax_profile;
 mod date_panel;

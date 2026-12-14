@@ -23,7 +23,11 @@ pub(super) fn selector_has_class(selector: &Selector, class: &str) -> bool {
         Selector::Class(name) => name == class,
         Selector::Compound(parts) => parts.iter().any(|part| selector_has_class(part, class)),
         Selector::PseudoElement(host, _) => selector_has_class(host, class),
-        Selector::Tag(_) | Selector::Id(_) | Selector::State(_, _) | Selector::Universal => false,
+        Selector::Tag(_)
+        | Selector::Id(_)
+        | Selector::State(_, _)
+        | Selector::Universal
+        | Selector::Module(_) => false,
     }
 }
 

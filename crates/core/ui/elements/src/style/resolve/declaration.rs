@@ -1364,6 +1364,7 @@ fn apply_declaration_with_context(
 pub(super) fn selector_to_diagnostic_string(selector: &Selector) -> String {
     match selector {
         Selector::Universal => "*".to_string(),
+        Selector::Module(_) => String::new(),
         Selector::Tag(tag) => tag.clone(),
         Selector::Class(class) => format!(".{class}"),
         Selector::Id(id) => format!("#{id}"),
