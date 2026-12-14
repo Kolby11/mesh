@@ -91,7 +91,8 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
-        "@mesh/timedatectl-time"
+        "@mesh/timedatectl-time",
+        "@mesh/hyprland-config"
       ]
     }
   }

@@ -568,6 +568,13 @@
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]"
       ],
+      "@mesh/hyprland-config": [
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua\\\"\\n[ -f \\\"$f\\\" ] || exit 3\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$f\\\" && exit 0\\ncat >> \\\"$f\\\" <<'EOF'\\n\\n-- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.\\ndo local path = (os.getenv(\\\"XDG_CONFIG_HOME\\\") or (os.getenv(\\\"HOME\\\") .. \\\"/.config\\\")) .. \\\"/hypr/mesh/generated.lua\\\"; local file = io.open(path, \\\"r\\\"); if file then file:close(); dofile(path) end end\\nEOF\"]",
+        "exec.argv:hyprctl:[\"eval\",\"*\"]"
+      ],
       "@mesh/audio-popover": [
         "locale.read",
         "service.audio.control",
@@ -763,7 +770,7 @@
         "theme.read"
       ],
       "@mesh/hyprland-keybinds": [
-        "exec.argv:sh:[\"-c\",\"for f in \\\"$HOME/.config/hypr/hyprland/keybinds.lua\\\" \\\"$HOME/.config/hypr/custom/keybinds.lua\\\"; do [ -f \\\"$f\\\" ] && { cat \\\"$f\\\"; echo; }; done; true\"]"
+        "exec.argv:sh:[\"-c\",\"for f in \\\"$HOME/.config/hypr/hyprland/keybinds.lua\\\" \\\"$HOME/.config/hypr/custom/keybinds.lua\\\" \\\"$HOME/.config/hypr/mesh/generated.lua\\\"; do [ -f \\\"$f\\\" ] && { cat \\\"$f\\\"; echo; }; done; true\"]"
       ],
       "@mesh/keybind-help": [
         "locale.read",
@@ -857,6 +864,8 @@
         "service.display.read",
         "service.hardware.control",
         "service.hardware.read",
+        "service.compositor.control",
+        "service.compositor.read",
         "service.idle.control",
         "service.idle.read",
         "service.input.control",

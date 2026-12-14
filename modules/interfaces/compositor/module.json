@@ -1,0 +1,88 @@
+{
+  "name": "@mesh/compositor-interface",
+  "version": "1.0.0",
+  "description": "Compositor configuration contract: whether MESH manages a part of the compositor's configuration (shell keybinds, theme-derived appearance, window rendering) and the state of that managed configuration.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.compositor",
+      "version": "1.0",
+      "domain": "compositor",
+      "relationship": "base",
+      "contract": {
+        "types": {
+          "CompositorBind": {
+            "action": "string",
+            "label": "string",
+            "keys": "string",
+            "command": "string"
+          }
+        },
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the compositor this provider configures is running"
+          },
+          "compositor": {
+            "type": "string",
+            "description": "Compositor name, such as hyprland"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether MESH manages any compositor configuration"
+          },
+          "parts": {
+            "type": "object",
+            "description": "Which managed parts are on: keybinds, colors, decoration, animations, rendering"
+          },
+          "binds": {
+            "type": "CompositorBind[]",
+            "description": "Shell action bindings: action id (the bind_<action> setting suffix, or extra), label, effective keys in compositor notation (empty when unbound) and the mesh-shell arguments they run"
+          },
+          "config_path": {
+            "type": "string",
+            "description": "File holding the generated configuration"
+          },
+          "include_installed": {
+            "type": "boolean",
+            "description": "Whether the compositor's own configuration loads the generated file"
+          },
+          "applied": {
+            "type": "boolean",
+            "description": "Whether the current configuration was written and applied"
+          },
+          "error": {
+            "type": "string",
+            "description": "Last failure, empty when none"
+          }
+        },
+        "methods": {
+          "apply": "() -> Result",
+          "install_include": "() -> Result"
+        },
+        "events": {},
+        "capabilities": {
+          "required": [
+            "service.compositor.read"
+          ],
+          "optional": [
+            "service.compositor.control"
+          ],
+          "methods": {
+            "apply": [
+              "service.compositor.control"
+            ],
+            "install_include": [
+              "service.compositor.control"
+            ]
+          },
+          "permissions": {
+            "service.compositor.read": "standard",
+            "service.compositor.control": "elevated"
+          }
+        }
+      }
+    }
+  }
+}

@@ -40,3 +40,6 @@ mod tests;
 
 #[cfg(test)]
 mod tray_tests;
+
+#[cfg(test)]
+mod hyprland_config_tests;

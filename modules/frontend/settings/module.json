@@ -31,6 +31,7 @@
         "mesh.power-profile": ">=1.0",
         "mesh.time": ">=1.0",
         "mesh.idle": ">=1.0",
+        "mesh.compositor": ">=1.0",
         "mesh.network-details": ">=1.0",
         "mesh.hardware": ">=1.0",
         "mesh.audio-devices": ">=1.0"
@@ -82,6 +83,8 @@
         "service.time.control",
         "service.idle.read",
         "service.idle.control",
+        "service.compositor.read",
+        "service.compositor.control",
         "service.network-details.read",
         "service.network-details.control",
         "service.hardware.read",
@@ -136,6 +139,7 @@
       ]
     },
     "surface": {
+      "aliases": ["settings"],
       "role": "layer",
       "promotable": true,
       "anchor": "right",
