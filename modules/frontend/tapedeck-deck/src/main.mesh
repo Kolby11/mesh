@@ -849,7 +849,7 @@ end
         transform: rotate(0deg);
     }
 
-    .deck-reel-spin { animation: deck-spin 2400ms steps(24) infinite; }
+    .deck-reel-spin { animation: deck-spin 2400ms steps(6) infinite; }
 
     .deck-tape-run {
         flex-grow: 1;
@@ -1188,7 +1188,7 @@ end
         transition: transform 420ms cubic-bezier(0.34, 1.4, 0.5, 1);
     }
 
-    .deck-needle-live { animation: deck-needle-flutter 1800ms steps(9) infinite; }
+    .deck-needle-live { animation: deck-needle-flutter 1800ms steps(5) infinite; }
 
     @keyframes deck-needle-flutter {
         0% { opacity: 1; }
