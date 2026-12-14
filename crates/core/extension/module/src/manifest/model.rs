@@ -828,6 +828,13 @@ pub struct SurfaceLayoutSection {
     /// in the other, so the author opts in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promotable: Option<bool>,
+    /// Well-known names (`launcher`, `control-center`, …) that surface IPC
+    /// commands accept in place of the module or instance id, so a compositor
+    /// keybind keeps working whichever profile provides the surface. A name
+    /// addresses every active root surface that declares it. Author-only:
+    /// never a user setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<String>>,
     /// Screen edge: "top" | "bottom" | "left" | "right"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,

@@ -24,6 +24,7 @@
       ]
     },
     "surface": {
+      "aliases": ["session"],
       "anchor": "right",
       "center": true,
       "layer": "overlay",

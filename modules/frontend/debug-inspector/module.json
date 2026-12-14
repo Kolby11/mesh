@@ -21,6 +21,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "aliases": ["inspector"],
       "role": "window",
       "title": "MESH Debug Inspector",
       "appId": "mesh.debug-inspector",

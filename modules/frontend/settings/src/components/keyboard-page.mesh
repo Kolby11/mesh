@@ -38,6 +38,44 @@
             <GlassButton label={t('keyboard.reassign')} onclick={onReassign} />
         </column>
 
+        <column class="settings-section keyboard-card" hidden={not compositor_available}>
+            <row class="settings-section-head">
+                <column class="settings-card-copy">
+                    <text class="settings-section-title">{t('compositor.title')}</text>
+                    <text class="settings-section-copy">{t('compositor.copy')}</text>
+                </column>
+                <switch checked={compositor_enabled} onchange={onCompositorEnabled} aria-label={t('compositor.enable')} />
+            </row>
+            <text class="settings-card-meta">{compositor_status}</text>
+            <text class="settings-card-meta compositor-error" hidden={compositor_error == ""}>{compositor_error}</text>
+            <column class="settings-card-copy" hidden={not compositor_enabled}>
+                {#for part in compositor_parts key={part.id}}
+                    <row class="settings-section-head">
+                        <column class="settings-card-copy">
+                            <text class="settings-control-title">{t(part.label)}</text>
+                            <text class="settings-card-meta">{t(part.detail)}</text>
+                        </column>
+                        <switch checked={part.on} onchange={onCompositorPart(part.id)} aria-label={t(part.label)} />
+                    </row>
+                {/for}
+                <text class="settings-control-title">{t('compositor.binds')}</text>
+                <text class="settings-card-meta">{t('compositor.binds.copy')}</text>
+                {#for bind in compositor_binds key={bind.action}}
+                    <row class="compositor-bind-row">
+                        <column class="settings-card-copy compositor-bind-copy">
+                            <text class="settings-card-title">{bind.label}</text>
+                            <text class="settings-card-meta">{bind.command}</text>
+                        </column>
+                        <input class="settings-input compositor-bind-input" value={bind.keys} oninput={onBindInput(bind.action)} onkeydown={onBindKey(bind.action)} placeholder="SUPER + D" aria-label={bind.label} />
+                    </row>
+                {/for}
+                <row class="settings-choice-row">
+                    <GlassButton label={t('compositor.apply')} onclick={onCompositorApply} />
+                    <box hidden={compositor_include_installed}><GlassButton label={t('compositor.install_include')} onclick={onCompositorInstall} /></box>
+                </row>
+            </column>
+        </column>
+
     </column>
 </template>
 
@@ -85,6 +123,80 @@ function onPriorityKey(event)
     end
 end
 function onReassign() keybinds.reassign() end
+
+-- Compositor integration: the provider's state is the effective view; edits
+-- are its provider settings, written through mesh.settings.
+local has_compositor, compositor = pcall(require, "mesh.compositor")
+local COMPOSITOR_PROVIDER = "@mesh/hyprland-config"
+local COMPOSITOR_PARTS = {
+    { id = "keybinds", label = "compositor.part.keybinds", detail = "compositor.part.keybinds.detail" },
+    { id = "colors", label = "compositor.part.colors", detail = "compositor.part.colors.detail" },
+    { id = "decoration", label = "compositor.part.decoration", detail = "compositor.part.decoration.detail" },
+    { id = "animations", label = "compositor.part.animations", detail = "compositor.part.animations.detail" },
+    { id = "rendering", label = "compositor.part.rendering", detail = "compositor.part.rendering.detail" },
+}
+compositor_available = false
+compositor_enabled = false
+compositor_include_installed = false
+compositor_status = ""
+compositor_error = ""
+compositor_parts = {}
+compositor_binds = {}
+local bind_drafts = {}
+
+effect(function()
+    compositor_available = has_compositor and compositor.available == true
+    if not compositor_available then return end
+    compositor_enabled = compositor.enabled == true
+    compositor_include_installed = compositor.include_installed == true
+    compositor_error = compositor.error or ""
+    local path = compositor.config_path or ""
+    if not compositor_enabled then
+        compositor_status = t('compositor.status.off')
+    elseif compositor_include_installed then
+        compositor_status = t('compositor.status.loaded', { path = path })
+    else
+        compositor_status = t('compositor.status.not_loaded', { path = path })
+    end
+    local parts = compositor.parts or {}
+    local rows = {}
+    for _, part in COMPOSITOR_PARTS do
+        table.insert(rows, { id = part.id, label = part.label, detail = part.detail, on = parts[part.id] == true })
+    end
+    compositor_parts = rows
+    local binds = {}
+    for _, bind in compositor.binds or {} do
+        if bind.action ~= "extra" then
+            table.insert(binds, { action = bind.action, label = bind.label, keys = bind.keys or "", command = "mesh-shell " .. (bind.command or "") })
+        end
+    end
+    compositor_binds = binds
+end)
+
+local function write_compositor(field, value)
+    settings.set_provider_setting(COMPOSITOR_PROVIDER, field, value)
+end
+
+function onCompositorEnabled() write_compositor("enabled", not compositor_enabled) end
+function onCompositorPart(id)
+    return function()
+        for _, part in compositor_parts do
+            if part.id == id then write_compositor(id, not part.on) end
+        end
+    end
+end
+function onBindInput(action)
+    return function(value) bind_drafts[action] = tostring(value or "") end
+end
+function onBindKey(action)
+    return function(event)
+        if event and event.key == "Enter" and bind_drafts[action] ~= nil then
+            write_compositor("bind_" .. action, bind_drafts[action])
+        end
+    end
+end
+function onCompositorApply() if has_compositor then compositor.apply() end end
+function onCompositorInstall() if has_compositor then compositor.install_include() end end
 function onHintMode(id) keybinds.set_option("hint_mode", id) end
 function onHintCorner(id) keybinds.set_option("hint_corner", id) end
 </script>
@@ -118,4 +230,9 @@ function onHintCorner(id) keybinds.set_option("hint_corner", id) end
     }
 
     .settings-choice-row { width: 100%; gap: 8px; flex-wrap: wrap; }
+
+    .compositor-bind-row { width: 100%; gap: 12px; align-items: center; }
+    .compositor-bind-copy { flex-grow: 1; min-width: 0; }
+    .settings-input.compositor-bind-input { width: 220px; flex-shrink: 0; }
+    .compositor-error { color: var(--color-error); }
 </style>

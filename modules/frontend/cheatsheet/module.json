@@ -25,6 +25,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "aliases": ["cheatsheet"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "exclusive",

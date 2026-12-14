@@ -290,8 +290,31 @@ category, current effective binding, conflicts) and writes
 
 ## 5. Global hotkeys
 
-**Status: deferred non-goal for now.** MESH surfaces are layer-shell
-clients; compositor-global hotkeys belong to the compositor. Keybinds here
-are focused-surface scoped by design. If a global-hotkey story arrives, it
-will be a separate capability-gated contract, not an extension of
-`mesh.contributes.keybinds` semantics.
+**Status: grabbing global keys is a non-goal; compositor binds are shipped.**
+MESH surfaces are layer-shell clients; compositor-global hotkeys belong to the
+compositor. Keybinds here are focused-surface scoped by design. If a
+global-hotkey story arrives, it will be a separate capability-gated contract,
+not an extension of `mesh.contributes.keybinds` semantics.
+
+A compositor bind reaches the shell through the CLI, which sends a line on the
+shell's IPC socket:
+
+| Command | Effect |
+| ------- | ------ |
+| `mesh-shell surface toggle\|show\|hide\|focus <name>` | Drive a surface by instance id, module id or alias ([01 §3.3](01-module-system.md#33-surface-placement-meshsurface)) |
+| `mesh-shell keys help` | Toggle the keybind help window |
+| `mesh-shell profile next` | Switch to the next profile |
+| `mesh-shell focus <surface>` | Give a visible surface the keyboard |
+
+Binding an alias (`mesh-shell surface toggle launcher`) rather than a module
+id keeps a bind working across profiles.
+
+**Shipped — managed Hyprland binds.** The opt-in `@mesh/hyprland-config`
+backend writes these binds, and theme-derived appearance, into a MESH-owned
+Hyprland Lua include. Each action is a provider setting (`bind_launcher`,
+`bind_control_center`, …, empty to unbind) and `extra_binds` maps further
+chords to `mesh-shell` arguments. See the
+[compositor integration guide](../guides/compositor-integration.md).
+
+**Target:** the `hyprland_global_shortcuts_v1` protocol, so binds could name
+`hl.dsp.global("mesh:<action>")` without starting a process per press.

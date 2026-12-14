@@ -401,6 +401,63 @@ fn load_frontend_components_loads_enabled_debug_inspector() {
 }
 
 #[test]
+fn surface_requests_reach_roots_through_their_manifest_alias() {
+    let _lock = settings_env_lock();
+    let root = tempfile::tempdir().unwrap();
+    let mut graph: serde_json::Value = serde_json::from_slice(
+        &fs::read(crate::shell::discovery::test_module_graph_path()).unwrap(),
+    )
+    .unwrap();
+    graph["mesh"]["disabled"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|id| id != "@mesh/debug-inspector");
+    let graph_path = root.path().join("module.json");
+    fs::write(&graph_path, serde_json::to_vec(&graph).unwrap()).unwrap();
+
+    unsafe { std::env::set_var("MESH_MODULE_GRAPH_PATH", &graph_path) };
+    let mut shell = Shell::new();
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    let result = shell.load_frontend_components();
+    unsafe { std::env::remove_var("MESH_MODULE_GRAPH_PATH") };
+    result.unwrap();
+
+    let inspector = shell
+        .components
+        .iter()
+        .find(|runtime| runtime.component.id() == "@mesh/debug-inspector")
+        .map(|runtime| runtime.surface_id.to_string())
+        .expect("the inspector root is loaded");
+    assert_eq!(
+        shell.resolve_surface_targets("inspector".into()),
+        vec![inspector.clone()]
+    );
+    let visible = |shell: &Shell| {
+        shell
+            .core
+            .surfaces
+            .get(&inspector)
+            .is_some_and(|state| state.visible)
+    };
+    let before = visible(&shell);
+    shell
+        .apply_request(CoreRequest::ToggleSurface {
+            surface_id: "inspector".into(),
+        })
+        .unwrap();
+    assert_eq!(visible(&shell), !before);
+    assert!(
+        !shell.core.surfaces.contains_key("inspector"),
+        "an alias must not create a phantom surface state"
+    );
+    assert_eq!(
+        shell.resolve_surface_targets("no-such-alias".into()),
+        vec!["no-such-alias".to_string()]
+    );
+}
+
+#[test]
 fn missing_active_profile_is_explicit_legacy_composition() {
     let root = tempfile::tempdir().unwrap();
     let graph_path = root.path().join("module.json");

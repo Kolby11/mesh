@@ -184,6 +184,19 @@ of the other fields apply:
 sits in the top corner of its edge; `center: true` centers it vertically on
 that edge instead.
 
+**Shipped — surface aliases.** `aliases` (both roles) lists well-known names
+such as `launcher`, `control-center`, `settings` or `bar`. The surface
+commands (`shell:show_surface:`, `hide_surface`, `toggle_surface`,
+`focus_surface`, and `mesh-shell surface show|hide|toggle|focus`) accept an
+alias where no surface instance or module id matches, and address every
+active root surface that declares it; toggling shows them all unless one is
+visible. A compositor keybind bound to an alias therefore reaches whichever
+surface the active profile provides ([10 §5](10-keyboard.md#5-global-hotkeys)).
+Like `promotable`, aliases are author-only and never a user setting. The
+shipped vocabulary is `launcher`, `control-center`, `notifications`,
+`session`, `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`,
+`inspector` and `layout-editor`.
+
 ```json
 "surface": {
   "role": "window",
@@ -1229,6 +1242,12 @@ default for a malformed argument.
 - Ambient `mesh` global keeps genuinely ambient backend powers (`mesh.exec`,
   `mesh.service`, `mesh.config`); discoverable subsystems prefer explicit
   `require`.
+- **Shipped:** `mesh.config().__shell` is the ambient shell context every
+  backend sees: `theme`, `theme_mode`, `theme_color_scheme`, `theme_contrast`,
+  `theme_is_dark` and `locale`. A backend granted `theme.read` also receives
+  `theme_tokens`, the active theme's resolved token map keyed by canonical
+  dotted names (`color.primary`, `radius.lg`). Theme, mode and token commits
+  update running backends in place and run their `on_poll` once.
 - Backends expose `start(self)` (setup, poll registration), optional
   `on_poll(self)`, `on_command_<method>()` returning `{ ok = true }` /
   `{ ok = false, error = "…" }`, optional `on_demand(self, active)` for a

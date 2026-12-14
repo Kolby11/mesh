@@ -33,6 +33,7 @@
       ]
     },
     "surface": {
+      "aliases": ["keybinds"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "exclusive",

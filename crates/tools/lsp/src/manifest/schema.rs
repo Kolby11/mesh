@@ -1602,6 +1602,18 @@ fn surface_layout_node() -> Node {
                 ),
             ),
             field(
+                "aliases",
+                false,
+                string_array(
+                    "Well-known names (`launcher`, `control-center`, `settings`, …) \
+                     that `mesh-shell surface show|hide|toggle|focus` accepts in \
+                     place of the module or instance id, so a compositor keybind \
+                     reaches whichever surface the active profile provides. A name \
+                     addresses every active root surface that declares it.",
+                    "Surface alias.",
+                ),
+            ),
+            field(
                 "title",
                 false,
                 scalar(
