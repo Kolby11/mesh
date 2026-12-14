@@ -75,6 +75,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Patch changed props through retained child bindings; parent-preserving child-subtree refresh is shipped, but the child template and conservative surface finalization still run.
 - [ ] Finish the keybind system: a settings page for `key_priority`, hint mode and corner; inline remap and "reassign all" in the help window; `mesh-shell keys hints` for compositor binds (`keys help` and `surface` commands ship); ordinal keys for repeated items; verify key hints on a live GPU surface and in promoted popups. Design and status: [keybind system](../.planning/todos/pending/2026-10-28-keybind-system.md).
 - [ ] Verify `@mesh/hyprland-config` on a live Hyprland session: `hyprctl eval` of the generated binds, `hl.unbind` replacing earlier binds, the guarded include across `hyprctl reload`, and theme switches regenerating it. Only unit tests and a stub `hl` API have run it.
+- [ ] Verify the `glass` part on live Hyprland: `hyprctl plugin load`/`unload` of hyprglass (unload was never run), `hl.plugin.load` from the include at startup, `MESH_GLASS_APPLY()` with Glass-bar strength, and switching Glass → another shell → Glass. Then drop `~/.config/hypr/custom/hyprglass.lua` from the owner's dotfiles.
 - [ ] Implement `hyprland_global_shortcuts_v1` so compositor binds can use `hl.dsp.global("mesh:<action>")` instead of starting `mesh-shell` per press; today binds exec the CLI.
 - [ ] Let the generated Hyprland include drop chords MESH replaces from the `@mesh/hyprland-keybinds` cheatsheet; it lists both the original and the MESH bind for a chord.
 - [ ] Connect Orbit's market, activity and usage cards to real data sources and complete their reference visuals; those sources and graph/grid views are not implemented yet.
@@ -388,6 +389,7 @@ at the top of this file; prefer it over further single-pass scoping.
       the Settings font list is a paged `<scroll>` ("show more"), so it rarely reaches 100 rows; the inspector
       `{#for row in …}` tables are the likely large ones. None has a fixture with a realistic count.
 - [ ] Measure variable-height window selection and compiler allocation with 2,000 and 20,000 mixed-size rows; the driver scans prefix pitches and the compiler materializes the full iterable. [Design](../.planning/todos/pending/2026-11-07-virtualized-lists.md).
+- [ ] Reconcile the initial child count in windowed_list_rebuilds_its_window_around_the_scroll_position with same-paint viewport sizing and verify the remaining scroll assertions.
 - [ ] Uneven windowed lists still show an approximate scrollbar thumb and extent until rows are measured; the
       visible row is anchored, but the thumb can move as estimates are replaced.
 - [ ] A windowed list settles in the same paint only on raster canvases; a GPU canvas still presents the

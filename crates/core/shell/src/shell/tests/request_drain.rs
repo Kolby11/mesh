@@ -113,6 +113,48 @@ fn provider_setting_is_validated_persisted_and_published_in_its_namespace() {
     assert_eq!(stored.namespace(provider), expected);
 }
 
+#[test]
+fn object_provider_setting_replaces_the_stored_object() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = Shell::new();
+    let provider = "@mesh/hyprland-config";
+    shell.installed_module_graph = Some(graph_from_json(
+        r#"{"modulesDir":"modules","modules":{
+            "@mesh/hyprland-config":{"kind":"backend","path":"config","enabled":true},
+            "@mesh/compositor-interface":{"kind":"interface","path":"interface","enabled":true}
+        }}"#,
+        vec![
+            include_str!("../../../../../../modules/backend/hyprland-config/module.json"),
+            include_str!("../../../../../../modules/interfaces/compositor/module.json"),
+        ],
+    ));
+    let theme = "@mesh/liquid-glass:liquid-glass";
+    shell
+        .apply_provider_setting(
+            provider,
+            "themes",
+            serde_json::json!({ (theme): { "glass": true, "rounding": 22 }, "@mesh/material:material": { "glass": false } }),
+        )
+        .unwrap();
+    shell
+        .apply_provider_setting(provider, "themes", serde_json::json!({ (theme): { "glass": true } }))
+        .unwrap();
+    let stored =
+        mesh_core_config::SettingsStore::load_from(&dir.path().join("settings.json")).unwrap();
+    assert_eq!(
+        stored.namespace(provider),
+        serde_json::json!({ "themes": { (theme): { "glass": true } } }),
+        "keys the new object lacks are removed, not merged back"
+    );
+    assert!(
+        shell
+            .apply_provider_setting(provider, "themes", serde_json::json!({ (theme): 3 }))
+            .is_err(),
+        "the object is validated against the field's schema"
+    );
+}
+
 fn set_prop_call(call_id: u64, value: i64) -> CoreRequest {
     CoreRequest::ServiceCall {
         interface: "mesh.settings".to_string(),

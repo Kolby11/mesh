@@ -1013,7 +1013,12 @@ surfaces with `recommends.compositor_glass` (`true` for `liquid-glass`, `false`
 for the solid Material-style themes). `mesh.theme` publishes the active value as
 `compositor_glass`; `@mesh/glass-bar` forwards it to `mesh.wm.set_glass_enabled`,
 which the Hyprland backend applies by toggling hyprglass's layer glass. A theme
-that omits it leaves the compositor as configured.
+that omits it leaves the compositor as configured. The plugin itself, its
+`mesh` presets and the layer list belong to the `glass` part of
+`@mesh/hyprland-config`, which loads and unloads it; the `@mesh/glass`
+composition depends on that provider and turns the part on. `mesh.wm` glass
+requests only feed that definition and do nothing while the part is off
+([compositor guide](../guides/compositor-integration.md#liquid-glass-hyprglass)).
 `mesh.theme.set_backdrop_image { path }` (`service.theme.control`) selects an
 absolute image file, writing where the other appearance settings go, and
 repaints every surface. Reapplying the setting after replacing the file at the

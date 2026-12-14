@@ -41,6 +41,25 @@ stub = {
         layer_rule = record("layer_rule"),
         dsp = { exec_cmd = function(command) return "exec:" .. command end },
     },
+    type = type,
+    pairs = pairs,
+    ipairs = ipairs,
+    math = math,
+    pcall = pcall,
+}
+"#;
+
+/// A loaded hyprglass plugin that records presets, config and layer bindings.
+const HYPRGLASS_STUB: &str = r#"
+local function record(kind)
+    return function(...) table.insert(calls, { kind = kind, args = { ... } }) end
+end
+stub.hl.plugin = {
+    hyprglass = {
+        preset = record("preset"),
+        config = record("glass_config"),
+        layer = record("layer"),
+    },
 }
 "#;
 
@@ -59,7 +78,12 @@ const TOKENS: &str = r##"{
 }"##;
 
 fn run_generated(lua: &Lua, code: &str) -> Table {
+    run_generated_with(lua, code, "")
+}
+
+fn run_generated_with(lua: &Lua, code: &str, setup: &str) -> Table {
     lua.load(HL_STUB).exec().unwrap();
+    lua.load(setup).exec().unwrap();
     let stub: Table = lua.globals().get("stub").unwrap();
     lua.load(code).set_environment(stub).exec().unwrap();
     lua.globals().get("calls").unwrap()
@@ -202,14 +226,23 @@ assert(launcher.keys == "", "an unsafe chord is dropped, not quoted into the fil
 }
 
 const EXEC_MOCK: &str = r#"
-writes, evals, installs = {}, {}, 0
+writes, evals, installs, plugin_calls, glass_loaded = {}, {}, 0, {}, false
 mesh.exec = function(program, args)
     if program == "hyprctl" then
-        table.insert(evals, args[2])
+        if args[1] == "eval" then
+            table.insert(evals, args[2])
+            return { success = true, stdout = "ok", stderr = "" }
+        elseif args[1] == "-j" then
+            return { success = true, stdout = glass_loaded and '[{"name":"hyprglass"}]' or "[]", stderr = "" }
+        end
+        table.insert(plugin_calls, args[2] .. " " .. args[3])
+        glass_loaded = args[2] == "load"
         return { success = true, stdout = "ok", stderr = "" }
     end
     local script = args[2]
-    if script:find("HYPRLAND_INSTANCE_SIGNATURE", 1, true) then
+    if script:find("HYPRGLASS_PLUGIN", 1, true) then
+        return { success = true, stdout = "/run/current-system/sw/lib/hyprglass.so", stderr = "" }
+    elseif script:find("HYPRLAND_INSTANCE_SIGNATURE", 1, true) then
         return { success = true, stdout = "test-signature", stderr = "" }
     elseif script:find("cat >>", 1, true) then
         installs += 1
@@ -332,4 +365,180 @@ end
     ctx.run_poll().unwrap();
     assert_eq!(command(&mut ctx, "apply")["ok"], false);
     lua.load("assert(calls == 1, 'only the detection runs')").exec().unwrap();
+}
+
+#[test]
+fn glass_part_loads_hyprglass_and_binds_mesh_layers() {
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-glass", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(format!(
+        r#"
+generated = generate_config({{
+    enabled = true,
+    keybinds = false,
+    colors = false,
+    decoration = false,
+    glass = true,
+    glass_edge = 44,
+}}, {TOKENS}, "/run/current-system/sw/lib/hyprglass.so")
+plain = generate_config({{ enabled = true, keybinds = false, colors = false, decoration = false }}, {TOKENS}, "/x/hyprglass.so")
+"#
+    ))
+    .exec()
+    .unwrap();
+    let generated: Table = lua.globals().get("generated").unwrap();
+    let file: String = generated.get("file").unwrap();
+    let live: String = generated.get("live").unwrap();
+    let plain: Table = lua.globals().get("plain").unwrap();
+    let plain_file: String = plain.get("file").unwrap();
+    assert!(
+        file.contains(r#"pcall(hl.plugin.load, "/run/current-system/sw/lib/hyprglass.so")"#),
+        "the include loads the plugin at startup"
+    );
+    assert!(!live.contains("hl.plugin.load"), "live, the provider loads it through hyprctl");
+    assert!(!plain_file.contains("MESH_GLASS"), "glass is off by default");
+
+    let calls = run_generated_with(&lua, &file, HYPRGLASS_STUB);
+    lua.globals().set("observed", calls).unwrap();
+    lua.load(
+        r#"
+local presets, layers, configs = {}, {}, {}
+for _, call in observed do
+    if call.kind == "preset" then presets[call.args[1]] = call.args[2]
+    elseif call.kind == "layer" then layers[call.args[1]] = call.args[2]
+    elseif call.kind == "glass_config" then table.insert(configs, call.args[1]) end
+end
+assert(presets.mesh.edge_thickness_px == 44, "glass_edge sets the card lens")
+assert(presets["mesh-pill"].edge_thickness_px == 24 and presets["mesh-pill"].inherits == "mesh")
+assert(presets.mesh.refraction_strength == 0.4 and presets.mesh.blur_strength == 0.15)
+local bar = layers["@mesh/glass-bar#default"]
+assert(bar.preset == "mesh-pill" and bar.mask_mode == "contour" and bar.mask_threshold == 0.04)
+assert(layers["@mesh/glass-dashboard#default"].mask_threshold == 0.4)
+assert(configs[1].enabled == false and configs[1].layers.enabled == true, "windows keep Hyprland blur")
+"#,
+    )
+    .exec()
+    .unwrap();
+
+    // `@mesh/hyprland-wm` drives strength and layer glass through the same
+    // definition, so a strength survives the definition being replaced.
+    let calls = run_generated_with(
+        &lua,
+        &file,
+        &format!("{HYPRGLASS_STUB}\nstub.MESH_GLASS_STRENGTH = {{ blur = 50, liquid = 50 }}\nstub.MESH_GLASS_LAYERS = false"),
+    );
+    lua.globals().set("observed", calls).unwrap();
+    lua.load(
+        r#"
+local presets, layers, configs = {}, {}, {}
+for _, call in observed do
+    if call.kind == "preset" then presets[call.args[1]] = call.args[2]
+    elseif call.kind == "layer" then layers[call.args[1]] = call.args[2]
+    elseif call.kind == "glass_config" then table.insert(configs, call.args[1]) end
+end
+assert(layers["@mesh/glass-widgets#default"].preset == "mesh-live")
+assert(presets["mesh-live"].inherits == "mesh" and presets["mesh-live"].edge_thickness_px == 22)
+assert(presets["mesh-pill-live"].blur_iterations == 2)
+assert(configs[1].layers.enabled == false, "a solid theme's layer switch is kept")
+"#,
+    )
+    .exec()
+    .unwrap();
+}
+
+#[test]
+fn theme_overrides_apply_only_while_their_theme_is_active() {
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-themes", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(format!(
+        r#"
+local base = {{
+    enabled = true,
+    rounding = 6,
+    themes = {{
+        ["@mesh/liquid-glass:liquid-glass"] = {{ rounding = 24, glass = true, bind_launcher = "SUPER + Space", enabled = false }},
+    }},
+}}
+base.__shell = {{ theme = "@mesh/liquid-glass:liquid-glass" }}
+glass_theme, glass_id = effective_settings(base)
+glass_generated = generate_config(base, {TOKENS}, "/x/hyprglass.so")
+other = {{}}
+for key, value in base do other[key] = value end
+other.__shell = {{ theme = "@mesh/material:material" }}
+other_settings = effective_settings(other)
+other_generated = generate_config(other, {TOKENS}, "/x/hyprglass.so")
+"#
+    ))
+    .exec()
+    .unwrap();
+    lua.load(
+        r#"
+assert(glass_id == "@mesh/liquid-glass:liquid-glass")
+assert(glass_theme.rounding == 24 and glass_theme.glass == true)
+assert(glass_theme.enabled == true, "a theme cannot switch the integration off")
+assert(glass_generated.parts.glass == true and glass_generated.file:find("MESH_GLASS", 1, true))
+assert(glass_generated.file:find('hl.bind("SUPER + Space"', 1, true))
+assert(other_settings.rounding == 6 and other_settings.glass == nil)
+assert(other_generated.parts.glass == false and not other_generated.file:find("MESH_GLASS", 1, true))
+assert(other_generated.file:find('hl.bind("SUPER + D"', 1, true))
+"#,
+    )
+    .exec()
+    .unwrap();
+}
+
+#[test]
+fn glass_toggle_loads_the_plugin_and_unloads_only_what_it_loaded() {
+    let (settings, updates) = tokio::sync::watch::channel(serde_json::json!({
+        "enabled": true,
+        "keybinds": false,
+    }));
+    let mut ctx = loaded("@test/hyprland-config-glass-toggle", updates);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(EXEC_MOCK).exec().unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_poll().unwrap();
+    lua.load("assert(#plugin_calls == 0, 'glass off touches no plugin')").exec().unwrap();
+
+    settings.send_replace(serde_json::json!({ "enabled": true, "keybinds": false, "glass": true }));
+    let on = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(on["glass_loaded"], true, "{on:?}");
+    assert_eq!(on["glass_plugin"], "/run/current-system/sw/lib/hyprglass.so");
+    assert_eq!(on["parts"]["glass"], true);
+    lua.load(
+        r#"
+assert(#plugin_calls == 1 and plugin_calls[1] == "load /run/current-system/sw/lib/hyprglass.so")
+assert(evals[#evals]:find("MESH_GLASS_APPLY()", 1, true))
+"#,
+    )
+    .exec()
+    .unwrap();
+
+    settings.send_replace(serde_json::json!({ "enabled": true, "keybinds": false, "glass": false }));
+    let off = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(off["glass_loaded"], false);
+    lua.load(
+        r#"
+assert(#plugin_calls == 2 and plugin_calls[2] == "unload /run/current-system/sw/lib/hyprglass.so")
+local turned_off = false
+for _, code in evals do
+    if code:find("MESH_GLASS = { on = false }", 1, true) then turned_off = true end
+end
+assert(turned_off, "layer glass is switched off before the unload")
+"#,
+    )
+    .exec()
+    .unwrap();
+
+    // A plugin the user loaded stays loaded; only MESH's layers go dark.
+    lua.load("glass_loaded = true").exec().unwrap();
+    settings.send_replace(serde_json::json!({ "enabled": true, "keybinds": false, "glass": true }));
+    ctx.run_poll().unwrap();
+    settings.send_replace(serde_json::json!({ "enabled": false, "keybinds": false, "glass": true }));
+    ctx.run_poll().unwrap();
+    lua.load("assert(#plugin_calls == 2, 'neither loaded nor unloaded: ' .. #plugin_calls)")
+        .exec()
+        .unwrap();
 }

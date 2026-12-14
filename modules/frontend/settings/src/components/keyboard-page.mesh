@@ -49,6 +49,14 @@
             <text class="settings-card-meta">{compositor_status}</text>
             <text class="settings-card-meta compositor-error" hidden={compositor_error == ""}>{compositor_error}</text>
             <column class="settings-card-copy" hidden={not compositor_enabled}>
+                <row class="settings-section-head">
+                    <column class="settings-card-copy">
+                        <text class="settings-control-title">{t('compositor.theme_scope')}</text>
+                        <text class="settings-card-meta">{compositor_scope_detail}</text>
+                    </column>
+                    <switch checked={compositor_theme_scope} onchange={onCompositorThemeScope} aria-label={t('compositor.theme_scope')} />
+                </row>
+                <box hidden={compositor_theme_overrides == 0}><GlassButton label={t('compositor.theme_clear')} onclick={onCompositorThemeClear} /></box>
                 {#for part in compositor_parts key={part.id}}
                     <row class="settings-section-head">
                         <column class="settings-card-copy">
@@ -134,6 +142,7 @@ local COMPOSITOR_PARTS = {
     { id = "decoration", label = "compositor.part.decoration", detail = "compositor.part.decoration.detail" },
     { id = "animations", label = "compositor.part.animations", detail = "compositor.part.animations.detail" },
     { id = "rendering", label = "compositor.part.rendering", detail = "compositor.part.rendering.detail" },
+    { id = "glass", label = "compositor.part.glass", detail = "compositor.part.glass.detail" },
 }
 compositor_available = false
 compositor_enabled = false
@@ -142,6 +151,11 @@ compositor_status = ""
 compositor_error = ""
 compositor_parts = {}
 compositor_binds = {}
+compositor_theme = ""
+compositor_theme_settings = {}
+compositor_theme_scope = false
+compositor_theme_overrides = 0
+compositor_scope_detail = ""
 local bind_drafts = {}
 
 effect(function()
@@ -158,6 +172,12 @@ effect(function()
     else
         compositor_status = t('compositor.status.not_loaded', { path = path })
     end
+    compositor_theme = compositor.theme or ""
+    compositor_theme_settings = compositor.theme_settings or {}
+    local overrides = 0
+    for _ in compositor_theme_settings[compositor_theme] or {} do overrides += 1 end
+    compositor_theme_overrides = overrides
+    compositor_scope_detail = t('compositor.theme_scope.detail', { theme = compositor_theme, count = overrides })
     local parts = compositor.parts or {}
     local rows = {}
     for _, part in COMPOSITOR_PARTS do
@@ -173,8 +193,36 @@ effect(function()
     compositor_binds = binds
 end)
 
+-- With the theme scope on, edits go to the active theme's entry in `themes`,
+-- which the provider lays over the profile's values while that theme is active.
+local function themes_without(theme)
+    local themes = {}
+    for id, values in compositor_theme_settings do
+        if id ~= theme then
+            local copy = {}
+            for key, value in values do copy[key] = value end
+            themes[id] = copy
+        end
+    end
+    return themes
+end
+
 local function write_compositor(field, value)
-    settings.set_provider_setting(COMPOSITOR_PROVIDER, field, value)
+    if compositor_theme_scope and compositor_theme ~= "" and field ~= "enabled" then
+        local themes = themes_without(compositor_theme)
+        local entry = {}
+        for key, current in compositor_theme_settings[compositor_theme] or {} do entry[key] = current end
+        entry[field] = value
+        themes[compositor_theme] = entry
+        settings.set_provider_setting(COMPOSITOR_PROVIDER, "themes", themes)
+    else
+        settings.set_provider_setting(COMPOSITOR_PROVIDER, field, value)
+    end
+end
+
+function onCompositorThemeScope() compositor_theme_scope = not compositor_theme_scope end
+function onCompositorThemeClear()
+    settings.set_provider_setting(COMPOSITOR_PROVIDER, "themes", themes_without(compositor_theme))
 end
 
 function onCompositorEnabled() write_compositor("enabled", not compositor_enabled) end

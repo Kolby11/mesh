@@ -1721,9 +1721,10 @@ impl Shell {
             serde_json::Value::Bool(_)
                 | serde_json::Value::Number(_)
                 | serde_json::Value::String(_)
+                | serde_json::Value::Object(_)
         ) {
             return Err(ShellRunError::Package(
-                "provider setting must be a scalar".into(),
+                "provider setting must be a scalar or an object".into(),
             ));
         }
         let mut diagnostics = Vec::new();
@@ -1740,13 +1741,18 @@ impl Shell {
                 issue.message
             )));
         }
-        let patch = serde_json::json!({ (field): value });
+        // The field is replaced whole, so an object setting can also lose keys.
         let candidate = self.prepare_control_plane_settings(|shared, profile| {
             if let Some(profile) = profile {
                 let namespace = profile.settings.entry(module_id.to_owned()).or_default();
-                mesh_core_config::merge_json(namespace, &patch);
+                if !namespace.is_object() {
+                    *namespace = serde_json::json!({});
+                }
+                if let Some(fields) = namespace.as_object_mut() {
+                    fields.insert(field.to_owned(), value);
+                }
             } else {
-                shared.merge_namespace(module_id, &patch);
+                shared.set_namespace_field(module_id, field, value);
             }
             Ok(())
         })?;

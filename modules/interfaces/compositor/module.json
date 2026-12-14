@@ -1,13 +1,13 @@
 {
   "name": "@mesh/compositor-interface",
-  "version": "1.0.0",
-  "description": "Compositor configuration contract: whether MESH manages a part of the compositor's configuration (shell keybinds, theme-derived appearance, window rendering) and the state of that managed configuration.",
+  "version": "1.1.0",
+  "description": "Compositor configuration contract: whether MESH manages a part of the compositor's configuration (shell keybinds, theme-derived appearance, window rendering, compositor glass) and the state of that managed configuration.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.compositor",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "compositor",
       "relationship": "base",
       "contract": {
@@ -34,7 +34,7 @@
           },
           "parts": {
             "type": "object",
-            "description": "Which managed parts are on: keybinds, colors, decoration, animations, rendering"
+            "description": "Which managed parts are on: keybinds, colors, decoration, animations, rendering, glass"
           },
           "binds": {
             "type": "CompositorBind[]",
@@ -55,6 +55,22 @@
           "error": {
             "type": "string",
             "description": "Last failure, empty when none"
+          },
+          "theme": {
+            "type": "string",
+            "description": "Active theme id; the key its overrides use in theme_settings"
+          },
+          "theme_settings": {
+            "type": "object",
+            "description": "Per-theme setting overrides, keyed by theme id (the provider's `themes` setting)"
+          },
+          "glass_plugin": {
+            "type": "string",
+            "description": "Compositor glass plugin library the provider loads, empty when none was found"
+          },
+          "glass_loaded": {
+            "type": "boolean",
+            "description": "Whether the compositor glass plugin is loaded"
           }
         },
         "methods": {

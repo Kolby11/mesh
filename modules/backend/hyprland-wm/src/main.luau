@@ -459,73 +459,35 @@ function on_poll(self)
     )
 end
 
--- Glass layers the hyprglass plugin draws for, with the base preset each uses
--- in the user's Hyprland config (`mesh` for cards, `mesh-pill` for thin pills).
-local GLASS_LAYERS = {
-    ["@mesh/glass-widgets#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-bar#default"] = { preset = "mesh-pill", edge = 12 },
-    ["@mesh/glass-dock#default"] = { preset = "mesh-pill", edge = 12 },
-    ["@mesh/glass-notifications#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-dashboard#default"] = {
-        preset = "mesh-dashboard", edge = 16, threshold = 0.40,
-        min_blur = 1.0, extra_blur_passes = 2,
-    },
-    ["@mesh/settings#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-wallpapers#default"] = { preset = "mesh", edge = 22, threshold = 0.40 },
-}
-
 -- The last glass requests, reapplied after a compositor config reload: a reload
--- drops the presets and layer rules set through `hyprctl eval`.
+-- drops the values set through `hyprctl eval`.
 local glass_strength = nil
 local glass_enabled = nil
 
--- Re-point the glass layers at presets derived from the user's `mesh` and
--- `mesh-pill` ones. Strength is a compositor setting: hyprglass ignores the
--- `blur()` and `refract()` values a MESH style requests. The
--- layers use their base presets when `strength` is nil.
--- Otherwise both values are 0-100.
-local function apply_glass_strength(strength)
-    -- Modal scrims cover the output at 30% alpha. Only the denser panel
-    -- should contribute a contour, with enough frost to soften text behind it.
-    local lines = {
-        "local hg = hl.plugin and hl.plugin.hyprglass",
-        "if not hg then return end",
-        'hg.preset("mesh-dashboard", { inherits = "mesh", blur_strength = 1.0, blur_iterations = 3, edge_thickness_px = 16 })',
-    }
-    for namespace, layer in pairs(GLASS_LAYERS) do
-        local preset = layer.preset
-        if strength then
-            preset = layer.preset .. "-live"
-            local min_blur = strength.blur > 0 and layer.min_blur or 0.15
-            local passes = 1 + math.floor(strength.blur / 40) + (strength.blur > 0 and layer.extra_blur_passes or 0)
-            lines[#lines + 1] = string.format(
-                "hg.preset(%q, { inherits = %q, blur_strength = %.3f, blur_iterations = %d, refraction_strength = %.3f, edge_thickness_px = %d })",
-                preset, layer.preset,
-                min_blur + (2 - min_blur) * strength.blur / 100, math.min(4, passes),
-                0.6 * strength.liquid / 100, math.floor(layer.edge * strength.liquid / 100 + 0.5)
-            )
-        end
-        lines[#lines + 1] = string.format(
-            "hg.layer(%q, { preset = %q, mask_mode = \"contour\", mask_threshold = %.2f })",
-            namespace, preset, layer.threshold or 0.04
-        )
-    end
-    local result = mesh.exec("hyprctl", { "eval", table.concat(lines, "\n") })
+-- hyprglass is owned by `@mesh/hyprland-config` (its `glass` part), which
+-- defines `MESH_GLASS_APPLY()` in Hyprland's Lua state. Strength and layer
+-- glass are inputs to that definition, so these requests do nothing while
+-- the part is off.
+local function apply_glass(code)
+    local result = mesh.exec("hyprctl", { "eval", code .. "\nif MESH_GLASS_APPLY then MESH_GLASS_APPLY() end" })
     if not result.success then
-        log_warn("glass strength update failed: " .. trim(result.stderr))
+        log_warn("glass update failed: " .. trim(result.stderr))
     end
     return { ok = result.success, error = result.stderr }
 end
 
-local function apply_glass_enabled(enabled)
-    local result = mesh.exec("hyprctl", { "eval", string.format(
-        "local hg = hl.plugin and hl.plugin.hyprglass\nif hg then hg.config({ layers = { enabled = %s } }) end",
-        tostring(enabled)
-    ) })
-    if not result.success then
-        log_warn("glass toggle failed: " .. trim(result.stderr))
+-- `strength` holds blur and liquid, both 0-100; nil restores the base presets.
+local function apply_glass_strength(strength)
+    if not strength then
+        return apply_glass("MESH_GLASS_STRENGTH = nil")
     end
-    return { ok = result.success, error = result.stderr }
+    return apply_glass(string.format(
+        "MESH_GLASS_STRENGTH = { blur = %.3f, liquid = %.3f }", strength.blur, strength.liquid
+    ))
+end
+
+local function apply_glass_enabled(enabled)
+    return apply_glass(string.format("MESH_GLASS_LAYERS = %s", tostring(enabled)))
 end
 
 local function reapply_glass()

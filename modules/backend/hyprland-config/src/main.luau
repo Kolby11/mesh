@@ -7,6 +7,12 @@
 -- request; with `live_apply` the same content also goes through
 -- `hyprctl eval`, so changes show without a reload. The user's own files are
 -- never rewritten.
+--
+-- The `glass` part owns the hyprglass plugin: it loads the plugin, defines the
+-- `mesh*` presets and binds MESH's glass layers to them. The binding lives in
+-- Hyprland's Lua state as `MESH_GLASS` and `MESH_GLASS_APPLY()`, so
+-- `@mesh/hyprland-wm` can change strength and layer glass through the same
+-- definition. `themes` holds per-theme overrides of any other setting.
 
 state = {
     available = false,
@@ -18,6 +24,10 @@ state = {
     include_installed = false,
     applied = false,
     error = "",
+    theme = "",
+    theme_settings = {},
+    glass_plugin = "",
+    glass_loaded = false,
 }
 
 local APPLY_MS = 50
@@ -39,6 +49,11 @@ cat >> "$f" <<'EOF'
 -- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.
 do local path = (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/hypr/mesh/generated.lua"; local file = io.open(path, "r"); if file then file:close(); dofile(path) end end
 EOF]==]
+-- Prints the first hyprglass plugin library found; exit 1 when none is.
+local FIND_PLUGIN = [==[for f in "$HYPRGLASS_PLUGIN" /run/current-system/sw/lib/hyprglass.so "/etc/profiles/per-user/$USER/lib/hyprglass.so" "$HOME/.nix-profile/lib/hyprglass.so" /usr/lib/hyprland/plugins/hyprglass.so /usr/local/lib/hyprland/plugins/hyprglass.so; do
+[ -n "$f" ] && [ -f "$f" ] && { printf '%s' "$f"; exit 0; }
+done
+exit 1]==]
 
 -- Shell actions a compositor bind can reach. `command` is the mesh-shell
 -- argument list; surface names are the aliases modules declare in
@@ -57,7 +72,64 @@ ACTIONS = {
     { id = "inspector", label = "Toggle inspector", command = "surface toggle inspector", keys = "" },
 }
 
-local PART_DEFAULTS = { keybinds = true, colors = true, decoration = true, animations = false, rendering = false }
+local PART_DEFAULTS = { keybinds = true, colors = true, decoration = true, animations = false, rendering = false, glass = false }
+
+-- Settings a theme override may not change: the master switch stays global.
+local THEME_EXEMPT = { enabled = true, themes = true }
+
+-- Layers hyprglass draws for, with their base preset and lens edge at the
+-- default 22 px. Contour masking gives every shape MESH paints its own lens;
+-- the threshold sits above the theme's shadow alpha and below its glass fill.
+-- The dashboard and wallpaper picker raise it past their full-screen dimmers.
+local GLASS_LAYERS = {
+    ["@mesh/glass-widgets#default"] = { preset = "mesh", edge = 22 },
+    ["@mesh/glass-bar#default"] = { preset = "mesh-pill", edge = 12 },
+    ["@mesh/glass-dock#default"] = { preset = "mesh-pill", edge = 12 },
+    ["@mesh/glass-notifications#default"] = { preset = "mesh", edge = 22 },
+    ["@mesh/glass-dashboard#default"] = {
+        preset = "mesh-dashboard", edge = 16, threshold = 0.40,
+        min_blur = 1.0, extra_blur_passes = 2,
+    },
+    ["@mesh/settings#default"] = { preset = "mesh", edge = 22 },
+    ["@mesh/glass-wallpapers#default"] = { preset = "mesh", edge = 22, threshold = 0.40 },
+}
+
+-- Runs inside Hyprland. `MESH_GLASS_STRENGTH` ({ blur, liquid }, 0-100) and
+-- `MESH_GLASS_LAYERS` (false turns layer glass off) are written by
+-- `@mesh/hyprland-wm`; both survive this definition being replaced.
+local GLASS_APPLY = [==[function MESH_GLASS_APPLY()
+    local hg = hl.plugin and hl.plugin.hyprglass
+    local glass = MESH_GLASS
+    if not hg or type(glass) ~= "table" then return end
+    if not glass.on then
+        hg.config({ layers = { enabled = false } })
+        return
+    end
+    for _, preset in ipairs(glass.presets) do
+        hg.preset(preset.name, preset.values)
+    end
+    hg.config({ enabled = false, layers = { enabled = MESH_GLASS_LAYERS ~= false } })
+    local strength = MESH_GLASS_STRENGTH
+    for namespace, layer in pairs(glass.layers) do
+        local preset = layer.preset
+        if type(strength) == "table" then
+            preset = layer.preset .. "-live"
+            local min_blur = strength.blur > 0 and layer.min_blur or glass.blur
+            local passes = 1 + math.floor(strength.blur / 40) + (strength.blur > 0 and (layer.extra_blur_passes or 0) or 0)
+            hg.preset(preset, {
+                inherits = layer.preset,
+                blur_strength = min_blur + (2 - min_blur) * strength.blur / 100,
+                blur_iterations = math.min(4, passes),
+                refraction_strength = 1.5 * glass.refraction * strength.liquid / 100,
+                edge_thickness_px = math.floor(layer.edge * strength.liquid / 100 + 0.5),
+            })
+        end
+        hg.layer(namespace, { preset = preset, mask_mode = "contour", mask_threshold = layer.threshold })
+    end
+end
+MESH_GLASS_APPLY()]==]
+
+local GLASS_OFF = "MESH_GLASS = { on = false }\nif MESH_GLASS_APPLY then MESH_GLASS_APPLY() end"
 
 local function log_warn(message)
     mesh.log.warn("[hyprland-config] " .. message)
@@ -98,6 +170,10 @@ end
 
 local function valid_program(program)
     return type(program) == "string" and program:match("^[%w/%._%-]+$") ~= nil
+end
+
+local function valid_plugin_path(path)
+    return type(path) == "string" and path:match("^/[%w/%._%-%+]+%.so$") ~= nil
 end
 
 local function token(tokens, ...)
@@ -206,7 +282,8 @@ local function lua_value(value, indent)
     table.sort(keys)
     local lines = {}
     for _, key in keys do
-        lines[#lines + 1] = inner .. key .. " = " .. lua_value(value[key], inner) .. ","
+        local name = key:match("^[%a_][%w_]*$") and key or ("[" .. string.format("%q", key) .. "]")
+        lines[#lines + 1] = inner .. name .. " = " .. lua_value(value[key], inner) .. ","
     end
     return "{\n" .. table.concat(lines, "\n") .. "\n" .. indent .. "}"
 end
@@ -366,13 +443,99 @@ local function rule_lines(out)
     out[#out + 1] = "hl.layer_rule({ match = { namespace = \"^@mesh/.*:blur$\" }, blur = true, ignore_alpha = 0 })"
 end
 
+-- hyprglass presets modelled on NextKDE's "liquid" preset: near-zero blur,
+-- refraction confined to an edge band, no colour fringing, body lens or plugin
+-- highlights. The theme paints reflection, tint and hairlines on top.
+local function glass_definition(config)
+    local blur = override(config, "glass_blur", 0, 2) or 0.15
+    local refraction = override(config, "glass_refraction", 0, 1) or 0.4
+    local edge = override(config, "glass_edge", 4, 64) or 22
+    local function scaled(px)
+        return math.max(1, math.floor(px * edge / 22 + 0.5))
+    end
+    local layers = {}
+    for namespace, layer in GLASS_LAYERS do
+        layers[namespace] = {
+            preset = layer.preset,
+            edge = scaled(layer.edge),
+            threshold = layer.threshold or 0.04,
+            min_blur = layer.min_blur,
+            extra_blur_passes = layer.extra_blur_passes,
+        }
+    end
+    return {
+        on = true,
+        blur = blur,
+        refraction = refraction,
+        presets = {
+            { name = "mesh", values = {
+                inherits = "clear",
+                blur_strength = blur,
+                blur_iterations = 1,
+                refraction_strength = refraction,
+                refraction_spread = 0,
+                chromatic_aberration = 0,
+                edge_thickness_px = edge,
+                edge_height = 0,
+                fresnel_strength = 0,
+                specular_strength = 0,
+                bevel_strength = 0,
+                lens_distortion = 0,
+                tint_color = 0xffffff00,
+                noise_strength = 0,
+                brightness = 1,
+                contrast = 1,
+                saturation = 1,
+                vibrancy = 0,
+                adaptive_dim = 0,
+                adaptive_boost = 0,
+            } },
+            { name = "mesh-pill", values = { inherits = "mesh", edge_thickness_px = scaled(12) } },
+            { name = "mesh-dashboard", values = {
+                inherits = "mesh", blur_strength = 1.0, blur_iterations = 3, edge_thickness_px = scaled(16),
+            } },
+        },
+        layers = layers,
+    }
+end
+
+local function glass_lines(config, out)
+    out[#out + 1] = "MESH_GLASS = " .. lua_value(glass_definition(config))
+    out[#out + 1] = GLASS_APPLY
+end
+
+-- Startup only: Hyprland loads the plugin while it reads its config. Live,
+-- the provider loads it with `hyprctl plugin load` before applying.
+local function plugin_load_line(path)
+    return "if hl.plugin and not hl.plugin.hyprglass and hl.plugin.load then pcall(hl.plugin.load, "
+        .. lua_value(path) .. ") end"
+end
+
+--- The settings in effect: `config` with the active theme's entry in
+--- `themes` laid over it. Returns the merged table and the theme id.
+function effective_settings(config)
+    config = type(config) == "table" and config or {}
+    local shell = type(config.__shell) == "table" and config.__shell or {}
+    local theme = type(shell.theme) == "string" and shell.theme or ""
+    local themes = type(config.themes) == "table" and config.themes or {}
+    local overrides = themes[theme]
+    if type(overrides) ~= "table" then return config, theme end
+    local merged = {}
+    for key, value in config do merged[key] = value end
+    for key, value in overrides do
+        if not THEME_EXEMPT[key] then merged[key] = value end
+    end
+    return merged, theme
+end
+
 --- Builds the Hyprland Lua for `config` (the provider settings) and `tokens`
 --- (the active theme's token map). Returns `{ file, live, binds, bound }`:
 --- `file` is the include written to disk; `live` is what `hyprctl eval`
---- applies (the same minus rules, which Hyprland only appends); `bound` lists
---- the chords the binds take.
-function generate_config(config, tokens)
-    config = type(config) == "table" and config or {}
+--- applies (the same minus rules, which Hyprland only appends, and the
+--- startup plugin load); `bound` lists the chords the binds take. With the
+--- `glass` part on, `plugin` is the hyprglass library the include loads.
+function generate_config(config, tokens, plugin)
+    config = effective_settings(config)
     local parts = {}
     for name, default in PART_DEFAULTS do
         parts[name] = flag(config, name, default)
@@ -395,12 +558,21 @@ function generate_config(config, tokens)
     if parts.animations then
         animation_lines(config, tokens, body)
     end
+    local preamble = {}
+    if parts.glass then
+        if valid_plugin_path(plugin) then
+            preamble[#preamble + 1] = plugin_load_line(plugin)
+        end
+        glass_lines(config, body)
+    end
     local rules = {}
     if parts.rendering then
         rule_lines(rules)
     end
     local live = table.concat(body, "\n")
-    local file = table.concat(header, "\n") .. "\n" .. live .. (#rules > 0 and ("\n" .. table.concat(rules, "\n")) or "") .. "\n"
+    local file = table.concat(header, "\n") .. "\n"
+        .. (#preamble > 0 and (table.concat(preamble, "\n") .. "\n") or "")
+        .. live .. (#rules > 0 and ("\n" .. table.concat(rules, "\n")) or "") .. "\n"
     return { file = file, live = live, binds = binds, bound = bound, parts = parts }
 end
 
@@ -432,9 +604,11 @@ local function unbind_code(keys)
     return table.concat(lines, "\n")
 end
 
-local function publish(config, generated)
+local function publish(config, generated, theme)
     state.enabled = flag(config, "enabled", false)
     state.parts = generated.parts
+    state.theme = theme
+    state.theme_settings = type(config.themes) == "table" and config.themes or {}
     local binds = {}
     for _, bind in generated.binds do
         binds[#binds + 1] = { action = bind.action, label = bind.label, keys = bind.keys, command = bind.command }
@@ -442,14 +616,65 @@ local function publish(config, generated)
     state.binds = binds
 end
 
+local function plugin_path(config)
+    if valid_plugin_path(config.glass_plugin) then return config.glass_plugin end
+    local found = mesh.exec("sh", { "-c", FIND_PLUGIN })
+    if found.success and valid_plugin_path(found.stdout) then return found.stdout end
+    return ""
+end
+
+local function plugin_loaded()
+    local result = mesh.exec("hyprctl", { "-j", "plugin", "list" })
+    if not result.success then return false end
+    local ok, plugins = pcall(mesh.json.decode, result.stdout or "")
+    if not ok or type(plugins) ~= "table" then return false end
+    for _, plugin in plugins do
+        if type(plugin) == "table" and type(plugin.name) == "string" and plugin.name:lower() == "hyprglass" then
+            return true
+        end
+    end
+    return false
+end
+
+-- Loads hyprglass when the glass part needs it. Returns an error message.
+local function ensure_plugin(storage)
+    state.glass_loaded = plugin_loaded()
+    if state.glass_loaded then return nil end
+    if state.glass_plugin == "" then
+        return "hyprglass was not found; set glass_plugin to its hyprglass.so"
+    end
+    local result = mesh.exec("hyprctl", { "plugin", "load", state.glass_plugin })
+    state.glass_loaded = result.success == true and plugin_loaded()
+    if not state.glass_loaded then
+        return "could not load hyprglass: " .. ((result.stderr ~= "" and result.stderr) or result.stdout or "unknown error")
+    end
+    storage.glass_loaded_path = state.glass_plugin
+    return nil
+end
+
+-- Turns MESH's layer glass off and unloads the plugin when MESH loaded it,
+-- so the geometry provider stops reporting compositor refraction.
+local function release_plugin(storage)
+    eval(GLASS_OFF)
+    local path = storage.glass_loaded_path
+    if type(path) == "string" and valid_plugin_path(path) then
+        mesh.exec("hyprctl", { "plugin", "unload", path })
+    end
+    storage.glass_loaded_path = nil
+    state.glass_loaded = plugin_loaded()
+end
+
 local function sync(self, force)
     if not state.available then return end
-    local config = settings()
-    local shell = type(config.__shell) == "table" and config.__shell or {}
-    local generated = generate_config(config, shell.theme_tokens)
-    publish(config, generated)
+    local raw = settings()
+    local config, theme = effective_settings(raw)
+    local shell = type(raw.__shell) == "table" and raw.__shell or {}
+    state.glass_plugin = plugin_path(config)
+    local generated = generate_config(raw, shell.theme_tokens, state.glass_plugin)
+    publish(raw, generated, theme)
     local storage = self.storage
     local previous = type(storage.bound_keys) == "table" and storage.bound_keys or {}
+    local glass = state.enabled and generated.parts.glass
 
     local file, live
     if state.enabled then
@@ -484,6 +709,15 @@ local function sync(self, force)
     if wrote.stdout and wrote.stdout ~= "" then state.config_path = wrote.stdout end
     state.error = ""
     if flag(config, "live_apply", true) then
+        if glass then
+            local err = ensure_plugin(storage)
+            if err then
+                state.error = err
+                log_warn(err)
+            end
+        elseif storage.glass_was_on == true then
+            release_plugin(storage)
+        end
         local ok, err = eval(live)
         if not ok then
             state.error = "hyprctl eval failed: " .. tostring(err)
@@ -493,6 +727,7 @@ local function sync(self, force)
     state.applied = state.enabled and state.error == ""
     storage.bound_keys = state.enabled and generated.bound or {}
     storage.was_enabled = state.enabled
+    storage.glass_was_on = glass
 end
 
 function start(self)
@@ -500,9 +735,11 @@ function start(self)
     state.available = detected.success == true and (detected.stdout or "") ~= ""
     local config = settings()
     local shell = type(config.__shell) == "table" and config.__shell or {}
-    publish(config, generate_config(config, shell.theme_tokens))
+    local _, theme = effective_settings(config)
+    publish(config, generate_config(config, shell.theme_tokens), theme)
     if not state.available then return end
     check_include()
+    state.glass_loaded = plugin_loaded()
     mesh.service.set_poll_interval(APPLY_MS)
 end
 

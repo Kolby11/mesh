@@ -150,10 +150,11 @@ services/capabilities rather than arbitrary JSON paths, although the settings
 frontend presents them together.
 
 The shipped `mesh.settings.set_provider_setting(module_id, field, value)`
-method writes a scalar field declared in a backend’s own settings schema.
-It requires `service.settings.control`, validates the field against that
-schema, and persists the value in the provider namespace of the active
-profile, or shared settings when there is no profile. The committed snapshot
+method writes a scalar or object field declared in a backend’s own settings
+schema. It requires `service.settings.control`, validates the field against
+that schema, and persists the value in the provider namespace of the active
+profile, or shared settings when there is no profile. The field is replaced
+whole: an object value drops keys the stored object had and the new one lacks. The committed snapshot
 is visible under `mesh.settings.namespaces[module_id]`.
 
 ### 1.1 Profile scope

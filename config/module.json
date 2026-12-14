@@ -574,7 +574,11 @@
         "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
         "exec.argv:sh:[\"-c\",\"f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua\\\"\\n[ -f \\\"$f\\\" ] || exit 3\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$f\\\" && exit 0\\ncat >> \\\"$f\\\" <<'EOF'\\n\\n-- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.\\ndo local path = (os.getenv(\\\"XDG_CONFIG_HOME\\\") or (os.getenv(\\\"HOME\\\") .. \\\"/.config\\\")) .. \\\"/hypr/mesh/generated.lua\\\"; local file = io.open(path, \\\"r\\\"); if file then file:close(); dofile(path) end end\\nEOF\"]",
-        "exec.argv:hyprctl:[\"eval\",\"*\"]"
+        "exec.argv:hyprctl:[\"eval\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"for f in \\\"$HYPRGLASS_PLUGIN\\\" /run/current-system/sw/lib/hyprglass.so \\\"/etc/profiles/per-user/$USER/lib/hyprglass.so\\\" \\\"$HOME/.nix-profile/lib/hyprglass.so\\\" /usr/lib/hyprland/plugins/hyprglass.so /usr/local/lib/hyprland/plugins/hyprglass.so; do\\n[ -n \\\"$f\\\" ] && [ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
+        "exec.argv:hyprctl:[\"-j\",\"plugin\",\"list\"]",
+        "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
+        "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]"
       ],
       "@mesh/audio-popover": [
         "locale.read",

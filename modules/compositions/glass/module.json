@@ -25,7 +25,8 @@
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/cheatsheet": ">=0.1.0",
         "@mesh/glass-power": ">=0.1.0",
-        "@mesh/lock-screen": ">=0.1.0"
+        "@mesh/lock-screen": ">=0.1.0",
+        "@mesh/hyprland-config": ">=0.1.0"
       }
     },
     "compose": {
@@ -99,6 +100,12 @@
           "module": "@mesh/lock-screen",
           "entrypoint": "main",
           "active": true
+        }
+      },
+      "settings": {
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "glass": true
         }
       },
       "providers": {

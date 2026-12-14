@@ -1,7 +1,7 @@
 {
   "name": "@mesh/hyprland-config",
   "version": "0.1.0",
-  "description": "Opt-in Hyprland integration: binds keys to MESH actions and derives window colors, decoration and animations from the active theme, written to a MESH-owned Lua include.",
+  "description": "Opt-in Hyprland integration: binds keys to MESH actions, derives window colors, decoration and animations from the active theme, and drives the hyprglass plugin for MESH's glass layers, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
   "private": true,
   "mesh": {
     "apiVersion": "0.1",
@@ -13,7 +13,11 @@
         "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
         "exec.argv:sh:[\"-c\",\"f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua\\\"\\n[ -f \\\"$f\\\" ] || exit 3\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$f\\\" && exit 0\\ncat >> \\\"$f\\\" <<'EOF'\\n\\n-- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.\\ndo local path = (os.getenv(\\\"XDG_CONFIG_HOME\\\") or (os.getenv(\\\"HOME\\\") .. \\\"/.config\\\")) .. \\\"/hypr/mesh/generated.lua\\\"; local file = io.open(path, \\\"r\\\"); if file then file:close(); dofile(path) end end\\nEOF\"]",
-        "exec.argv:hyprctl:[\"eval\",\"*\"]"
+        "exec.argv:hyprctl:[\"eval\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"for f in \\\"$HYPRGLASS_PLUGIN\\\" /run/current-system/sw/lib/hyprglass.so \\\"/etc/profiles/per-user/$USER/lib/hyprglass.so\\\" \\\"$HOME/.nix-profile/lib/hyprglass.so\\\" /usr/lib/hyprland/plugins/hyprglass.so /usr/local/lib/hyprland/plugins/hyprglass.so; do\\n[ -n \\\"$f\\\" ] && [ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
+        "exec.argv:hyprctl:[\"-j\",\"plugin\",\"list\"]",
+        "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
+        "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]"
       ],
       "binaries": [
         {
@@ -26,14 +30,14 @@
         }
       ],
       "modules": {
-        "@mesh/compositor-interface": "^1.0.0"
+        "@mesh/compositor-interface": "^1.1.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.compositor",
-        "version": "1.0",
+        "version": "1.1",
         "provider": "hyprland-config",
         "label": "Hyprland configuration",
         "priority": 100
@@ -72,6 +76,11 @@
             "type": "boolean",
             "default": false,
             "description": "Window opacity and dimming, and layer rules for MESH surfaces (no compositor animation, blur for blur-opted surfaces)."
+          },
+          "glass": {
+            "type": "boolean",
+            "default": false,
+            "description": "Liquid glass behind MESH's glass surfaces through the hyprglass plugin: MESH loads the plugin, defines the mesh presets and binds its layers. Off: MESH unloads the plugin if it loaded it."
           },
           "live_apply": {
             "type": "boolean",
@@ -204,6 +213,29 @@
           "animation_speed": {
             "type": "number",
             "description": "Animation speed multiplier; 2 plays theme durations twice as fast (animations)."
+          },
+          "glass_plugin": {
+            "type": "string",
+            "description": "Path to hyprglass.so; unset searches $HYPRGLASS_PLUGIN, the NixOS system and user profiles and /usr/lib/hyprland/plugins."
+          },
+          "glass_blur": {
+            "type": "number",
+            "description": "Base hyprglass blur strength, 0-2 (glass); unset is 0.15."
+          },
+          "glass_refraction": {
+            "type": "number",
+            "description": "Base hyprglass refraction strength, 0-1 (glass); unset is 0.4."
+          },
+          "glass_edge": {
+            "type": "number",
+            "description": "Lens edge band of cards in pixels, 4-64 (glass); pills and the dashboard scale with it. Unset is 22."
+          },
+          "themes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            },
+            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@mesh/liquid-glass:liquid-glass\": {\"glass\": true, \"rounding\": 22, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active."
           }
         }
       }

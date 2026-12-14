@@ -346,6 +346,20 @@ impl SettingsStore {
         self.set_namespace(name, current);
     }
 
+    /// Replace one top-level field of a namespace as a whole, keeping its
+    /// other stored keys. Unlike [`Self::merge_namespace`], an object value
+    /// drops keys the stored object had and the new one lacks.
+    pub fn set_namespace_field(&mut self, name: &str, field: &str, value: JsonValue) {
+        let mut current = self.stored(name);
+        if !current.is_object() {
+            current = JsonValue::Object(JsonMap::new());
+        }
+        if let Some(fields) = current.as_object_mut() {
+            fields.insert(field.to_owned(), value);
+        }
+        self.set_namespace(name, current);
+    }
+
     /// Remove one field from an object nested in a namespace. This is the
     /// sparse counterpart to [`Self::merge_namespace`]: callers use it when a
     /// selection change should fall back to the declaration rather than
