@@ -346,8 +346,22 @@ impl FrontendSurfaceComponent {
         // A spanning rail's height is the compositor's, not its content's:
         // the measurement would pin it at the height it had before the
         // configure arrived, leaving a short buffer the compositor stretches.
+        // A spanning bar's width is likewise the compositor's: a measurement
+        // taken before the configure (with the width laid out as `auto`) is
+        // the content's fit width, and laying out against it would keep the
+        // bar fit-sized in a full-width buffer.
         let (width, height) = self.measured_size.unwrap_or((0, 0));
-        (width, if self.surface_spans_height { 0 } else { height })
+        let spans_width = self.surface_spans_width
+            && !self.popup_promoted
+            && self.surface_layout.role == mesh_core_wayland::SurfaceRole::Layer
+            && matches!(
+                self.surface_layout.edge,
+                mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom
+            );
+        (
+            if spans_width { 0 } else { width },
+            if self.surface_spans_height { 0 } else { height },
+        )
     }
 
     pub(super) fn render_layout(&self, surface: &mut dyn ShellSurface) {

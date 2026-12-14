@@ -3,6 +3,9 @@ use mesh_core_service::RUNTIME_METADATA_STATE_FIELDS;
 use crate::shell::types::{ServiceDemandHolder, ServiceDemandReason};
 use std::hash::{Hash, Hasher};
 
+/// A snapshot a component was seeded with; the shared value identifies it.
+pub(in crate::shell) type SeededServiceState = std::sync::Arc<serde_json::Value>;
+
 /// Interfaces that shell subsystems use from Rust, which no observation
 /// summary reports: layer geometry is read from its snapshot, and shell sounds
 /// play through `mesh.audio` commands (`sounds.rs`).
@@ -1165,8 +1168,32 @@ impl Shell {
         &self,
         component: &mut dyn ShellComponent,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.seed_frontend_services_since(component, &HashMap::new())
+    }
+
+    /// The current service snapshots, for [`Self::seed_frontend_services_since`].
+    pub(in crate::shell) fn service_state_marks(&self) -> HashMap<String, SeededServiceState> {
+        self.latest_service_state
+            .iter()
+            .map(|(interface, state)| (interface.clone(), std::sync::Arc::clone(&state.state)))
+            .collect()
+    }
+
+    /// Seeds `component` with the snapshots that changed since `seeded` was
+    /// taken; a component prepared off the delivery index misses those.
+    pub(in crate::shell) fn seed_frontend_services_since(
+        &self,
+        component: &mut dyn ShellComponent,
+        seeded: &HashMap<String, SeededServiceState>,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
         let mut requests = Vec::new();
-        for state in self.latest_service_state.values() {
+        for (interface, state) in &self.latest_service_state {
+            if seeded
+                .get(interface)
+                .is_some_and(|seeded| std::sync::Arc::ptr_eq(seeded, &state.state))
+            {
+                continue;
+            }
             let event = ServiceEvent::Updated {
                 service: state.interface.clone(),
                 source_module: state.provider_id.clone(),

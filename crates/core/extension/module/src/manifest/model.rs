@@ -835,6 +835,11 @@ pub struct SurfaceLayoutSection {
     /// never a user setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aliases: Option<Vec<String>>,
+    /// Mutually exclusive overlays: showing a root surface hides every other
+    /// visible root surface whose manifest names the same group. Author-only:
+    /// never a user setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclusive_group: Option<String>,
     /// Screen edge: "top" | "bottom" | "left" | "right"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,

@@ -15,7 +15,12 @@
         "locale.read",
         "service.keybinds.read",
         "service.keybinds.control"
-      ]
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      }
     },
     "theme": {
       "tokens": {

@@ -75,23 +75,18 @@ end)
 
 function onHover(index) hovered_index = index end
 function onLeave() hovered_index = 0 end
--- The radial launcher replaces whichever bar overlay is open rather than
--- stacking its glass over it.
-local OTHER_OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax" }
-local function hideOverlays()
-    for _, other in OTHER_OVERLAYS do
-        pcall(mesh.shell.hide_surface, other)
-    end
-end
+-- The radial launcher shares the bar overlays' exclusive group, so it
+-- replaces whichever one is open.
 function onRadial()
-    hideOverlays()
     mesh.shell.toggle_surface("@mesh/radial-launcher")
 end
--- The launcher popover opens through its own disclosure; this only clears
--- the overlays it would otherwise sit on.
+-- The launcher is a popover, not an overlay surface, so it clears the
+-- overlays it would otherwise sit on itself.
+local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
 function onLauncher()
-    hideOverlays()
-    pcall(mesh.shell.hide_surface, "@mesh/radial-launcher")
+    for _, other in OVERLAYS do
+        pcall(mesh.shell.hide_surface, other)
+    end
 end
 
 function onActivate(id)

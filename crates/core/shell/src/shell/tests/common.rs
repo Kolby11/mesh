@@ -1954,3 +1954,75 @@ pub(super) fn manifest_section(manifest: &str, section: &str) -> String {
     }
     output
 }
+
+/// A root component that records the services delivered to it.
+pub(super) struct NamedComponent {
+    pub(super) id: String,
+    pub(super) seen: Vec<String>,
+}
+
+impl NamedComponent {
+    pub(super) fn new(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            seen: Vec::new(),
+        }
+    }
+}
+
+impl super::types::ShellComponent for NamedComponent {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn surface_id(&self) -> &str {
+        &self.id
+    }
+
+    fn mount(&mut self, _ctx: super::types::ComponentContext) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_core_event(&mut self, _event: &super::types::CoreEvent) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_service_event(
+        &mut self,
+        event: &ServiceEvent,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        if let ServiceEvent::Updated { service, .. } = event {
+            self.seen.push(service.clone());
+        }
+        Ok(Vec::new())
+    }
+
+    fn tick(&mut self) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn render(
+        &mut self,
+        _surface: &mut dyn mesh_core_wayland::ShellSurface,
+    ) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+
+    fn paint(
+        &mut self,
+        _theme: &mesh_core_theme::Theme,
+        _extent: super::types::SurfaceExtent,
+        _canvas: &mut mesh_core_render::SurfaceCanvas,
+        _scale: f32,
+    ) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+
+    fn wants_render(&self) -> bool {
+        false
+    }
+
+    fn theme_changed(&mut self) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+}

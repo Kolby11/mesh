@@ -443,7 +443,7 @@ impl FrontendCatalogHandle {
         let previous = state.clone();
         let catalog = Arc::new(catalog);
         let (changed_modules, affected_modules) =
-            catalog_changes(&state.catalog, &catalog, changed_module);
+            catalog_changes(&state.catalog, &catalog, changed_module.as_slice());
         let validation_graph = validation_graph.or_else(|| state.validation_graph.clone());
         *state = FrontendCatalogState {
             version: state.version.wrapping_add(1),
@@ -459,7 +459,7 @@ impl FrontendCatalogHandle {
         &self,
         expected_version: u64,
         catalog: FrontendCatalog,
-        changed_module: Option<&str>,
+        changed: &[&str],
     ) -> Option<FrontendCatalogState> {
         let mut state = self.state.write().unwrap();
         if state.version != expected_version {
@@ -467,7 +467,7 @@ impl FrontendCatalogHandle {
         }
         let catalog = Arc::new(catalog);
         let (changed_modules, affected_modules) =
-            catalog_changes(&state.catalog, &catalog, changed_module);
+            catalog_changes(&state.catalog, &catalog, changed);
         *state = FrontendCatalogState {
             version: state.version.wrapping_add(1),
             catalog,
@@ -508,14 +508,16 @@ impl FrontendCatalogHandle {
         // reload is rebased on the newer state rather than overwriting it.
         loop {
             let previous = self.snapshot();
-            let catalog = previous.catalog.reload_module(
+            let (catalog, recompiled_imports) = previous.catalog.reload_module(
                 module_id,
                 manifest,
                 module_dir,
                 previous.validation_graph.as_deref(),
             )?;
-            if let Some(published) =
-                self.publish_if_current(previous.version, catalog, Some(module_id))
+            let changed = std::iter::once(module_id)
+                .chain(recompiled_imports.iter().map(String::as_str))
+                .collect::<Vec<_>>();
+            if let Some(published) = self.publish_if_current(previous.version, catalog, &changed)
             {
                 return Ok((previous, published));
             }
@@ -526,12 +528,12 @@ impl FrontendCatalogHandle {
 fn catalog_changes(
     previous: &FrontendCatalog,
     next: &FrontendCatalog,
-    changed_module: Option<&str>,
+    changed_modules: &[&str],
 ) -> (HashSet<String>, HashSet<String>) {
-    let mut changed = HashSet::new();
-    if let Some(module_id) = changed_module {
-        changed.insert(module_id.to_string());
-    }
+    let mut changed = changed_modules
+        .iter()
+        .map(|module_id| module_id.to_string())
+        .collect::<HashSet<_>>();
 
     for module_id in previous.modules.keys().chain(next.modules.keys()) {
         if previous.modules.contains_key(module_id) != next.modules.contains_key(module_id) {
@@ -722,7 +724,7 @@ impl FrontendCatalog {
         manifest: &Manifest,
         module_dir: &Path,
         validation_graph: Option<&InstalledModuleGraph>,
-    ) -> Result<Self, FrontendCatalogError> {
+    ) -> Result<(Self, Vec<String>), FrontendCatalogError> {
         let mut next = self.clone();
         let primary = compile_catalog_entry_from_parts(module_id, manifest, module_dir)?;
         for target_module_id in primary.compiled.module_component_imports.values() {
@@ -847,8 +849,85 @@ impl FrontendCatalog {
             next.extension_point_entries.insert(key, compiled);
         }
 
+        let recompiled_imports = next.recompile_changed_imports(module_id)?;
         next.validate_node_slot_placements()?;
-        Ok(next)
+        Ok((next, recompiled_imports))
+    }
+
+    /// Recompiles the component modules the host renders through imports
+    /// (its own, its contributions', transitively) whose sources changed on
+    /// disk, and returns their ids. Those modules are often not mounted
+    /// anywhere, so nothing else would pick their edits up.
+    fn recompile_changed_imports(
+        &mut self,
+        host_module_id: &str,
+    ) -> Result<Vec<String>, FrontendCatalogError> {
+        let mut recompiled = Vec::new();
+        let mut visited = HashSet::from([host_module_id.to_string()]);
+        let mut pending = self.direct_imports_of_host(host_module_id);
+        while let Some(module_id) = pending.pop() {
+            if !visited.insert(module_id.clone()) {
+                continue;
+            }
+            let Some(entry) = self.modules.get(&module_id) else {
+                continue;
+            };
+            let unchanged = entry.compiled.source_fingerprint.is_some_and(|fingerprint| {
+                source_fingerprint(&entry.compiled.watched_paths) == Some(fingerprint)
+            });
+            if !unchanged {
+                let manifest = entry.compiled.manifest.clone();
+                let module_dir = entry.module_dir.clone();
+                let fresh = compile_catalog_entry_from_parts(&module_id, &manifest, &module_dir)?;
+                self.modules.insert(module_id.clone(), fresh);
+                recompiled.push(module_id.clone());
+            }
+            pending.extend(self.resolved_imports(&self.modules[&module_id].compiled));
+        }
+        recompiled.sort();
+        Ok(recompiled)
+    }
+
+    fn direct_imports_of_host(&self, host_module_id: &str) -> Vec<String> {
+        let mut imports = self
+            .modules
+            .get(host_module_id)
+            .map(|entry| self.resolved_imports(&entry.compiled))
+            .unwrap_or_default();
+        for compiled in self.contribution_entries_for_host(host_module_id) {
+            imports.extend(self.resolved_imports(compiled));
+        }
+        imports
+    }
+
+    fn resolved_imports(&self, compiled: &CompiledFrontendModule) -> Vec<String> {
+        compiled
+            .module_component_imports
+            .values()
+            .map(|module_id| {
+                self.dependency_forks
+                    .get(module_id)
+                    .cloned()
+                    .unwrap_or_else(|| module_id.clone())
+            })
+            .collect()
+    }
+
+    /// Modules the host renders through imports, transitively.
+    fn imported_module_closure(&self, host_module_id: &str) -> Vec<String> {
+        let mut visited = HashSet::from([host_module_id.to_string()]);
+        let mut closure = Vec::new();
+        let mut pending = self.direct_imports_of_host(host_module_id);
+        while let Some(module_id) = pending.pop() {
+            if !visited.insert(module_id.clone()) {
+                continue;
+            }
+            if let Some(entry) = self.modules.get(&module_id) {
+                pending.extend(self.resolved_imports(&entry.compiled));
+                closure.push(module_id);
+            }
+        }
+        closure
     }
 
     pub fn module(&self, module_id: &str) -> Option<&FrontendCatalogEntry> {
@@ -1344,6 +1423,13 @@ impl FrontendCatalog {
             .unwrap_or_default();
         for compiled in self.contribution_entries_for_host(host_module_id) {
             for path in &compiled.watched_paths {
+                if !paths.contains(path) {
+                    paths.push(path.clone());
+                }
+            }
+        }
+        for module_id in self.imported_module_closure(host_module_id) {
+            for path in &self.modules[&module_id].compiled.watched_paths {
                 if !paths.contains(path) {
                     paths.push(path.clone());
                 }
@@ -2159,12 +2245,12 @@ local audio = require("mesh.audio@>=2.0")
         let base = handle.snapshot().version;
         assert!(
             handle
-                .publish_if_current(base, FrontendCatalog::default(), None)
+                .publish_if_current(base, FrontendCatalog::default(), &[])
                 .is_some()
         );
         assert!(
             handle
-                .publish_if_current(base, FrontendCatalog::default(), None)
+                .publish_if_current(base, FrontendCatalog::default(), &[])
                 .is_none(),
             "a publication built from an older version must not overwrite"
         );

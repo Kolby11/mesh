@@ -16,6 +16,7 @@ mod theme;
 mod wayland;
 
 pub(in crate::shell) use debug::DebugSnapshotCache;
+pub(in crate::shell) use service_state::SeededServiceState;
 pub(in crate::shell) use render::BackdropScans;
 pub(in crate::shell) use request::{
     EffectScheduler, ScheduledEffect, UserActivation, UserActivationSource,
@@ -989,6 +990,8 @@ impl Shell {
                 ) {
                     return Ok(());
                 }
+                let (provider_id, identity) =
+                    self.current_incarnation_update_route(&interface, provider_id, identity);
                 let provider_is_active =
                     self.backend_provider_is_active_at_identity(&interface, &provider_id, identity);
                 if !provider_is_active {

@@ -1616,6 +1616,17 @@ fn surface_layout_node() -> Node {
                 ),
             ),
             field(
+                "exclusive_group",
+                false,
+                scalar(
+                    "Mutually exclusive overlays: showing this root surface hides \
+                     every other visible root surface whose manifest names the \
+                     same group (for example `overlay` for settings, dashboards \
+                     and launchers that must not stack).",
+                    "string",
+                ),
+            ),
+            field(
                 "title",
                 false,
                 scalar(
