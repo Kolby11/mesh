@@ -44,6 +44,52 @@ fn default_registry() -> IconRegistryHandle {
         .clone()
 }
 
+static MODULE_REGISTRY_PINS: OnceLock<RwLock<std::collections::HashMap<String, IconRegistryHandle>>> =
+    OnceLock::new();
+
+fn module_registry_pins() -> &'static RwLock<std::collections::HashMap<String, IconRegistryHandle>> {
+    MODULE_REGISTRY_PINS.get_or_init(Default::default)
+}
+
+/// The registry module-scoped lookups for `module_id` use: a pinned one, else
+/// the default.
+fn registry_for_module(module_id: &str) -> IconRegistryHandle {
+    let pins = module_registry_pins()
+        .read()
+        .expect("icon registry pins lock is not poisoned");
+    match pins.get(module_id) {
+        Some(registry) => registry.clone(),
+        None => {
+            drop(pins);
+            default_registry()
+        }
+    }
+}
+
+/// Keep resolving `modules` against `registry` after the default registry is
+/// replaced, until [`clear_module_registry_pins`]. A profile switch pins the
+/// outgoing modules to the registry they were mounted with, so their exit
+/// frames keep their own pack chains while the incoming registry lacks them.
+/// Replaces any earlier pins.
+pub fn pin_module_registries(
+    modules: impl IntoIterator<Item = String>,
+    registry: IconRegistryHandle,
+) {
+    let mut pins = module_registry_pins()
+        .write()
+        .expect("icon registry pins lock is not poisoned");
+    pins.clear();
+    pins.extend(modules.into_iter().map(|module| (module, registry.clone())));
+}
+
+/// Drop every pin made by [`pin_module_registries`].
+pub fn clear_module_registry_pins() {
+    module_registry_pins()
+        .write()
+        .expect("icon registry pins lock is not poisoned")
+        .clear();
+}
+
 /// Atomically publish the complete graph/profile-authorized icon registry.
 ///
 /// Readers that already hold the previous handle finish against that
@@ -129,7 +175,7 @@ pub fn resolve_icon_for_module(module_id: &str, name: &str, size: u32) -> IconRe
             },
         };
     }
-    default_registry()
+    registry_for_module(module_id)
         .lock()
         .unwrap()
         .resolve_for_module(module_id, name, size)
@@ -138,7 +184,7 @@ pub fn resolve_icon_for_module(module_id: &str, name: &str, size: u32) -> IconRe
 /// Resolve from cached targets and prepared bindings without filesystem access.
 /// A busy registry or an unprepared higher-priority candidate returns `None`.
 pub fn prepared_icon_for_module(module_id: &str, name: &str, size: u32) -> Option<IconResolution> {
-    default_registry()
+    registry_for_module(module_id)
         .try_lock()
         .ok()?
         .prepared_resolution(module_id, name, size)
@@ -147,7 +193,7 @@ pub fn prepared_icon_for_module(module_id: &str, name: &str, size: u32) -> Optio
 /// Resolve on a private binding snapshot so blocking host lookup never holds
 /// the committed registry lock. Only matching-generation results enter its cache.
 pub fn resolve_icon_for_module_on_worker(module_id: &str, name: &str, size: u32) -> IconResolution {
-    let registry = default_registry();
+    let registry = registry_for_module(module_id);
     let revision = mesh_core_resources::resource_revision();
     let snapshot = registry.lock().unwrap().resolution_snapshot();
     let path = Path::new(name);
@@ -261,6 +307,16 @@ mod tests {
 
         let got = resolve_icon(&ui.to_string_lossy(), 24);
         assert!(got.is_some());
+    }
+
+    #[test]
+    fn pinned_modules_resolve_against_their_registry_until_cleared() {
+        let outgoing: IconRegistryHandle = Arc::new(Mutex::new(IconRegistry::empty()));
+        pin_module_registries(["@test/outgoing-pinned".to_string()], outgoing.clone());
+        assert!(Arc::ptr_eq(&registry_for_module("@test/outgoing-pinned"), &outgoing));
+        assert!(!Arc::ptr_eq(&registry_for_module("@test/incoming"), &outgoing));
+        clear_module_registry_pins();
+        assert!(!Arc::ptr_eq(&registry_for_module("@test/outgoing-pinned"), &outgoing));
     }
 
     #[test]

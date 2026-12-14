@@ -330,6 +330,11 @@ compile error. `prop(name)` is usable anywhere `var()` is, including inside
 same pass, before `calc()` evaluation, and each position type-checks against
 its sub-property's domain.
 
+An embedded instance's `prop()` always resolves to that instance's value, on
+the first build and on later restyles alike; a value may itself be a `var()`
+reference (`default = "var(--color-on-surface)"`) and resolves against the
+theme where it is used. **Shipped.**
+
 ### 3.2 Types
 
 | Type | CSS yields | Lua | Generated control |

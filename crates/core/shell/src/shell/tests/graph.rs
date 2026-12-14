@@ -1999,3 +1999,107 @@ function installed() return #(packages.profiles or {}) end
         shell.diagnostics.snapshot()
     );
 }
+
+#[test]
+fn outgoing_profile_surfaces_keep_their_theme_until_they_retire() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let old = "@test/first#default";
+    let new = "@test/second#default";
+    let mut shown = shell
+        .set_surface_visibility_now(old.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    let outgoing_revision = shell.theme.active().revision();
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    assert_ne!(
+        shell.theme.active().revision(),
+        outgoing_revision,
+        "the switch installs the incoming profile's theme"
+    );
+    let runtime = |shell: &Shell, id: &str| {
+        shell
+            .components
+            .iter()
+            .position(|runtime| runtime.surface_id == id)
+            .unwrap()
+    };
+    let outgoing = runtime(&shell, old);
+    assert_eq!(
+        shell.components[outgoing]
+            .pinned_theme
+            .as_ref()
+            .map(|theme| theme.revision()),
+        Some(outgoing_revision),
+        "the outgoing surface keeps painting with its own theme"
+    );
+    assert!(shell.components[runtime(&shell, new)].pinned_theme.is_none());
+
+    let mut requests = shell.finish_profile_handoff();
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(!shell.components.iter().any(|runtime| runtime.surface_id == old));
+}
+
+#[test]
+fn a_profile_root_that_fails_to_parse_is_left_out_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    fs::write(
+        dir.path().join("modules/second/main.mesh"),
+        "<<<<<<< HEAD\n<template><box><text>Shell</text></box></template>\n=======\n>>>>>>> theirs\n",
+    )
+    .unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not settle");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+
+    assert_eq!(
+        shell.active_profile_id.as_deref(),
+        Some("second"),
+        "the switch commits without the broken root"
+    );
+    assert!(
+        !shell
+            .components
+            .iter()
+            .any(|runtime| runtime.surface_id == "@test/second#default")
+    );
+    let snapshot = shell.diagnostics.snapshot();
+    assert!(
+        format!("{snapshot:?}").contains("frontend_load_failed"),
+        "the failure is reported against the module"
+    );
+}

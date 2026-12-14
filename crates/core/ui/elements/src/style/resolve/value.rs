@@ -17,6 +17,28 @@ pub(super) const MAX_REFERENCE_DEPTH: usize = 64;
 /// values each reference the next one twice would otherwise grow exponentially.
 pub(super) const MAX_REFERENCE_STEPS: usize = 4096;
 
+/// Distinct (theme revision, token) misses remembered before the set resets.
+const MAX_REMEMBERED_TOKEN_MISSES: usize = 4096;
+
+/// Whether this is the first miss of `token` under the theme revision, so a
+/// missing token is reported once per theme rather than once per node and
+/// restyle.
+fn first_miss_for_theme_revision(revision: u64, token: &str) -> bool {
+    static MISSES: std::sync::Mutex<Option<std::collections::HashSet<(u64, Box<str>)>>> =
+        std::sync::Mutex::new(None);
+    let mut misses = MISSES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let misses = misses.get_or_insert_with(Default::default);
+    let key = (revision, Box::<str>::from(token));
+    if misses.contains(&key) {
+        return false;
+    }
+    if misses.len() >= MAX_REMEMBERED_TOKEN_MISSES {
+        misses.clear();
+    }
+    misses.insert(key);
+    true
+}
+
 #[derive(Debug, Default)]
 pub struct ResolutionContext {
     stack: SmallVec<[SmolStr; 2]>,
@@ -439,7 +461,9 @@ impl<'a> StyleResolver<'a> {
                 if strict_animation_tokens && token_name.starts_with("animation.") {
                     return Err(token_name.to_string());
                 }
-                tracing::warn!("unresolved theme token: {token_name}");
+                if first_miss_for_theme_revision(self.theme.revision(), &token_name) {
+                    tracing::warn!("unresolved theme token: {token_name}");
+                }
                 Ok(String::new())
             }
         }
@@ -818,7 +842,17 @@ mod reference_scan_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::ResolutionContext;
+    use super::{ResolutionContext, first_miss_for_theme_revision};
+
+    #[test]
+    fn a_missing_token_is_reported_once_per_theme_revision() {
+        let token = "test.once-per-revision-token";
+        assert!(first_miss_for_theme_revision(u64::MAX - 7, token));
+        assert!(!first_miss_for_theme_revision(u64::MAX - 7, token));
+        assert!(!first_miss_for_theme_revision(u64::MAX - 7, token));
+        assert!(first_miss_for_theme_revision(u64::MAX - 6, token));
+        assert!(first_miss_for_theme_revision(u64::MAX - 7, "test.another-token"));
+    }
 
     #[test]
     fn short_reference_paths_stay_inline_and_spilled_cycles_keep_full_names() {

@@ -638,9 +638,10 @@ impl Shell {
                         .component
                         .surface_size_changed(component_surface_size.0, component_surface_size.1);
                 }
+                let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
                 let emitted = match target {
                     TargetRef::Parent => runtime.component.handle_input(
-                        self.theme.active(),
+                        theme,
                         component_surface_size.0,
                         component_surface_size.1,
                         input,
@@ -650,7 +651,7 @@ impl Shell {
                         let content_padding = runtime.children[child_index].content_padding;
                         runtime.component.handle_child_surface_input(
                             &node_key,
-                            self.theme.active(),
+                            theme,
                             component_surface_size.0,
                             component_surface_size.1,
                             (content_padding.0 as f32, content_padding.1 as f32),

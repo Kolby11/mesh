@@ -27,10 +27,10 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] An `effect` does not re-run when a table written by another effect changes; the prose shell's notifications sentence never appeared until one effect built the whole paragraph.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] Document or lift the rule that function props must be named `on…` (`pick={fn}` fails with "unsupported value type function"), and stop `{#name` inside an attribute expression from parsing as a control-flow tag.
-- [ ] A `.mesh` parse or compile error in one shared module blanks the whole desktop with no on-screen message. `FrontendCatalog::from_modules_reusing` (`crates/core/frontend/runtime/src/catalog.rs`, the validation loop after contributions are resolved) records the failed module as a diagnostic, then returns `Err` through `?` for the first importer ("cannot import ProfileSwitcher from '@mesh/profile-switcher': target module is not loaded"); `load_frontend_components` fails and the shell enters recovery with no surfaces. Prune importers of failed modules transitively into diagnostics, mount the rest, and show a core diagnostic card naming each failed module and its error, in recovery mode too. Not a small change: it touches catalog validation, the shell's recovery path and a new card surface.
 - [ ] Halo's radial launcher floats on an empty background without a visible scrim, unlike Glass; give it one that follows the halo theme.
 - [ ] A click-opened popover stays open, and Escape and desktop clicks stop reaching it, once another MESH surface is clicked; only its own trigger closes it.
-- [ ] Tooltips stay visible after a click opens another surface or Escape closes one (Glass bar's Settings and wallpaper buttons, kiln's Offline pot, zenith), and a pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind.
+- [ ] Nine bar modules (glass-power, prism-shelf, spool-strip, tapedeck-deck, ...) request an icon named `''` while they retire after a profile switch (`gallery all`, 2026-12-14); find the binding that goes empty and skip the lookup.
+- [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.
 - [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds.
 - [ ] Paint per-side border colors: `border-<side>` shorthands set per-side widths, but the painter draws one `border_color`, so a conflicting side color is only diagnosed.
 - [ ] Full-screen background/bottom-layer surfaces sometimes never appear after a profile switch, or take over 7 s; a fresh start at scale 1 and 2 under headless sway did not reproduce it.
@@ -39,7 +39,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] `mesh.locale` has no weekday or month-name formatter, so the Glass bar clock prints C-locale "MON DEC" under a Slovak locale and the bar and radial launcher format the hour with `os.date("%H")` while widgets use `format_time`.
 - [ ] Under sway, a surface opened from another surface gets no keys until clicked when no MESH surface holds compositor focus (headless Orbit, first Settings open after start; a second open works). `request_keyboard_focus` needs `hyprland_focus_grab_v1` and otherwise falls back to xdg-activation, which sway ignores for layer surfaces; a temporary `exclusive` mode was tried and did not take focus on that first open (2026-12-14 log). Not caused by the session-lock routing, which is unchanged while unlocked.
 - [ ] Remaining minor findings from UX report 1 (2026-12-14): a thin grey bar at the right screen edge (x≈1915, y≈480–545) in glass, desk and liquid-glass; Settings' selected sidebar item keeps a focus ring after mouse navigation and pages clip mid-line with no fade; Shell Layout cards have no preview.
-- [ ] `prop()` whose value is a `var()` reference paints nothing with the 2026-12-14 release binary (the profile switcher's `trigger_color` left its glyph transparent; it now routes colours through custom properties). Find the regression; `blur_background` in theme-selector, navigation-bar and language-popover uses the same pattern.
 - [ ] In headless sway a surface opened from another surface (Settings from a bar button) and promoted popovers (launcher, profile menu) receive no keys until clicked, so Escape and typing do nothing; report 2's tester typed into Orbit's profile popover with an earlier binary. Check on Hyprland and against the earlier build. In the UX report 3 session no surface received injected keys at all, even after a click or `mesh-shell focus`, so amber-crt's F1 (shell help moved to Shift+F1 in that composition), F4 and F10 keys and the prompt refocus after Escape are unverified.
 - [ ] Orbit's top-anchored widgets surface lays out at output width on some starts (cards right, the Usage card cut at the edge) and below 700 px on others (its narrow container query: cards left at y=190), with the same config; surface sizing timing, unverified on Hyprland.
 - [ ] Liquid Glass Settings shows other surfaces' text through its panel in headless sway; raising `--glass-settings-surface` alpha to `f8` changed nothing visible, so find what composes the surface's transparency.
@@ -155,16 +154,6 @@ October log.
 - [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
       settings, but `self.storage` still lands in `~/.local/state/mesh/runtime-storage`, so a test board
       changes the live desktop's saved state. Point the session's state directory at its sandbox.
-- [ ] **Retiring profile surfaces restyle against the incoming profile:** during the profile
-      handoff, `mark_components_theme_changed` (`shell/runtime/theme.rs`) restyles every component,
-      including the previous profile's retiring surfaces, with the theme prepared from the
-      candidate graph. Their module tokens and token families (`crt.*`, `ledger.*`, `deck.*`) are
-      gone, so they lose those colors while held and fading, and icons resolve with an empty pack
-      chain. Gallery 2026-12-14: 30–1000 such warnings per switch; cold starts log none. Keep the
-      outgoing theme and resource snapshot for `ProfileHandoff::retiring` components.
-- [ ] **Unresolved-token warnings flood the log:** `resolve_theme_reference`
-      (`ui/elements/src/style/resolve/value.rs`) warns for every node on every restyle, so one
-      missing token logs hundreds of identical lines. Warn once per token and theme revision.
 - [ ] **Click headless controls by accessible name:** testers hunt pixel coordinates. A
       `headless-shell click-text` needs a raw `tree.find` ([11 §3.1](spec/11-automation-ipc.md))
       returning output-space geometry; the shell knows surface-local bounds but not where the

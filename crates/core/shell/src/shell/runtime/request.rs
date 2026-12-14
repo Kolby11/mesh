@@ -3384,6 +3384,7 @@ impl Shell {
         }
 
         self.return_keyboard_to_opener(&surface_id);
+        let mut leave_effects = self.release_pointer_from_hidden_surface(&surface_id);
         let hide_transition = self
             .components
             .iter()
@@ -3431,10 +3432,37 @@ impl Shell {
                     surface.keyboard_mode = previous_mode;
                 }
             }
-            return Ok(VecDeque::new());
+            return Ok(leave_effects);
         }
 
-        self.set_surface_visibility_now(surface_id, false)
+        leave_effects.extend(self.set_surface_visibility_now(surface_id, false)?);
+        Ok(leave_effects)
+    }
+
+    /// A surface the shell hides gets no `wl_pointer.leave` while it plays
+    /// its exit or after its role is destroyed, so its hover state and
+    /// tooltip would outlive it and reappear on the next show. Deliver the
+    /// leave the compositor will not.
+    fn release_pointer_from_hidden_surface(&mut self, surface_id: &str) -> VecDeque<SourcedRequest> {
+        let Some(index) = self.component_index_for_surface(surface_id) else {
+            return VecDeque::new();
+        };
+        if self.component_is_quarantined(index) {
+            return VecDeque::new();
+        }
+        let runtime = &mut self.components[index];
+        let (width, height) = runtime.parent.known_surface_size.unwrap_or((1, 1));
+        let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+        match runtime
+            .component
+            .handle_input(theme, width, height, ComponentInput::PointerLeave)
+        {
+            Ok(emitted) => runtime.effect_origin().attribute(emitted).collect(),
+            Err(error) => {
+                self.contain_component_failure(index, "callback", &error);
+                VecDeque::new()
+            }
+        }
     }
 
     fn sibling_popover_hides(
@@ -3633,9 +3661,11 @@ impl Shell {
             .target_mut(crate::shell::types::TargetRef::Child(child_index))
             .known_surface_size = Some(target_surface_size);
 
-        let emitted = match self.components[index].component.handle_child_surface_input(
+        let runtime = &mut self.components[index];
+        let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+        let emitted = match runtime.component.handle_child_surface_input(
             &node_key,
-            self.theme.active(),
+            theme,
             component_surface_size.0,
             component_surface_size.1,
             (content_padding.0 as f32, content_padding.1 as f32),

@@ -151,6 +151,39 @@ pub fn resolve_css_props(
     map
 }
 
+/// Declare a component instance's resolved props as inline custom properties
+/// on the node that roots it. Descendants inherit them, so `prop(name)` in
+/// that instance's styles resolves to the instance's own value even when a
+/// retained restyle resolves the whole surface against the root's props.
+/// Values that cannot sit in an inline declaration are left to the resolver
+/// props alone.
+pub fn declare_instance_css_props(node: &mut WidgetNode, props: &HashMap<String, StyleValue>) {
+    let mut declarations = props
+        .iter()
+        .filter_map(|(key, value)| match value {
+            StyleValue::Literal(value)
+                if !value.trim().is_empty()
+                    && !value.contains([';', '{', '}', '\n', '"', '\'']) =>
+            {
+                Some(format!("{key}: {}", value.trim()))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if declarations.is_empty() {
+        return;
+    }
+    declarations.sort();
+    let mut style = declarations.join("; ");
+    if let Some(existing) = node.attributes.get(Prop::Style)
+        && !existing.trim().is_empty()
+    {
+        style.push_str("; ");
+        style.push_str(existing);
+    }
+    node.attributes.insert(Prop::Style, style);
+}
+
 /// Derive a settings schema from a component's `<props>` — the third projection
 /// (alongside the CSS `prop()` map and the reactive Lua `props` table). The shape
 /// mirrors the manifest `inline_schema` object so a generated settings UI can

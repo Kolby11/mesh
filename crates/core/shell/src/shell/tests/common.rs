@@ -1336,6 +1336,7 @@ impl super::types::ShellComponent for TransitionRecordingComponent {
 #[derive(Default)]
 pub(super) struct InputSizeRecordingState {
     pub(super) sizes: Vec<(u32, u32)>,
+    pub(super) leaves: usize,
 }
 
 pub(super) struct InputSizeRecordingComponent {
@@ -1423,9 +1424,14 @@ impl super::types::ShellComponent for InputSizeRecordingComponent {
         _theme: &mesh_core_theme::Theme,
         width: u32,
         height: u32,
-        _input: ComponentInput,
+        input: ComponentInput,
     ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
-        self.state.lock().unwrap().sizes.push((width, height));
+        let mut state = self.state.lock().unwrap();
+        if matches!(input, ComponentInput::PointerLeave) {
+            state.leaves += 1;
+        } else {
+            state.sizes.push((width, height));
+        }
         Ok(Vec::new())
     }
 

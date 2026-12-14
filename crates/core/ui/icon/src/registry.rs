@@ -451,6 +451,11 @@ impl IconRegistry {
         self.icon_packs.get(pack_id)
     }
 
+    /// Module ids that have frontend bindings in this registry.
+    pub fn frontend_module_ids(&self) -> impl Iterator<Item = &str> {
+        self.frontends.keys().map(String::as_str)
+    }
+
     pub fn frontend_bindings(&self, module_id: &str) -> Option<&FrontendIconBindings> {
         self.frontends.get(module_id)
     }

@@ -359,6 +359,14 @@ impl FrontendSurfaceComponent {
             .as_ref()
             .is_some_and(|(owner, _)| owner == trigger_key)
         {
+            self.dismiss_hovered_tooltip();
+        }
+    }
+
+    /// Hide the hovered element's tooltip, shown or pending, until the pointer
+    /// moves to another tooltip owner.
+    pub(super) fn dismiss_hovered_tooltip(&mut self) {
+        if self.hovered_tooltip.is_some() || self.tooltip_visible || self.hover_start.is_some() {
             self.hovered_tooltip = None;
             self.hover_start = None;
             self.tooltip_visible = false;

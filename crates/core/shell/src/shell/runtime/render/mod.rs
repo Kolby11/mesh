@@ -949,10 +949,8 @@ impl Shell {
                     .as_mut()
                     .expect("paint buffer initialised");
                 canvas.set_deferred_raster(defer_raster);
-                let paint_result =
-                    runtime
-                        .component
-                        .paint(self.theme.active(), paint_extent, canvas, scale);
+                let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+                let paint_result = runtime.component.paint(theme, paint_extent, canvas, scale);
                 if let Err(error) = paint_result {
                     self.contain_component_failure(index, "build", &error);
                     self.components[index].parent.force_full_present = true;
@@ -1806,10 +1804,9 @@ impl Shell {
         );
         let started = std::time::Instant::now();
         let _resource_scope = self.components[index].parent.resource_paints.enter();
-        let result =
-            self.components[index]
-                .component
-                .paint(self.theme.active(), extent, &mut canvas, scale);
+        let runtime = &mut self.components[index];
+        let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+        let result = runtime.component.paint(theme, extent, &mut canvas, scale);
         if let Err(error) = result {
             self.contain_component_failure(index, "build", &error);
             return Ok(true);
