@@ -752,6 +752,33 @@ fn push_unique_pair(values: &mut Vec<(String, String)>, value: (String, String))
     }
 }
 
+pub(super) fn has_method_candidate(source: &str) -> bool {
+    // A comment can separate the method name from its colon.
+    source.split(':').skip(1).any(|suffix| {
+        let method = suffix.trim_start();
+        method.starts_with("on") || method.starts_with("subscribe") || method.starts_with("--")
+    })
+}
+
+pub(super) fn has_event_method(script: &str) -> bool {
+    if !has_method_candidate(script) {
+        return false;
+    }
+    let mut lexer = Lexer::new(script, LuaVersion::new());
+    let mut after_colon = false;
+    while let Some(result) = lexer.consume() {
+        // Leave error recovery to the same parser that produces the metadata.
+        let LexerResult::Ok(token) = result else {
+            return true;
+        };
+        if after_colon && matches!(identifier(&token), Some("on" | "subscribe")) {
+            return true;
+        }
+        after_colon = matches!(token.token_type(), TokenType::Symbol { symbol: Symbol::Colon });
+    }
+    false
+}
+
 fn interface_event_subscription(callee: &str) -> Option<(String, String)> {
     let (path, method) = callee.rsplit_once(':')?;
     let (alias, member) = path.split_once('.')?;

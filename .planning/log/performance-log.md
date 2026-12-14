@@ -12259,6 +12259,16 @@ sizing still retained 35 until the runtime narrowed the window to the
 measured viewport. Settled counts were eight rows or 20 grid cells as
 before. Repeat list switches took slightly longer in these samples.
 
+### 2026-12-12 — Keep unrelated scripts out of graph discovery
+
+A class:on-selected directive in the settings preferences template triggered full component parsing during interface event discovery. Use the existing component block scanner to isolate Luau scripts for candidate sources and stream full_moon tokens to detect method names. Lexer errors defer to normal parsing. Only a validated component with resolved proxy metadata can report a subscription. Separately, entrypoints without the opening prefix for a props block cannot supply a derived settings schema. Skip that parse too. Both paths avoid populating the parse memo with cold files. First use may now pay the parse cost for files previously cached incidentally.
+
+Release module library, 16 codegen units, LTO off, counters off. shipped_module_graph_loads_repo_module_fixture loads the repository config and modules including process startup and exit. Eight alternating fresh pairs on CPU 6 after one discarded pair, filesystem warm. Memory is from two unpinned fresh heaptrack traces per side in ABBA order. Early event-filter comparison before fixing the unrelated Profile Switcher theme warning, 269.954–293.250 → 202.827–217.684 ms, medians 276.962 → 204.735 ms. 717,402–717,435 → 513,817–513,868 requests, 266,339,495–266,340,943 → 188,290,266–188,291,836 requested bytes, 32,062,706–32,558,839 → 14,985,136–15,744,725 peak live bytes.
+
+Final checkout, same workload and protocol. Adding the missing-props shortcut to the event filter gave 198.158–216.558 → 156.474–160.982 ms, medians 202.028 → 159.643 ms. 513,859–513,878 → 364,523–364,576 requests, 188,300,158–188,305,056 → 135,785,522–135,786,212 requested bytes and 14,802,802–14,867,258 → 13,683,135–13,683,501 peak live bytes.
+
+Both changes together against the original build using the same final module sources gave 265.187–284.782 → 153.518–171.114 ms, medians 269.403 → 156.702 ms. All eight pairs faster. 717,411–717,443 → 364,528–364,626 requests, 266,350,392–266,352,056 → 135,780,880–135,840,080 requested bytes and 32,142,419–32,488,883 → 13,681,849–13,682,539 peak live bytes. This measures graph loading only. 130 component tests and 392 module tests passed including comparison with unrestricted parsing of shipped files.
+
 ## 2026-12-13 — Paint-only binding patches keep interaction state
 
 A binding patch that changed only paint-class attributes still refreshed

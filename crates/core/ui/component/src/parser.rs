@@ -526,6 +526,22 @@ pub fn parse_prop_declarations(source: &str) -> Result<crate::PropsBlock, ParseE
     props::parse_props_at(source, 0)
 }
 
+/// Conservative filter for graph diagnostics. A positive result still requires
+/// a validated component and a resolved interface proxy.
+pub fn may_have_interface_event_subscriptions(source: &str) -> bool {
+    if !script::has_method_candidate(source) {
+        return false;
+    }
+    let Ok(blocks) = parse_top_level_blocks(source) else {
+        return false;
+    };
+    blocks.iter().any(|block| {
+        block.name == "script"
+            && javascript_language(&block.attributes).is_none()
+            && script::has_event_method(&source[block.content.start..block.content.end])
+    })
+}
+
 /// Parse a standalone Luau script block for editor tooling.
 pub fn parse_luau_script(source: &str) -> Result<crate::ScriptBlock, ParseError> {
     parse_script(source).map(|(_, script)| script)
@@ -2461,6 +2477,23 @@ end
         );
         assert!(script.metadata.interface_event_subscriptions.is_empty());
         assert_eq!(&source[script.span.start..script.span.end], script.source);
+    }
+
+    #[test]
+    fn event_filter_ignores_template_directives_strings_and_comments() {
+        let source = r#"
+            <template><box class:on-selected={active} /></template>
+            <script lang="luau">
+                local active = true
+                local hint = "audio.Volume:on()"
+                -- audio.events.Volume:subscribe()
+                audio.Volume:once()
+            </script>
+        "#;
+        assert!(!may_have_interface_event_subscriptions(source));
+        assert!(may_have_interface_event_subscriptions(
+            &source.replace(":once()", ": --[[method]] on()")
+        ));
     }
 
     #[test]

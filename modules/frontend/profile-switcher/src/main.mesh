@@ -12,6 +12,7 @@
         <button
             ref="profileButton"
             class="trigger"
+            style:color={props.trigger_color}
             aria-haspopup="true"
             title={title_label}
             aria-label={accessible_label}
@@ -66,7 +67,6 @@ end)
         border-style: solid;
         border-color: transparent;
         background: transparent;
-        color: var(--switcher-foreground);
         transform: scale(1);
         transition-property: transform, background-color, border-color;
         transition-duration: var(--animation-duration-short);
