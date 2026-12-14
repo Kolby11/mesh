@@ -692,6 +692,7 @@ impl Shell {
                 pending.extend(self.tick_components()?);
                 pending.extend(self.complete_due_surface_transitions()?);
                 pending.extend(self.poll_pending_resource_preparation());
+                pending.extend(self.start_queued_profile_switch());
                 pending.extend(self.retry_pending_graph_reconciliation());
                 pending.extend(self.advance_profile_handoff());
                 self.enqueue_effects(std::mem::take(&mut pending));

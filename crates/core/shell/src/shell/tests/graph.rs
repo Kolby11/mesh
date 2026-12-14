@@ -2103,3 +2103,75 @@ fn a_profile_root_that_fails_to_parse_is_left_out_and_reported() {
         "the failure is reported against the module"
     );
 }
+
+#[test]
+fn a_switch_requested_during_another_transition_waits_and_the_latest_wins() {
+    use super::super::types::IpcProfileSwitchResponse;
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.active_profile_id.as_deref(), Some("first"));
+    // Stands in for the transition in flight: the previous switch's durable
+    // pointer write, a prepared candidate, or startup's provider preparation.
+    shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
+        worker: std::thread::spawn(|| {}),
+        call_ids: Vec::new(),
+    });
+
+    let (superseded_sender, mut superseded) = tokio::sync::oneshot::channel();
+    let mut requests = shell.apply_switch_profile_with_ack("first", Some(superseded_sender));
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        superseded.try_recv().is_err(),
+        "a waiting switch is not answered yet"
+    );
+    let (latest_sender, mut latest) = tokio::sync::oneshot::channel();
+    let mut requests = shell.apply_switch_profile_with_ack("second", Some(latest_sender));
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(matches!(
+        superseded.try_recv().unwrap(),
+        IpcProfileSwitchResponse::Superseded { profile_id, superseded_by, .. }
+            if profile_id == "first" && superseded_by == "second"
+    ));
+    assert_eq!(shell.next_profile_id().as_deref(), Some("first"));
+    assert!(shell.start_queued_profile_switch().is_empty());
+    assert!(!shell.profile_transition_pending());
+    assert!(latest.try_recv().is_err());
+
+    shell
+        .pending_profile_write
+        .take()
+        .unwrap()
+        .worker
+        .join()
+        .unwrap();
+    let mut requests = shell.start_queued_profile_switch();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        shell.drain_requests(&mut requests).unwrap();
+        if !shell.profile_transition_pending() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the queued switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+        requests.extend(shell.poll_pending_resource_preparation());
+    }
+    let outcome = latest.try_recv().unwrap();
+    assert!(
+        matches!(
+            &outcome,
+            IpcProfileSwitchResponse::Committed { profile_id, .. } if profile_id == "second"
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(shell.active_profile_id.as_deref(), Some("second"));
+    assert!(shell.queued_profile_switch.is_none());
+}

@@ -563,6 +563,13 @@ pub(super) struct PendingResourcePreparation {
     profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
 }
 
+/// A profile switch waiting for the transition in flight; see
+/// `Shell::start_queued_profile_switch`.
+pub(super) struct QueuedProfileSwitch {
+    profile_id: String,
+    ack: Option<super::types::IpcProfileSwitchResponseSender>,
+}
+
 const LEGACY_ACTIVATION_ID: &str = "@mesh/legacy-graph";
 
 /// In-memory mirrors that package service operations update while their
@@ -1828,15 +1835,16 @@ impl Shell {
         self.commit_control_plane_settings(candidate, None, None, false, false)
     }
 
-    /// The installed profile after the active one, in id order and wrapping
-    /// around; the first profile when none is active. `None` when no other
+    /// The installed profile after the active one (or after the queued
+    /// switch target), in id order and wrapping around; the first profile
+    /// when none is active. `None` when no other
     /// profile exists.
     pub(in crate::shell) fn next_profile_id(&self) -> Option<String> {
         let profiles = ProfilePaths::from_root_graph(&self.installed_module_graph_path())
             .and_then(|paths| paths.list())
             .inspect_err(|error| tracing::warn!("failed to list shell profiles: {error}"))
             .ok()?;
-        next_in_cycle(&profiles, self.active_profile_id.as_deref())
+        next_in_cycle(&profiles, self.profile_cycle_origin())
     }
 
     pub(in crate::shell) fn apply_switch_profile(
@@ -1851,39 +1859,26 @@ impl Shell {
         profile_id: &str,
         profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
     ) -> VecDeque<SourcedRequest> {
-        if self.pending_profile_write.is_some() || self.pending_control_plane_commit.is_some() {
-            self.reject_profile_switch_with_ack(
-                profile_id,
-                "profile switch rejected while a durable control-plane mutation is pending".into(),
-                profile_switch_ack,
-            );
-            return VecDeque::new();
+        if let Some(queued) = self.queued_profile_switch.take() {
+            self.supersede_profile_switch(&queued.profile_id, profile_id, queued.ack);
         }
-        if self.pending_profile_switch.is_some() {
-            self.reject_profile_switch_with_ack(
-                profile_id,
-                "another profile switch is already being prepared".into(),
-                profile_switch_ack,
-            );
+        if self.profile_switch_must_wait() {
+            tracing::info!(profile_id, "profile switch queued behind the transition in flight");
+            self.queued_profile_switch = Some(QueuedProfileSwitch {
+                profile_id: profile_id.to_string(),
+                ack: profile_switch_ack,
+            });
             return VecDeque::new();
         }
         if let Some(pending) = self.pending_resource_preparation.take() {
             pending.resource_job.cancel();
             restore_module_config_if_present(pending.rollback);
             abort_package_transaction(pending.package_transaction, pending.package_rollback, self);
-            self.reject_profile_switch_with_ack(
+            self.supersede_profile_switch(
                 &pending.profile_id,
-                format!("profile switch was superseded by '{profile_id}'"),
+                profile_id,
                 pending.profile_switch_ack,
             );
-        }
-        if !self.pending_backend_runtimes.is_empty() {
-            self.reject_profile_switch_with_ack(
-                profile_id,
-                "a provider switch is already being prepared".into(),
-                profile_switch_ack,
-            );
-            return VecDeque::new();
         }
         self.begin_profile_activation_with_package_transaction_and_ack(
             profile_id,
@@ -1892,6 +1887,54 @@ impl Shell {
             None,
             profile_switch_ack,
         )
+    }
+
+    /// A switch cannot start while a durable control-plane write, a prepared
+    /// profile candidate or a provider switch is in flight; it waits for them
+    /// in `queued_profile_switch`. Resource preparation alone is cancelled
+    /// instead, since nothing has started from it yet.
+    fn profile_switch_must_wait(&self) -> bool {
+        self.pending_profile_write.is_some()
+            || self.pending_control_plane_commit.is_some()
+            || self.pending_profile_switch.is_some()
+            || !self.pending_backend_runtimes.is_empty()
+    }
+
+    /// Start the latest queued switch once the transition it waited for has
+    /// committed or aborted.
+    pub(in crate::shell) fn start_queued_profile_switch(&mut self) -> VecDeque<SourcedRequest> {
+        if self.queued_profile_switch.is_none() || self.profile_switch_must_wait() {
+            return VecDeque::new();
+        }
+        let Some(queued) = self.queued_profile_switch.take() else {
+            return VecDeque::new();
+        };
+        self.apply_switch_profile_with_ack(&queued.profile_id, queued.ack)
+    }
+
+    /// The profile a relative ("next") switch counts from: the queued target
+    /// when one is waiting, so repeated requests keep advancing.
+    fn profile_cycle_origin(&self) -> Option<&str> {
+        self.queued_profile_switch
+            .as_ref()
+            .map(|queued| queued.profile_id.as_str())
+            .or(self.active_profile_id.as_deref())
+    }
+
+    fn supersede_profile_switch(
+        &mut self,
+        profile_id: &str,
+        superseded_by: &str,
+        response: Option<super::types::IpcProfileSwitchResponseSender>,
+    ) {
+        tracing::info!(profile_id, superseded_by, "profile switch superseded");
+        if let Some(response) = response {
+            let _ = response.send(super::types::IpcProfileSwitchResponse::Superseded {
+                profile_id: profile_id.to_string(),
+                generation: self.activation_generation,
+                superseded_by: superseded_by.to_string(),
+            });
+        }
     }
 
     pub(in crate::shell) fn poll_pending_resource_preparation(

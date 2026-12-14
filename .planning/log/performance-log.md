@@ -12488,3 +12488,29 @@ roughly half is allocator slack and half live data.
 
 Tried and reverted: scheduling an idle reclaim when a profile handoff retires
 its components. Final Desk 317–322 / 197–202, the same as without it.
+
+## 2026-12-14 — Phosphor radar steps per keyframe interval
+
+`steps(n)` applies to each keyframe interval, not to the whole animation
+(CSS, and `KeyframeAnimation::sample_rule`). The radar sweep has quarter-turn
+stops, so `steps(24)` was 96 steps per 12 s revolution (8 repaints a second,
+3.75°), and the active contact's `ps-ping 2400ms steps(4)` over two intervals
+was 8 changes per cycle (3.3 a second). The "twice a second" in the module
+comment and in the 2026-12-13 entries was never true. Sweep `steps(6)` and
+ping `steps(2)` give the intended 24 steps per revolution (15°, every 500 ms)
+and four ping states per cycle.
+
+Release build, headless sway, GPU path, 1920×1080, pointer parked at (5, 600),
+10 s settle, three fresh sessions per variant, three 20 s windows each:
+before 5.0–5.4% CPU, after 2.3–2.6%. Both animations removed: 1.2% (one
+session), so the radar now costs about 1.3 points instead of 3.9. Switching
+Desk → Phosphor until `headless-shell wait-idle` passes: before 13–16 s,
+after 4 s (three sessions each). The main thread wakes about 16 times a second
+for about 3.7 painted frames.
+
+Per-step cost is unchanged: a profiling-build perf capture (15 s) put most of
+the main thread in full-tree passes a transform or opacity change forces
+(`collect_display_entries` with no sparse patch, `node_eligibility`, restyle,
+`normalize_accessibility_dirty`), about 3.5 ms CPU per frame across threads.
+Recording transformed nodes in local space (layout-animation stage 4) remains
+the fix for that.

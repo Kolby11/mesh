@@ -1905,6 +1905,7 @@ impl Shell {
             pending_backend_runtimes: HashMap::new(),
             pending_resource_preparation: None,
             pending_profile_switch: None,
+            queued_profile_switch: None,
             profile_handoff: None,
             pending_graph_reconciliation: false,
             pending_profile_file_reconciliation: false,

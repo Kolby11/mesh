@@ -448,7 +448,8 @@ function onPrevious() if media_ready then media.previous() end end
     }
 
     /* The sweep turns in coarse steps (fifteen degrees, twice a second), a
-    radar refresh rather than a 60 fps animation. */
+    radar refresh rather than a 60 fps animation. steps() applies to each
+    keyframe interval, so six per quarter turn is 24 per revolution. */
     .ps-sweep {
         position: absolute;
         left: 0;
@@ -457,7 +458,7 @@ function onPrevious() if media_ready then media.previous() end end
         height: 600px;
         pointer-events: none;
         transform: rotate(0deg);
-        animation: ps-sweep 12000ms steps(24) infinite;
+        animation: ps-sweep 12000ms steps(6) infinite;
     }
 
     .ps-sweep-wedge {
@@ -544,8 +545,9 @@ function onPrevious() if media_ready then media.previous() end end
     .ps-blip-on {
         border-color: var(--crt-phosphor-bright);
         box-shadow: 0 0 18px 4px var(--crt-halo);
-        /* Stepped like the sweep: a continuous pulse would repaint every frame. */
-        animation: ps-ping 2400ms steps(4) infinite;
+        /* Stepped like the sweep: a continuous pulse would repaint every frame.
+        Two steps per keyframe interval, four per cycle. */
+        animation: ps-ping 2400ms steps(2) infinite;
     }
 
     @keyframes ps-ping {

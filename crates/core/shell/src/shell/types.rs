@@ -678,6 +678,13 @@ pub(super) enum IpcProfileSwitchResponse {
         generation: u64,
         reason: String,
     },
+    /// A later switch request replaced this one before it started or
+    /// committed; the later request's caller receives the real outcome.
+    Superseded {
+        profile_id: String,
+        generation: u64,
+        superseded_by: String,
+    },
 }
 
 pub(super) type IpcProfileSwitchResponseSender = oneshot::Sender<IpcProfileSwitchResponse>;
