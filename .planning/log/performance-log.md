@@ -12596,3 +12596,44 @@ component and Luau allocations interleave with long-lived ones made during its
 session, so whole pages rarely free; `malloc_trim` already runs. Candidates are
 building a retiring profile's replacement before (not while) the old one is
 alive, or giving the shared Luau realm its own allocator region.
+
+## 2026-12-14 — Moved nodes replay their scene recordings (layout-animation stage 4, part)
+
+A layout animation gives every moved node a new display payload, so the scene
+node cache recorded each one again every frame. The cache now keys a recording
+by device size and clip relative to the node's own origin and replays a node
+whose payload differs only in position under the whole-pixel translation
+(`paints_like_translated` in `prepared_scene/node_cache.rs`). Nodes that read
+their surface position (affine paint, scroll content, backdrops, materials,
+filters, render sources) still record. Separately, painted-rect samples are
+marked PAINT only: they skip accessibility normalization and keep their
+retained style/attribute/state fingerprints.
+
+Release test binary (`lto = "thin"`, one codegen unit),
+`layout_animation_profile` (new; 40 keyed rows under a header whose height
+toggles 20 ↔ 120 px, 400×900 scene canvas, six toggles, 135–139 animation
+frames per run), CPU 6, three sequential runs each, machine shared with other
+builds (load average ~17), recording change only (the PAINT-only marking was
+not timed in release):
+
+| | before | after |
+| --- | --- | --- |
+| frame wall mean | 2.87–3.32 ms | 2.94–3.08 ms |
+| nodes recorded / reused per frame | 107.3 / 0 | 12.6 / 94.7 (92.7 translated) |
+| `paint_traversal` per frame | 1.49–1.70 ms | 0.95–1.00 ms |
+| `paint` per frame | 0.93–1.10 ms | 0.66–0.68 ms |
+| `render_object_sync` | 0.26–0.28 ms | 0.30–0.31 ms |
+| `retained_display_list_update` | 0.58–0.65 ms | 0.68–0.72 ms |
+
+The recording stages drop by about 0.8 ms per frame, but the frame's wall time
+did not move measurably in these runs; four alternating pairs taken under
+heavier load (average 21) gave 6.05–7.20 ms before and 4.49–5.99 ms after,
+too noisy to quote. The profile now also reports thread CPU time from
+`/proc/thread-self/schedstat`; rerun it on a quiet machine before claiming a
+frame-time win. With the PAINT-only marking, moving frames visit
+`accessibility_project` 0 times (123 before; asserted by
+`painted_rect_frames_skip_semantic_projection`). A flat perf profile of the
+recording-only build put the remaining cost in `RetainedDisplayList::update_inner`
+(every moved node is a dirty display entry, past the sparse-patch threshold),
+retained-fingerprint hashing (now skipped for painted-only nodes),
+`FrameSnapshot` capture and per-sample `lifecycle_node_by_id_mut` lookups.
