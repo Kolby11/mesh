@@ -63,6 +63,7 @@
     "icons": {
       "overrides": {
         "settings": "material-rounded/settings",
+        "configure": "material-rounded/configure",
         "media-playback-start": "material-rounded/media-playback-start",
         "media-playback-pause": "material-rounded/media-playback-pause",
         "media-skip-backward": "material-rounded/media-skip-backward",

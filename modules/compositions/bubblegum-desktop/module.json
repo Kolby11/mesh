@@ -9,8 +9,7 @@
     "uses": {
       "modules": {
         "@mesh/bubblegum": ">=0.1.0",
-        "@mesh/level-osd": ">=0.1.0",
-        "@mesh/lock-screen": ">=0.1.0"
+        "@mesh/level-osd": ">=0.1.0"
       }
     },
     "compose": {
@@ -56,11 +55,6 @@
         },
         "@mesh/glass-dock#default": {
           "active": false
-        },
-        "@mesh/lock-screen#default": {
-          "module": "@mesh/lock-screen",
-          "entrypoint": "main",
-          "active": true
         }
       }
     }

@@ -156,7 +156,20 @@ function onRowKey(event)
     end
 end
 
-local function failSwitch(token, id, reason)
+-- The core reports rejections as English diagnostics; the menu names the
+-- kind of problem in the user's language and leaves the detail to the log.
+local function reasonText(reason)
+    local lower = string.lower(reason)
+    if string.find(lower, "not installed", 1, true) or string.find(lower, "not an installed", 1, true) then
+        return t("switch-reason-missing")
+    end
+    if string.find(lower, "manifest", 1, true) or string.find(lower, "invalid", 1, true) then
+        return t("switch-reason-invalid")
+    end
+    return t("switch-reason-other")
+end
+
+local function failSwitch(token, id, reason, localized)
     if switch_token ~= token then return end
     switch_token = nil
     requested = nil
@@ -164,7 +177,7 @@ local function failSwitch(token, id, reason)
     status_error = true
     local message = t("switch-failed", {name = label(id)})
     if type(reason) == "string" and reason ~= "" then
-        message = message .. " " .. reason
+        message = message .. " " .. (localized and reason or reasonText(reason))
     end
     status_text = message
 end
@@ -196,7 +209,7 @@ function onSwitch(id)
     end)
     task.spawn(function()
         task.sleep(SWITCH_TIMEOUT_MS)
-        failSwitch(token, id, t("switch-kept", {name = label(requested_from or "")}))
+        failSwitch(token, id, t("switch-kept", {name = label(requested_from or "")}), true)
     end)
 end
 function onFilterKey(event)
@@ -254,7 +267,7 @@ end
         height: auto;
         padding: 4px 8px;
         white-space: normal;
-        font-size: var(--typography-size-xs);
+        font-size: var(--typography-size-sm);
         color: var(--color-on-surface-variant);
     }
     .status-error {

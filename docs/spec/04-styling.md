@@ -284,8 +284,9 @@ Activating its artwork or title expands a music panel with track metadata,
 a seek control for known durations and playback controls. The bar exposes
 `--island-surface` for the expanded panel.
 
-In Liquid Glass the dashboard uses a translucent outer pane and darker reading
-surfaces for its meters and inbox. Hyprglass applies extra frost to this pane
+In Liquid Glass the dashboard uses a nearly opaque outer pane (97–98%) and opaque
+reading surfaces for its meters and inbox, so other surfaces do not show through
+where the compositor draws no blur. Hyprglass applies extra frost to this pane
 when blur is enabled. Its contour threshold on the dashboard and wallpaper
 picker excludes the full-screen dimmer. Settings and the inspector use an
 opaque gradient and disable their window backdrop through
