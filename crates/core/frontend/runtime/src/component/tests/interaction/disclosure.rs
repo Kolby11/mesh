@@ -381,7 +381,10 @@ fn escape_from_a_keyboard_opened_popover_restores_the_ring_on_the_trigger() {
 
     assert!(!is_open(&component));
     assert_eq!(component.focused_key.as_deref(), Some(trigger.as_str()));
-    assert_eq!(component.focus_visible_key.as_deref(), Some(trigger.as_str()));
+    assert_eq!(
+        component.focus_visible_key.as_deref(),
+        Some(trigger.as_str())
+    );
 }
 
 #[test]

@@ -491,7 +491,14 @@ fn keyboard_focus_visible_ignores_shortcut_modifiers_and_key_releases() {
 #[test]
 fn pointer_focus_on_tabs_and_choices_does_not_paint_a_ring() {
     let mut component = test_frontend_component("<template><box /></template>");
-    let sources = ["tab", "checkbox", "radio", "list-item", "menu-item", "option"];
+    let sources = [
+        "tab",
+        "checkbox",
+        "radio",
+        "list-item",
+        "menu-item",
+        "option",
+    ];
     component.last_tree = Some(root_with(
         sources
             .iter()
@@ -527,7 +534,11 @@ fn pointer_focus_on_tabs_and_choices_does_not_paint_a_ring() {
             )
             .unwrap();
         let key = format!("root/{index}");
-        assert_eq!(component.focused_key.as_deref(), Some(key.as_str()), "{source}");
+        assert_eq!(
+            component.focused_key.as_deref(),
+            Some(key.as_str()),
+            "{source}"
+        );
         assert!(
             component.focus_visible_key.is_none(),
             "a clicked {source} shows no ring"

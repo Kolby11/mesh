@@ -762,7 +762,10 @@ impl Shell {
             if index == pressed_index || self.component_is_quarantined(index) {
                 continue;
             }
-            match self.components[index].component.pointer_pressed_on_other_surface() {
+            match self.components[index]
+                .component
+                .pointer_pressed_on_other_surface()
+            {
                 Ok(emitted) if !emitted.is_empty() => {
                     let origin = self.components[index].effect_origin();
                     self.enqueue_effects(origin.attribute(emitted));
