@@ -199,6 +199,11 @@ pub fn surface_role_change_allowed(
     requested: SurfaceRole,
     promotable: bool,
 ) -> bool {
+    // A lock surface is shown only by the session-lock authority; no setting
+    // or request may move a surface into or out of that role.
+    if current == SurfaceRole::Lock || requested == SurfaceRole::Lock {
+        return current == requested;
+    }
     current == requested || promotable
 }
 
@@ -206,6 +211,7 @@ fn surface_role_kind(role: SurfaceRole) -> SurfaceRoleKind {
     match role {
         SurfaceRole::Layer => SurfaceRoleKind::Layer,
         SurfaceRole::Window => SurfaceRoleKind::Window,
+        SurfaceRole::Lock => SurfaceRoleKind::Lock,
     }
 }
 
@@ -544,20 +550,14 @@ fn localized_text_to_json(text: &LocalizedText) -> serde_json::Value {
 }
 
 fn role_field_applies_to_layout(layout: &SurfaceLayoutSettings, field: SurfaceRoleField) -> bool {
-    role_field_applies(
-        field,
-        match layout.role {
-            SurfaceRole::Layer => SurfaceRoleKind::Layer,
-            SurfaceRole::Window => SurfaceRoleKind::Window,
-        },
-        layout.promotable,
-    )
+    role_field_applies(field, surface_role_kind(layout.role), layout.promotable)
 }
 
 pub const fn surface_role_name(role: SurfaceRole) -> &'static str {
     match role {
         SurfaceRole::Layer => "layer",
         SurfaceRole::Window => "window",
+        SurfaceRole::Lock => "lock",
     }
 }
 
@@ -598,6 +598,7 @@ pub fn parse_surface_role(value: &str) -> Option<SurfaceRole> {
     match mesh_core_module::manifest::canonical_surface_role(value)? {
         "layer" => Some(SurfaceRole::Layer),
         "window" => Some(SurfaceRole::Window),
+        "lock" => Some(SurfaceRole::Lock),
         _ => None,
     }
 }
@@ -652,7 +653,7 @@ pub use mesh_core_module::manifest::{
 
 const fn surface_role_is_listed(role: SurfaceRole) -> bool {
     match role {
-        SurfaceRole::Layer | SurfaceRole::Window => true,
+        SurfaceRole::Layer | SurfaceRole::Window | SurfaceRole::Lock => true,
     }
 }
 
@@ -965,13 +966,10 @@ fn report_inert_placement_fields(
         .and_then(serde_json::Value::as_str)
         .and_then(parse_surface_role)
         .unwrap_or(declared.role);
-    let role_kind = match role {
-        SurfaceRole::Layer => SurfaceRoleKind::Layer,
-        SurfaceRole::Window => SurfaceRoleKind::Window,
-    };
+    let role_kind = surface_role_kind(role);
     let other_role = match role {
         SurfaceRole::Layer => SurfaceRole::Window,
-        SurfaceRole::Window => SurfaceRole::Layer,
+        SurfaceRole::Window | SurfaceRole::Lock => SurfaceRole::Layer,
     };
 
     for metadata in SURFACE_ROLE_FIELD_METADATA {

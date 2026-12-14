@@ -100,6 +100,7 @@ mod profile;
 mod replay_hooks;
 mod runtime;
 mod service;
+mod session_lock;
 mod signals;
 mod sounds;
 mod surface_geometry;
@@ -846,6 +847,10 @@ pub struct Shell {
     #[cfg(test)]
     replay: Option<replay_hooks::ReplayHarness>,
     wake_handle: Option<WakeHandle>,
+    /// Core authority for `mesh.session-lock`.
+    session_lock: session_lock::SessionLockAuthority,
+    /// `(authority revision, backoff running)` last broadcast to components.
+    session_lock_published: Option<(u64, bool)>,
     /// Kept after every lifecycle guard so the shared wake handle is released
     /// only after workers have been stopped or joined, including `Drop`.
     eventfd_fd: Option<OwnedFd>,

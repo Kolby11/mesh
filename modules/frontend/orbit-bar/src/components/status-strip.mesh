@@ -1,12 +1,12 @@
 <template>
   <row class="strip">
-    <row class="indicator" title={network_label} aria-label={network_label}>
-      <icon name={network_icon} size="15" />
-    </row>
+    <button class="action" onclick={settings} title={network_label} aria-label={network_label .. ". Network settings"}>
+      <icon name={network_icon} size="18" />
+    </button>
     <row class="indicator" title={battery_label} aria-label={battery_label} hidden={not battery_available}>
-      <icon name={battery_icon} size="15" />
+      <icon name={battery_icon} size="18" />
     </row>
-    <button class="action" onclick={settings} aria-label="Settings" title="Settings"><icon name="settings" size="15" /></button>
+    <button class="action" onclick={settings} aria-label="Settings" title="Settings"><icon name="settings" size="18" /></button>
     <ProfileSwitcher />
   </row>
 </template>
@@ -52,7 +52,7 @@ end)
 function settings() mesh.shell.show_surface("@mesh/settings") end
 </script>
 <style>
-.strip { margin-top: 6px; padding: 4px 8px; gap: 4px; height: 32px; align-items: center; border-radius: 999px; background: var(--color-surface); color: var(--color-on-surface); }
-.indicator, .action { width: 24px; height: 24px; padding: 0; align-items: center; justify-content: center; background: transparent; color: var(--color-on-surface); }
+.strip { margin-top: 6px; padding: 4px 8px; gap: 8px; height: 40px; align-items: center; border-radius: 999px; background: var(--color-surface); color: var(--color-on-surface); }
+.indicator, .action { width: 32px; height: 32px; padding: 0; align-items: center; justify-content: center; background: transparent; color: var(--color-on-surface); }
 .action:hover { background: var(--color-surface-variant); border-radius: 999px; }
 </style>

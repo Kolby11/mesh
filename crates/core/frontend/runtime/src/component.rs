@@ -1346,7 +1346,8 @@ pub struct FrontendSurfaceComponent {
     relaid_changed_nodes: Option<HashSet<NodeId>>,
     /// The focused text input resolved for a retained-tree generation and
     /// focused key; `None` inside when that key is not a text input.
-    text_input_target: std::cell::RefCell<Option<(u64, String, Option<NodeId>)>>,
+    /// `(tree generation, focused key, (input node, masked))`.
+    text_input_target: std::cell::RefCell<Option<(u64, String, Option<(NodeId, bool)>)>>,
     /// The earliest script task deadline across runtimes, with the task
     /// schedule revision it was computed at.
     script_task_deadline: std::cell::Cell<Option<(u64, Option<Instant>)>>,
@@ -1622,7 +1623,7 @@ impl FrontendSurfaceComponent {
             // A surface declared `role: "window"` is windowed from its first
             // frame; only role changes flip it later.
             window_states: WindowSurfaceState {
-                windowed: settings_state.layout.role == mesh_core_wayland::SurfaceRole::Window,
+                windowed: settings_state.layout.role.is_compositor_sized(),
                 ..WindowSurfaceState::default()
             },
             last_painted_buffer_size: None,
@@ -1815,8 +1816,7 @@ impl FrontendSurfaceComponent {
         self.settings_diagnostics = settings_state.diagnostics;
         self.surface_layout = settings_state.layout;
         self.visible = self.surface_layout.visible_on_start;
-        self.window_states.windowed =
-            self.surface_layout.role == mesh_core_wayland::SurfaceRole::Window;
+        self.window_states.windowed = self.surface_layout.role.is_compositor_sized();
         self
     }
 

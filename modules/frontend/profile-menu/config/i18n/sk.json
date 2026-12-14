@@ -4,5 +4,8 @@
   "filter": "Filtrovať profily",
   "empty": "Žiadne zodpovedajúce profily",
   "profiles": "Profily",
-  "clear-filter": "Vymazať hľadanie"
+  "clear-filter": "Vymazať hľadanie",
+  "switching": "Prepína sa na {name}…",
+  "switch-failed": "Prepnutie na {name} zlyhalo.",
+  "switch-kept": "Prostredie zostalo na {name}."
 }

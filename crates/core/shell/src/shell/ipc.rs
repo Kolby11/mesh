@@ -361,6 +361,8 @@ pub(super) fn parse_ipc_command(command: &str) -> Option<CoreRequest> {
         "shell:debug_element_picker" => Some(CoreRequest::ToggleDebugElementPicker),
         "shell:debug_profiling" => Some(CoreRequest::ToggleDebugProfiling),
         "shell:shutdown" => Some(CoreRequest::Shutdown),
+        // There is deliberately no unlock command: only authentication unlocks.
+        "shell:lock" => Some(CoreRequest::LockSession),
         _ => None,
     }
 }

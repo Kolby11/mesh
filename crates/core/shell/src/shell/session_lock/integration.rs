@@ -1,0 +1,250 @@
+//! Wiring between the session-lock authority, presentation and the lock UI.
+
+use super::super::*;
+use super::{LockError, LockPhase, LockRequest, Resolution, SubmitResult};
+use mesh_core_frontend_shell_adapter::{SESSION_LOCK_INTERFACE, SessionSecret};
+use mesh_core_presentation::{
+    LockIndicator, LockIndicatorState, SessionLockEvent, is_lock_fallback_surface,
+};
+use std::time::Instant;
+
+/// Upper bound on what the core fallback buffers; longer input is dropped.
+pub(in crate::shell) const LOCK_FALLBACK_MAX_SECRET_BYTES: usize = 512;
+
+/// What the shell does with an input event while the session is locked.
+pub(in crate::shell) enum LockInputRoute {
+    /// Not locked; route normally.
+    Normal,
+    /// Deliver to this surface instead of the one the event arrived on.
+    Redirect(SurfaceId),
+    /// Consumed by the core (fallback typing) or dropped.
+    Consumed,
+}
+
+impl Shell {
+    /// The root component declared `mesh.surface.role: "lock"`, if any.
+    pub(in crate::shell) fn lock_ui_index(&self) -> Option<usize> {
+        self.components.iter().position(|runtime| {
+            runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock
+                && runtime.parent.popup_parent_surface.is_none()
+        })
+    }
+
+    fn lock_ui_healthy(&self, index: usize) -> bool {
+        let runtime = &self.components[index];
+        !runtime.quarantined && runtime.failure_count == 0
+    }
+
+    pub(in crate::shell) fn apply_lock_session(
+        &mut self,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let supported = self.presentation_engine.session_lock_supported();
+        match self.session_lock.request_lock(supported) {
+            Ok(LockRequest::Unchanged) => {}
+            Ok(LockRequest::Engage) => {
+                if let Err(error) = self.presentation_engine.lock_session() {
+                    tracing::error!(%error, "the compositor refused the session lock");
+                    self.session_lock.engage_failed();
+                }
+            }
+            Err(reason) => {
+                tracing::error!(%reason, "refusing to lock the session: it could not be unlocked");
+                self.diagnostics.record_lifecycle_error(
+                    "@mesh/shell",
+                    "session_lock_unavailable",
+                    reason,
+                );
+            }
+        }
+        self.sync_session_lock()
+    }
+
+    pub(in crate::shell) fn apply_authenticate_session(
+        &mut self,
+        secret: SessionSecret,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        self.submit_session_secret(secret);
+        self.sync_session_lock()
+    }
+
+    fn submit_session_secret(&mut self, secret: SessionSecret) {
+        let wake = self.wake_handle.clone();
+        let result = self.session_lock.submit(secret, Instant::now(), move || {
+            if let Some(wake) = wake.as_ref() {
+                wake.wake();
+            }
+        });
+        if let SubmitResult::Rejected(error) = result {
+            tracing::info!(error = error.as_str(), "session authentication not started");
+        }
+    }
+
+    /// Reconcile the lock with the compositor, the authenticator and the lock
+    /// UI. Runs every turn; cheap when unlocked.
+    pub(in crate::shell) fn sync_session_lock(
+        &mut self,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let now = Instant::now();
+        let mut requests = VecDeque::new();
+        for event in self.presentation_engine.take_session_lock_events() {
+            match event {
+                SessionLockEvent::Locked => self.session_lock.compositor_locked(),
+                SessionLockEvent::Finished => self.session_lock.compositor_finished(),
+            }
+        }
+        if self.session_lock.poll(now) == Some(Resolution::Unlock) {
+            // Only reached after the authenticator reported success. Release
+            // the lock before unmapping the UI, so no fallback is recreated
+            // on the output it held.
+            self.presentation_engine.unlock_session();
+        }
+
+        let phase = self.session_lock.phase();
+        if phase != LockPhase::Unlocked {
+            self.session_lock
+                .set_caps_lock(self.presentation_engine.caps_lock_active());
+        }
+        let ui = self.lock_ui_index();
+        if phase.is_held() {
+            let healthy = ui.is_some_and(|index| self.lock_ui_healthy(index));
+            if !healthy {
+                if !self.session_lock.ui_failed() {
+                    tracing::warn!(
+                        "lock UI unavailable; the core fallback keeps the session locked"
+                    );
+                }
+                self.session_lock.set_ui_failed(true);
+            }
+        }
+        if let Some(index) = ui {
+            let surface_id = self.components[index].surface_id.clone();
+            let want_visible = phase.is_held() && !self.session_lock.ui_failed();
+            if self.surface_is_effectively_visible(&surface_id) != want_visible {
+                requests.extend(self.set_surface_visibility_now(surface_id.clone(), want_visible)?);
+                if want_visible {
+                    // Focus the first Tab stop, the password field, so the
+                    // lock screen is usable without a pointer.
+                    self.claim_keyboard_focus_for_surface(&surface_id);
+                    self.components[index].component.receive_keyboard_entry();
+                }
+            }
+            if want_visible {
+                self.keyboard_focus_surface = Some(surface_id);
+            }
+        }
+        self.presentation_engine
+            .set_lock_indicator(self.lock_indicator());
+        requests.extend(self.publish_session_lock_state(now)?);
+        Ok(requests)
+    }
+
+    fn lock_indicator(&self) -> LockIndicator {
+        let typed = self.session_lock.fallback_secret_chars();
+        let state = match (self.session_lock.phase(), self.session_lock.last_error()) {
+            (LockPhase::Authenticating, _) => LockIndicatorState::Busy,
+            (
+                _,
+                Some(
+                    LockError::WrongPassword | LockError::Backoff | LockError::AuthenticationError,
+                ),
+            ) if typed == 0 => LockIndicatorState::Failed,
+            _ => LockIndicatorState::Idle,
+        };
+        LockIndicator {
+            typed: u8::try_from(typed).unwrap_or(u8::MAX),
+            state,
+        }
+    }
+
+    fn publish_session_lock_state(
+        &mut self,
+        now: Instant,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let waiting = !self.session_lock.retry_after(now).is_zero();
+        let key = (self.session_lock.revision(), waiting);
+        if self.session_lock_published == Some(key) {
+            return Ok(VecDeque::new());
+        }
+        self.session_lock_published = Some(key);
+        let payload = self
+            .session_lock
+            .state_payload(self.presentation_engine.session_lock_supported(), now);
+        self.broadcast_service_event(ServiceEvent::Updated {
+            service: SESSION_LOCK_INTERFACE.into(),
+            source_module: "@mesh/shell".into(),
+            payload,
+        })
+    }
+
+    pub(in crate::shell) fn session_lock_deadline(&self) -> Option<Instant> {
+        self.session_lock.next_deadline(Instant::now())
+    }
+
+    /// Decide where an input event goes while the session is locked. Keyboard
+    /// input reaches only the lock UI or the core fallback, whatever surface
+    /// the shell last focused.
+    pub(in crate::shell) fn route_locked_input(
+        &mut self,
+        physical_surface_id: &str,
+        keyboard: bool,
+    ) -> LockInputRoute {
+        let phase = self.session_lock.phase();
+        if phase == LockPhase::Unlocked {
+            return LockInputRoute::Normal;
+        }
+        let ui_surface = self
+            .lock_ui_index()
+            .filter(|_| !self.session_lock.ui_failed())
+            .map(|index| self.components[index].surface_id.clone())
+            .filter(|surface_id| self.surface_is_effectively_visible(surface_id));
+        if is_lock_fallback_surface(physical_surface_id) {
+            return match ui_surface {
+                Some(surface_id) if keyboard => {
+                    self.keyboard_focus_surface = Some(surface_id.clone());
+                    LockInputRoute::Redirect(surface_id)
+                }
+                _ => LockInputRoute::Consumed,
+            };
+        }
+        if ui_surface.as_deref() == Some(physical_surface_id) {
+            if keyboard {
+                self.keyboard_focus_surface = Some(physical_surface_id.to_string());
+            }
+            return LockInputRoute::Redirect(physical_surface_id.to_string());
+        }
+        if keyboard && phase.is_held() {
+            return LockInputRoute::Consumed;
+        }
+        LockInputRoute::Normal
+    }
+
+    /// Whether the core fallback, rather than a lock UI, takes typing now.
+    pub(in crate::shell) fn lock_fallback_takes_input(&self) -> bool {
+        self.session_lock.phase().is_held()
+            && (self.session_lock.ui_failed() || self.lock_ui_index().is_none())
+    }
+
+    /// Typing on a core fallback lock surface.
+    pub(in crate::shell) fn lock_fallback_key(&mut self, key: &str) {
+        match key {
+            "Enter" => {
+                let secret = self.session_lock.take_fallback_secret();
+                if !secret.is_empty() {
+                    self.submit_session_secret(secret);
+                }
+            }
+            "Backspace" => self.session_lock.fallback_secret_mut().pop_char(),
+            "Escape" => self.session_lock.fallback_secret_mut().wipe(),
+            _ => {}
+        }
+    }
+
+    pub(in crate::shell) fn lock_fallback_text(&mut self, text: &str) {
+        if self.session_lock.phase() != LockPhase::Locked {
+            return;
+        }
+        self.session_lock
+            .fallback_secret_mut()
+            .push_str(text, LOCK_FALLBACK_MAX_SECRET_BYTES);
+    }
+}

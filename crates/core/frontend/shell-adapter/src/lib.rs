@@ -741,7 +741,137 @@ pub enum CoreRequest {
     RunDebugBenchmark {
         scenario_id: String,
     },
+    /// Ask the session-lock authority to lock the session.
+    LockSession,
+    /// Check a password against the session-lock authority. The secret is
+    /// redacted from `Debug` and zeroed on drop.
+    AuthenticateSession {
+        secret: SessionSecret,
+    },
     Shutdown,
+}
+
+/// A password on its way to the session-lock authority.
+///
+/// `Debug` never prints it, and every owned copy overwrites its bytes when
+/// dropped. Copies made before it reached core (script strings, JSON payloads)
+/// are outside this guarantee.
+#[derive(Clone, Default)]
+pub struct SessionSecret(Vec<u8>);
+
+impl SessionSecret {
+    pub fn new(secret: &str) -> Self {
+        Self(secret.as_bytes().to_vec())
+    }
+
+    /// Take ownership of `secret`'s buffer, so it is wiped on drop.
+    pub fn from_string(secret: String) -> Self {
+        Self(secret.into_bytes())
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Characters held, for an indicator that must not reveal the bytes.
+    pub fn char_count(&self) -> usize {
+        std::str::from_utf8(&self.0).map_or(self.0.len(), |text| text.chars().count())
+    }
+
+    /// Append typed text, refusing to grow past `max_bytes`.
+    pub fn push_str(&mut self, text: &str, max_bytes: usize) {
+        if self.0.len().saturating_add(text.len()) > max_bytes {
+            return;
+        }
+        if self.0.capacity() < max_bytes {
+            // Reserve once, so appending never reallocates and strands an
+            // unwiped copy in the old allocation.
+            let mut grown = Vec::with_capacity(max_bytes);
+            grown.extend_from_slice(&self.0);
+            self.wipe();
+            self.0 = grown;
+        }
+        self.0.extend_from_slice(text.as_bytes());
+    }
+
+    /// Remove the last character.
+    pub fn pop_char(&mut self) {
+        let Ok(text) = std::str::from_utf8(&self.0) else {
+            self.wipe();
+            return;
+        };
+        let Some((index, _)) = text.char_indices().next_back() else {
+            return;
+        };
+        wipe_bytes(&mut self.0[index..]);
+        self.0.truncate(index);
+    }
+
+    /// Overwrite and clear the held bytes.
+    pub fn wipe(&mut self) {
+        wipe_bytes(&mut self.0);
+        self.0.clear();
+    }
+
+    pub fn take(&mut self) -> Self {
+        Self(std::mem::take(&mut self.0))
+    }
+}
+
+/// Volatile writes keep the optimizer from eliding a wipe of memory that is
+/// about to be freed.
+fn wipe_bytes(bytes: &mut [u8]) {
+    for byte in bytes.iter_mut() {
+        // SAFETY: `byte` is a valid, exclusively borrowed `u8`.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+impl Drop for SessionSecret {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
+impl std::fmt::Debug for SessionSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SessionSecret(<redacted>)")
+    }
+}
+
+#[cfg(test)]
+mod session_secret_tests {
+    use super::SessionSecret;
+
+    #[test]
+    fn debug_never_prints_the_secret() {
+        let secret = SessionSecret::new("hunter2");
+        assert!(!format!("{secret:?}").contains("hunter2"));
+        let request = super::CoreRequest::AuthenticateSession { secret };
+        assert!(!format!("{request:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn editing_counts_characters_and_respects_the_cap() {
+        let mut secret = SessionSecret::default();
+        secret.push_str("pä", 8);
+        secret.push_str("ss", 8);
+        assert_eq!(secret.char_count(), 4);
+        secret.push_str("toolong", 8);
+        assert_eq!(secret.as_bytes(), "päss".as_bytes());
+        secret.pop_char();
+        secret.pop_char();
+        secret.pop_char();
+        assert_eq!(secret.as_bytes(), b"p");
+        let taken = secret.take();
+        assert!(secret.is_empty());
+        assert_eq!(taken.as_bytes(), b"p");
+    }
 }
 
 /// Effects produced while preparing one frontend frame. Host requests are
@@ -2145,4 +2275,6 @@ pub trait ShellComponent: Send {
 }
 
 mod builtin_contracts;
-pub use builtin_contracts::builtin_interface_catalog;
+pub use builtin_contracts::{
+    SESSION_LOCK_AUTHENTICATE_CAPABILITY, SESSION_LOCK_INTERFACE, builtin_interface_catalog,
+};

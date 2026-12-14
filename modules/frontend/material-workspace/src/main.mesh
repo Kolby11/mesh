@@ -1,5 +1,5 @@
 <template>
-    <column class="desktop" aria-label={t("desktop")}>
+    <column class="desktop" aria-label={t("desktop")} keybind="exit" onkeybind={onEscape}>
         <row class="toolbar" role="toolbar" aria-label={t("desktop")}>
             <icon name="view-grid" size="22" /><text class="toolbar-title">{t("desktop")}</text>
             <button onclick={onEdit} aria-pressed={editing}>{editing and t("done") or t("edit")}</button>
@@ -9,9 +9,9 @@
         </row>
         <row class="workspace">
             <column class="rail" role="toolbar" aria-label={t("desktop")}>
-                <button onclick={onSettings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="22" /></button>
-                <button onclick={onEdit} title={t("edit")} aria-label={t("edit")}><icon name="document-edit" size="22" /></button>
-                <button onclick={onPicker} title={t("widgets")} aria-label={t("widgets")}><icon name="list-add" size="22" /></button>
+                <button class="rail-button" onclick={onSettings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="22" /></button>
+                <button class="rail-button" onclick={onEdit} title={t("edit")} aria-label={t("edit")}><icon name="document-edit" size="22" /></button>
+                <button class="rail-button" onclick={onPicker} title={t("widgets")} aria-label={t("widgets")}><icon name="list-add" size="22" /></button>
             </column>
             <scroll class="canvas" aria-label={t("desktop")}>
                 <row class="widget-grid" class:editing={editing}>
@@ -42,7 +42,7 @@
                 <text class="hint">{t("hint")}</text>
                 <input value={query} oninput={onSearch} placeholder={t("search")} aria-label={t("search")} />
                 {#for choice in choices key={choice.kind}}
-                    <button class="picker-choice" hidden={not matches(choice.kind)} onclick={onAdd(choice.kind)} aria-label={t("add") .. ": " .. t(choice.kind)}><icon name={choice.icon} size="24" /><text>{t(choice.kind)}</text><box class="spacer" /><icon name="list-add" size="18" /></button>
+                    <button class="picker-choice" hidden={not matches(choice.kind)} onclick={onAdd(choice.kind)} aria-label={t("add") .. ": " .. t(choice.kind)}><icon name={choice.icon} size="24" /><column class="choice-copy"><text>{t(choice.kind)}</text><text class="choice-placed" hidden={(placed[choice.kind] or 0) == 0}>{t("placed", {count = placed[choice.kind] or 0})}</text></column><box class="spacer" /><icon name="list-add" size="18" /></button>
                 {/for}
             </column>
         </row>
@@ -68,7 +68,13 @@ picker = false
 query = ""
 widgets = {}
 empty = true
-effect(function() empty = #widgets == 0 end)
+placed = {}
+effect(function()
+    empty = #widgets == 0
+    local counts = {}
+    for _, widget in widgets do counts[widget.kind] = (counts[widget.kind] or 0) + 1 end
+    placed = counts
+end)
 choices = {{kind="clock",icon="clock"},{kind="system",icon="utilities-system-monitor"},{kind="weather",icon="weather-clear"},{kind="media",icon="media-playback-start"}}
 local function defaults() return {{id="clock-1",kind="clock",width=280},{id="system-2",kind="system",width=240},{id="weather-3",kind="weather",width=240},{id="media-4",kind="media",width=280}} end
 local function persist() if saved then saved.widgets = widgets end end
@@ -92,6 +98,9 @@ function init(self)
 end
 function onEdit() editing = not editing if not editing then picker = false drag = nil end end
 function onPicker() picker = not picker if picker then editing = true end end
+function onEscape()
+    if picker then picker = false elseif editing then onEdit() end
+end
 function onSearch(value) query = tostring(value or "") end
 function matches(kind) return string.find(string.lower(t(kind)), string.lower(query), 1, true) ~= nil end
 local function valid_kind(kind)
@@ -187,16 +196,18 @@ end)
 <style>
 /* Rules apply in source order (no specificity), so the base button style
    comes before the classes that refine it. */
+text { height: auto; }
 button { padding: 8px 12px; border-radius: var(--radius-full); background: var(--color-surface-container); color: var(--color-on-surface); }
 .desktop { width: 100%; height: 100%; padding: 20px; gap: 18px; background: var(--color-surface); color: var(--color-on-surface); exclusive-zone: none; }
 .toolbar { width: 100%; height: 60px; padding: 8px 18px; gap: 12px; align-items: center; border-radius: var(--radius-full); background: var(--color-surface-container-high); }
 .toolbar-title, .picker-title { font-size: 20px; font-weight: 600; }
 .spacer { flex-grow: 1; }
 .workspace { width: 100%; flex-grow: 1; min-height: 0; gap: 18px; }
+.rail-button { tooltip-anchor: right; }
 .rail { width: 60px; height: fit-content; align-self: flex-start; padding: 8px; gap: 12px; border-radius: var(--radius-full); background: var(--color-surface-container-high); }
 .canvas { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; padding: 24px; border-radius: 32px; background: var(--color-surface-container-low); }
-.widget-grid { width: 100%; height: fit-content; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.widget { min-width: 200px; max-width: 100%; height: 280px; padding: 18px; gap: 16px; border-radius: 28px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+.widget-grid { width: 100%; height: fit-content; flex-wrap: wrap; gap: 20px; align-items: stretch; }
+.widget { min-width: 200px; max-width: 100%; min-height: 200px; height: fit-content; padding: 18px; gap: 16px; border-radius: 28px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
 .widget-heading { width: 100%; align-items: center; gap: 8px; }
 .widget-content, .clock-content { width: 100%; flex-grow: 1; justify-content: center; gap: 10px; }
 .clock-time { font-size: 48px; font-weight: 600; }
@@ -205,6 +216,8 @@ button { padding: 8px 12px; border-radius: var(--radius-full); background: var(-
 .edit-actions { width: 100%; justify-content: space-between; gap: 4px; }
 .picker { width: 300px; height: 100%; padding: 20px; gap: 18px; border-radius: 28px; background: var(--color-surface-container-high); overflow-y: auto; }
 .picker-choice { width: 100%; padding: 16px; gap: 12px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); border-radius: 18px; }
+.choice-copy { gap: 2px; }
+.choice-placed { font-size: 12px; color: var(--color-on-secondary-container); }
 .hint { white-space: normal; color: var(--color-on-surface-variant); }
 .dock-wrap { width: 100%; justify-content: center; }
 .dock { height: 64px; max-width: 100%; padding: 8px 18px; gap: 12px; align-items: center; border-radius: var(--radius-full); background: var(--color-surface-container-high); overflow-x: auto; }

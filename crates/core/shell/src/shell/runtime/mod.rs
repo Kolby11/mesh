@@ -356,6 +356,9 @@ impl Shell {
         if let Some(deadline) = self.presentation_engine.next_focus_grab_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.session_lock_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         for runtime in &self.components {
             if runtime.quarantined
                 || (!runtime.component.wants_render() && !runtime.targets().any(|target| target.resource_paints.is_ready()))
@@ -679,6 +682,7 @@ impl Shell {
                     break;
                 }
 
+                pending.extend(self.sync_session_lock()?);
                 pending.extend(self.tick_components()?);
                 pending.extend(self.complete_due_surface_transitions()?);
                 pending.extend(self.poll_pending_resource_preparation());
