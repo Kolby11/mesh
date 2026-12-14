@@ -31,7 +31,7 @@
             {/for}
             <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
             <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
+                <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" onclick={onLauncher} aria-label={t("launcher.title")} title={t("launcher.title")}>
                     <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
                     <Launcher side={props.desktop_layout == "rail" and "left" or "top"} />
                 </button>
@@ -75,7 +75,24 @@ end)
 
 function onHover(index) hovered_index = index end
 function onLeave() hovered_index = 0 end
-function onRadial() mesh.shell.toggle_surface("@mesh/radial-launcher") end
+-- The radial launcher replaces whichever bar overlay is open rather than
+-- stacking its glass over it.
+local OTHER_OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax" }
+local function hideOverlays()
+    for _, other in OTHER_OVERLAYS do
+        pcall(mesh.shell.hide_surface, other)
+    end
+end
+function onRadial()
+    hideOverlays()
+    mesh.shell.toggle_surface("@mesh/radial-launcher")
+end
+-- The launcher popover opens through its own disclosure; this only clears
+-- the overlays it would otherwise sit on.
+function onLauncher()
+    hideOverlays()
+    pcall(mesh.shell.hide_surface, "@mesh/radial-launcher")
+end
 
 function onActivate(id)
     apps_service.activate(id)

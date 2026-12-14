@@ -40,8 +40,13 @@ effect(function()
     summary = t("weather.summary", { place = weather.location or "", condition = t("weather.condition." .. condition) })
 end)
 
--- The dashboard holds the full forecast.
+-- The dashboard holds the full forecast. Like the bar's own overlay buttons,
+-- it hides the other overlays first.
+local OTHER_OVERLAYS = { "@mesh/settings", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
 function onOpen()
+    for _, other in OTHER_OVERLAYS do
+        pcall(mesh.shell.hide_surface, other)
+    end
     mesh.shell.toggle_surface("@mesh/glass-dashboard")
 end
 </script>

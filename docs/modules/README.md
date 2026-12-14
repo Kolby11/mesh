@@ -109,7 +109,10 @@ dashboard and wallpaper buttons toggle those overlays. The dashboard closes with
 Escape, its close button or a click outside the panel. The wallpaper carousel
 is a widget under the bar, centred horizontally, driven by arrows,
 PageUp/PageDown and the wheel; Enter, Space or a click on the centre card
-applies the wallpaper and closes it, and Escape closes it. Notification toasts
+applies the wallpaper and closes it, and Escape or a click outside the cards
+closes it. Settings, the dashboard, the wallpaper carousel, the radial launcher
+and the dock's application launcher replace one another: opening one hides
+whichever of the others is open. Notification toasts
 anchor to the top edge and slide down from under the bar.
 The media card grows a
 spectrum strip while audio plays. Desktop media and weather cards expose a size
