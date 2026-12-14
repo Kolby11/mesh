@@ -1096,6 +1096,10 @@ pub struct FrontendSurfaceComponent {
     /// Local annotation changes and semantic ancestors. Unlike dirty roots,
     /// these IDs do not invalidate every descendant's fingerprint.
     retained_update_dirty_nodes: HashSet<NodeId>,
+    /// Nodes whose only change this frame is the painted rect a layout
+    /// animation moved. Semantics, hit testing, style and attributes follow
+    /// the final layout, so only paint consumes them.
+    painted_geometry_nodes: HashSet<NodeId>,
     frame_dirty: mesh_core_elements::FrameDirty,
     /// Last selection projection, including layout origin and theme colors.
     selection_annotation: Option<(TextSelectionState, [u32; 4], String, String)>,
@@ -1650,6 +1654,7 @@ impl FrontendSurfaceComponent {
             retained_tree: RetainedWidgetTree::default(),
             retained_update_dirty_roots: None,
             retained_update_dirty_nodes: HashSet::new(),
+            painted_geometry_nodes: HashSet::new(),
             frame_dirty: mesh_core_elements::FrameDirty::default(),
             selection_annotation: None,
             #[cfg(test)]

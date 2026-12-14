@@ -1382,7 +1382,8 @@ impl FrontendSurfaceComponent {
             // yet exact; repaint the surface while painted boxes move.
             self.surface_pixels_invalid = true;
         }
-        annotation_dirty.extend(painted_geometry);
+        self.painted_geometry_nodes.clear();
+        self.painted_geometry_nodes.extend(painted_geometry);
         let mut overflow_current = self.overflow_bounds.is_current(tree.id);
         if overflow_current && layout_work_required {
             overflow_current = false;
@@ -1490,6 +1491,10 @@ impl FrontendSurfaceComponent {
                     | mesh_core_elements::ChangeClass::HIT
                     | mesh_core_elements::ChangeClass::PAINT,
             );
+        }
+        for &id in &self.painted_geometry_nodes {
+            self.frame_dirty
+                .mark(id, mesh_core_elements::ChangeClass::PAINT);
         }
         for &id in &affected_keys.affected {
             self.frame_dirty

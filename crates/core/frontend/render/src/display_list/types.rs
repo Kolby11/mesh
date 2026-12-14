@@ -714,7 +714,7 @@ impl DisplayPaintNode {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DisplayPaintStyle {
     pub ui_scale: f32,
     pub paint_parts:
@@ -918,7 +918,7 @@ pub(super) fn optional_shared_str_eq(left: &Option<Arc<str>>, right: &Option<Arc
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DisplayScrollbars {
     pub max_x: f32,
     pub max_y: f32,

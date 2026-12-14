@@ -222,3 +222,259 @@ function grow() big = true end
         std::thread::sleep(Duration::from_millis(16));
     }
 }
+
+/// A column of `rows` items below a header that grows: opening the header
+/// moves every row down, so each animation frame only translates boxes.
+fn shifting_list_source(rows: usize, stage: &str) -> String {
+    format!(
+        r##"
+<script lang="luau">
+open = false
+rows = {{}}
+for i = 1, {rows} do rows[i] = {{id = i, label = "Row " .. i}} end
+function toggle() open = not open end
+</script>
+<template>
+  <column class="stage">
+    <box class="lead" class:open={{open}} />
+    {{#for row in rows key={{row.id}}}}
+    <row class="item"><box class="dot" /><text class="label">{{row.label}}</text></row>
+    {{/for}}
+  </column>
+</template>
+<style>
+.stage {{ width: 400px; height: 900px; background: #182028; {stage} }}
+.lead {{ width: 380px; height: 20px; background: #3060a0; border-radius: 6px; flex-shrink: 0; transition: height 250ms linear; }}
+.open {{ height: 120px; }}
+.item {{ flex-shrink: 0; width: 380px; height: 16px; padding: 2px 6px; gap: 6px; background: #283848; border-radius: 4px; box-shadow: 0 1px 2px #0006; }}
+.dot {{ width: 10px; height: 10px; background: #e0a040; border-radius: 5px; }}
+.label {{ color: #e8e8e8; font-size: 11px; }}
+</style>
+"##
+    )
+}
+
+/// Every frame of a layout animation, composed from retained scene
+/// recordings (moved nodes replayed under a translation), matches a fresh
+/// paint of the same display list. The clipped case slides rows across a
+/// clip edge, where a recording must not be reused at a new offset.
+#[test]
+fn moving_nodes_reuse_recordings_with_fresh_paint_parity() {
+    // Parallel painters bump the shared resource revision, which clears the
+    // scene cache this test exercises.
+    if crate::component::tests::common::isolate_frame_test(
+        "component::tests::interaction::layout_animation::moving_nodes_reuse_recordings_with_fresh_paint_parity",
+    ) {
+        return;
+    }
+    use mesh_core_render::prepared_scene::SceneCanvas;
+    use mesh_core_render::{FractionalScale, PixelCanvasSession, SurfaceCanvas};
+    let theme = default_theme();
+    let mut translated = 0;
+    for (case, stage) in [("open", ""), ("clipped", "height: 240px; overflow: hidden;")] {
+        for scale in [1.0f32, 1.5] {
+            let policy = FractionalScale::new(scale);
+            let (width, height) = (policy.physical_extent(400), policy.physical_extent(900));
+            let extent = SurfaceExtent::unpadded(400, 900);
+            let mut component = test_frontend_component(&shifting_list_source(12, stage));
+            let mut canvas = SurfaceCanvas::Scene(SceneCanvas::new(width, height).unwrap());
+            for _ in 0..3 {
+                component.request_paint();
+                component.paint(&theme, extent, &mut canvas, scale).unwrap();
+            }
+            // Round 0 checks the settled list before anything moves.
+            for toggle in 0..3 {
+                if toggle > 0 {
+                    component.call_namespaced_handler("toggle", &[]).unwrap();
+                }
+                let deadline = Instant::now() + Duration::from_secs(2);
+                let mut frame = 0;
+                loop {
+                    component.paint(&theme, extent, &mut canvas, scale).unwrap();
+                    let SurfaceCanvas::Scene(scene) = &mut canvas else {
+                        unreachable!()
+                    };
+                    translated += scene.preparation_metrics().translated_nodes;
+                    let snapshot = scene.snapshot(policy).unwrap();
+                    let mut replay = PixelBuffer::new(width, height);
+                    PixelCanvasSession::new(&mut replay)
+                        .with_canvas(|canvas| snapshot.resources().draw(canvas));
+                    let selected = component.retained_display_list.select_paint_commands(
+                        Some(mesh_core_render::DamageRect {
+                            x: 0,
+                            y: 0,
+                            width: 400,
+                            height: 900,
+                        }),
+                        mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+                    );
+                    // The reference records every node afresh into a new scene.
+                    let mut reference = SceneCanvas::new(width, height).unwrap();
+                    reference.begin(component.retained_display_list.frame_paint_plan());
+                    mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics_and_attribution_in_session(
+                        &selected,
+                        &mut reference.session(),
+                        scale,
+                        None,
+                        None,
+                        None,
+                        Some(component.id()),
+                        false,
+                    );
+                    let reference = reference.snapshot(policy).unwrap();
+                    let mut fresh = PixelBuffer::new(width, height);
+                    PixelCanvasSession::new(&mut fresh)
+                        .with_canvas(|canvas| reference.resources().draw(canvas));
+                    let differing = replay
+                        .data()
+                        .chunks(4)
+                        .zip(fresh.data().chunks(4))
+                        .filter(|(replayed, painted)| replayed != painted)
+                        .count();
+                    assert_eq!(
+                        differing, 0,
+                        "{case} at {scale}: toggle {toggle}, frame {frame}"
+                    );
+                    if component.layout_animator.is_idle() || Instant::now() > deadline {
+                        break;
+                    }
+                    frame += 1;
+                    std::thread::sleep(Duration::from_millis(12));
+                }
+            }
+        }
+    }
+    assert!(translated > 0, "moving rows must replay their recordings");
+}
+
+/// Frames that only move painted rects leave semantics alone and keep the
+/// retained style and attribute fingerprints, which still match the tree.
+#[test]
+fn painted_rect_frames_skip_semantic_projection() {
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(400, 900);
+    let mut component = test_frontend_component(&shifting_list_source(12, ""));
+    let mut buffer = PixelBuffer::new(400, 900);
+    for _ in 0..3 {
+        component.request_paint();
+        component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    }
+    component.set_profiling_enabled(true);
+    component.call_namespaced_handler("toggle", &[]).unwrap();
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    component.take_invalidation_snapshot();
+    let mut moving_frames = 0;
+    while !component.layout_animator.is_idle() {
+        std::thread::sleep(Duration::from_millis(12));
+        component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+        let visits = component.take_invalidation_snapshot().unwrap().node_visits;
+        let tree = component.last_tree.as_ref().unwrap();
+        component.retained_tree.assert_complete(tree);
+        if node(&component, "item").paint_geometry.is_some() {
+            moving_frames += 1;
+            assert_eq!(visits["accessibility_project"], 0, "{visits:?}");
+        }
+    }
+    assert!(moving_frames > 2, "{moving_frames}");
+    let item = node(&component, "item");
+    assert_eq!(item.paint_geometry, None);
+    assert_eq!(item.layout.y, 128.0);
+}
+
+// cargo test -p mesh-core-frontend-runtime --release --lib -- layout_animation_profile --ignored --nocapture
+// MESH_LAYOUT_ROWS sets the list length (default 40).
+#[test]
+#[ignore = "release-only layout animation frame timing"]
+fn layout_animation_profile() {
+    use mesh_core_render::SurfaceCanvas;
+    use mesh_core_render::prepared_scene::SceneCanvas;
+    use std::collections::BTreeMap;
+    let theme = default_theme();
+    let rows = std::env::var("MESH_LAYOUT_ROWS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(40);
+    let extent = SurfaceExtent::unpadded(400, 900);
+    let mut component = test_frontend_component(&shifting_list_source(rows, ""));
+    let mut canvas = SurfaceCanvas::Scene(SceneCanvas::new(400, 900).unwrap());
+    for _ in 0..3 {
+        component.request_paint();
+        component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
+    }
+    component.set_profiling_enabled(true);
+    let mut frames = Vec::new();
+    let mut cpu = Vec::new();
+    let mut stages: BTreeMap<&'static str, Duration> = BTreeMap::new();
+    let mut visits: BTreeMap<String, u64> = BTreeMap::new();
+    let (mut recorded, mut reused, mut translated) = (0, 0, 0);
+    for _ in 0..6 {
+        component.call_namespaced_handler("toggle", &[]).unwrap();
+        component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
+        component.take_profiling_records();
+        component.take_invalidation_snapshot();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !component.layout_animator.is_idle() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(8));
+            let started = Instant::now();
+            let cpu_started = thread_cpu_ns();
+            component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
+            frames.push(started.elapsed());
+            cpu.push(thread_cpu_ns() - cpu_started);
+            for record in component.take_profiling_records() {
+                *stages.entry(record.stage.label()).or_default() += record.duration;
+            }
+            if let Some(snapshot) = component.take_invalidation_snapshot() {
+                for (pass, count) in snapshot.node_visits {
+                    *visits.entry(pass.to_string()).or_default() += count;
+                }
+            }
+            let SurfaceCanvas::Scene(scene) = &canvas else {
+                unreachable!()
+            };
+            let metrics = scene.preparation_metrics();
+            recorded += metrics.recorded_nodes;
+            reused += metrics.reused_nodes;
+            translated += metrics.translated_nodes;
+        }
+    }
+    assert!(!frames.is_empty(), "the header change must animate the rows");
+    let count = frames.len();
+    frames.sort_unstable();
+    let mean = frames.iter().sum::<Duration>() / count as u32;
+    println!(
+        "MESH_PERF metric=layout_animation_rows{rows}_frame frames={count} mean_us={:.1} p50_us={:.1} p90_us={:.1}",
+        mean.as_secs_f64() * 1e6,
+        frames[count / 2].as_secs_f64() * 1e6,
+        frames[count * 9 / 10].as_secs_f64() * 1e6,
+    );
+    cpu.sort_unstable();
+    println!(
+        "MESH_PERF metric=layout_animation_rows{rows}_frame_cpu mean_us={:.1} p50_us={:.1}",
+        cpu.iter().sum::<u64>() as f64 / count as f64 / 1e3,
+        cpu[count / 2] as f64 / 1e3,
+    );
+    println!(
+        "MESH_PERF metric=layout_animation_rows{rows}_scene recorded_per_frame={:.1} reused_per_frame={:.1} translated_per_frame={:.1}",
+        recorded as f64 / count as f64,
+        reused as f64 / count as f64,
+        translated as f64 / count as f64,
+    );
+    for (stage, total) in stages {
+        println!(
+            "MESH_PERF stage={stage} per_frame_us={:.1}",
+            total.as_secs_f64() * 1e6 / count as f64
+        );
+    }
+    for (pass, total) in visits {
+        println!("MESH_PERF visits={pass} per_frame={:.1}", total as f64 / count as f64);
+    }
+}
+
+/// CPU time this thread has run, from the scheduler's own accounting, so a
+/// loaded machine's waiting time stays out of frame cost.
+fn thread_cpu_ns() -> u64 {
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()
+        .and_then(|stat| stat.split_whitespace().next()?.parse().ok())
+        .unwrap_or(0)
+}

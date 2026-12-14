@@ -40,7 +40,12 @@ Recorded drawables freeze their records at scene finalization, retaining small
 node drawings instead of allowing Skia to inline them into the parent recording.
 The cache admits at most 4,096 nodes and 16 MiB of picture storage plus uniquely
 counted raster images (charged at four bytes per pixel); insertion evicts oldest
-entries. Scale, clip and owner changes miss the cache. Resource revisions,
+entries. Scale, clip and owner changes miss the cache. A node whose new
+payload differs only in position (a box a layout animation moves) keeps its
+recording when its device size and its clip relative to its own origin are
+unchanged; the scene replays it under the whole-pixel translation. Nodes that
+read their surface position (affine paint, scroll content, backdrops,
+materials, filters, render sources) record again. Resource revisions,
 newly published asset pages and font database/alias changes invalidate its
 entries. Each parent or promoted surface tracks the asynchronous requests made
 while it paints. Its cache admits recordings when those requests have settled,

@@ -2668,14 +2668,29 @@ impl FrontendSurfaceComponent {
                     | mesh_core_elements::ChangeClass::HIT,
             );
         }
+        let mut painted_geometry = std::mem::take(&mut self.painted_geometry_nodes);
         let retained_dirty = if let (Some(roots), Some(snapshot)) = (
             retained_update_dirty_roots.as_ref(),
             self.last_frame_snapshot.as_ref(),
         ) {
-            self.retained_tree
-                .synchronize_changes(&tree, snapshot, &self.frame_dirty, roots)
+            // A node only a layout animation moved keeps its style,
+            // attribute and state fingerprints; anything else written to it
+            // this frame takes the complete diff.
+            painted_geometry.retain(|id| {
+                self.frame_dirty.get(*id) == mesh_core_elements::ChangeClass::PAINT
+                    && !self.retained_update_dirty_nodes.contains(id)
+                    && !roots.contains(id)
+            });
+            self.retained_tree.synchronize_changes(
+                &tree,
+                snapshot,
+                &self.frame_dirty,
+                roots,
+                &painted_geometry,
+            )
         } else if let Some(mut changed) = self.relaid_changed_nodes.take() {
             changed.extend(self.retained_update_dirty_nodes.iter().copied());
+            changed.extend(painted_geometry.iter().copied());
             self.retained_tree.synchronize_relaid_tree(&tree, &changed)
         } else {
             self.retained_tree.synchronize_rebuilt_tree(&tree)

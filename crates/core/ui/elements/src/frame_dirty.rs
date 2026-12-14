@@ -25,6 +25,11 @@ impl FrameDirty {
         self.nodes.iter().map(|(&id, &change)| (id, change))
     }
 
+    /// The classes marked for `id` this frame; empty when it is clean.
+    pub fn get(&self, id: NodeId) -> ChangeClass {
+        self.nodes.get(&id).copied().unwrap_or_default()
+    }
+
     pub fn contains(&self, class: ChangeClass) -> bool {
         self.nodes.values().any(|change| change.intersects(class))
     }

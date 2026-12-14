@@ -142,7 +142,10 @@ Layout changes animate by default: layout runs once at the final state, the
 retained layout writer records each visible node's previous and new rect, and
 the surface's layout animator writes interpolated painted rects onto those
 nodes through snapshot paths on retained repaint frames, without another
-Taffy pass. CSS box-geometry transitions only supply its timing. A promoted
+Taffy pass. CSS box-geometry transitions only supply its timing. Painted rects
+feed paint alone: those nodes skip semantic projection and keep their retained
+style and attribute fingerprints, and a box that only moved replays its
+scene recording under a translation instead of recording again. A promoted
 popup keeps its final content size and grows its transparent padding to the
 animation's envelope, so it is reconfigured once when the animation starts
 and once when it ends. The padding reaches the compositor as window geometry

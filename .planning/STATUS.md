@@ -27,7 +27,7 @@ Parallel lanes share one working tree; each owns its files and leaves the others
 
 ## Next
 
-- Layout animation: stages 0–2 landed (in-surface boxes and promoted popups); finish stage 3 (layer-surface envelope), restore partial damage for moving boxes, and fix the regressions in the 2026-12-10 log entry. [Design](todos/pending/2026-12-09-layout-animation.md).
+- Layout animation: stages 0–2 landed (in-surface boxes and promoted popups), and part of stage 4 (moved nodes replay recordings; 2026-12-14); finish stage 3 (layer-surface envelope), restore partial damage for moving boxes, and fix the regressions in the 2026-12-10 log entry. [Design](todos/pending/2026-12-09-layout-animation.md).
 - Fix the warnings the cleanup lane reported in crates other lanes own, once those lanes land.
 - Implement consent-managed window capture through the portal and PipeWire.
   [Design](todos/pending/2026-11-25-native-window-capture.md).
