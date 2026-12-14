@@ -1708,27 +1708,30 @@ impl Shell {
                 Ok(VecDeque::new())
             }
             CoreRequest::ToggleSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                let visible = self
-                    .core
-                    .surfaces
-                    .get(&surface_id)
-                    .map(|state| !state.visible)
-                    .unwrap_or(true);
-                self.set_surface_visibility(surface_id, visible)
+                let targets = self.resolve_surface_targets(surface_id);
+                let visible = !targets.iter().any(|surface_id| {
+                    self.core
+                        .surfaces
+                        .get(surface_id)
+                        .is_some_and(|state| state.visible)
+                });
+                self.set_surfaces_visibility(targets, visible)
             }
             CoreRequest::ShowSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                self.set_surface_visibility(surface_id, true)
+                let targets = self.resolve_surface_targets(surface_id);
+                self.set_surfaces_visibility(targets, true)
             }
             CoreRequest::HideSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                self.pending_popover_hides.remove(&surface_id);
-                self.set_surface_visibility(surface_id, false)
+                let targets = self.resolve_surface_targets(surface_id);
+                for surface_id in &targets {
+                    self.pending_popover_hides.remove(surface_id);
+                }
+                self.set_surfaces_visibility(targets, false)
             }
             CoreRequest::FocusSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                self.focus_surface_from_keyboard(&surface_id);
+                if let Some(surface_id) = self.resolve_surface_targets(surface_id).first() {
+                    self.focus_surface_from_keyboard(surface_id);
+                }
                 Ok(VecDeque::new())
             }
             CoreRequest::HidePopover {
@@ -3055,6 +3058,53 @@ impl Shell {
             (Some(root), None) => root.surface_id.to_string(),
             _ => surface_id,
         }
+    }
+
+    /// The root surfaces a surface command addresses: the surface or single
+    /// module root `name` identifies, otherwise every active root surface
+    /// whose manifest declares `name` in `mesh.surface.aliases`. An unknown
+    /// name is returned as is, so the caller reports it as before.
+    pub(in crate::shell) fn resolve_surface_targets(&self, name: SurfaceId) -> Vec<SurfaceId> {
+        let resolved = self.resolve_root_surface_id(name.clone());
+        let known = self.surfaces.contains_key(&resolved)
+            || self
+                .components
+                .iter()
+                .any(|runtime| runtime.surface_id == resolved.as_str());
+        if known {
+            return vec![resolved];
+        }
+        let catalog = self.frontend_catalog.snapshot().catalog;
+        let aliased: Vec<SurfaceId> = self
+            .components
+            .iter()
+            .filter(|runtime| runtime.parent.popup_parent_surface.is_none())
+            .filter(|runtime| {
+                catalog
+                    .module(runtime.component.id())
+                    .and_then(|entry| entry.compiled.manifest.surface_layout.as_ref())
+                    .and_then(|layout| layout.aliases.as_ref())
+                    .is_some_and(|aliases| aliases.iter().any(|alias| *alias == name))
+            })
+            .map(|runtime| runtime.surface_id.to_string())
+            .collect();
+        if aliased.is_empty() {
+            vec![resolved]
+        } else {
+            aliased
+        }
+    }
+
+    fn set_surfaces_visibility(
+        &mut self,
+        targets: Vec<SurfaceId>,
+        visible: bool,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let mut requests = VecDeque::new();
+        for surface_id in targets {
+            requests.extend(self.set_surface_visibility(surface_id, visible)?);
+        }
+        Ok(requests)
     }
 
     /// The surface whose user gesture is showing `surface_id`, or `Some(None)`

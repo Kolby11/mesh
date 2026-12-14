@@ -33,6 +33,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "aliases": ["launcher"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "exclusive",

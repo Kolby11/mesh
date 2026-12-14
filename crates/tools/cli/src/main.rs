@@ -34,6 +34,7 @@ fn main() {
         Some("debug") => cmd_debug(&args[2..]),
         Some("ipc") => cmd_ipc(&args[2..]),
         Some("focus") => cmd_focus(&args[2..]),
+        Some("surface") => cmd_surface(&args[2..]),
         Some("keys") => cmd_keys(&args[2..]),
         Some("ipc-socket-path") => cmd_ipc_socket_path(),
         Some("config") => cmd_config(&args[2..]),
@@ -599,6 +600,32 @@ fn cmd_focus(args: &[String]) {
         std::process::exit(1);
     };
     send_ipc_command(&format!("shell:focus_surface:{surface_id}"));
+}
+
+const SURFACE_USAGE: &str = "usage: mesh-shell surface <show|hide|toggle|focus> <surface>";
+
+fn surface_ipc_command(args: &[String]) -> Result<String, &'static str> {
+    let [action, surface] = args else {
+        return Err(SURFACE_USAGE);
+    };
+    let verb = match action.as_str() {
+        "show" => "show_surface",
+        "hide" => "hide_surface",
+        "toggle" => "toggle_surface",
+        "focus" => "focus_surface",
+        _ => return Err(SURFACE_USAGE),
+    };
+    if surface.trim().is_empty() {
+        return Err(SURFACE_USAGE);
+    }
+    Ok(format!("shell:{verb}:{surface}"))
+}
+
+fn cmd_surface(args: &[String]) {
+    match surface_ipc_command(args) {
+        Ok(command) => send_ipc_command(&command),
+        Err(usage) => exit_error(usage),
+    }
 }
 
 fn cmd_keys(args: &[String]) {
@@ -2061,6 +2088,10 @@ fn cmd_help() {
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
     println!("  focus <surface-id>  Give a visible surface the keyboard (for compositor keybinds)");
+    println!("  surface <show|hide|toggle|focus> <surface>");
+    println!("            Drive a surface by instance id, module id or alias");
+    println!("            (launcher, control-center, settings, ...; for compositor keybinds)");
+    println!("  keys help           Toggle the keybind help window");
     println!("  ipc       Send an IPC command to the running shell");
     println!("  ipc-socket-path  Print the shell IPC socket path");
     println!("  config    Inspect and edit the settings file");
@@ -2124,6 +2155,30 @@ fn cmd_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn surface_subcommands_map_to_surface_ipc_commands() {
+        let args = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            surface_ipc_command(&args(&["toggle", "launcher"])).unwrap(),
+            "shell:toggle_surface:launcher"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["show", "@mesh/settings#default"])).unwrap(),
+            "shell:show_surface:@mesh/settings#default"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["hide", "bar"])).unwrap(),
+            "shell:hide_surface:bar"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["focus", "settings"])).unwrap(),
+            "shell:focus_surface:settings"
+        );
+        assert!(surface_ipc_command(&args(&["toggle"])).is_err());
+        assert!(surface_ipc_command(&args(&["open", "launcher"])).is_err());
+        assert!(surface_ipc_command(&args(&["toggle", " "])).is_err());
+    }
 
     #[test]
     fn git_source_splits_an_optional_ref() {

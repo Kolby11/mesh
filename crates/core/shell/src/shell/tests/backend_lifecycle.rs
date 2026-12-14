@@ -33,6 +33,63 @@ fn kept_backends_receive_the_committed_ambient_context_without_restarting() {
 }
 
 #[test]
+fn theme_tokens_reach_only_backends_granted_theme_read() {
+    let shell = Shell::new();
+    let candidate = |capabilities: &[&str]| BackendLaunchCandidate {
+        module_id: "@test/compositor".to_string(),
+        interface: "mesh.compositor".to_string(),
+        service_name: "compositor".to_string(),
+        entrypoint_path: std::path::PathBuf::from("src/main.luau"),
+        script_source: String::new(),
+        capabilities: mesh_core_capability::CapabilitySet::from_ids(
+            capabilities.iter().map(|id| id.to_string()),
+        ),
+        settings: serde_json::json!({}),
+        command_registry: None,
+        event_registry: None,
+        demand: Default::default(),
+    };
+
+    let mut reader = candidate(&["theme.read"]);
+    shell.apply_shell_runtime_settings(&mut reader);
+    let tokens = reader.settings["__shell"]["theme_tokens"]
+        .as_object()
+        .expect("theme.read providers receive the token map");
+    assert_eq!(tokens.len(), shell.theme.active_snapshot().tokens.len());
+
+    let mut other = candidate(&[]);
+    shell.apply_shell_runtime_settings(&mut other);
+    assert!(other.settings["__shell"].get("theme_tokens").is_none());
+}
+
+#[test]
+fn refreshed_ambient_context_keeps_each_generation_token_projection() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let (reader, _) = backend_runtime_slot(&runtime, "mesh.compositor", "@test/compositor");
+    reader.settings_tx.send_replace(serde_json::json!({
+        "__shell": {"theme": "previous", "theme_tokens": {}}
+    }));
+    let (other, _) = backend_runtime_slot(&runtime, AUDIO_INTERFACE, AUDIO_PRIMARY);
+    other
+        .settings_tx
+        .send_replace(serde_json::json!({"__shell": {"theme": "previous"}}));
+    let reader_rx = reader.settings_tx.subscribe();
+    let other_rx = other.settings_tx.subscribe();
+    shell.backend_runtimes.insert("mesh.compositor".into(), reader);
+    shell.backend_runtimes.insert(AUDIO_INTERFACE.into(), other);
+
+    shell.refresh_backend_ambient_context();
+
+    let tokens = reader_rx.borrow()["__shell"]["theme_tokens"].clone();
+    assert_eq!(
+        tokens.as_object().map(|map| map.len()),
+        Some(shell.theme.active_snapshot().tokens.len())
+    );
+    assert!(other_rx.borrow()["__shell"].get("theme_tokens").is_none());
+}
+
+#[test]
 fn namespace_updates_reach_active_and_staged_slots_with_their_ambient_context() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();
