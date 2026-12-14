@@ -18,6 +18,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
+- [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] Stream helpers (`cava`, `playerctl --follow`, `pw-mon`) outlive a shell that is killed or crashes and are reparented to the user manager. `PR_SET_PDEATHSIG` alone is unsafe here: it fires when the spawning thread exits, and backend Luau runs on Tokio threads that `block_in_place` can retire.
 - [ ] Opening and closing the debug inspector still adds about 100 MB VmRSS in a headless Glass session (2026-12-14: ~50 MB anonymous, ~50 MB file pages). It is live heap, not glibc slack: `malloc_info` found under 20 MB free across both arenas afterwards. Find what the inspector and its CPU-canvas switch leave behind.
 - [ ] Resolve the `state` member collision on service proxies: the proxy reserves `state` and `events`, so a contract field named `state` (`mesh.media`) is read as `media.state.state` (33 module expressions). Reject reserved names in contracts and rename the media field, updating its readers in one change.

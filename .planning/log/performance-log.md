@@ -12461,3 +12461,16 @@ idle in the gallery sweep. The delays are now whole multiples of the step
 (stars still twinkle out of phase). Profiling build, headless Nocturne at
 1920×1080, GPU, shell CPU over 20 s after a 20 s settle, alternating runs:
 4.85–5.40% → 1.95–2.35%.
+
+## 2026-12-14 — radeonsi with ACO instead of LLVM (measured, not shipped)
+
+On the AMD Phoenix iGPU (Mesa 25.2.6) radeonsi compiles Skia's shaders with
+LLVM: heaptrack showed about 12 MB of live heap under `ac_compile_module_to_elf`,
+`ac_init_llvm_compiler` and the LLVM optimizers, and `libLLVM.so` had 40–60 MB
+of pages resident. Profiling build, headless Glass at 1920×1080, GPU, 20 s after
+start, the same binary with and without `AMD_DEBUG=useaco`, alternating: VmRSS
+299.2–309.1 → 268.2–268.7 MB (RssAnon 177.9–186.0 → 162.1–162.7, RssFile
+121.3–123.1 → 106.0). The desktop rendered the same in a screenshot. Not
+shipped: setting a driver debug variable for users is a product decision (see
+the backlog); the shell could set it in the same pre-thread step that picks the
+EGL vendor.
