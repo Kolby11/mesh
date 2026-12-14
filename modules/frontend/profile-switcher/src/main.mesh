@@ -7,7 +7,7 @@
 </props>
 
 <template>
-    <stack class="switcher">
+    <stack class="switcher" style:--switcher-foreground={props.trigger_color} style:--switcher-hover={props.trigger_hover}>
         <button
             ref="profileButton"
             class="trigger"
@@ -54,7 +54,7 @@ end)
         border-style: solid;
         border-color: transparent;
         background: transparent;
-        color: var(--profile-switcher-foreground, prop(trigger_color));
+        color: var(--profile-switcher-foreground, var(--switcher-foreground));
         transform: scale(1);
         transition-property: transform, background-color, border-color;
         transition-duration: var(--animation-duration-short);
@@ -63,7 +63,7 @@ end)
 
     .trigger:hover,
     .trigger:expanded {
-        background: prop(trigger_hover);
+        background: var(--switcher-hover);
         transform: scale(var(--animation-scale-hover));
     }
 
