@@ -43,7 +43,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Remaining minor findings from UX report 1 (2026-12-14): a thin grey bar at the right screen edge (x≈1915, y≈480–545) in glass, desk and liquid-glass; Settings' selected sidebar item keeps a focus ring after mouse navigation and pages clip mid-line with no fade; Shell Layout cards have no preview; control-center sliders have no filled track and say "unavailable" twice.
 - [ ] Continue extending the theme and component collection and improving shell interactions after the first ten themes and fifty components.
 - [ ] Settings pages and shell surfaces: add the controls that have no backend yet (Wi-Fi static IP/DNS and metered connections, Bluetooth per-device rename, per-app sound routing, keyboard layouts, screen reader, sticky keys, banner position, notification grouping, lock-screen content, privacy indicators, default apps, startup apps, device rename); build the window switcher. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
-- [ ] Session lock follow-ups: verify `mesh-shell lock` on live Hyprland (only unit tests and the testing backend cover it); add a `lock` root to the other compositions (only `@mesh/desk` has one, the rest lock through the core fallback); show the lock UI on every output instead of the first; make `mesh-shell lock` report a refused lock (the IPC answers `ok` when queued).
+- [ ] Session lock follow-ups: verify `mesh-shell lock` on live Hyprland (only unit tests and the testing backend cover it); add a `lock` root to the other compositions (only `@mesh/desk` has one, the rest lock through the core fallback); show the lock UI on every output instead of the first.
 - [ ] Finish the remaining shell artboard details: Bubblegum's desktop calendar and task cards, Paper's agenda, Tapedeck's file shortcuts, and the context-menu and dialog treatments. Calendar events and tasks need providers. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
 - [ ] Measure per-target resource-tracking overhead on unchanged, idle frames. The dock profile covers hover during Settings preview loading.
 - [ ] Validate independent text size and shell scale in a running shell, including controls, profile switching, popup geometry and accessibility. [Design](../.planning/todos/pending/2026-11-06-shell-scaling.md).
@@ -151,6 +151,13 @@ October log.
 - [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
       settings, but `self.storage` still lands in `~/.local/state/mesh/runtime-storage`, so a test board
       changes the live desktop's saved state. Point the session's state directory at its sandbox.
+- [ ] **`@mesh/settings` capability error in cyanotype, draftboard and graphite:** switching to
+      them logs "requests unknown capability 'service.power-profile.read'" (headless gallery,
+      2026-12-14); the power-profile interface is apparently outside their activation closure.
+- [ ] **Click headless controls by accessible name:** testers hunt pixel coordinates. A
+      `headless-shell click-text` needs a raw `tree.find` ([11 §3.1](spec/11-automation-ipc.md))
+      returning output-space geometry; the shell knows surface-local bounds but not where the
+      compositor placed layer surfaces (anchors, margins, exclusive zones) or popups.
 - [ ] **Hot reload after a manifest gains an interface:** merging the widget board (new
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
