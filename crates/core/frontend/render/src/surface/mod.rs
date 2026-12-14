@@ -28,6 +28,14 @@ pub use backdrop::{
 };
 pub use blur_cache::BackdropCacheMetrics;
 pub use icon::release_unreferenced_images;
+
+/// Release this thread's effect rasters (box shadows, rounded gradients,
+/// glass lens tiles and rims) that no recording or scene still draws; the
+/// next paint that needs one rasterizes it again. Call on the thread that
+/// paints. Returns the bytes released.
+pub fn release_unreferenced_effect_rasters() -> usize {
+    painter::release_unreferenced_effect_rasters() + backdrop::release_unreferenced_glass_rasters()
+}
 pub use buffer::{PixelBuffer, PixelCanvasSession};
 pub use canvas::{RasterCanvas, RasterReplay, SurfaceCanvas};
 pub use debug_overlay::{DebugOverlay, DebugOverlayRestore, DebugPerfHudSnapshot};

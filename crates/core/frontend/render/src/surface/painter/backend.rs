@@ -293,6 +293,14 @@ thread_local! {
     );
 }
 
+/// Drop cached shadow and rounded-gradient rasters that no recording or
+/// scene still draws. Returns the bytes released.
+pub(crate) fn release_unreferenced_effect_rasters() -> usize {
+    let unreferenced = |image: &skia_safe::Image| crate::surface::icon::image_is_unique(image);
+    ROUNDED_GRADIENT_CACHE.with(|cache| cache.borrow_mut().retain(|_, image| !unreferenced(image)))
+        + SHADOW_RASTER_CACHE.with(|cache| cache.borrow_mut().retain(|_, image| !unreferenced(image)))
+}
+
 #[cfg(test)]
 pub(super) fn reset_gradient_shader_cache_for_tests() {
     GRADIENT_SHADER_CACHE.with(|cache| cache.borrow_mut().clear());
@@ -2904,5 +2912,27 @@ mod tests {
 
         assert!(!clip_stack.spilled());
         assert!(!layer_stack.spilled());
+    }
+
+    #[test]
+    fn idle_release_drops_only_effect_rasters_nothing_else_holds() {
+        let rect = |width| ClipRect { x: 0, y: 0, width, height: 40 };
+        let shadow = BoxShadow {
+            blur_radius: 6.0,
+            color: Color::BLACK,
+            ..BoxShadow::NONE
+        };
+        let _ = release_unreferenced_effect_rasters();
+        let held = SkiaPaintBackend
+            .cached_shadow_image(Corners::all(8.0), shadow, rect(60), 18)
+            .unwrap();
+        drop(SkiaPaintBackend.cached_shadow_image(Corners::all(8.0), shadow, rect(80), 18));
+        let released = release_unreferenced_effect_rasters();
+        assert_eq!(released, (80 + 36) * (40 + 36) * 4);
+        // The held raster stays cached: the next paint gets the same image.
+        let again = SkiaPaintBackend
+            .cached_shadow_image(Corners::all(8.0), shadow, rect(60), 18)
+            .unwrap();
+        assert_eq!(again.unique_id(), held.unique_id());
     }
 }

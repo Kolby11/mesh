@@ -12523,3 +12523,49 @@ profile (`LD_PRELOAD=libtcmalloc.so`, `HEAPPROFILESIGNAL`) dumped 30 s after the
 shell went idle, one session per binary (the count is deterministic): live
 bytes under `register_graph_settings_schemas` 4.79 → 0.20 MB, whole live heap
 76.7 → 73.0 MB. Config (67) and shell lib (508) tests pass.
+
+## 2026-12-14 — What a Glass visit leaves behind, and idle release of effect rasters
+
+**Where the round-trip memory goes.** heaptrack could not run a profile switch
+(its global lock spun the shell at 145% CPU for ten minutes without finishing
+startup), so the shell ran under gperftools' heap profiler instead
+(`LD_PRELOAD=libtcmalloc.so HEAPPROFILE=… HEAPPROFILESIGNAL=12`, sandbox frame
+budget raised by a local-only patch so backends start under it), dumping after
+`wait-idle` plus 30 s at each step of Desk → Glass → Desk → Glass → Desk.
+Live heap: Desk 76.4 MB, Glass 152.2, Desk 97.2, Glass 152.9, Desk 98.3. So
+nothing leaks per trip; the first visit leaves about 21 MB live, and the rest of
+the ~70 MB RssAnon growth is glibc keeping freed memory it cannot return. The
+21 MB, by allocation site: box-shadow rasters still in the 32 MiB
+`SHADOW_RASTER_CACHE` 7.2 MB, rounded-gradient rasters 2.2 MB, Luau objects
+3.2 MB, Glass modules' compiled catalog entries and parse cache 2.4 MB, the
+previous theme revision's shared component defaults 2.2 MB, glyph pages
+filled by Glass text 3 MB.
+
+**Change.** Idle reclaim (already scheduled after profile switches and
+visibility changes) now also runs on the painting thread before its worker
+trims the heap: shadow, rounded-gradient, glass lens-tile and rim rasters whose
+Skia image has no other owner are dropped (a later CPU paint rasterizes them
+again; recorded scenes keep theirs), and the shared theme value and component
+default caches keep only their most recent theme revision.
+
+Profiling build, `tools/headless-shell` at 1920×1080, GPU, start on Desk, then
+Glass, Desk, Glass, Desk, sampling 20 s after each switch, two sessions per
+binary (the after binary also has the shared settings schema, which accounts
+for the ~5 MB at Desk start), RssAnon MiB:
+
+| Step | Before | After |
+| --- | --- | --- |
+| Desk start | 102.9–104.7 | 98.2–98.5 |
+| Glass | 178.9–188.9 | 179.3–182.6 |
+| Desk after one trip | 168.8–181.5 | 162.9–163.0 |
+| Desk after two trips | 185.0–194.5 | 172.2–173.6 |
+
+VmRSS after two trips 305.6–315.0 → 292.7–294.1 MiB. Render (480), elements
+(380) and shell lib (508) tests pass; `idle_release_drops_only_effect_rasters_nothing_else_holds`
+checks that a raster still drawn elsewhere stays cached.
+
+Remaining: ~60 MB of allocator retention after the first trip. Glass's
+component and Luau allocations interleave with long-lived ones made during its
+session, so whole pages rarely free; `malloc_trim` already runs. Candidates are
+building a retiring profile's replacement before (not while) the old one is
+alive, or giving the shared Luau realm its own allocator region.

@@ -85,7 +85,7 @@ pub use style::{
     CornerShapes, Corners, Dimension, Display, Edges, FlexDirection, FlexWrap, FontStyle,
     JustifyContent, Overflow, Position, StepPosition, StyleContext, StyleResolver, StyleRuleIndex,
     TextAlign, TextDirection, TextOverflow, Transform2D, TransitionEasing, TransitionProperties,
-    TransitionStyle, VisualFilter, WhiteSpace,
+    TransitionStyle, VisualFilter, WhiteSpace, retain_latest_theme_style_caches,
 };
 pub use tree::EventHandlerCall;
 pub use tree::{

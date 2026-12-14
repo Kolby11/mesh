@@ -72,6 +72,11 @@ impl Shell {
             return sleep.min(remaining);
         }
         self.heap_reclaim_at = None;
+        // These caches are thread-local to the painting thread, so they are
+        // trimmed here, before the worker returns the freed pages.
+        let effect_rasters = mesh_core_render::release_unreferenced_effect_rasters();
+        mesh_core_elements::retain_latest_theme_style_caches();
+        tracing::debug!(effect_rasters, "released idle effect rasters");
         runtime.spawn_blocking(|| {
             let started = std::time::Instant::now();
             mesh_core_render::release_backdrop_source_pixels();
