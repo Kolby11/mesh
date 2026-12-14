@@ -424,10 +424,27 @@ fn diagnose_frontend_surfaces(
                 .map(canonical_surface_role)
                 .unwrap_or(Some("layer"));
             let is_window = role == Some("window");
+            let is_lock = role == Some("lock");
+            if is_lock && layout.promotable == Some(true) {
+                diagnostics.push(ModuleGraphDiagnostic {
+                    module_id: surface.module_id.clone(),
+                    contribution_id: Some(surface.source.scoped_id.clone()),
+                    status: "surface_role_field_mismatch".into(),
+                    message: format!(
+                        "frontend module {} declares mesh.surface.role \"lock\" and promotable — a lock surface never changes role",
+                        surface.module_id
+                    ),
+                });
+                continue;
+            }
             if layout.promotable == Some(true) {
                 continue;
             }
-            let (rejected, role_name) = if is_window {
+            let (rejected, role_name) = if is_lock {
+                let mut fields = layout.layer_only_fields();
+                fields.extend(layout.window_only_fields());
+                (fields, "lock")
+            } else if is_window {
                 (layout.layer_only_fields(), "window")
             } else {
                 (layout.window_only_fields(), "layer")
@@ -441,7 +458,9 @@ fn diagnose_frontend_surfaces(
                         "frontend module {} declares mesh.surface.role \"{role_name}\" but also sets {} — {}",
                         surface.module_id,
                         rejected.join(", "),
-                        if is_window {
+                        if is_lock {
+                            "a lock surface always covers one whole output"
+                        } else if is_window {
                             "a window is placed by the compositor, not by layer-shell anchoring"
                         } else {
                             "these fields only apply to a window surface"

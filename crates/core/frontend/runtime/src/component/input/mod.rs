@@ -56,13 +56,30 @@ impl FrontendSurfaceComponent {
             .map(|(_, _, target)| *target);
         let target = cached.unwrap_or_else(|| {
             let target = is_input_key(tree, focused_key)
-                .then(|| find_node_by_key(tree, focused_key).map(|node| node.id))
+                .then(|| {
+                    find_node_by_key(tree, focused_key).map(|node| {
+                        let masked = node
+                            .attributes
+                            .get(mesh_core_elements::Prop::Type)
+                            .is_some_and(|value| value == "password");
+                        (node.id, masked)
+                    })
+                })
                 .flatten();
             *self.text_input_target.borrow_mut() =
                 Some((generation, focused_key.to_owned(), target));
             target
         });
-        let node_id = target?;
+        let (node_id, masked) = target?;
+        // A password never leaves the process as surrounding text: the input
+        // method would otherwise see every character typed into it.
+        if masked {
+            return Some(mesh_core_frontend_shell_adapter::TextInputState {
+                surrounding_text: String::new(),
+                cursor: 0,
+                anchor: 0,
+            });
+        }
         let surrounding_text = self.input_values.get(&node_id).cloned().unwrap_or_default();
         let cursor = self
             .input_cursors

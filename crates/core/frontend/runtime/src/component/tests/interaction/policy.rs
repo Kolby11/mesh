@@ -974,6 +974,26 @@ fn text_input_state_uses_utf8_byte_cursor() {
 }
 
 #[test]
+fn password_input_publishes_no_surrounding_text() {
+    let mut component = test_frontend_component(r#"<template><box /></template>"#);
+    let mut field = event_node("input", "root/0", 0.0, 0.0, 100.0, 24.0, &[]);
+    field
+        .attributes
+        .insert(mesh_core_elements::Prop::Type, "password".into());
+    component.last_tree = Some(root_with(vec![field]));
+    component.focused_key = Some("root/0".into());
+    let input_id = find_node_by_key(component.last_tree.as_ref().unwrap(), "root/0")
+        .unwrap()
+        .id;
+    component.input_values.insert(input_id, "hunter2".into());
+    component.input_cursors.insert(input_id, "hunter2".len());
+
+    let state = component.text_input_state().expect("focused input state");
+    assert_eq!(state.surrounding_text, "");
+    assert_eq!((state.cursor, state.anchor), (0, 0));
+}
+
+#[test]
 fn switch_change_handler_receives_boolean_on_click() {
     let mut component = test_frontend_component(
         r#"

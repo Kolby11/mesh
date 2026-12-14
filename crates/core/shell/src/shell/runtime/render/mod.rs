@@ -144,7 +144,7 @@ impl Shell {
             if self
                 .surfaces
                 .get(surface_id)
-                .is_some_and(|surface| surface.role == SurfaceRole::Window)
+                .is_some_and(|surface| surface.role.is_compositor_sized())
             {
                 let states = self.presentation_engine.window_states(surface_id);
                 runtime.component.surface_window_states_changed(states);
@@ -482,7 +482,7 @@ impl Shell {
                                 ),
                             )
                         })?;
-                let wire_size = if surface.role == SurfaceRole::Window {
+                let wire_size = if surface.role.is_compositor_sized() {
                     LayerWireSize::fixed(extent.surface_size().0, extent.surface_size().1)
                 } else {
                     LayerWireSize::from_requested((surface.width, surface.height), extent.surface())
@@ -547,7 +547,7 @@ impl Shell {
                         surface.edge,
                         Some(mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom)
                     );
-                let configure_size_resolved = surface.role == SurfaceRole::Window
+                let configure_size_resolved = surface.role.is_compositor_sized()
                     || fills_output
                     || layer_configure_size_is_resolved(
                         surface.edge,
@@ -588,9 +588,18 @@ impl Shell {
                         rerender_attempts,
                         "sending layer-surface configure"
                     );
-                    self.presentation_engine
-                        .configure(&surface_id, cfg.clone())
-                        .map_err(ShellRunError::Presentation)?;
+                    if let Err(error) = self.presentation_engine.configure(&surface_id, cfg.clone())
+                    {
+                        // A lock surface can lose its lock between frames.
+                        // That must not end the shell: the core fallback
+                        // keeps the session locked and takes input.
+                        if cfg.role == SurfaceRole::Lock {
+                            tracing::warn!(%surface_id, %error, "lock surface could not be created");
+                            self.session_lock.set_ui_failed(true);
+                            break;
+                        }
+                        return Err(ShellRunError::Presentation(error));
+                    }
                     let target = &mut self.components[index].parent;
                     if cfg.role == SurfaceRole::Layer
                         && let Some(previous) = &target.last_surface_config

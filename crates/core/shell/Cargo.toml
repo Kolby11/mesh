@@ -47,7 +47,7 @@ slotmap = { workspace = true }
 smallvec = "1"
 rayon = { workspace = true }
 
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+# PAM is loaded with dlopen and the session user read with getpwuid.
 libc = { workspace = true }
 
 [dev-dependencies]

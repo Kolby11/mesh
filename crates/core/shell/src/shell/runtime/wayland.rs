@@ -98,7 +98,15 @@ impl Shell {
                 break;
             };
             if let WindowEvent::KeyboardEnter { surface_id } = &event {
-                self.follow_compositor_keyboard_focus(surface_id);
+                match self.route_locked_input(surface_id, true) {
+                    crate::shell::session_lock::LockInputRoute::Normal => {
+                        self.follow_compositor_keyboard_focus(surface_id);
+                    }
+                    crate::shell::session_lock::LockInputRoute::Redirect(target) => {
+                        self.follow_compositor_keyboard_focus(&target);
+                    }
+                    crate::shell::session_lock::LockInputRoute::Consumed => {}
+                }
                 continue;
             }
 
@@ -110,6 +118,36 @@ impl Shell {
             );
             let (physical_surface_id, event) = split_window_event(event);
             let is_keyboard_event = event.is_keyboard();
+            let physical_surface_id = match self
+                .route_locked_input(&physical_surface_id, is_keyboard_event)
+            {
+                crate::shell::session_lock::LockInputRoute::Normal => physical_surface_id,
+                crate::shell::session_lock::LockInputRoute::Redirect(target) => {
+                    std::sync::Arc::from(target)
+                }
+                crate::shell::session_lock::LockInputRoute::Consumed => {
+                    if mesh_core_presentation::is_lock_fallback_surface(&physical_surface_id)
+                        && self.lock_fallback_takes_input()
+                    {
+                        match &event {
+                            RoutedWindowEvent::KeyPressed { key, .. } => {
+                                self.lock_fallback_key(key);
+                            }
+                            RoutedWindowEvent::TextInput { text } => self.lock_fallback_text(text),
+                            RoutedWindowEvent::Char { ch } => {
+                                self.lock_fallback_text(ch.encode_utf8(&mut [0; 4]));
+                            }
+                            RoutedWindowEvent::TextInputEdit {
+                                commit: Some(commit),
+                                ..
+                            } => self.lock_fallback_text(commit),
+                            _ => {}
+                        }
+                    }
+                    wipe_routed_text(event);
+                    continue;
+                }
+            };
             let keyboard_focus_surface = if is_keyboard_event {
                 self.keyboard_focus_surface.clone()
             } else {
@@ -946,6 +984,21 @@ impl RoutedWindowEvent {
                 | Self::TextDelete { .. }
                 | Self::TextInputEdit { .. }
         )
+    }
+}
+
+/// Overwrite text the core fallback consumed, so typed password characters
+/// do not linger in freed event buffers.
+fn wipe_routed_text(event: RoutedWindowEvent) {
+    let wipe = |text: String| drop(mesh_core_frontend_shell_adapter::SessionSecret::from_string(text));
+    match event {
+        RoutedWindowEvent::TextInput { text } => wipe(text),
+        RoutedWindowEvent::TextInputEdit {
+            commit, preedit, ..
+        } => {
+            commit.into_iter().chain(preedit).for_each(wipe);
+        }
+        _ => {}
     }
 }
 

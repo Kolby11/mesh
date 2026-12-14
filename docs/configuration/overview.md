@@ -156,6 +156,38 @@ elements emit compositor blur regions. Compositor-wide kernel quality (for
 example Hyprland's blur size and pass count) remains compositor configuration;
 the Wayland blur protocol carries regions but no per-surface kernel settings.
 
+## Session lock
+
+`mesh-shell lock` locks the session through `ext-session-lock-v1` and shows the
+profile's lock screen (`@mesh/lock-screen` in `@mesh/desk`; any root declaring
+`mesh.surface.role: "lock"`). Unlocking checks the password with PAM. MESH uses
+the `mesh-lock` PAM service when `/etc/pam.d/mesh-lock` exists and `login`
+otherwise, and refuses to lock when neither exists. On NixOS declare the
+service in the system configuration:
+
+```nix
+security.pam.services.mesh-lock = {};
+```
+
+Bind the command in Hyprland (Lua configuration) and let an idle daemon call it:
+
+```lua
+hl.bind("SUPER + L", hl.dsp.exec_cmd("mesh-shell lock"))
+```
+
+```ini
+# hypridle.conf
+general {
+    lock_cmd = mesh-shell lock
+    before_sleep_cmd = mesh-shell lock
+}
+```
+
+The lock holds until a password is accepted. If the lock screen's script
+fails, a core fallback (dark backdrop, a field whose dots count what you type)
+keeps the session locked and still accepts the password; Enter submits.
+[01 §5.4](../spec/01-module-system.md#session-lock) states the full contract.
+
 ## Environment variables
 
 | Variable | Current use |

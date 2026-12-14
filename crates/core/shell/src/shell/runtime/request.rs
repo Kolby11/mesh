@@ -1514,7 +1514,7 @@ impl Shell {
         // Skipping also protects the window from the synthetic 1x1 hidden
         // geometry below, which on a non-resizable window would be sent to the
         // compositor as a 1x1 min *and* max size.
-        if surface.role == mesh_core_wayland::SurfaceRole::Window {
+        if surface.role.is_compositor_sized() {
             return;
         }
 
@@ -1752,6 +1752,10 @@ impl Shell {
                     }
                     Some(mesh_core_wayland::SurfaceRole::Layer) => {
                         mesh_core_wayland::SurfaceRole::Window
+                    }
+                    Some(mesh_core_wayland::SurfaceRole::Lock) => {
+                        tracing::warn!(%surface_id, "a lock surface never changes role");
+                        return Ok(VecDeque::new());
                     }
                     None => {
                         tracing::warn!(%surface_id, "cannot toggle surface role: no such surface");
@@ -2124,6 +2128,8 @@ impl Shell {
             CoreRequest::RunDebugBenchmark { scenario_id } => {
                 self.apply_run_debug_benchmark(&scenario_id)
             }
+            CoreRequest::LockSession => self.apply_lock_session(),
+            CoreRequest::AuthenticateSession { secret } => self.apply_authenticate_session(secret),
             CoreRequest::Shutdown => {
                 self.begin_shutdown();
                 Ok(VecDeque::new())
@@ -3219,6 +3225,14 @@ impl Shell {
         visible: bool,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         tracing::debug!("set_surface_visibility surface_id={surface_id} visible={visible}");
+        if self
+            .surfaces
+            .get(&surface_id)
+            .is_some_and(|surface| surface.role == mesh_core_wayland::SurfaceRole::Lock)
+        {
+            tracing::warn!(%surface_id, "only the session-lock authority shows or hides a lock surface");
+            return Ok(VecDeque::new());
+        }
         if !visible {
             self.forget_hover_bridge(&surface_id);
             self.pending_popover_hides.remove(&surface_id);
@@ -3587,7 +3601,7 @@ impl Shell {
             let is_window = self
                 .surfaces
                 .get(&surface_id)
-                .is_some_and(|surface| surface.role == mesh_core_wayland::SurfaceRole::Window);
+                .is_some_and(|surface| surface.role.is_compositor_sized());
             if let Some(index) = self
                 .components
                 .iter()
@@ -3859,6 +3873,8 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::OpenDebugSource { .. } => "open_debug_source",
         CoreRequest::ToggleDebugProfiling => "toggle_debug_profiling",
         CoreRequest::RunDebugBenchmark { .. } => "run_debug_benchmark",
+        CoreRequest::LockSession => "lock_session",
+        CoreRequest::AuthenticateSession { .. } => "authenticate_session",
         CoreRequest::Shutdown => "shutdown",
     }
 }

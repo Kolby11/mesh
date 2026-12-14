@@ -1728,7 +1728,17 @@ fn cmd_uninstall(args: &[String]) {
 
 fn cmd_lock(args: &[String]) {
     match args.first().map(String::as_str) {
-        Some("verify") | None => {
+        // Locking the session is the bare command because compositor binds
+        // and idle daemons call it; module digests live under `verify`.
+        None => {
+            if let Err(error) = try_send_ipc_command("shell:lock") {
+                if error.is_absent_shell() {
+                    exit_error("the MESH shell is not running; nothing locked the session");
+                }
+                exit_error(error.to_string());
+            }
+        }
+        Some("verify") => {
             let (root_path, config_dir, modules_dir) = lock_paths();
             let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
                 .unwrap_or_else(|error| exit_error(error));
@@ -1769,7 +1779,7 @@ fn cmd_lock(args: &[String]) {
             }
         }
         Some(other) => exit_error(format!(
-            "unknown lock subcommand: {other}\nsubcommands: verify"
+            "unknown lock subcommand: {other}\nusage: mesh-shell lock [verify]"
         )),
     }
 }
@@ -2123,7 +2133,8 @@ fn cmd_help() {
     println!("  module diff <fork-id>    Show upstream and local changes since the fork synced");
     println!("  module rebase <fork-id>  Merge upstream changes into the fork");
     println!("  module forks             List tracked forks and whether upstream moved");
-    println!("  lock      verify   recompute digests and report local edits");
+    println!("  lock      Lock the session (the running shell shows its lock screen)");
+    println!("            verify   recompute module digests and report local edits");
     println!(
         "  install <path-or-git-url>[#ref]  Install a module; frontends are added to the active profile"
     );

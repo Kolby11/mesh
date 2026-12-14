@@ -1,0 +1,15 @@
+{
+  "lock.password": "Password",
+  "lock.placeholder": "Enter password",
+  "lock.unlock": "Unlock",
+  "lock.checking": "Checking…",
+  "lock.wrong": "Wrong password. Try again.",
+  "lock.wait": "Too many attempts. Try again in {seconds} s.",
+  "lock.error": "Could not check the password. Try again.",
+  "lock.caps": "Caps Lock is on",
+  "lock.notifications": "{count} notifications",
+  "lock.notifications.one": "1 notification",
+  "lock.media.play": "Play",
+  "lock.media.pause": "Pause",
+  "lock.media.label": "Now playing: {title}"
+}
