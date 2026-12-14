@@ -1,6 +1,10 @@
 <template>
-<button class="comms" class:quiet={muted} disabled={not notifications.available} onclick={toggle} aria-pressed={muted}>
-    <text>{muted and t("quiet") or t("alerts")}</text><text class="count">{count}</text>
+<button class="comms" class:quiet={muted} disabled={not notifications.available} onclick={toggle} aria-pressed={muted} aria-label={t("silence", {n = tostring(count)})} title={muted and t("quiet_hint") or t("alerts_hint")}>
+    <column class="copy">
+        <text class="name">{t("alerts")}</text>
+        <text class="state">{muted and t("silenced") or t("on")}</text>
+    </column>
+    <text class="count">{count}</text>
 </button>
 </template>
 <script>
@@ -15,5 +19,10 @@ function toggle() notifications.set_dnd(not muted) end
 <style>
 .comms { height: 48px; width: 128px; padding: 4px 10px; flex-direction: row; justify-content: space-between; align-items: center; border-radius: 0; background: var(--color-info); color: var(--color-on-info); }
 .quiet { background: var(--color-surface-container-high); color: var(--color-on-surface); }
+.copy { gap: 0; }
+.name { font-size: 13px; font-weight: 600; color: inherit; }
+.state { font-size: 10px; font-weight: 700; letter-spacing: 1px; color: inherit; }
 .count { font-size: 20px; font-weight: 700; }
+/* The console column clips at the card edges, so the ring sits inside. */
+.comms:focus-visible { outline-offset: -4px; }
 </style>

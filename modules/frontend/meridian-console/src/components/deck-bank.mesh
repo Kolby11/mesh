@@ -14,6 +14,12 @@ effect(function()
             table.insert(list, {id = ws.id, name = ws.name, windows = ws.windows, active = ws.id == wm.active_workspace, label = t("deck", {n = ws.name, w = tostring(ws.windows)})})
         end
     end
+    -- A compositor that reports no workspace list still has the current one.
+    if #list == 0 then
+        local id = wm.active_workspace or 1
+        local name = tostring(id)
+        table.insert(list, {id = id, name = name, windows = 0, active = true, label = t("deck", {n = name, w = "0"})})
+    end
     decks = list
 end)
 function focus(id) if wm.available then wm.focus_workspace(id) end end

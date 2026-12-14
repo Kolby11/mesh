@@ -1,7 +1,6 @@
 {
   "decks": "Pracovné plochy",
   "deck": "Plocha {n}, počet okien: {w}",
-  "quiet": "Tichý režim",
   "alerts": "Upozornenia",
   "player": "Prehrávanie",
   "silent": "Žiadna skladba",
@@ -11,5 +10,10 @@
   "health": "Kondícia batérie",
   "charging": "Nabíjanie",
   "onBattery": "Napájanie z batérie",
-  "noBattery": "Bez batérie"
+  "noBattery": "Bez batérie",
+  "on": "ZAPNUTÉ",
+  "silenced": "STLMENÉ",
+  "silence": "Stlmiť vyskakovacie upozornenia, počet: {n}",
+  "alerts_hint": "Upozornenia sa zobrazujú. Kliknutím ich stlmíte",
+  "quiet_hint": "Upozornenia sú stlmené. Kliknutím ich povolíte"
 }

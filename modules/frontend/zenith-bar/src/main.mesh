@@ -337,13 +337,12 @@ end
     .clock-hour { color: var(--color-primary); }
     .clock-minute { color: var(--color-on-surface); }
 
+    /* Read-only indicators: no capsule, so they do not read as a button. */
     .status {
         width: 34px;
-        padding: 9px 0;
+        padding: 4px 0;
         gap: 9px;
         align-items: center;
-        border-radius: 9999px;
-        background: var(--color-surface-container);
     }
 
     .status-glyph { width: 20px; height: 20px; color: var(--color-on-surface); }

@@ -40,6 +40,7 @@
   "ruler.battery": "Battery {value}%",
   "ruler.battery_charging": "Charging, {value}%",
   "ruler.notes_hint": "{count} notifications. Click to hold popups",
+  "ruler.quiet": "held",
   "ruler.quiet_on_hint": "Popups are held. Click to release",
   "weekday.1": "Sun",
   "weekday.2": "Mon",

@@ -21,8 +21,8 @@
   --animation-scale-press: 0.98;
   --effect-backdrop-blur-surface-radius: 20px;
   --effect-backdrop-blur-popup-radius: 14px;
-  --effect-backdrop-blur-surface-background: rgba(10, 10, 14, 0.36);
-  --effect-backdrop-blur-popup-background: rgba(24, 26, 34, 0.28);
+  --effect-backdrop-blur-surface-background: rgba(246, 241, 222, 0.94);
+  --effect-backdrop-blur-popup-background: rgba(251, 248, 238, 0.97);
   --base16-base00: #28445d;
   --base16-base01: #355068;
   --base16-base02: #3e5870;

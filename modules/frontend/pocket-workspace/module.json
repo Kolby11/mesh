@@ -105,7 +105,15 @@
           "locale": "sk",
           "path": "config/i18n/sk.json"
         }
-      ]
+      ],
+      "keybinds": {
+        "power.cancel": {
+          "label": { "t": "keybind.power_cancel.label", "fallback": "Cancel power action" },
+          "description": { "t": "keybind.power_cancel.description", "fallback": "Dismiss the sleep, restart or power off confirmation" },
+          "category": { "t": "keybind.category", "fallback": "Pocket" },
+          "trigger": { "kind": "shortcut", "key": "Escape" }
+        }
+      }
     }
   }
 }

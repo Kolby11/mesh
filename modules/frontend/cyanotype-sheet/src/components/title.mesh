@@ -17,7 +17,7 @@
                         <button class="ct-key" disabled={not media_ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
                             <icon class="ct-key-glyph" name="media-skip-forward" size="16" />
                         </button>
-                        <row class="ct-progress" aria-hidden="true">
+                        <row class="ct-progress" aria-hidden="true" hidden={not media_ready}>
                             <box class="ct-progress-ext" />
                             <box class="ct-progress-run" style:width={progress_width} />
                             <shape class="ct-progress-tip" type="polygon" points="0,0 100,50 0,100" />
@@ -433,7 +433,7 @@ end
     }
 
     .ct-key:active { background: var(--color-surface-container-highest); }
-    .ct-key:disabled { opacity: 0.4; }
+    .ct-key:disabled { opacity: 0.55; }
     .ct-key-on { border-color: var(--sheet-redline); color: var(--sheet-redline); }
 
     .ct-key-glyph { width: 16px; height: 16px; color: inherit; }
@@ -612,7 +612,7 @@ end
     .tb-fixed { width: 150px; }
     .tb-net { width: 170px; }
     .tb-pwr { width: 120px; }
-    .tb-index { width: 112px; align-items: flex-start; }
+    .tb-index { width: 112px; align-items: flex-start; border-width: 0 1px 0 0; }
 
     .tb-index:hover { background: var(--color-surface-container-high); }
     .tb-index:active,

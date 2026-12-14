@@ -410,7 +410,7 @@ tooltip {
     --sheet-paper: #14467a;
     --sheet-paper-edge: #0a2a50;
     --sheet-ink: #eef6ff;
-    --sheet-ink-faint: rgba(238, 246, 255, 0.5);
+    --sheet-ink-faint: rgba(238, 246, 255, 0.62);
     --sheet-grid: #dcefff;
     --sheet-redline: #ff9a87;
   }

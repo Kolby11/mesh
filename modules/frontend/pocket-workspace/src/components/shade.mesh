@@ -139,13 +139,13 @@
 
             <row class="pocket-power">
                 {#if pending == ""}
-                    <button class="pocket-pill" onclick={ask("suspend")} disabled={not session_ready}><icon name="system-suspend" size="18" /><text>{t("power.suspend")}</text></button>
-                    <button class="pocket-pill" onclick={ask("reboot")} disabled={not session_ready}><icon name="system-reboot" size="18" /><text>{t("power.reboot")}</text></button>
-                    <button class="pocket-pill pocket-pill-danger" onclick={ask("poweroff")} disabled={not session_ready} aria-label={t("power.poweroff")} title={t("power.poweroff")}><icon name="system-shutdown" size="18" /></button>
+                    <button class="pocket-pill" ref="powerSuspend" onclick={ask("suspend")} disabled={not session_ready}><icon name="system-suspend" size="18" /><text>{t("power.suspend")}</text></button>
+                    <button class="pocket-pill" ref="powerReboot" onclick={ask("reboot")} disabled={not session_ready}><icon name="system-reboot" size="18" /><text>{t("power.reboot")}</text></button>
+                    <button class="pocket-pill pocket-pill-danger" ref="powerPoweroff" onclick={ask("poweroff")} disabled={not session_ready} aria-label={t("power.poweroff")} title={t("power.poweroff")}><icon name="system-shutdown" size="18" /></button>
                 {:else}
-                    <text class="pocket-confirm">{t("power.confirm_" .. pending)}</text>
+                    <text class="pocket-confirm" role="alert">{t("power.confirm_" .. pending)}</text>
                     <box class="pocket-fill" />
-                    <button class="pocket-pill" onclick={cancel}><text>{t("power.cancel")}</text></button>
+                    <button class="pocket-pill" ref="powerCancel" onclick={cancel} keybind="power.cancel" onkeybind={cancel}><text>{t("power.cancel")}</text></button>
                     <button class="pocket-pill pocket-pill-danger" onclick={confirm}><text>{t("power." .. pending)}</text></button>
                 {/if}
             </row>
@@ -285,8 +285,26 @@ function playPause() if media_ready then media.play_pause() end end
 function nextTrack() if media_ready then media.next() end end
 function clearNotes() if notes_ready then notifications.clear() end end
 function dismiss(id) if notes_ready then notifications.dismiss(id) end end
-function ask(action) pending = action end
-function cancel() pending = "" end
+local POWER_REFS = { suspend = "powerSuspend", reboot = "powerReboot", poweroff = "powerPoweroff" }
+
+-- The pressed button leaves the tree when the row swaps, so focus is moved
+-- to the swapped-in control once it has been built.
+local function focusLater(name)
+    task.spawn(function()
+        task.sleep(60)
+        refs[name]:focus()
+    end)
+end
+
+function ask(action)
+    pending = action
+    focusLater("powerCancel")
+end
+function cancel()
+    local action = pending
+    pending = ""
+    if POWER_REFS[action] then focusLater(POWER_REFS[action]) end
+end
 function confirm()
     local action = pending
     pending = ""
@@ -320,10 +338,11 @@ end
         width: 26px;
         padding: 0;
         flex-shrink: 0;
-        align-self: stretch;
+        height: 140px;
+        align-self: center;
         justify-content: center;
         align-items: center;
-        border-radius: 0;
+        border-radius: 13px;
         background: transparent;
         cursor: grab;
     }
@@ -418,7 +437,7 @@ end
     .pocket-slider::thumb { width: 52px; height: 52px; border-radius: 26px; background: var(--pocket-ink); border: 5px solid var(--pocket-lime); }
     .pocket-level-figure { width: 50px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
 
-    .pocket-player { flex-direction: row; gap: 10px; align-items: center; padding: 12px; }
+    .pocket-player { flex-direction: row; gap: 6px; align-items: center; padding: 12px; }
     .pocket-art { width: 64px; height: 64px; flex-shrink: 0; overflow: hidden; border-radius: 20px; justify-content: center; align-items: center; background: linear-gradient(135deg, var(--pocket-violet), var(--pocket-ember)); }
     .pocket-art-image { width: 64px; height: 64px; }
     .pocket-art-glyph { width: 28px; height: 28px; color: var(--pocket-ink); }

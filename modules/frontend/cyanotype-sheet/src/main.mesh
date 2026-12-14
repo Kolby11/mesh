@@ -435,7 +435,6 @@ end)
         font-size: 12px;
         letter-spacing: 2px;
         color: var(--sheet-ink);
-        transform: rotate(180deg);
     }
 
     .cs-drawing-slot {
@@ -503,6 +502,7 @@ end)
         position: absolute;
         height: 16px;
         font-size: 12px;
+        font-weight: 600;
         letter-spacing: 2px;
         color: var(--sheet-ink-faint);
     }

@@ -31,7 +31,7 @@
             </column>
             <button class="dl-reading dl-key" class:dl-key-on={dnd} onclick={onQuiet} aria-pressed={dnd} title={notes_hint} aria-label={notes_hint}>
                 <box class="dl-pin" class:dl-pin-quiet={dnd} />
-                <text class="dl-value">{notes_label}</text>
+                <text class="dl-value" class:dl-value-on={dnd}>{notes_label}</text>
             </button>
             <box class="dl-switcher">
                 <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
@@ -177,7 +177,7 @@ end)
 effect(function()
     local count = #(notifications.notifications or {})
     dnd = notifications.dnd == true
-    notes_label = tostring(count)
+    notes_label = dnd and t("ruler.quiet") or tostring(count)
     notes_hint = dnd and t("ruler.quiet_on_hint") or t("ruler.notes_hint", { count = tostring(count) })
 end)
 
@@ -284,7 +284,11 @@ end
     .dl-key:hover { background: var(--board-acrylic-shade); }
     .dl-key:active { background: var(--board-acrylic-edge); }
     .dl-key:disabled { opacity: 0.55; }
-    .dl-key-on { background: var(--board-acrylic-shade); }
+    .dl-key-on {
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--board-red);
+    }
 
     .dl-compass {
         width: 42px;
@@ -331,6 +335,7 @@ end
     }
 
     .dl-alert { color: var(--board-red); }
+    .dl-value-on { color: var(--board-red); }
 
     .dl-pin {
         width: 14px;

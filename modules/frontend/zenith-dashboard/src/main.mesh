@@ -246,7 +246,7 @@ local function tick()
         or h < 12 and t("dashboard.morning")
         or h < 18 and t("dashboard.afternoon")
         or t("dashboard.evening")
-    short_date = mesh.locale.format_date(now, "medium")
+    short_date = mesh.locale.format_date(now, "month_day")
     if ok then build_calendar(now) end
     return ok and parts.sec or 0
 end
