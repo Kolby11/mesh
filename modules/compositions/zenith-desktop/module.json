@@ -1,7 +1,7 @@
 {
   "name": "@mesh/zenith-desktop",
   "version": "0.1.0",
-  "description": "Zenith desktop: a thin frame around the screen with rounded inner corners, a vertical bar forming its left edge, and drawers that slide out of it — a dashboard from the top edge, a session menu from the right edge, volume and brightness levels from the right edge, plus notifications against it. Inspired by the Caelestia Quickshell shell.",
+  "description": "Zenith desktop: a thin frame around the screen with rounded inner corners, a vertical bar forming its left edge, and drawers that slide out of it — a dashboard from the top edge, a session menu from the bar beside its power button, volume and brightness levels from the right edge, plus notifications against it. Inspired by the Caelestia Quickshell shell.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

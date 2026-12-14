@@ -15,5 +15,6 @@
   "status.bluetooth_off": "Bluetooth vypnutý",
   "status.battery": "Batéria",
   "status.battery_value": "Batéria {value} %",
-  "status.battery_charging": "Nabíja sa, {value} %"
+  "status.battery_charging": "Nabíja sa, {value} %",
+  "bar.settings": "Nastavenia"
 }
