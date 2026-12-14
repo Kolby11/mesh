@@ -25,6 +25,7 @@
             </row>
             {#if searchable}<input ref="profileFilter" class="filter" value={query} oninput={onFilter} onkeydown={onFilterKey} aria-label={t("filter")} placeholder={t("filter")} />{/if}
             {#if empty}<text class="empty">{t("empty")}</text>{/if}
+            {#if status_text ~= ""}<text class="status" class:status-error={status_error} role="status">{status_text}</text>{/if}
             <scroll-area class="results" style={list_style} aria-label={t("profiles")}>
                 <column class="rows" role="menu" aria-label={t("profiles")}>
                     {#for profile in profiles key={profile.id}}
@@ -60,12 +61,18 @@ query = ""
 searchable = false
 empty = false
 list_style = "height: 0px;"
+status_text = ""
+status_error = false
 
 -- The profile this menu asked for, shown as pending until the transactional
 -- switch commits and `active_profile` reports it.
 local requested = nil
 local requested_from = nil
 local was_open = false
+local switch_token = nil
+-- A committed switch replaces the shell within seconds even on a loaded
+-- machine; past this the request is reported as not taken.
+local SWITCH_TIMEOUT_MS = 30000
 
 local function label(id)
     local spaced = string.gsub(id, "[-_]", " ")
@@ -93,10 +100,17 @@ effect(function()
     -- it, or when the menu is reopened after a switch that never took effect.
     local reopened = open and not was_open
     was_open = open
-    if reopened then query = "" end
+    if reopened then
+        query = ""
+        status_text = ""
+        status_error = false
+    end
     if requested ~= nil and (requested == active or active ~= requested_from or reopened) then
+        if requested == active and open then open = false end
         requested = nil
         requested_from = nil
+        switch_token = nil
+        if not reopened then status_text = "" end
     end
     local list = {}
     local installed = packages.profiles or {}
@@ -142,14 +156,44 @@ function onRowKey(event)
     end
 end
 
+local function failSwitch(token, id, reason)
+    if switch_token ~= token then return end
+    switch_token = nil
+    requested = nil
+    requested_from = nil
+    status_error = true
+    local message = t("switch-failed", {name = label(id)})
+    if type(reason) == "string" and reason ~= "" then
+        message = message .. " " .. reason
+    end
+    status_text = message
+end
+
+-- The menu stays open while the switch prepares, so a rejected switch is
+-- reported where it was asked for instead of the menu vanishing.
 function onSwitch(id)
-    open = false
     if id == packages.active_profile then
+        open = false
         return
     end
     requested = id
     requested_from = packages.active_profile or ""
-    packages.switch_profile(id)
+    status_error = false
+    status_text = t("switching", {name = label(id)})
+    local token = {}
+    switch_token = token
+    local call = packages.switch_profile(id)
+    task.spawn(function()
+        local snapshot = call:await()
+        if snapshot and snapshot.done and snapshot.status ~= "applied" then
+            local result = snapshot.result
+            failSwitch(token, id, type(result) == "table" and result.error or nil)
+        end
+    end)
+    task.spawn(function()
+        task.sleep(SWITCH_TIMEOUT_MS)
+        failSwitch(token, id, t("switch-kept", {name = label(requested_from or "")}))
+    end)
 end
 function onFilterKey(event)
     if not event or not open or not searchable or #profiles == 0 then return end
@@ -200,6 +244,20 @@ end
     .results, .filter, .rows { width: 100%; }
     .rows { gap: 4px; }
     .empty { color: var(--color-on-surface-variant); }
+    .status {
+        width: 100%;
+        max-width: 240px;
+        height: auto;
+        padding: 4px 8px;
+        white-space: normal;
+        font-size: var(--typography-size-xs);
+        color: var(--color-on-surface-variant);
+    }
+    .status-error {
+        border-radius: var(--radius-md);
+        background: var(--color-error-container);
+        color: var(--color-on-error-container);
+    }
 
     .menu-heading { width: 100%; height: 24px; justify-content: space-between; align-items: center; }
 
