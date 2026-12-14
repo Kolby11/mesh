@@ -486,6 +486,104 @@ fn keyboard_focus_visible_ignores_shortcut_modifiers_and_key_releases() {
     assert_eq!(component.focus_visible_key.as_deref(), Some("root/0"));
 }
 
+/// Settings' sidebar is a `<tabs>` group: clicking a tab selects it, so the
+/// click has already done the work and the ring would only linger.
+#[test]
+fn pointer_focus_on_tabs_and_choices_does_not_paint_a_ring() {
+    let mut component = test_frontend_component("<template><box /></template>");
+    let sources = ["tab", "checkbox", "radio", "list-item", "menu-item", "option"];
+    component.last_tree = Some(root_with(
+        sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                event_node_with_attrs(
+                    "button",
+                    &format!("root/{index}"),
+                    0.0,
+                    index as f32 * 24.0,
+                    80.0,
+                    20.0,
+                    &[("data-mesh-element", source)],
+                    &[],
+                )
+            })
+            .collect(),
+    ));
+
+    let theme = default_theme();
+    for (index, source) in sources.iter().enumerate() {
+        component
+            .handle_input(
+                &theme,
+                240,
+                160,
+                ComponentInput::PointerButton {
+                    button: 0x110,
+                    x: 8.0,
+                    y: index as f32 * 24.0 + 8.0,
+                    pressed: true,
+                },
+            )
+            .unwrap();
+        let key = format!("root/{index}");
+        assert_eq!(component.focused_key.as_deref(), Some(key.as_str()), "{source}");
+        assert!(
+            component.focus_visible_key.is_none(),
+            "a clicked {source} shows no ring"
+        );
+    }
+
+    component
+        .handle_input(
+            &theme,
+            240,
+            160,
+            ComponentInput::KeyPressed {
+                key: "Down".into(),
+                modifiers: KeyModifiers::default(),
+            },
+        )
+        .unwrap();
+    assert!(
+        component.focus_visible_key.is_some(),
+        "a key afterwards still lights the ring"
+    );
+}
+
+/// Escape dismisses rather than navigates; after a click it must not light
+/// the ring on the clicked control.
+#[test]
+fn escape_after_a_click_does_not_paint_a_focus_ring() {
+    let mut component = test_frontend_component("<template><box /></template>");
+    component.last_tree = Some(root_with(vec![event_node(
+        "button",
+        "root/0",
+        0.0,
+        0.0,
+        80.0,
+        24.0,
+        &[],
+    )]));
+    let theme = default_theme();
+    for input in [
+        ComponentInput::PointerButton {
+            button: 0x110,
+            x: 8.0,
+            y: 8.0,
+            pressed: true,
+        },
+        ComponentInput::KeyPressed {
+            key: "Escape".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    ] {
+        component.handle_input(&theme, 240, 160, input).unwrap();
+    }
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+    assert!(component.focus_visible_key.is_none());
+}
+
 #[test]
 fn surface_auto_focus_does_not_paint_a_focus_ring() {
     let mut component = test_frontend_component("<template><box /></template>");

@@ -901,7 +901,10 @@ pub struct FrontendSurfaceComponent {
     /// Trigger key to restore after Escape closes an embedded popover.
     embedded_popover_return_focus: Option<String>,
     /// Set by Escape and consumed after the close state reaches the next tree.
-    pending_embedded_popover_focus_restore: bool,
+    /// Holds whether the restored focus shows its ring: the ring the popover's
+    /// focus had before the Escape, so a pointer-opened popover returns
+    /// without one and a keyboard-driven one keeps it.
+    pending_embedded_popover_focus_restore: Option<bool>,
     /// Triggers and hover/deadline state of this surface's `<popover>`s.
     disclosures: DisclosureRegistry,
     primitives: primitives::PrimitiveState,
@@ -1555,7 +1558,7 @@ impl FrontendSurfaceComponent {
                 && settings_state.layout.keyboard_mode != KeyboardMode::None,
             pending_embedded_popover_focus: None,
             embedded_popover_return_focus: None,
-            pending_embedded_popover_focus_restore: false,
+            pending_embedded_popover_focus_restore: None,
             disclosures: DisclosureRegistry::default(),
             primitives: primitives::PrimitiveState::default(),
             return_focus: None,

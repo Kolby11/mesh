@@ -249,6 +249,9 @@ marked `autofocus`, else the first editable text field, else the first Tab
 stop. `autofocus="false"` on the dialog, sheet or popover keeps focus where it
 was. A hover-opened popover does not take focus. Focus that a press opened
 shows no ring until the next key press; focus that a key opened shows it.
+A pointer press focuses its control without a ring, except a text input or a
+slider, whose next step is keyboard work. `Escape` and lone modifier keys do
+not light a ring: they dismiss or begin a shortcut rather than navigate.
 
 Popover focus ownership: activation may transfer focus into the promoted
 popover (`options.focus`), the shell records return focus as
@@ -258,7 +261,8 @@ on dismiss. Modules never maintain durable focus state themselves.
 A `<popover open-on="hover|click">` trigger opens its popup with `ArrowDown`,
 and with the button activation keys when the trigger has no `onclick` of its
 own; focus then moves into the popup. `Escape` on the trigger or inside the
-popup closes it and returns focus to the trigger, and `Tab` out of both closes
+popup closes it and returns focus to the trigger, with a ring only if the
+popup's focus showed one, and `Tab` out of both closes
 it ([elements guide](../frontend/elements.md#popover-disclosure)).
 
 ## 4. Settings shapes

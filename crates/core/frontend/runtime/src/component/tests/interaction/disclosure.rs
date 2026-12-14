@@ -327,6 +327,63 @@ fn click_mode_toggles_on_the_trigger_and_closes_on_an_outside_press() {
     assert_eq!(last_reason(&component), "outside");
 }
 
+fn press_escape(component: &mut FrontendSurfaceComponent) {
+    input(
+        component,
+        ComponentInput::KeyPressed {
+            key: "Escape".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    );
+    repaint(component);
+}
+
+#[test]
+fn escape_from_a_clicked_popover_returns_focus_to_the_trigger_without_a_ring() {
+    let mut component = host(&disclosure_popover("click"));
+    hover(&mut component, "trigger");
+    let trigger_center = center_of(&component, "trigger");
+    click_at(&mut component, trigger_center);
+    repaint(&mut component);
+    assert!(is_open(&component));
+    assert_eq!(
+        component.focused_key.as_deref(),
+        Some(class_key(&component, "inner").as_str())
+    );
+
+    press_escape(&mut component);
+
+    assert!(!is_open(&component));
+    let trigger = class_key(&component, "trigger");
+    assert_eq!(component.focused_key.as_deref(), Some(trigger.as_str()));
+    assert_eq!(
+        component.focus_visible_key, None,
+        "a popover the pointer opened returns focus without the ring"
+    );
+}
+
+#[test]
+fn escape_from_a_keyboard_opened_popover_restores_the_ring_on_the_trigger() {
+    let mut component = host(&disclosure_popover("click"));
+    let trigger = class_key(&component, "trigger");
+    component.focused_key = Some(trigger.clone());
+    input(
+        &mut component,
+        ComponentInput::KeyPressed {
+            key: "Enter".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    );
+    repaint(&mut component);
+    assert!(is_open(&component));
+
+    press_escape(&mut component);
+
+    assert!(!is_open(&component));
+    assert_eq!(component.focused_key.as_deref(), Some(trigger.as_str()));
+    assert_eq!(component.focus_visible_key.as_deref(), Some(trigger.as_str()));
+}
+
 fn click_at(component: &mut FrontendSurfaceComponent, (x, y): (f32, f32)) {
     for pressed in [true, false] {
         input(

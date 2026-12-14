@@ -399,7 +399,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                     self.pending_auto_focus = false;
                     self.pending_embedded_popover_focus = None;
                     self.embedded_popover_return_focus = None;
-                    self.pending_embedded_popover_focus_restore = false;
+                    self.pending_embedded_popover_focus_restore = None;
                     self.return_focus = None;
                     self.close_on_focus_leave = false;
                     self.keyboard_mode_override = None;

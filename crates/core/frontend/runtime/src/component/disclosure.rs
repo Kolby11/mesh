@@ -581,7 +581,7 @@ impl FrontendSurfaceComponent {
             return Ok(None);
         };
         self.embedded_popover_return_focus = Some(trigger_key);
-        self.pending_embedded_popover_focus_restore = true;
+        self.pending_embedded_popover_focus_restore = Some(self.focus_visible_key.is_some());
         self.set_disclosure_open(tree, &popover_key, false, DisclosureReason::Escape)
             .map(Some)
     }

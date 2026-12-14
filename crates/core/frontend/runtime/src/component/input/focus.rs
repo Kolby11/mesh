@@ -107,29 +107,13 @@ impl FrontendSurfaceComponent {
     }
 
     pub(super) fn pointer_focus_visible_for_key(&self, tree: &WidgetNode, key: &str) -> bool {
-        // Native focusable widgets that benefit from a focus indicator after
-        // a pointer click: input (typing), slider (arrow keys), checkbox /
-        // switch (Space toggle). Buttons activate immediately on click so a
-        // focus ring is noise rather than help.
-        find_node_by_key(tree, key).is_some_and(|node| {
-            matches!(node.tag.as_str(), "input" | "slider")
-                || node_is_source(
-                    node,
-                    &[
-                        "select",
-                        "option",
-                        "checkbox",
-                        "switch",
-                        "radio",
-                        "menu",
-                        "menu-item",
-                        "command-item",
-                        "preference-row",
-                        "tab",
-                        "list-item",
-                    ],
-                )
-        })
+        // A click shows the ring only where the next step is keyboard work:
+        // typing into an input, or arrow keys on a slider. Controls a click
+        // has already operated (buttons, tabs, options, checkboxes, list and
+        // menu items) stay ringless, as in browsers; any key pressed on them
+        // afterwards lights the ring.
+        find_node_by_key(tree, key)
+            .is_some_and(|node| matches!(node.tag.as_str(), "input" | "slider"))
     }
 
     /// Tab handling that knows about cross-surface focus transfer:

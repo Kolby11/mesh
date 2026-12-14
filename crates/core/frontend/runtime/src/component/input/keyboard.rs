@@ -82,7 +82,8 @@ impl FrontendSurfaceComponent {
         }
         if matches!(key.as_str(), "Escape") && !modifiers.ctrl && !modifiers.alt {
             if self.embedded_popover_return_focus.is_some() {
-                self.pending_embedded_popover_focus_restore = true;
+                self.pending_embedded_popover_focus_restore =
+                    Some(self.focus_visible_key.is_some());
             }
             if let Some(requests) = self.handle_escape_with_cross_surface()? {
                 self.clear_selection();
@@ -112,7 +113,9 @@ impl FrontendSurfaceComponent {
         // A key aimed at the focused element makes its focus visible. A lone
         // modifier is not: it is usually half of a compositor shortcut, and
         // lighting the ring on a button the pointer just clicked is noise.
-        if !is_modifier_key(&key) {
+        // Escape is not either: it dismisses, and lighting the ring on the
+        // trigger of a popover the pointer opened would be the same noise.
+        if !is_modifier_key(&key) && key != "Escape" {
             let mut transaction = self.interaction_state.begin();
             transaction.focus(self.focused_id, true);
             self.commit_interaction_delta(transaction);
