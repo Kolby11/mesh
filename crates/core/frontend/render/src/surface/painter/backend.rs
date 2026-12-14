@@ -510,11 +510,15 @@ pub(crate) enum PainterCommand {
         paint: PainterPaint,
         clip: ClipRect,
     },
+    /// A ring `gap` to `gap + width` away from the path. For a `filled`
+    /// path it lies outside the filled region only, like a box outline; an
+    /// open or unfilled path is ringed on both sides of its contour.
     DrawPathOutline {
         path: PainterPath,
         color: Color,
         width: f32,
         gap: f32,
+        filled: bool,
         clip: ClipRect,
     },
     DrawImage {
@@ -1118,9 +1122,9 @@ impl SkiaPaintBackend {
                     let paint = *paint;
                     self.draw_path_command(canvas, path, paint, effective_clip(*clip, &clip_stack));
                 }
-                PainterCommand::DrawPathOutline { path, color, width, gap, clip } => {
+                PainterCommand::DrawPathOutline { path, color, width, gap, filled, clip } => {
                     self.draw_path_outline_command(
-                        canvas, path, *color, *width, *gap, effective_clip(*clip, &clip_stack),
+                        canvas, path, *color, *width, *gap, *filled, effective_clip(*clip, &clip_stack),
                     );
                 }
                 PainterCommand::DrawImage {
@@ -2181,6 +2185,7 @@ impl SkiaPaintBackend {
         color: Color,
         width: f32,
         gap: f32,
+        filled: bool,
         clip: ClipRect,
     ) {
         let Some(path) = skia_path(path) else {
@@ -2194,6 +2199,11 @@ impl SkiaPaintBackend {
             skia_safe::IRect::from_xywh(clip.x, clip.y, clip.width, clip.height),
             None,
         );
+        // The ring is a stroke centred on the contour, so half of it falls
+        // inside the shape; a filled shape keeps only the outer half.
+        if filled {
+            canvas.clip_path(&path, skia_safe::ClipOp::Difference, true);
+        }
         let mut paint = skia_paint(color, true);
         paint
             .set_style(PaintStyle::Stroke)

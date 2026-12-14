@@ -20,5 +20,11 @@
   "poweroff": "Power off",
   "confirm_restart": "Restart this computer?",
   "confirm_power": "Power off this computer?",
-  "cancel": "Cancel"
+  "cancel": "Cancel",
+  "network_unknown": "Network status unavailable",
+  "sound_unknown": "Sound unavailable",
+  "muted": "Sound muted",
+  "summary_cpu": "CPU {percent}",
+  "summary_volume": "Volume {percent}",
+  "summary": "Control center: {status}"
 }

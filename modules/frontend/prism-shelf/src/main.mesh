@@ -7,7 +7,7 @@
                 </button>
             {/for}
         </row>
-        <button class="summary" ref="prismControls" aria-haspopup="true" aria-label={t("controls")}>
+        <button class="summary" ref="prismControls" aria-haspopup="true" title={summary} aria-label={summary}>
             <text class="stat" hidden={load == ""}>{load}</text>
             <text class="stat memory" hidden={ram == ""}>{ram}</text>
             <text class="time">{clock}</text>
@@ -17,7 +17,7 @@
             <text class="stat" hidden={battery == ""}>{battery}</text>
             <Controls />
         </button>
-        <button class="apps" ref="glassLauncher" aria-label={t("apps")} aria-haspopup="true">
+        <button class="apps" ref="glassLauncher" title={t("apps")} aria-label={t("apps")} aria-haspopup="true">
             <icon name="view-grid" size="14" />
             <Launcher side="top" />
         </button>
@@ -53,8 +53,18 @@ effect(function()
     load = system.available and mesh.locale.format_percent(math.round(system.cpu or 0)) or ""
     ram = system.available and string.format("RAM  %.1f/%.0fG", (system.memory_used or 0) / 1073741824, (system.memory_total or 0) / 1073741824) or ""
     battery = power.available and mesh.locale.format_percent(math.round(power.level or 0)) or ""
-    network_icon = network.available and network.kind ~= "none" and "network-wireless-signal-excellent" or "network-wireless-offline"
+    local known = network.available == true
+    local online = known and network.kind ~= "none"
+    network_icon = not known and "network-wireless" or online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
     sound_icon = audio.available and not audio.muted and "audio-volume-high" or "audio-volume-muted"
+    -- The summary's readings are glyphs and bare numbers; the tooltip and
+    -- accessible name say what each one is and that they open one panel.
+    local parts = {}
+    if load ~= "" then parts[#parts + 1] = t("summary_cpu", { percent = load }) end
+    parts[#parts + 1] = not known and t("network_unknown") or online and ((network.ssid or "") ~= "" and network.ssid or t("connected")) or t("offline")
+    parts[#parts + 1] = not audio.available and t("sound_unknown") or audio.muted and t("muted") or t("summary_volume", { percent = mesh.locale.format_percent(math.round(audio.percent or 0)) })
+    if battery ~= "" then parts[#parts + 1] = t("battery", { percent = battery }) end
+    summary = t("summary", { status = table.concat(parts, ", ") })
 end)
 
 function switchSpace(id)

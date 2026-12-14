@@ -52,7 +52,7 @@
                     <button class="bar-button menu-action" onclick={onWallpapers}><text>{t("bar.wallpapers")}</text></button>
                 {/if}
                 <box class="switcher-slot" class:rail-switcher={props.desktop_layout == "rail"}>
-                    <ProfileSwitcher trigger_hover="var(--glass-hover)" trigger_color="var(--color-on-surface)" side={props.desktop_layout == "rail" and "right" or "bottom"} />
+                    <ProfileSwitcher trigger_hover="var(--glass-hover)" trigger_color={props.desktop_layout == "rail" and "var(--color-on-secondary-fixed)" or "var(--color-on-surface)"} side={props.desktop_layout == "rail" and "right" or "bottom"} />
                 </box>
             </row>
 
@@ -432,7 +432,7 @@ function onActivate(id) apps.activate(id) end
     .rail-icon { width: 30px; height: 30px; color: inherit; }
 
     .switcher-slot { width: 28px; height: 28px; flex-shrink: 0; }
-    .rail-switcher { --profile-switcher-foreground: var(--color-on-secondary-fixed); width: 36px; height: 36px; border-radius: 18px; background: var(--color-secondary-fixed-dim); }
+    .rail-switcher { width: 36px; height: 36px; border-radius: 18px; background: var(--color-secondary-fixed-dim); }
 
     .bar-button {
         min-width: 28px;

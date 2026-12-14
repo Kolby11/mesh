@@ -15,7 +15,6 @@
   "beforeCaptureEnd": "{seconds} s pred koncom",
   "previousSample": "Predchádzajúca vzorka prenosu",
   "nextSample": "Nasledujúca vzorka prenosu",
-  "sampleRate": "Vzorka · {rate}",
   "recentPeak": "Maximum · {rate}",
   "showBitRates": "Zobraziť prenos v bitoch za sekundu",
   "switchToBytes": "Zobraziť prenos v bajtoch za sekundu",
@@ -43,7 +42,7 @@
   "lastQuarter": "Posledná štvrť",
   "waningCrescent": "Ubúdajúci kosáčik",
   "units": "Jednotky prenosu",
-  "pausedInspect": "Pozastavené · vzorka {index} z {count}",
+  "pausedInspect": "Vzorka {index} z {count}",
   "settings": "Nastavenia",
   "tools": "Ovládanie plochy"
 }

@@ -1,7 +1,7 @@
 <template>
     <row class="station"><box class="space" /><column class="instruments">
         <row class="tools" aria-label={t("tools")}>
-            <button class="tool" onclick={onSettings} title={t("settings")} aria-label={t("settings")}>
+            <button class="tool" ref="settingsTool" onclick={onSettings} title={t("settings")} aria-label={t("settings")}>
                 <icon class="tool-glyph" name="settings" size="18" />
             </button>
             <box class="profile-control"><ProfileSwitcher side="bottom" /></box>

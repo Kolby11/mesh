@@ -20,5 +20,11 @@
   "poweroff": "Vypnúť",
   "confirm_restart": "Reštartovať tento počítač?",
   "confirm_power": "Vypnúť tento počítač?",
-  "cancel": "Zrušiť"
+  "cancel": "Zrušiť",
+  "network_unknown": "Stav siete nie je dostupný",
+  "sound_unknown": "Zvuk nie je dostupný",
+  "muted": "Zvuk stlmený",
+  "summary_cpu": "CPU {percent}",
+  "summary_volume": "Hlasitosť {percent}",
+  "summary": "Ovládacie centrum: {status}"
 }
