@@ -78,12 +78,16 @@ function onLeave() hovered_index = 0 end
 -- The radial launcher shares the bar overlays' exclusive group, so it
 -- replaces whichever one is open.
 function onRadial()
+    hovered_index = 0
     mesh.shell.toggle_surface("@mesh/radial-launcher")
 end
 -- The launcher is a popover, not an overlay surface, so it clears the
 -- overlays it would otherwise sit on itself.
 local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
+-- Opening a popup moves the pointer onto another surface without a leave
+-- event on the dock, so the magnified tile is released here.
 function onLauncher()
+    hovered_index = 0
     for _, other in OVERLAYS do
         pcall(mesh.shell.hide_surface, other)
     end
@@ -212,11 +216,9 @@ end
         transition-timing-function: var(--animation-curves-bezier-emphasized);
     }
 
+    /* Only the pointer lifts a tile. Focus returns to the launcher tile when
+    its popup closes, and the theme's focus ring marks it there. */
     .tile:hover {
-        transform: translateY(-12px) scale(1.22);
-    }
-
-    .tile:focus-visible {
         transform: translateY(-12px) scale(1.22);
     }
 

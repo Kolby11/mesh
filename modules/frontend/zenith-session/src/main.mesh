@@ -14,7 +14,7 @@
                 <icon class="glyph" name="system-shutdown" size="30" />
             </button>
             <button class="dismiss" onclick={onClose} keybind="close" onkeybind={onClose} title={t("session.close")} aria-label={t("session.close")}>
-                <icon class="dismiss-glyph" name="go-next" size="20" />
+                <icon class="dismiss-glyph" name="go-previous" size="20" />
             </button>
         </column>
         <box class="fillet">
@@ -52,24 +52,27 @@ end
 </script>
 
 <style>
-    /* The drawer grows out of the right frame edge: square on that side,
-    rounded toward the desktop, with concave fillets joining the frame above
-    and below. */
+    /* The drawer grows out of the bar beside its power button: square on
+    the bar side, rounded toward the desktop, with concave fillets joining the
+    bar above and the bottom frame below. It spans the bottom edge so the
+    panel can sit at its left end; the empty part takes no pointer input. */
     .drawer {
-        width: fit;
+        width: 100%;
         gap: 0;
-        align-items: flex-end;
+        align-items: flex-start;
         overflow: hidden;
         exclusive-zone: none;
         background: transparent;
+        pointer-events: none;
     }
 
     .panel {
         padding: 18px 16px;
         gap: 14px;
         align-items: center;
-        border-radius: 25px 0 0 25px;
+        border-radius: 0 25px 25px 0;
         background: var(--color-surface);
+        pointer-events: auto;
         transform: translateX(0px);
         opacity: 1;
         transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1),
@@ -88,7 +91,7 @@ end
 
     .fillet-cut {
         position: absolute;
-        left: -25px;
+        left: 0px;
         width: 50px;
         height: 50px;
         border-radius: 25px;
@@ -102,12 +105,12 @@ end
 
     .panel.mesh-surface-entering,
     .fillet.mesh-surface-entering {
-        transform: translateX(140px);
+        transform: translateX(-140px);
     }
 
     .panel.mesh-surface-exiting,
     .fillet.mesh-surface-exiting {
-        transform: translateX(140px);
+        transform: translateX(-140px);
         transition-duration: var(--animation-duration-medium);
     }
 

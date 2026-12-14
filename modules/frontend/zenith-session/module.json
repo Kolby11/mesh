@@ -1,7 +1,7 @@
 {
   "name": "@mesh/zenith-session",
   "version": "0.1.0",
-  "description": "Session drawer that slides out of the right frame edge with large suspend, restart and power-off buttons. The Zenith bar's power button toggles it; Escape or an outside click closes it.",
+  "description": "Session drawer that slides out of the Zenith bar beside its power button with large suspend, restart and power-off buttons. The Zenith bar's power button toggles it; Escape or an outside click closes it.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -25,8 +25,7 @@
     },
     "surface": {
       "aliases": ["session"],
-      "anchor": "right",
-      "center": true,
+      "anchor": "bottom",
       "layer": "overlay",
       "keyboard_mode": "exclusive",
       "visible_on_start": false

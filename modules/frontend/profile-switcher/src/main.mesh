@@ -3,11 +3,12 @@
     side = { type = "enum", options = { "bottom", "top", "right" }, default = "bottom" },
     trigger_color = { type = "color", default = "var(--color-on-surface)", label = "Trigger foreground" },
     trigger_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Trigger hover background" },
+    label = { type = "string", default = "", label = "Text shown beside the trigger icon" },
 }
 </props>
 
 <template>
-    <stack class="switcher" style:--switcher-foreground={props.trigger_color} style:--switcher-hover={props.trigger_hover}>
+    <stack class="switcher" class:switcher-square={props.label == ""} style:--switcher-foreground={props.trigger_color} style:--switcher-hover={props.trigger_hover}>
         <button
             ref="profileButton"
             class="trigger"
@@ -16,8 +17,9 @@
             aria-label={accessible_label}
         >
             <icon class="trigger-glyph" name="view-dual" size="18" />
+            {#if props.label ~= ""}<text class="trigger-label">{props.label}</text>{/if}
         </button>
-        <ProfileMenu side={props.side} />
+        <ProfileMenu bind:this={menu} side={props.side} />
     </stack>
 </template>
 
@@ -25,6 +27,12 @@
 local t = import("mesh.i18n", "t")
 local packages = require("mesh.packages")
 local ProfileMenu = require("@mesh/profile-menu")
+
+menu = nil
+
+function toggle()
+    if menu then menu.toggle() end
+end
 
 effect(function()
     local active = packages.active_profile or ""
@@ -39,14 +47,16 @@ end)
 
     .switcher {
         height: 100%;
-        aspect-ratio: 1;
         flex-shrink: 0;
     }
+
+    .switcher-square { aspect-ratio: 1; }
 
     .trigger {
         width: 100%;
         height: 100%;
         padding: 0;
+        gap: 6px;
         justify-content: center;
         align-items: center;
         border-radius: var(--radius-full);
@@ -74,6 +84,10 @@ end)
     .trigger:active {
         transform: scale(var(--animation-scale-press));
         transition-duration: var(--animation-duration-fast);
+    }
+
+    .trigger-label {
+        color: inherit;
     }
 
     .trigger-glyph {

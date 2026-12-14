@@ -290,7 +290,7 @@ end
 
     .st-badge-text { letter-spacing: 2px; font-weight: 700; }
 
-    .st-ws { padding: 0 6px; color: var(--crt-phosphor-dim); }
+    .st-ws { padding: 0 6px; color: var(--crt-phosphor-muted); }
     .st-ws-busy { color: var(--crt-phosphor); }
     .st-ws-on,
     .st-ws-on:hover {
@@ -313,14 +313,14 @@ end
     }
 
     .st-sep,
-    .st-bracket { color: var(--crt-phosphor-dim); }
+    .st-bracket { color: var(--crt-phosphor-muted); }
 
     .st-title {
         flex-grow: 1;
         flex-shrink: 1;
         min-width: 0;
         text-overflow: ellipsis;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .st-field { color: var(--crt-phosphor); flex-shrink: 0; }
@@ -332,10 +332,10 @@ end
         color: var(--crt-inverse);
     }
 
-    .st-cell { padding: 0; color: var(--crt-phosphor-dim); }
+    .st-cell { padding: 0; color: var(--crt-phosphor-muted); }
     .st-cell-on { color: var(--crt-phosphor); }
     .st-vol-label { padding: 0 4px 0 0; color: var(--crt-phosphor); }
-    .st-cell:disabled { color: var(--crt-phosphor-dim); background: transparent; }
+    .st-cell:disabled { color: var(--crt-phosphor-muted); background: transparent; }
     .st-pct { margin-left: 4px; }
 
     .st-clock {

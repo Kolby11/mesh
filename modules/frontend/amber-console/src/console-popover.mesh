@@ -69,7 +69,7 @@ end
         height: 20px;
         margin-top: 6px;
         font-size: 15px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .pr-out {
@@ -95,7 +95,7 @@ end
         color: var(--crt-inverse);
     }
 
-    .pr-out:disabled { color: var(--crt-phosphor-dim); background: transparent; }
+    .pr-out:disabled { color: var(--crt-phosphor-muted); background: transparent; }
 
     .pr-out-text,
     .pr-out-line {
@@ -105,4 +105,4 @@ end
     }
 
     .pr-out-line { padding: 0 6px; color: var(--crt-phosphor); }
-    .pr-out-dim { color: var(--crt-phosphor-dim); }</style>
+    .pr-out-dim { color: var(--crt-phosphor-muted); }</style>

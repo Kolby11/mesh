@@ -138,7 +138,7 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
     assert!(
         rendered_text(&surface)
             .iter()
-            .any(|label| label == "Sample 2 of 2")
+            .any(|label| label == "Paused · sample 2 of 2")
     );
     assert!(
         rendered_text(&surface)
@@ -148,7 +148,7 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
     click_on_narrow_surface(&mut surface, &theme, "previousTransferSample");
     let inspected = rendered_text(&surface);
     for expected in [
-        "Sample 1 of 2",
+        "Paused · sample 1 of 2",
         "7.25 s before end",
         "Sample · 4.0 KiB/s",
         "Sample · 900 B/s",
@@ -164,12 +164,12 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
             .iter()
             .any(|label| label == "Sample · 420 B/s")
     );
-    click_on_narrow_surface(&mut surface, &theme, "toggleTransferUnit");
+    click_on_narrow_surface(&mut surface, &theme, "showTransferBits");
     let rates = rendered_text(&surface);
     assert!(rates.iter().any(|label| label == "16.4 kbit/s"));
     assert!(rates.iter().any(|label| label == "3.4 kbit/s"));
     assert!(rates.iter().any(|label| label == "Peak · 32.8 kbit/s"));
-    click_on_narrow_surface(&mut surface, &theme, "toggleTransferUnit");
+    click_on_narrow_surface(&mut surface, &theme, "showTransferBytes");
     assert!(
         rendered_text(&surface)
             .iter()

@@ -353,6 +353,7 @@ tooltip {
     --crt-scanline: #00000066;
     --crt-phosphor: #ffb000;
     --crt-phosphor-dim: #6e4605;
+    --crt-phosphor-muted: #b8801e;
     --crt-phosphor-bright: #ffd27a;
     --crt-halo: #ffb00059;
     --crt-vignette: #000000d9;

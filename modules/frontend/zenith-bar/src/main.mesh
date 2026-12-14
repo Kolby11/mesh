@@ -46,6 +46,10 @@
             <ProfileSwitcher side="right" trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" />
         </box>
 
+        <button class="settings" onclick={onSettings} title={t("bar.settings")} aria-label={t("bar.settings")}>
+            <icon class="settings-glyph" name="settings" size="20" />
+        </button>
+
         <button class="power" onclick={onSession} title={t("bar.session")} aria-label={t("bar.session")} aria-haspopup="true">
             <icon class="power-glyph" name="system-shutdown" size="20" />
         </button>
@@ -174,6 +178,10 @@ function onDashboard()
     pcall(mesh.shell.toggle_surface, DASHBOARD)
 end
 
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+
 function onSession()
     pcall(mesh.shell.toggle_surface, SESSION)
 end
@@ -193,6 +201,7 @@ end
     }
 
     .logo,
+    .settings,
     .power {
         width: 38px;
         height: 38px;
@@ -207,9 +216,11 @@ end
     }
 
     .logo { color: var(--color-primary); }
+    .settings { color: var(--color-on-surface); }
     .power { color: var(--color-error); }
 
     .logo:hover,
+    .settings:hover,
     .power:hover,
     .clock:hover {
         background: var(--color-surface-container-high);
@@ -217,12 +228,14 @@ end
     }
 
     .logo:active,
+    .settings:active,
     .power:active,
     .clock:active {
         transform: scale(var(--animation-scale-press));
     }
 
     .logo-glyph { width: 24px; height: 24px; color: inherit; }
+    .settings-glyph { width: 20px; height: 20px; color: inherit; }
     .power-glyph { width: 20px; height: 20px; color: inherit; }
 
     .workspaces {
@@ -236,7 +249,7 @@ end
 
     .ws {
         width: 34px;
-        height: 22px;
+        height: 26px;
         padding: 0;
         justify-content: center;
         align-items: center;
@@ -247,20 +260,20 @@ end
     .ws:hover { background: var(--color-surface-container-high); }
 
     .ws-dot {
-        width: 7px;
-        height: 7px;
+        width: 9px;
+        height: 9px;
         border-radius: 9999px;
-        background: var(--color-outline-variant);
+        background: var(--color-outline);
         transition: height var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
             width var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
             background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
-    .ws-occupied { background: var(--color-on-surface-variant); }
+    .ws-occupied { background: var(--color-on-surface); }
 
     .ws-active {
         width: 10px;
-        height: 20px;
+        height: 22px;
         background: var(--color-primary);
     }
 
@@ -333,8 +346,8 @@ end
         background: var(--color-surface-container);
     }
 
-    .status-glyph { width: 18px; height: 18px; color: var(--color-on-surface); }
-    .status-off { color: var(--color-outline); }
+    .status-glyph { width: 20px; height: 20px; color: var(--color-on-surface); }
+    .status-off { color: var(--color-on-surface-variant); }
     .status-low { color: var(--color-error); }
 
     .switcher-slot {

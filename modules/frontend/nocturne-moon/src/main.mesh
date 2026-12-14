@@ -29,14 +29,14 @@
             <text class="moon-date">{date_text}</text>
             <row class="moon-status">
                 <row class="moon-stat" title={battery_label} aria-label={battery_label} hidden={not battery_present}>
-                    <icon class="moon-stat-glyph" name={battery_glyph} size="13" />
+                    <icon class="moon-stat-glyph" name={battery_glyph} size="16" />
                     <text class="moon-stat-text">{battery_text}</text>
                 </row>
                 <row class="moon-stat" title={network_label} aria-label={network_label}>
-                    <icon class="moon-stat-glyph" name={network_glyph} size="13" />
+                    <icon class="moon-stat-glyph" name={network_glyph} size="16" />
                 </row>
                 <row class="moon-stat" title={volume_label} aria-label={volume_label}>
-                    <icon class="moon-stat-glyph" name={volume_glyph} size="13" />
+                    <icon class="moon-stat-glyph" name={volume_glyph} size="16" />
                     <text class="moon-stat-text">{volume_text}</text>
                 </row>
                 <row class="moon-stat" title={notes_label} aria-label={notes_label} hidden={note_count == 0}>
@@ -46,14 +46,14 @@
             </row>
             <row class="moon-actions">
                 <button class="moon-action" ref="glassLauncher" aria-haspopup="true" title={t("moon.apps")} aria-label={t("moon.apps")}>
-                    <icon class="moon-action-glyph" name="applications-all" size="15" />
+                    <icon class="moon-action-glyph" name="applications-all" size="18" />
                     <Launcher side="left" />
                 </button>
                 <button class="moon-action" onclick={onSettings} title={t("moon.settings")} aria-label={t("moon.settings")}>
-                    <icon class="moon-action-glyph" name="settings" size="15" />
+                    <icon class="moon-action-glyph" name="settings" size="18" />
                 </button>
                 <box class="moon-action moon-switcher">
-                    <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface-variant)" trigger_hover="transparent" />
+                    <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
                 </box>
             </row>
         </column>
@@ -386,14 +386,16 @@ end
         align-items: center;
     }
 
-    .moon-stat { gap: 4px; align-items: center; }
-    .moon-stat-glyph { width: 13px; height: 13px; color: var(--moon-ink-dim); }
+    /* Status sits above the action row, so its tooltips open upward and
+    never cover the actions. */
+    .moon-stat { gap: 4px; align-items: center; tooltip-anchor: top; }
+    .moon-stat-glyph { width: 16px; height: 16px; color: var(--moon-ink); }
 
     .moon-stat-text {
         height: 16px;
         font-size: 12px;
         letter-spacing: 0.6px;
-        color: var(--moon-ink-dim);
+        color: var(--moon-ink);
     }
 
     .moon-note-dot {
@@ -405,24 +407,24 @@ end
     }
 
     .moon-actions {
-        margin-top: 12px;
-        gap: 6px;
+        margin-top: 10px;
+        gap: 8px;
     }
 
     .moon-action {
-        width: 30px;
-        height: 30px;
+        width: 36px;
+        height: 36px;
         padding: 0;
         justify-content: center;
         align-items: center;
         border-radius: 9999px;
         background: transparent;
-        color: var(--moon-ink-dim);
+        color: var(--moon-ink);
         transition: background-color 400ms ease-out, color 400ms ease-out;
     }
 
     .moon-action:hover { background: var(--moon-well); color: var(--moon-light); }
     .moon-action:expanded { background: var(--moon-well); color: var(--moon-light); }
-    .moon-action-glyph { width: 15px; height: 15px; color: inherit; }
+    .moon-action-glyph { width: 18px; height: 18px; color: inherit; }
     .moon-switcher:hover { background: var(--moon-well); }
 </style>

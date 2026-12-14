@@ -14,6 +14,7 @@
         "crt.scanline": "color-mix(in srgb, var(--color-scrim) 40%, transparent)",
         "crt.phosphor": "var(--color-primary)",
         "crt.phosphor.dim": "var(--color-outline-variant)",
+        "crt.phosphor.muted": "var(--color-on-surface-variant)",
         "crt.phosphor.bright": "var(--color-on-surface)",
         "crt.halo": "color-mix(in srgb, var(--color-primary) 35%, transparent)",
         "crt.vignette": "color-mix(in srgb, var(--color-shadow) 85%, transparent)",

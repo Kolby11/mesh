@@ -13,7 +13,6 @@
   "resumeChart": "Resume transfer charts",
   "captureEnd": "End of capture",
   "beforeCaptureEnd": "{seconds} s before end",
-  "samplePosition": "Sample {index} of {count}",
   "previousSample": "Previous transfer sample",
   "nextSample": "Next transfer sample",
   "sampleRate": "Sample · {rate}",
@@ -42,5 +41,9 @@
   "fullMoon": "Full moon",
   "waningGibbous": "Waning gibbous",
   "lastQuarter": "Last quarter",
-  "waningCrescent": "Waning crescent"
+  "waningCrescent": "Waning crescent",
+  "units": "Rate units",
+  "pausedInspect": "Paused · sample {index} of {count}",
+  "settings": "Settings",
+  "tools": "Desktop controls"
 }

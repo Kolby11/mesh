@@ -92,6 +92,11 @@
         "shell": {
           "fonts": {
             "ui_family": "UbuntuMono Nerd Font Mono"
+          },
+          "keyboard": {
+            "shell_shortcuts": {
+              "help": { "key": "Shift+F1" }
+            }
           }
         }
       }

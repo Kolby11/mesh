@@ -93,5 +93,15 @@
   "condition.rain": "Dážď",
   "condition.snow": "Sneh",
   "condition.storm": "Búrka",
-  "condition.unknown": "Neznáme počasie"
+  "condition.unknown": "Neznáme počasie",
+  "name.apps": "Aplikácie",
+  "name.media": "Hudba",
+  "name.volume": "Hlasitosť",
+  "name.network": "Sieť",
+  "name.battery": "Batéria",
+  "name.notes": "Upozornenia",
+  "name.shell": "Shell",
+  "name.settings": "Nastavenia",
+  "name.power": "Relácia",
+  "shelf.settings": "Nastavenia"
 }

@@ -171,6 +171,10 @@ end
 
 -- The menu stays open while the switch prepares, so a rejected switch is
 -- reported where it was asked for instead of the menu vanishing.
+function toggle()
+    open = not open
+end
+
 function onSwitch(id)
     if id == packages.active_profile then
         open = false
