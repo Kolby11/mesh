@@ -164,7 +164,27 @@
           "locale": "sk",
           "path": "config/i18n/sk.json"
         }
-      ]
+      ],
+      "keybinds": {
+        "close": {
+          "label": {
+            "t": "keybind.close.label",
+            "fallback": "Close settings"
+          },
+          "description": {
+            "t": "keybind.close.description",
+            "fallback": "Hide the settings window"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Settings"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
     },
     "accessibility": {
       "role": "dialog",

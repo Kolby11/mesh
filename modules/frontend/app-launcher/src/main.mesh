@@ -24,7 +24,7 @@
                 {#if grid}
                 <row class="app-grid" role="menu" aria-label={t("launcher.title")}>
                     {#for app in filtered key={app.id}}
-                        <button class="cell" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.name} title={app.name}>
+                        <button class="cell" role="menuitem" onclick={onLaunch(app.id)} onkeydown={onKey} aria-label={app.name} title={app.name}>
                             {#if app.has_file}
                             <image class="cell-art" src={app.icon} alt="" />
                             {:else}
@@ -38,7 +38,7 @@
                 {:else}
                 <column class="app-list" role="menu" aria-label={t("launcher.title")}>
                     {#for app in filtered key={app.id} window=60}
-                        <button class="app" aria-label={app.name} role="menuitem" onclick={onLaunch(app.id)}>
+                        <button class="app" aria-label={app.name} role="menuitem" onclick={onLaunch(app.id)} onkeydown={onKey}>
                             {#if app.has_file}
                             <image class="app-art" src={app.icon} alt="" />
                             {:else}
@@ -120,9 +120,16 @@ end)
 function onSearch(value) query = tostring(value or "") end
 function onList() grid = false end
 function onGrid() grid = true end
+-- Escape reaches only the focused control (search field, cell or row), so
+-- each of them closes the launcher.
+function onKey(event)
+    if event.key == "Escape" then open = false end
+end
 function onSearchKey(event)
     if event.key == "Enter" and filtered[1] then
         onLaunch(filtered[1].id)
+    else
+        onKey(event)
     end
 end
 function onLaunch(id)

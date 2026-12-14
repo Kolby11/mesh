@@ -48,5 +48,10 @@
   "day.4": "Wednesday",
   "day.5": "Thursday",
   "day.6": "Friday",
-  "day.7": "Saturday"
+  "day.7": "Saturday",
+  "cluster.apps_short": "Apps",
+  "notes.short": "Alerts",
+  "power.short": "Power",
+  "cluster.settings": "Settings",
+  "cluster.settings_short": "Settings"
 }
