@@ -158,9 +158,16 @@ October log.
 - [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
       settings, but `self.storage` still lands in `~/.local/state/mesh/runtime-storage`, so a test board
       changes the live desktop's saved state. Point the session's state directory at its sandbox.
-- [ ] **`@mesh/settings` capability error in cyanotype, draftboard and graphite:** switching to
-      them logs "requests unknown capability 'service.power-profile.read'" (headless gallery,
-      2026-12-14); the power-profile interface is apparently outside their activation closure.
+- [ ] **Retiring profile surfaces restyle against the incoming profile:** during the profile
+      handoff, `mark_components_theme_changed` (`shell/runtime/theme.rs`) restyles every component,
+      including the previous profile's retiring surfaces, with the theme prepared from the
+      candidate graph. Their module tokens and token families (`crt.*`, `ledger.*`, `deck.*`) are
+      gone, so they lose those colors while held and fading, and icons resolve with an empty pack
+      chain. Gallery 2026-12-14: 30–1000 such warnings per switch; cold starts log none. Keep the
+      outgoing theme and resource snapshot for `ProfileHandoff::retiring` components.
+- [ ] **Unresolved-token warnings flood the log:** `resolve_theme_reference`
+      (`ui/elements/src/style/resolve/value.rs`) warns for every node on every restyle, so one
+      missing token logs hundreds of identical lines. Warn once per token and theme revision.
 - [ ] **Click headless controls by accessible name:** testers hunt pixel coordinates. A
       `headless-shell click-text` needs a raw `tree.find` ([11 §3.1](spec/11-automation-ipc.md))
       returning output-space geometry; the shell knows surface-local bounds but not where the
