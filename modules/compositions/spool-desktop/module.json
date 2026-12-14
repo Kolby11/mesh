@@ -1,7 +1,7 @@
 {
   "name": "@mesh/spool-desktop",
   "version": "0.1.0",
-  "description": "Spool desktop: a dark picture house framed by red velvet curtains, with a strip of film along the top edge \u2014 a clapperboard launcher, a timecode clock, one frame per workspace with its windows exposed as thumbnails, edge print for battery, network and volume, and a reel that plays media \u2014 and notifications arriving as subtitles.",
+  "description": "Spool desktop: a dark picture house framed by red velvet curtains, with a strip of film along the top edge — a clapperboard launcher, a timecode clock, one frame per workspace with its windows exposed as thumbnails, edge print for battery, network and volume, and a reel that plays media — and notifications arriving as subtitles.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -14,7 +14,8 @@
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
-        "@mesh/keybind-help": ">=0.1.0"
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -55,6 +56,11 @@
         },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
           "entrypoint": "main",
           "active": true
         }

@@ -565,3 +565,20 @@ tooltip {
     --navigation-frame-radius: 16px;
   }
 }
+
+@module "@mesh/lock-screen" {
+  :root {
+    --lock-wallpaper-filter: blur(28px);
+    --lock-scrim: linear-gradient(to bottom, #0006141f, #00061466);
+    --lock-text: #ffffff;
+    --lock-text-muted: #ffffffd9;
+    --lock-card-surface: linear-gradient(to bottom, #ffffff33, #ffffff14);
+    --lock-card-backdrop: blur(26px) refract(18px 18px circle) dispersion(2px) reflection(0.7);
+    --lock-card-border: #ffffff4d;
+    --lock-card-shadow: 0 24px 60px #00041059;
+    --lock-field-surface: #00061433;
+    --lock-field-border: #ffffff40;
+    --lock-avatar-surface: linear-gradient(135deg, #64d2ff, #0a6fe0);
+    --lock-avatar-text: #ffffff;
+  }
+}

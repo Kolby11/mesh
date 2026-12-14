@@ -24,7 +24,8 @@
         "@mesh/wallpaper-parallax": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/cheatsheet": ">=0.1.0",
-        "@mesh/glass-power": ">=0.1.0"
+        "@mesh/glass-power": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -91,6 +92,11 @@
         },
         "@mesh/glass-power#default": {
           "module": "@mesh/glass-power",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
           "entrypoint": "main",
           "active": true
         }

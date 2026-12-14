@@ -9,7 +9,8 @@
     "uses": {
       "modules": {
         "@mesh/liquid-glass": ">=0.1.0",
-        "@mesh/level-osd": ">=0.1.0"
+        "@mesh/level-osd": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -54,6 +55,11 @@
       "roots": {
         "@mesh/level-osd#default": {
           "module": "@mesh/level-osd"
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       }
     }

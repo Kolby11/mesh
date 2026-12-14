@@ -159,7 +159,7 @@ the Wayland blur protocol carries regions but no per-surface kernel settings.
 ## Session lock
 
 `mesh-shell lock` locks the session through `ext-session-lock-v1` and shows the
-profile's lock screen (`@mesh/lock-screen` in `@mesh/desk`; any root declaring
+profile's lock screen (`@mesh/lock-screen`, in every shipped composition; any root declaring
 `mesh.surface.role: "lock"`). Unlocking checks the password with PAM. MESH uses
 the `mesh-lock` PAM service when `/etc/pam.d/mesh-lock` exists and `login`
 otherwise, and refuses to lock when neither exists. The command waits until

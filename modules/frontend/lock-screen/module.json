@@ -8,7 +8,8 @@
     "entry": "src/main.mesh",
     "uses": {
       "interfaces": {
-        "mesh.session-lock": ">=1.0"
+        "mesh.session-lock": ">=1.0",
+        "mesh.theme": ">=1.0"
       },
       "optionalInterfaces": {
         "mesh.media": ">=1.0",
@@ -38,7 +39,20 @@
         "lock.clock.size": "112px",
         "lock.card.width": "360px",
         "lock.card.radius": "28px",
-        "lock.avatar.size": "96px"
+        "lock.avatar.size": "96px",
+        "lock.background": "linear-gradient(to bottom, var(--color-surface-container), var(--color-background))",
+        "lock.wallpaper.filter": "blur(32px)",
+        "lock.scrim": "linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 45%, transparent), color-mix(in srgb, var(--color-background) 70%, transparent))",
+        "lock.text": "var(--color-on-background)",
+        "lock.text.muted": "var(--color-on-surface-variant)",
+        "lock.card.surface": "color-mix(in srgb, var(--color-surface) 78%, transparent)",
+        "lock.card.backdrop": "none",
+        "lock.card.border": "var(--color-outline-variant)",
+        "lock.card.shadow": "none",
+        "lock.field.surface": "var(--color-surface-container-high)",
+        "lock.field.border": "var(--color-outline-variant)",
+        "lock.avatar.surface": "var(--color-primary-container)",
+        "lock.avatar.text": "var(--color-on-primary-container)"
       }
     },
     "provides": {
@@ -60,7 +74,16 @@
     },
     "contributes": {
       "i18n": [
-        { "id": "en", "locale": "en", "path": "config/i18n/en.json" }
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
       ]
     }
   }

@@ -1,5 +1,9 @@
 <template>
     <column class="lock">
+        {#if wallpaper ~= ""}
+            <image class="lock-layer lock-wallpaper" src={wallpaper} alt="" aria-hidden="true" />
+            <box class="lock-layer lock-scrim" aria-hidden="true" />
+        {/if}
         <column class="clock" aria-label={clockLabel()}>
             <text class="clock-time">{timeText()}</text>
             <text class="clock-date">{dateText()}</text>
@@ -7,8 +11,13 @@
 
         <column class="card" class:card-shake={shaking}>
             <box class="avatar" aria-hidden="true">
-                <text class="avatar-initials">{initials()}</text>
-                <image class="avatar-image" src={avatarPath()} alt="" hidden={avatarPath() == ""} />
+                {#if avatarPath() ~= ""}
+                    <image class="avatar-image" src={avatarPath()} alt="" />
+                {:else if initials() ~= ""}
+                    <text class="avatar-initials">{initials()}</text>
+                {:else}
+                    <icon class="avatar-glyph" name="avatar-default" size="48" />
+                {/if}
             </box>
             <text class="user">{displayName()}</text>
             <row class="field-row">
@@ -60,8 +69,17 @@ local t = import("mesh.i18n", "t")
 local lock = require("mesh.session-lock")
 local media = require("mesh.media")
 local notifications = require("mesh.notifications")
+local theme = require("mesh.theme")
 
 local SHAKE_MS = 420
+
+-- A lock surface hides the whole session, so it paints the configured
+-- wallpaper itself; the card's backdrop filter then frosts that image.
+wallpaper = ""
+effect(function()
+    local image = theme.backdrop_image
+    wallpaper = type(image) == "string" and image or ""
+end)
 
 password = ""
 shaking = false
@@ -167,8 +185,10 @@ function initials()
     return table.concat(letters)
 end
 
+-- An absent avatar arrives as JSON null, which is not a string.
 function avatarPath()
-    return user().avatar or ""
+    local avatar = user().avatar
+    return type(avatar) == "string" and avatar or ""
 end
 
 function onInput(event)
@@ -233,8 +253,26 @@ end
         justify-content: center;
         gap: var(--spacing-lg);
         padding: var(--spacing-lg);
-        background: linear-gradient(to bottom, var(--color-surface-container), var(--color-background));
-        color: var(--color-on-background);
+        background: var(--lock-background);
+        color: var(--lock-text);
+    }
+
+    .lock-layer {
+        position: absolute;
+        left: 0px;
+        top: 0px;
+        width: 100%;
+        height: 100%;
+    }
+
+    .lock-wallpaper {
+        object-fit: cover;
+        filter: var(--lock-wallpaper-filter);
+    }
+
+    /* Keeps the clock and card legible on any wallpaper. */
+    .lock-scrim {
+        background: var(--lock-scrim);
     }
 
     .clock {
@@ -249,14 +287,14 @@ end
         font-weight: 300;
         line-height: 1;
         text-wrap: none;
-        color: var(--color-on-background);
+        color: var(--lock-text);
     }
 
     .clock-date {
         height: auto;
         font-size: var(--typography-size-md);
         text-wrap: none;
-        color: var(--color-on-surface-variant);
+        color: var(--lock-text-muted);
     }
 
     .card {
@@ -265,8 +303,10 @@ end
         gap: var(--spacing-md);
         padding: var(--spacing-lg);
         border-radius: var(--lock-card-radius);
-        background: color-mix(in srgb, var(--color-surface) 72%, transparent);
-        border: 1px solid var(--color-outline-variant);
+        background: var(--lock-card-surface);
+        backdrop-filter: var(--lock-card-backdrop);
+        border: 1px solid var(--lock-card-border);
+        box-shadow: var(--lock-card-shadow);
         transform: translate(0px, 0px);
     }
 
@@ -290,21 +330,25 @@ end
         border-radius: var(--radius-full);
         align-items: center;
         justify-content: center;
-        background: var(--color-primary-container);
+        background: var(--lock-avatar-surface);
+        color: var(--lock-avatar-text);
         overflow: hidden;
     }
 
     .avatar-initials {
         height: auto;
-        font-size: var(--typography-size-lg);
-        font-weight: 600;
-        color: var(--color-on-primary-container);
+        font-size: 40px;
+        font-weight: 500;
+        line-height: 1;
+        text-wrap: none;
+        color: var(--lock-avatar-text);
+    }
+
+    .avatar-glyph {
+        color: var(--lock-avatar-text);
     }
 
     .avatar-image {
-        position: absolute;
-        left: 0px;
-        top: 0px;
         width: 100%;
         height: 100%;
         object-fit: cover;
@@ -315,7 +359,7 @@ end
         font-size: var(--typography-size-lg);
         font-weight: 600;
         text-wrap: none;
-        color: var(--color-on-surface);
+        color: var(--lock-text);
     }
 
     .field-row {
@@ -329,9 +373,9 @@ end
         height: 44px;
         padding-inline: var(--spacing-md);
         border-radius: var(--radius-full);
-        border: 2px solid var(--color-outline-variant);
-        background: var(--color-surface-container-high);
-        color: var(--color-on-surface);
+        border: 2px solid var(--lock-field-border);
+        background: var(--lock-field-surface);
+        color: var(--lock-text);
         transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
@@ -378,7 +422,7 @@ end
         min-height: 18px;
         font-size: var(--typography-size-sm);
         text-align: center;
-        color: var(--color-on-surface-variant);
+        color: var(--lock-text-muted);
     }
 
     .message-error {

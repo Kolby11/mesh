@@ -9,7 +9,8 @@
       "modules": {
         "@mesh/graphite-sketchbook": ">=0.1.0",
         "@mesh/graphite": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -33,11 +34,20 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
         "@mesh/graphite-sketchbook#margin": {
-          "props": { "global": { "part": "margin" } }
+          "props": {
+            "global": {
+              "part": "margin"
+            }
+          }
         },
         "shell": {
           "fonts": {

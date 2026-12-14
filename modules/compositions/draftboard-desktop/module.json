@@ -10,7 +10,8 @@
         "@mesh/draftboard-table": ">=0.1.0",
         "@mesh/draftboard-workspace": ">=0.1.0",
         "@mesh/draftboard": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -55,14 +56,27 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
         "@mesh/draftboard-table#top": {
-          "props": { "global": { "part": "ruler-top" } }
+          "props": {
+            "global": {
+              "part": "ruler-top"
+            }
+          }
         },
         "@mesh/draftboard-table#left": {
-          "props": { "global": { "part": "ruler-left" } }
+          "props": {
+            "global": {
+              "part": "ruler-left"
+            }
+          }
         },
         "shell": {
           "fonts": {
