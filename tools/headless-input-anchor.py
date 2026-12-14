@@ -87,9 +87,27 @@ def main():
                 [(socket.SOL_SOCKET, socket.SCM_RIGHTS, struct.pack("i", source.fileno()))],
             )
         print("virtual keyboard anchored", flush=True)
-    sock.sendall(message(1, 0, struct.pack("<I", 9)))
-    while sock.recv(65536):
-        pass
+    ready_id = 9
+    sock.sendall(message(1, 0, struct.pack("<I", ready_id)))  # wl_display.sync
+    buffer = b""
+    ready = False
+    while True:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        if ready:
+            continue
+        buffer += chunk
+        while len(buffer) >= 8:
+            object_id, _opcode, size = struct.unpack_from("<IHH", buffer)
+            if len(buffer) < size:
+                break
+            buffer = buffer[size:]
+            if object_id == ready_id:
+                # The compositor has processed every request above.
+                print("ready", flush=True)
+                ready = True
+                break
 
 
 if __name__ == "__main__":

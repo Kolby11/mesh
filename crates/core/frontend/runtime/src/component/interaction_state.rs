@@ -298,6 +298,18 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    /// The module's own usage plus that of every mounted instance, which
+    /// includes components imported from other modules.
+    pub(super) fn surface_element_metric_usage(&self) -> ElementMetricUsage {
+        self.runtimes
+            .lock()
+            .unwrap()
+            .values()
+            .fold(self.element_metric_usage, |usage, runtime| {
+                usage.union(runtime.element_metric_usage)
+            })
+    }
+
     pub(super) fn publish_element_metrics(&self, tree: &WidgetNode, usage: ElementMetricUsage) {
         #[cfg(test)]
         self.element_metric_publications
@@ -329,36 +341,45 @@ impl FrontendSurfaceComponent {
             .refs
             .then(|| Arc::new(serde_json::Value::Object(refs)));
 
-        if let Some(root_runtime) = self
-            .runtimes
-            .lock()
-            .unwrap()
-            .get_mut(self.root_instance_key())
-        {
+        let elements = usage
+            .elements
+            .then(|| Arc::new(serde_json::Value::Object(elements)));
+        let root = self.root_instance_key();
+        for (key, runtime) in self.runtimes.lock().unwrap().iter_mut() {
+            // The root receives every table the surface collects; a child
+            // instance receives the tables its own script or template reads.
+            let reads = if key.as_ref() == root {
+                usage
+            } else {
+                runtime.element_metric_usage
+            };
             // `elements` and the `refs` snapshot stay in script state (templates can
-            // bind `{refs.x.width}`); `apply_element_metrics` additionally feeds the
+            // bind `{refs.x.width}`); the shared metrics additionally feed the
             // live `refs.<name>` proxy that scripts read, which also exposes
-            // imperative methods (`refs.x:focus()`).
-            if let Some(fingerprint) = elements_fingerprint {
-                root_runtime
+            // imperative methods (`refs.x:focus()`). Every instance shares one
+            // snapshot, so no publication clones the complete JSON tree.
+            if reads.elements
+                && let (Some(elements), Some(fingerprint)) = (&elements, elements_fingerprint)
+            {
+                runtime
                     .script_ctx
                     .state_mut()
-                    .set_host_value_with_fingerprint(
+                    .set_host_shared_value_with_fingerprint(
                         "elements",
-                        serde_json::Value::Object(elements),
+                        Arc::clone(elements),
                         fingerprint,
                     );
             }
-            if let (Some(refs), Some(fingerprint)) = (refs, refs_fingerprint) {
-                // The live proxy and template state share this snapshot, so
-                // neither publication clones the complete refs JSON tree.
-                root_runtime
+            if reads.refs
+                && let (Some(refs), Some(fingerprint)) = (&refs, refs_fingerprint)
+            {
+                runtime
                     .script_ctx
-                    .apply_shared_element_metrics_with_fingerprint(Arc::clone(&refs), fingerprint);
-                root_runtime
+                    .apply_shared_element_metrics_with_fingerprint(Arc::clone(refs), fingerprint);
+                runtime
                     .script_ctx
                     .state_mut()
-                    .set_host_shared_value_with_fingerprint("refs", refs, fingerprint);
+                    .set_host_shared_value_with_fingerprint("refs", Arc::clone(refs), fingerprint);
             }
         }
         // Remember name -> node key so drained element actions resolve their target.
