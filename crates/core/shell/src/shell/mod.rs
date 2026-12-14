@@ -125,7 +125,7 @@ use surface_layout::{
 };
 use types::{
     BackendIdentity, CommandThrottleState, ComponentRuntime, DurableProfileWriteResult,
-    EffectOrigin, IpcProfileSwitchResponse, LatestServiceState, PendingBoundServiceState,
+    EffectOrigin, IpcLockResponse, IpcLockResponseSender, IpcProfileSwitchResponse, LatestServiceState, PendingBoundServiceState,
     PendingServiceCommand, ProfileWriteOperation, ServiceCallRoute, ServiceCommandMsg,
     ServiceDeliveryIndex, SettingsWatchState, ShellCoreState, ShellMessage, SourcedRequest,
     SurfaceState, TargetRef, ThemeWatchState,
@@ -844,6 +844,8 @@ pub struct Shell {
     session_lock: session_lock::SessionLockAuthority,
     /// `(authority revision, backoff running)` last broadcast to components.
     session_lock_published: Option<(u64, bool)>,
+    /// `shell:lock` clients waiting for the compositor to confirm the lock.
+    pending_lock_acks: Vec<IpcLockResponseSender>,
     /// Kept after every lifecycle guard so the shared wake handle is released
     /// only after workers have been stopped or joined, including `Drop`.
     eventfd_fd: Option<OwnedFd>,

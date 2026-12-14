@@ -162,8 +162,10 @@ the Wayland blur protocol carries regions but no per-surface kernel settings.
 profile's lock screen (`@mesh/lock-screen` in `@mesh/desk`; any root declaring
 `mesh.surface.role: "lock"`). Unlocking checks the password with PAM. MESH uses
 the `mesh-lock` PAM service when `/etc/pam.d/mesh-lock` exists and `login`
-otherwise, and refuses to lock when neither exists. On NixOS declare the
-service in the system configuration:
+otherwise, and refuses to lock when neither exists. The command waits until
+the compositor confirms the lock and prints `locked`; a refused lock exits
+non-zero with the reason. On NixOS declare the service in the system
+configuration:
 
 ```nix
 security.pam.services.mesh-lock = {};

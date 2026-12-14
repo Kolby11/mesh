@@ -930,6 +930,10 @@ impl Shell {
                     generation: self.activation_generation,
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
                 });
+            } else if let ShellMessage::IpcLock { response } = message {
+                let _ = response.send(IpcLockResponse::Refused {
+                    reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
+                });
             }
             return Ok(());
         }
@@ -950,6 +954,7 @@ impl Shell {
             ShellMessage::FileWatcherStopped { .. } => "file_watcher_stopped",
             ShellMessage::Ipc(_) => "ipc",
             ShellMessage::IpcProfileSwitch { .. } => "ipc_profile_switch",
+            ShellMessage::IpcLock { .. } => "ipc_lock",
             ShellMessage::ThemePreparationFinished { .. } => "theme_preparation_finished",
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
                 "control_plane_settings_commit_finished"
@@ -1254,6 +1259,9 @@ impl Shell {
                     });
                 }
             },
+            ShellMessage::IpcLock { response } => {
+                pending.extend(self.apply_ipc_lock(response)?);
+            }
             ShellMessage::ThemePreparationFinished { result } => {
                 let Some(preparing) = self.pending_control_plane_commit.take() else {
                     tracing::warn!(
