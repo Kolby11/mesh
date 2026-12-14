@@ -48,5 +48,10 @@
   "day.4": "streda",
   "day.5": "štvrtok",
   "day.6": "piatok",
-  "day.7": "sobota"
+  "day.7": "sobota",
+  "cluster.apps_short": "Appky",
+  "notes.short": "Správy",
+  "power.short": "Vypnúť",
+  "cluster.settings": "Nastavenia",
+  "cluster.settings_short": "Nastav."
 }
