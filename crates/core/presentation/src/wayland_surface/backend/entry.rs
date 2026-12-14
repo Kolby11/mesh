@@ -140,6 +140,16 @@ pub(in crate::wayland_surface) enum WaylandRole {
     Layer(LayerSurface),
     Window(WindowRole),
     Popup(PopupRole),
+    Lock(LockRole),
+}
+
+/// An `ext_session_lock_surface_v1` covering one output while the session is
+/// locked. The compositor configures it to the output size.
+pub(in crate::wayland_surface) struct LockRole {
+    pub(in crate::wayland_surface) surface:
+        smithay_client_toolkit::session_lock::SessionLockSurface,
+    pub(in crate::wayland_surface) output: wl_output::WlOutput,
+    pub(in crate::wayland_surface) compositor_size: Option<(u32, u32)>,
 }
 
 pub(in crate::wayland_surface) struct WindowRole {
@@ -217,6 +227,7 @@ impl WaylandRole {
             WaylandRole::Layer(layer) => layer.wl_surface(),
             WaylandRole::Window(role) => role.window.wl_surface(),
             WaylandRole::Popup(role) => role.popup.wl_surface(),
+            WaylandRole::Lock(role) => role.surface.wl_surface(),
         }
     }
 
@@ -252,6 +263,10 @@ impl WaylandRole {
 
     pub(super) fn is_window(&self) -> bool {
         matches!(self, WaylandRole::Window(_))
+    }
+
+    pub(super) fn is_lock(&self) -> bool {
+        matches!(self, WaylandRole::Lock(_))
     }
 }
 

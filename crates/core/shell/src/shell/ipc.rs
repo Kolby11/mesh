@@ -1,5 +1,5 @@
 use super::WakeHandle;
-use super::types::{CoreRequest, IpcProfileSwitchResponse, ShellMessage};
+use super::types::{CoreRequest, IpcLockResponse, IpcProfileSwitchResponse, ShellMessage};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -212,6 +212,20 @@ async fn handle_ipc_client(
                 .await?;
             continue;
         }
+        if matches!(request, Some(CoreRequest::LockSession)) {
+            let (response, acknowledged) = oneshot::channel();
+            tx.send(ShellMessage::IpcLock { response }).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
+            })?;
+            wake.wake();
+            let response = acknowledged
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed"))?;
+            writer
+                .write_all(lock_response_line(&response).as_bytes())
+                .await?;
+            continue;
+        }
         match request {
             Some(request) => {
                 tx.send(ShellMessage::Ipc(request)).map_err(|_| {
@@ -262,6 +276,16 @@ fn profile_switch_response_line(response: &IpcProfileSwitchResponse) -> String {
                 + "\n"
         }
     }
+}
+
+fn lock_response_line(response: &IpcLockResponse) -> String {
+    let value = match response {
+        IpcLockResponse::Locked => serde_json::json!({ "ok": true, "status": "locked" }),
+        IpcLockResponse::Refused { reason } => {
+            serde_json::json!({ "ok": false, "status": "refused", "reason": reason })
+        }
+    };
+    value.to_string() + "\n"
 }
 
 async fn read_ipc_command<R: tokio::io::AsyncRead + Unpin>(
@@ -361,6 +385,8 @@ pub(super) fn parse_ipc_command(command: &str) -> Option<CoreRequest> {
         "shell:debug_element_picker" => Some(CoreRequest::ToggleDebugElementPicker),
         "shell:debug_profiling" => Some(CoreRequest::ToggleDebugProfiling),
         "shell:shutdown" => Some(CoreRequest::Shutdown),
+        // There is deliberately no unlock command: only authentication unlocks.
+        "shell:lock" => Some(CoreRequest::LockSession),
         _ => None,
     }
 }
@@ -584,6 +610,48 @@ mod tests {
             let mut counter = [0u8; 8];
             rustix::io::read(reader.as_fd(), &mut counter).unwrap();
             assert_eq!(u64::from_ne_bytes(counter), 1);
+        });
+    }
+
+    #[test]
+    fn lock_ipc_waits_for_and_reports_the_lock_outcome() {
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(async {
+            for (outcome, expected) in [
+                (
+                    IpcLockResponse::Locked,
+                    serde_json::json!({ "ok": true, "status": "locked" }),
+                ),
+                (
+                    IpcLockResponse::Refused {
+                        reason: "no PAM service".into(),
+                    },
+                    serde_json::json!({
+                        "ok": false,
+                        "status": "refused",
+                        "reason": "no PAM service",
+                    }),
+                ),
+            ] {
+                let (mut client, server) = tokio::net::UnixStream::pair().unwrap();
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                let task = tokio::spawn(handle_ipc_client(server, tx, test_wake_handle()));
+
+                client.write_all(b"shell:lock\n").await.unwrap();
+                client.shutdown().await.unwrap();
+                let Some(ShellMessage::IpcLock { response }) = rx.recv().await else {
+                    panic!("expected a lock IPC message");
+                };
+                response.send(outcome).unwrap();
+
+                let mut line = String::new();
+                client.read_to_string(&mut line).await.unwrap();
+                task.await.unwrap().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(line.trim()).unwrap(),
+                    expected
+                );
+            }
         });
     }
 

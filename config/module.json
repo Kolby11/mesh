@@ -568,6 +568,14 @@
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]"
       ],
+      "@mesh/hyprland-config": [
+        "theme.read",
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua\\\"\\n[ -f \\\"$f\\\" ] || exit 3\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$f\\\" && exit 0\\ncat >> \\\"$f\\\" <<'EOF'\\n\\n-- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.\\ndo local path = (os.getenv(\\\"XDG_CONFIG_HOME\\\") or (os.getenv(\\\"HOME\\\") .. \\\"/.config\\\")) .. \\\"/hypr/mesh/generated.lua\\\"; local file = io.open(path, \\\"r\\\"); if file then file:close(); dofile(path) end end\\nEOF\"]",
+        "exec.argv:hyprctl:[\"eval\",\"*\"]"
+      ],
       "@mesh/audio-popover": [
         "locale.read",
         "service.audio.control",
@@ -642,6 +650,16 @@
         "shell.surface",
         "theme.read"
       ],
+      "@mesh/lock-screen": [
+        "locale.read",
+        "service.media.control",
+        "service.media.read",
+        "service.notifications.read",
+        "service.session-lock.authenticate",
+        "service.session-lock.read",
+        "shell.surface",
+        "theme.read"
+      ],
       "@mesh/glass-power": [
         "locale.read",
         "service.session.control",
@@ -699,7 +717,7 @@
         "exec.argv:hyprctl:[\"activewindow\",\"-j\"]",
         "exec.argv:hyprctl:[\"clients\",\"-j\"]",
         "exec.argv:hyprctl:[\"dispatch\",\"hl.dsp.focus({ window = \\\"address:*\\\" })\"]",
-        "exec.argv:sh:[\"-c\", \"for b in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" \\\"$HOME/.nix-profile/share\\\" $(printf %s \\\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" | tr : \\\" \\\"); do for t in Papirus-Light Papirus Papirus-Dark Adwaita hicolor; do for s in scalable 256x256 128x128 96x96 64x64 48x48; do for c in apps categories; do for e in svg png; do f=\\\"$b/icons/$t/$s/$c/$1.$e\\\"; [ -f \\\"$f\\\" ] && { printf %s \\\"$f\\\"; exit 0; }; done; done; done; done; for e in svg png; do f=\\\"$b/pixmaps/$1.$e\\\"; [ -f \\\"$f\\\" ] && { printf %s \\\"$f\\\"; exit 0; }; done; done; exit 1\", \"sh\", \"*\"]",
+        "exec.argv:sh:[\"-c\", \"set -f; nl=$(printf '\\\\nx'); nl=${nl%x}; dirs=''; for b in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" \\\"$HOME/.nix-profile/share\\\" $(printf %s \\\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" | tr : \\\" \\\"); do for t in Papirus-Light Papirus Papirus-Dark Adwaita hicolor; do for s in scalable 256x256 128x128 96x96 64x64 48x48; do for c in apps categories; do [ -d \\\"$b/icons/$t/$s/$c\\\" ] && dirs=\\\"$dirs$b/icons/$t/$s/$c$nl\\\"; done; done; done; [ -d \\\"$b/pixmaps\\\" ] && dirs=\\\"$dirs$b/pixmaps$nl\\\"; done; IFS=$nl; for n in $1; do p=''; for d in $dirs; do if [ -f \\\"$d/$n.svg\\\" ]; then p=\\\"$d/$n.svg\\\"; break; elif [ -f \\\"$d/$n.png\\\" ]; then p=\\\"$d/$n.png\\\"; break; fi; done; printf '%s\\\\t%s\\\\n' \\\"$n\\\" \\\"$p\\\"; done\", \"sh\", \"*\"]",
         "exec.argv:sh:[\"-c\",\"for d in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" \\\"$HOME/.nix-profile/share\\\" $(printf %s \\\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" | tr : \\\" \\\"); do [ -d \\\"$d/applications\\\" ] && ls \\\"$d/applications\\\"; done; exit 0\"]",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_DATA_HOME:-$HOME/.local/share}:$HOME/.nix-profile/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\"\"]",
@@ -763,7 +781,7 @@
         "theme.read"
       ],
       "@mesh/hyprland-keybinds": [
-        "exec.argv:sh:[\"-c\",\"for f in \\\"$HOME/.config/hypr/hyprland/keybinds.lua\\\" \\\"$HOME/.config/hypr/custom/keybinds.lua\\\"; do [ -f \\\"$f\\\" ] && { cat \\\"$f\\\"; echo; }; done; true\"]"
+        "exec.argv:sh:[\"-c\",\"for f in \\\"$HOME/.config/hypr/hyprland/keybinds.lua\\\" \\\"$HOME/.config/hypr/custom/keybinds.lua\\\" \\\"$HOME/.config/hypr/mesh/generated.lua\\\"; do [ -f \\\"$f\\\" ] && { cat \\\"$f\\\"; echo; }; done; true\"]"
       ],
       "@mesh/keybind-help": [
         "locale.read",
@@ -857,6 +875,8 @@
         "service.display.read",
         "service.hardware.control",
         "service.hardware.read",
+        "service.compositor.control",
+        "service.compositor.read",
         "service.idle.control",
         "service.idle.read",
         "service.input.control",

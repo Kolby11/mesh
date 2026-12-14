@@ -101,6 +101,7 @@
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.network": "@mesh/networkmanager-network",
@@ -122,7 +123,8 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
-        "@mesh/timedatectl-time"
+        "@mesh/timedatectl-time",
+        "@mesh/hyprland-config"
       ]
     }
   }

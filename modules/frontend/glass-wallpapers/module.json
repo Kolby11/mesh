@@ -28,6 +28,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "aliases": ["wallpapers"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "exclusive",

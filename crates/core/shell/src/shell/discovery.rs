@@ -1865,6 +1865,12 @@ impl Shell {
             #[cfg(test)]
             replay: None,
             wake_handle: None,
+            session_lock: session_lock::SessionLockAuthority::new(
+                std::sync::Arc::new(session_lock::PamAuthenticator),
+                session_lock::LockUser::current(),
+            ),
+            session_lock_published: None,
+            pending_lock_acks: Vec::new(),
             eventfd_fd: None,
             ipc_server: None,
             file_watcher: None,
@@ -2774,9 +2780,11 @@ impl Shell {
     pub(super) fn register_component(&mut self, component: Box<dyn ShellComponent>) {
         self.invalidate_debug_snapshot_cache();
         let surface_id = component.surface_id().to_string();
-        let initial_visibility = component
-            .initial_visibility()
-            .unwrap_or_else(default_surface_visibility);
+        // A lock surface appears only when the session-lock authority maps it.
+        let initial_visibility = component.surface_role() != mesh_core_wayland::SurfaceRole::Lock
+            && component
+                .initial_visibility()
+                .unwrap_or_else(default_surface_visibility);
         self.core
             .surfaces
             .entry(surface_id.clone())

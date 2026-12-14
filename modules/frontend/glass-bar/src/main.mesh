@@ -37,7 +37,7 @@
     {:else}
         <row class="desktop-bar" class:floating={props.desktop_layout == "floating"} class:paper={props.desktop_layout == "paper"} class:taskbar={props.desktop_layout == "tapedeck"} class:rail={props.desktop_layout == "rail"}>
             <row class="start" class:rail-group={props.desktop_layout == "rail"}>
-                <button class="bar-button app-menu" class:rail-button={props.desktop_layout == "rail"} class:rail-menu={props.desktop_layout == "rail"} class:task-chrome={props.desktop_layout == "tapedeck"} ref="glassLauncher" title={t("desktop.apps")} aria-label={t("desktop.apps")} aria-haspopup="true">
+                <button class="bar-button app-menu" class:rail-button={props.desktop_layout == "rail"} class:rail-menu={props.desktop_layout == "rail"} class:task-chrome={props.desktop_layout == "tapedeck"} ref="glassLauncher" onclick={onLauncher} title={t("desktop.apps")} aria-label={t("desktop.apps")} aria-haspopup="true">
                     {#if props.desktop_layout == "paper"}
                         <text class="brand">Mesh</text>
                     {:else}
@@ -162,16 +162,41 @@ effect(function()
     wm.set_glass_strength(blur, liquid)
 end)
 
+-- Settings, the dashboard, the wallpaper picker and the radial launcher are
+-- full overlays of this desktop; opening one hides the others, so their
+-- translucent glass never stacks.
+local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
+local function openOverlay(surface, toggle)
+    for _, other in OVERLAYS do
+        if other ~= surface then
+            pcall(mesh.shell.hide_surface, other)
+        end
+    end
+    if toggle then
+        mesh.shell.toggle_surface(surface)
+    else
+        mesh.shell.show_surface(surface)
+    end
+end
+
 function onSettings()
-    mesh.shell.show_surface("@mesh/settings")
+    openOverlay("@mesh/settings", false)
 end
 
 function onDashboard()
-    mesh.shell.toggle_surface("@mesh/glass-dashboard")
+    openOverlay("@mesh/glass-dashboard", true)
 end
 
 function onWallpapers()
-    mesh.shell.toggle_surface("@mesh/wallpaper-parallax")
+    openOverlay("@mesh/wallpaper-parallax", true)
+end
+
+-- The launcher popover opens through its own disclosure; this only clears
+-- the overlays it would otherwise sit on.
+function onLauncher()
+    for _, other in OVERLAYS do
+        pcall(mesh.shell.hide_surface, other)
+    end
 end
 
 window_title = ""

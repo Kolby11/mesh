@@ -6,7 +6,7 @@
   "deck.settings": "Settings",
   "deck.setup": "SETUP",
   "deck.source": "DESKTOP",
-  "deck.memory": "MEMORY",
+  "deck.memory": "WORKSPACE",
   "deck.workspaces": "Workspaces",
   "deck.workspace": "Workspace {id}",
   "deck.transport": "Transport",

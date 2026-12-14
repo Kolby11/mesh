@@ -15,6 +15,7 @@ mod scheduler;
 mod service_contract;
 mod service_delivery;
 mod service_state;
+mod session_lock;
 mod surface_layout;
 mod theme;
 mod window_role;

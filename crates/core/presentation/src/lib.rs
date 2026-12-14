@@ -17,6 +17,51 @@ pub use wayland_surface::{
     PresentationSample, SurfaceExtentError, SurfacePadding, UnmeasuredSize,
 };
 
+/// Surface ids of the core fallback lock surfaces start with this prefix. Key
+/// events on them belong to the session-lock authority, not to a component.
+pub const LOCK_FALLBACK_SURFACE_PREFIX: &str = "mesh-lock-fallback:";
+
+/// Whether `surface_id` names a core fallback lock surface.
+pub fn is_lock_fallback_surface(surface_id: &str) -> bool {
+    surface_id.starts_with(LOCK_FALLBACK_SURFACE_PREFIX)
+}
+
+/// Where the compositor-side session lock stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionLockStatus {
+    #[default]
+    Unlocked,
+    /// Requested; the compositor has not yet confirmed that every output is
+    /// covered.
+    Pending,
+    Locked,
+}
+
+/// A compositor answer to a session lock request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionLockEvent {
+    /// Every output now shows lock surfaces only.
+    Locked,
+    /// The compositor refused the lock or ended it.
+    Finished,
+}
+
+/// What the core fallback lock surface shows: no text, only the
+/// authentication state and how many characters were typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LockIndicator {
+    pub typed: u8,
+    pub state: LockIndicatorState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LockIndicatorState {
+    #[default]
+    Idle,
+    Busy,
+    Failed,
+}
+
 /// The Wayland seat and button-press serial that authorize an `xdg_popup` grab.
 ///
 /// The protocol identity is deliberately separate from the button code carried
@@ -407,6 +452,12 @@ struct TestingBackend {
     report_configured_sizes: bool,
     compositor_sizes: HashMap<String, (u32, u32)>,
     keyboard_focus_requests: Vec<String>,
+    session_lock_unsupported: bool,
+    session_lock_status: SessionLockStatus,
+    session_lock_events: Vec<SessionLockEvent>,
+    lock_indicator: LockIndicator,
+    unlock_count: usize,
+    caps_lock: bool,
 }
 
 impl TestingBackend {
@@ -1175,6 +1226,128 @@ impl PresentationEngine {
             // The testing backend records configures without creating compositor
             // objects, so role changes are always exercisable there.
             Backend::Testing(_) => true,
+        }
+    }
+
+    /// True when the compositor offers `ext_session_lock_manager_v1`.
+    pub fn session_lock_supported(&self) -> bool {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.session_lock_supported(),
+            Backend::DevWindow(_) => false,
+            Backend::Testing(backend) => !backend.session_lock_unsupported,
+        }
+    }
+
+    pub fn session_lock_status(&self) -> SessionLockStatus {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.session_lock_status(),
+            Backend::DevWindow(_) => SessionLockStatus::Unlocked,
+            Backend::Testing(backend) => backend.session_lock_status,
+        }
+    }
+
+    /// Ask the compositor to lock the session, covering every output with a
+    /// core fallback lock surface until a [`mesh_core_wayland::SurfaceRole::Lock`]
+    /// surface takes one over. Idempotent while a lock is pending or held.
+    pub fn lock_session(&mut self) -> Result<(), PresentationError> {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.lock_session(),
+            Backend::DevWindow(_) => Err(PresentationError::ProtocolUnsupported(
+                "the developer window cannot lock the session".into(),
+            )),
+            Backend::Testing(backend) => {
+                if backend.session_lock_unsupported {
+                    return Err(PresentationError::ProtocolUnsupported(
+                        "ext_session_lock_manager_v1 unavailable".into(),
+                    ));
+                }
+                if backend.session_lock_status == SessionLockStatus::Unlocked {
+                    backend.session_lock_status = SessionLockStatus::Pending;
+                    backend.lock_indicator = LockIndicator::default();
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Release the session lock and destroy every lock surface. Only the
+    /// session-lock authority calls this, after successful authentication.
+    pub fn unlock_session(&mut self) {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.unlock_session(),
+            Backend::DevWindow(_) => {}
+            Backend::Testing(backend) => {
+                backend.session_lock_status = SessionLockStatus::Unlocked;
+                backend.unlock_count += 1;
+            }
+        }
+    }
+
+    /// Update what the core fallback lock surfaces show.
+    pub fn set_lock_indicator(&mut self, indicator: LockIndicator) {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.set_lock_indicator(indicator),
+            Backend::DevWindow(_) => {}
+            Backend::Testing(backend) => backend.lock_indicator = indicator,
+        }
+    }
+
+    pub fn take_session_lock_events(&mut self) -> Vec<SessionLockEvent> {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.take_session_lock_events(),
+            Backend::DevWindow(_) => Vec::new(),
+            Backend::Testing(backend) => std::mem::take(&mut backend.session_lock_events),
+        }
+    }
+
+    /// Whether any seat's keyboard reports Caps Lock.
+    pub fn caps_lock_active(&self) -> bool {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.caps_lock_active(),
+            Backend::DevWindow(_) => false,
+            Backend::Testing(backend) => backend.caps_lock,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_set_session_lock_supported(&mut self, supported: bool) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.session_lock_unsupported = !supported;
+        }
+    }
+
+    /// Simulate the compositor's answer to a pending lock.
+    #[doc(hidden)]
+    pub fn testing_answer_session_lock(&mut self, event: SessionLockEvent) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.session_lock_status = match event {
+                SessionLockEvent::Locked => SessionLockStatus::Locked,
+                SessionLockEvent::Finished => SessionLockStatus::Unlocked,
+            };
+            backend.session_lock_events.push(event);
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_lock_indicator(&self) -> LockIndicator {
+        match &self.backend {
+            Backend::Testing(backend) => backend.lock_indicator,
+            _ => LockIndicator::default(),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_unlock_count(&self) -> usize {
+        match &self.backend {
+            Backend::Testing(backend) => backend.unlock_count,
+            _ => 0,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_set_caps_lock(&mut self, active: bool) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.caps_lock = active;
         }
     }
 

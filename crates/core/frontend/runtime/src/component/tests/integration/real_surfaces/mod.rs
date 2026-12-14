@@ -9,6 +9,7 @@ mod inspector;
 mod cheatsheet;
 mod keybind_help;
 mod layout;
+mod lock_screen;
 mod material;
 mod navigation_profile;
 mod radial_launcher;

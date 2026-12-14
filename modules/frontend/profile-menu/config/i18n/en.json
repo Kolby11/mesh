@@ -4,5 +4,8 @@
   "filter": "Filter profiles",
   "empty": "No matching profiles",
   "profiles": "Profiles",
-  "clear-filter": "Clear search"
+  "clear-filter": "Clear search",
+  "switching": "Switching to {name}…",
+  "switch-failed": "Couldn't switch to {name}.",
+  "switch-kept": "The shell stayed on {name}."
 }

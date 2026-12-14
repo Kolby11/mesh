@@ -45,6 +45,7 @@
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.media": "@mesh/mpris-media",
         "mesh.weather": "@mesh/open-meteo-weather",
@@ -74,7 +75,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

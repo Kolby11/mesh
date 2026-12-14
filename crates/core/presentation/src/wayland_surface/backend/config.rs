@@ -435,6 +435,7 @@ impl SurfaceConfig {
             role: match self.role {
                 SurfaceRole::Layer => SurfaceRoleKind::Layer,
                 SurfaceRole::Window => SurfaceRoleKind::Window,
+                SurfaceRole::Lock => SurfaceRoleKind::Lock,
             },
             promotable: true,
             visible: true,
@@ -547,7 +548,7 @@ pub(super) fn clamp_surface_config_to_output(
     // sized by the compositor, which may legitimately make it larger than one
     // output (or put it on a different one than the shell last saw); clamping
     // would fight the window manager.
-    if cfg.role == SurfaceRole::Window {
+    if cfg.role.is_compositor_sized() {
         return cfg;
     }
 
@@ -616,7 +617,7 @@ pub(super) fn resolved_surface_size(
     // Popups are sized by their positioner / compositor configure and windows
     // by their toplevel configure, not by the layer-shell edge-stretch rules —
     // report the configured size verbatim for both.
-    if entry.role.is_popup() || entry.role.is_window() {
+    if entry.role.is_popup() || entry.role.is_window() || entry.role.is_lock() {
         return (entry.width.max(1), entry.height.max(1));
     }
     resolved_surface_size_for_config(

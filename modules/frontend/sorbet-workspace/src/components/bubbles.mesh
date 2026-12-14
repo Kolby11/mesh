@@ -48,7 +48,7 @@
                 <button class="sorbet-icon-button" onclick={toggleMute} disabled={not audio_ready} aria-pressed={muted} aria-label={muted and t("volume.unmute") or t("volume.mute")} title={muted and t("volume.unmute") or t("volume.mute")}>
                     <icon class="sorbet-glyph" name={volume_icon} size="26" />
                 </button>
-                <text class="sorbet-figure">{volume}</text>
+                <text class="sorbet-figure">{volume_text}</text>
             </column>
             <row class="sorbet-detail sorbet-detail-row">
                 <slider class="sorbet-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume.label")} />
@@ -66,18 +66,26 @@
             </column>
         </column>
 
-        <button class="sorbet-bubble sorbet-b-apps" ref="glassLauncher" aria-haspopup="true" title={t("cluster.apps")} aria-label={t("cluster.apps")}>
+        <button class="sorbet-bubble sorbet-b-apps sorbet-labeled" ref="glassLauncher" aria-haspopup="true" title={t("cluster.apps")} aria-label={t("cluster.apps")}>
             <icon class="sorbet-glyph" name="applications-all" size="28" />
+            <text class="sorbet-caption">{t("cluster.apps_short")}</text>
             <Launcher side="left" />
         </button>
 
-        <button class="sorbet-bubble sorbet-b-notes" ref="sorbetNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
+        <button class="sorbet-bubble sorbet-b-notes sorbet-labeled" ref="sorbetNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
             <icon class="sorbet-glyph" name={dnd and "notifications-disabled" or "notifications"} size="26" />
+            <text class="sorbet-caption">{t("notes.short")}</text>
             <box class="sorbet-count" hidden={note_count == 0}><text class="sorbet-count-text">{note_count}</text></box>
         </button>
 
-        <button class="sorbet-bubble sorbet-b-power" ref="sorbetPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
-            <icon class="sorbet-glyph" name="system-shutdown" size="24" />
+        <button class="sorbet-bubble sorbet-b-power sorbet-labeled" ref="sorbetPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
+            <icon class="sorbet-glyph" name="system-shutdown" size="22" />
+            <text class="sorbet-caption">{t("power.short")}</text>
+        </button>
+
+        <button class="sorbet-bubble sorbet-b-settings sorbet-labeled" onclick={openSettings} title={t("cluster.settings")} aria-label={t("cluster.settings")}>
+            <icon class="sorbet-glyph" name="settings" size="22" />
+            <text class="sorbet-caption">{t("cluster.settings_short")}</text>
         </button>
 
         <box class="sorbet-bubble sorbet-b-profile">
@@ -157,6 +165,7 @@ effect(function()
     muted = audio_ready and audio.muted == true
     volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
         or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
+    volume_text = audio_ready and mesh.locale.format_percent(volume) or "–"
     volume_label = audio_ready and t("volume.value", { value = mesh.locale.format_percent(volume) }) or t("volume.none")
 end)
 
@@ -183,6 +192,7 @@ function focusSpace(id) if wm.available then wm.focus_workspace(id) end end
 function previous() if media_ready then media.previous() end end
 function playPause() if media_ready then media.play_pause() end end
 function nextTrack() if media_ready then media.next() end end
+function openSettings() mesh.shell.toggle_surface("@mesh/settings") end
 function toggleMute() if audio_ready then audio.toggle_mute() end end
 function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
 function onVolumeScroll(event)
@@ -238,6 +248,7 @@ end
     .sorbet-b-apps { right: 292px; top: 244px; width: 78px; height: 78px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-sky) 36%, var(--sorbet-sky-deep) 170%); animation-delay: 300ms; }
     .sorbet-b-notes { right: 152px; top: 268px; width: 76px; height: 76px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-peach) 30%, var(--sorbet-strawberry-deep) 150%); animation-delay: 360ms; }
     .sorbet-b-power { right: 44px; top: 306px; width: 64px; height: 64px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 30%, var(--sorbet-plum-soft) 140%); animation-delay: 420ms; }
+    .sorbet-b-settings { right: 128px; top: 354px; width: 58px; height: 58px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-mint) 34%, var(--sorbet-mint-deep) 150%); animation-delay: 540ms; }
     .sorbet-b-profile { right: 236px; top: 326px; width: 60px; height: 60px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-cream) 40%, var(--sorbet-peach) 150%); animation-delay: 480ms; }
 
     .sorbet-face { flex-shrink: 0; gap: 0; justify-content: center; align-items: center; }
@@ -247,7 +258,9 @@ end
     .sorbet-face-volume { width: 92px; height: 92px; gap: 0; }
     .sorbet-face-status { width: 80px; height: 80px; gap: 4px; }
     .sorbet-b-music, .sorbet-b-spaces, .sorbet-b-status { flex-direction: column; }
-    .sorbet-b-apps, .sorbet-b-notes, .sorbet-b-power, .sorbet-b-profile { justify-content: center; align-items: center; overflow: visible; }
+    .sorbet-b-apps, .sorbet-b-notes, .sorbet-b-power, .sorbet-b-settings, .sorbet-b-profile { justify-content: center; align-items: center; overflow: visible; }
+    .sorbet-labeled { flex-direction: column; gap: 0; }
+    .sorbet-caption { height: 15px; font-size: 12px; font-weight: 800; color: var(--sorbet-plum); }
     .sorbet-b-clock:hover { width: 330px; }
     .sorbet-b-music:hover { width: 270px; height: 268px; border-radius: 64px; align-items: center; }
     .sorbet-b-spaces:hover { width: 290px; height: 166px; border-radius: 56px; align-items: center; }

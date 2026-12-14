@@ -35,6 +35,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "aliases": ["notifications"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "on_demand",

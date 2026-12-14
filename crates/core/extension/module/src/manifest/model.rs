@@ -828,6 +828,13 @@ pub struct SurfaceLayoutSection {
     /// in the other, so the author opts in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promotable: Option<bool>,
+    /// Well-known names (`launcher`, `control-center`, …) that surface IPC
+    /// commands accept in place of the module or instance id, so a compositor
+    /// keybind keeps working whichever profile provides the surface. A name
+    /// addresses every active root surface that declares it. Author-only:
+    /// never a user setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<String>>,
     /// Screen edge: "top" | "bottom" | "left" | "right"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
@@ -911,7 +918,7 @@ impl SurfaceLayoutSection {
 /// These parsers intentionally live with the manifest model rather than in a
 /// runtime resolver so graph validation and every downstream consumer agree on
 /// aliases and the normalized values.
-pub const SURFACE_ROLE_VALUES: &[&str] = &["layer", "window"];
+pub const SURFACE_ROLE_VALUES: &[&str] = &["layer", "window", "lock"];
 pub const WINDOW_DECORATIONS_VALUES: &[&str] = &["client", "server"];
 pub const SURFACE_EDGE_VALUES: &[&str] = &["top", "bottom", "left", "right"];
 pub const SURFACE_LAYER_VALUES: &[&str] = &["background", "bottom", "top", "overlay"];
@@ -921,6 +928,7 @@ pub fn canonical_surface_role(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "layer" => Some("layer"),
         "window" | "toplevel" => Some("window"),
+        "lock" => Some("lock"),
         _ => None,
     }
 }

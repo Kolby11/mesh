@@ -67,6 +67,7 @@
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
@@ -96,7 +97,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

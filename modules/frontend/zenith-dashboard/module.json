@@ -30,6 +30,7 @@
       ]
     },
     "surface": {
+      "aliases": ["control-center"],
       "anchor": "top",
       "layer": "top",
       "keyboard_mode": "on_demand",

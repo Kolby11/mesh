@@ -21,10 +21,10 @@
                         <column class="settings-card-copy">
                             <row class="module-title-row">
                                 <text class="settings-card-title">{row.module_id}</text>
-                                <text class="settings-status-pill">{t(row.kind)}</text>
+                                <text class="settings-status-pill">{row.kind}</text>
                             </row>
                             <text class="settings-card-meta">{t(row.status) .. row.status_details}</text>
-                            <text class="settings-card-meta">{t('advanced.uses') .. ' ' .. row.interface_count .. ' ' .. t('advanced.interface_count') .. ' · ' .. t('advanced.settings') .. ' ' .. t(row.settings_list)}</text>
+                            <text class="settings-card-meta">{t('advanced.uses') .. ' ' .. row.interface_count .. ' ' .. t('advanced.interface_count') .. ' · ' .. t('advanced.settings') .. ' ' .. row.settings_list}</text>
                             {#if row.details_visible}
                                 <text class="settings-card-meta module-detail">{t('advanced.required_interfaces') .. ': ' .. row.required_interfaces}</text>
                                 <text class="settings-card-meta module-detail">{t('advanced.optional_interfaces') .. ': ' .. row.optional_interfaces}</text>
@@ -141,6 +141,36 @@ local GlassButton = require("@mesh/glass-controls")
 hidden = false
 
 local debug_service = require("mesh.debug")
+
+-- The debug service carries the full module graph only while the developer
+-- overlay runs. Outside it, the package service still lists every module with
+-- its kind and state and the active provider of each interface, which is
+-- enough to list modules and provider bindings.
+local function published_graph()
+    local graph = debug_service and debug_service.module_graph
+    if type(graph) == "table" and #graph > 0 then
+        return graph
+    end
+    local ok, packages = pcall(require, "mesh.packages")
+    if not ok or type(packages) ~= "table" or type(packages.modules) ~= "table" then
+        return {}
+    end
+    local bindings = {}
+    for interface, provider in pairs(type(packages.providers) == "table" and packages.providers or {}) do
+        bindings[#bindings + 1] = { interface = tostring(interface), provider = tostring(provider) }
+    end
+    table.sort(bindings, function(a, b) return a.interface < b.interface end)
+    local entries = {}
+    for index, module in ipairs(packages.modules) do
+        entries[#entries + 1] = {
+            module_id = module.id,
+            kind = module.kind,
+            enabled = module.enabled,
+            uses = index == 1 and { active_providers = bindings } or {},
+        }
+    end
+    return entries
+end
 local raw_t = import("mesh.i18n", "t")
 -- An empty or missing key yields no text instead of the "!!" miss marker.
 local function t(key, ...)
@@ -315,10 +345,7 @@ effect(function()
         module_notice = ""
         pending_profile = profile
     end
-    local graph = {}
-    if debug_service and type(debug_service.module_graph) == "table" then
-        graph = debug_service.module_graph
-    end
+    local graph = published_graph()
 
     local active_providers = {}
     local active_provider_modules = {}
@@ -418,7 +445,7 @@ effect(function()
         local details_visible = selected_module_id == module_id
         module_rows[#module_rows + 1] = {
             module_id = module_id,
-            kind = tostring(entry.kind or "advanced.module"),
+            kind = entry.kind and tostring(entry.kind) or t("advanced.module"),
             status = status,
             status_details = status_details,
             interface_count = tostring(list_count(uses.interfaces)),

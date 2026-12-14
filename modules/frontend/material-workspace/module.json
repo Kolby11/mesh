@@ -58,7 +58,27 @@
           "locale": "en",
           "path": "config/i18n/en.json"
         }
-      ]
+      ],
+      "keybinds": {
+        "exit": {
+          "label": {
+            "t": "keybind.exit.label",
+            "fallback": "Leave editing"
+          },
+          "description": {
+            "t": "keybind.exit.description",
+            "fallback": "Close the widget drawer, then leave desktop editing"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Desktop"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
     }
   }
 }

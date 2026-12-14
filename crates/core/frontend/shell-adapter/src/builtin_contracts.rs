@@ -358,5 +358,31 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ],
         ),
     );
+    let mut session_lock_contract = builtin_contract(
+        SESSION_LOCK_INTERFACE,
+        &[
+            ("available", "boolean"),
+            ("unavailable_reason", "string?"),
+            ("state", "string"),
+            ("failures", "int"),
+            ("retry_after_ms", "int"),
+            ("last_error", "string?"),
+            ("caps_lock", "boolean"),
+            ("fallback", "boolean"),
+            ("user", "object"),
+        ],
+        &[("lock", &[]), ("authenticate", &[("password", "string")])],
+    );
+    session_lock_contract.capabilities.methods.insert(
+        "authenticate".into(),
+        vec![SESSION_LOCK_AUTHENTICATE_CAPABILITY.into()],
+    );
+    register_builtin_contract(&mut builtin_interface_catalog, session_lock_contract);
     builtin_interface_catalog
 }
+
+/// The core session-lock service: lock state, authentication and backoff.
+/// See `docs/spec/01-module-system.md` §5.4.
+pub const SESSION_LOCK_INTERFACE: &str = "mesh.session-lock";
+/// Required to submit a password; `lock` needs `service.session-lock.control`.
+pub const SESSION_LOCK_AUTHENTICATE_CAPABILITY: &str = "service.session-lock.authenticate";

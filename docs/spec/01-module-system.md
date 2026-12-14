@@ -179,10 +179,28 @@ of the other fields apply:
 | ------ | -------- | ---------------- |
 | `layer` (default) | `zwlr_layer_shell_v1` — shell chrome: panels, launchers, overlays | `anchor`, `center`, `layer`, `keyboard_mode` |
 | `window` | `xdg_toplevel` — an ordinary application window that tiles, floats, moves between workspaces, and closes | `title`, `appId`, `resizable`, `decorations` |
+| `lock` | `ext_session_lock_surface_v1` — the lock screen, covering one whole output while the session is locked | none |
 
-`visible_on_start` and `blur` apply to both. A `left` or `right` layer surface
+`visible_on_start` and `blur` apply to `layer` and `window`. A `lock` surface
+ignores `visible_on_start`: it starts hidden, and only the session-lock
+authority (§5.4) maps and unmaps it. Show, hide and role requests from scripts,
+keybinds or the IPC are refused for it, `promotable` is a graph diagnostic on
+it, and no setting moves a surface into or out of the role. A `left` or `right` layer surface
 sits in the top corner of its edge; `center: true` centers it vertically on
 that edge instead.
+
+**Shipped — surface aliases.** `aliases` (both roles) lists well-known names
+such as `launcher`, `control-center`, `settings` or `bar`. The surface
+commands (`shell:show_surface:`, `hide_surface`, `toggle_surface`,
+`focus_surface`, and `mesh-shell surface show|hide|toggle|focus`) accept an
+alias where no surface instance or module id matches, and address every
+active root surface that declares it; toggling shows them all unless one is
+visible. A compositor keybind bound to an alias therefore reaches whichever
+surface the active profile provides ([10 §5](10-keyboard.md#5-global-hotkeys)).
+Like `promotable`, aliases are author-only and never a user setting. The
+shipped vocabulary is `launcher`, `control-center`, `notifications`,
+`session`, `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`,
+`inspector` and `layout-editor`.
 
 ```json
 "surface": {
@@ -1155,9 +1173,9 @@ the next start. `profile set` and `profile unset` edit sparse profile settings.
 
 **Status: shipped.**
 
-The shell is the provider for five interfaces. They are declared, resolved, and
+The shell is the provider for six interfaces. They are declared, resolved, and
 capability-checked exactly like a backend module's, and they are how a module
-changes composition or configuration:
+changes composition or configuration or locks the session:
 
 These are core-owned platform mechanisms. Settings, devtools, and package UIs
 are ordinary `.mesh` components consuming them; replacing a UI does not replace
@@ -1171,6 +1189,7 @@ the authoritative settings engine or transaction machinery. See
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
+| `mesh.session-lock` | `lock`, `authenticate(password)` | `service.session-lock.control` / `service.session-lock.authenticate` |
 
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
 the installed profile IDs and `mesh.packages.active_profile` identifies the
@@ -1204,6 +1223,54 @@ A command whose payload does not match the declared arguments is reported as
 unsupported and applied nowhere — core-provided methods never substitute a
 default for a malformed argument.
 
+#### Session lock
+
+**Status: shipped.** `mesh.session-lock` is the core session-lock authority.
+Its state is `available`, `unavailable_reason`, `state` (`unlocked`,
+`locking`, `locked`, `authenticating`), `failures`, `retry_after_ms`,
+`last_error` (`wrong_password`, `backoff`, `authentication_error`,
+`compositor_ended`, `unavailable`), `caps_lock`, `fallback` and `user`
+(`name`, `real_name`, `avatar` path or null). Reading it needs
+`service.session-lock.read` (standard); `lock` needs
+`service.session-lock.control` (elevated); `authenticate` needs
+`service.session-lock.authenticate` (elevated). There is no unlock method.
+
+The authority keeps these invariants:
+
+- It locks through `ext-session-lock-v1` and covers every output, including
+  outputs plugged in while locked. The root component whose manifest declares
+  `role: "lock"` is mapped as the lock surface on the first output; every other
+  output shows a core fallback surface. Typing on a fallback surface reaches the
+  lock UI.
+- It refuses to lock when it could not unlock: without the protocol, without
+  `libpam`, or without a PAM service file (`/etc/pam.d/mesh-lock`, else
+  `/etc/pam.d/login`). The refusal is logged and recorded as the
+  `session_lock_unavailable` diagnostic.
+- Only a successful PAM authentication unlocks. A wrong password, a PAM error,
+  an authenticator that has not answered after 30 s, a crashed worker, a crashed
+  or missing lock UI, a shell shutdown and a closed Wayland connection all leave
+  the session locked. Dropping the held lock without `unlock_and_destroy` is a
+  protocol error, so a dying shell leaves the compositor's lock in place.
+- After three free failures each further failure waits 1, 2, 4 … s, up to 30 s.
+  A password sent while `retry_after_ms` is non-zero never reaches PAM.
+- When the lock UI is quarantined, reports a runtime failure, or is absent, it
+  is unmapped for the rest of that lock and the core fallback takes input on
+  every output. The fallback depends on no script, font or layout code: a dark
+  backdrop and a field whose frame shows idle, checking or failed and whose dots
+  count typed characters. Enter submits, Backspace deletes and Escape clears.
+- While the lock is held, keyboard input reaches only the lock UI or the
+  fallback, whichever surface the shell focused before locking.
+- Passwords are never logged, persisted, published in state or recorded in the
+  method-call journal. Core copies are wiped on drop, and a focused
+  `<password>` field publishes no surrounding text to the input method. The
+  string a script passes to `authenticate` lives in its VM until collected,
+  outside that guarantee.
+
+`mesh-shell lock` and the `shell:lock` IPC command request the lock
+([11](11-automation-ipc.md)). The shipped lock UI is `@mesh/lock-screen`; the
+`@mesh/desk` composition includes it. A profile without a `lock` root still
+locks and unlocks through the core fallback.
+
 ## 6. Scripting model
 
 **Status: shipped.** Backend and frontend scripts run in a real Luau VM
@@ -1229,6 +1296,12 @@ default for a malformed argument.
 - Ambient `mesh` global keeps genuinely ambient backend powers (`mesh.exec`,
   `mesh.service`, `mesh.config`); discoverable subsystems prefer explicit
   `require`.
+- **Shipped:** `mesh.config().__shell` is the ambient shell context every
+  backend sees: `theme`, `theme_mode`, `theme_color_scheme`, `theme_contrast`,
+  `theme_is_dark` and `locale`. A backend granted `theme.read` also receives
+  `theme_tokens`, the active theme's resolved token map keyed by canonical
+  dotted names (`color.primary`, `radius.lg`). Theme, mode and token commits
+  update running backends in place and run their `on_poll` once.
 - Backends expose `start(self)` (setup, poll registration), optional
   `on_poll(self)`, `on_command_<method>()` returning `{ ok = true }` /
   `{ ok = false, error = "…" }`, optional `on_demand(self, active)` for a

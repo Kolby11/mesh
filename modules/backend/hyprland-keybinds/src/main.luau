@@ -5,7 +5,7 @@
 -- `replace_bind(...)` call (it may span lines) becomes a row when its options carry a `description`.
 -- Undescribed binds are left out, as they are in a cheatsheet.
 
-local READ = "for f in \"$HOME/.config/hypr/hyprland/keybinds.lua\" \"$HOME/.config/hypr/custom/keybinds.lua\"; do [ -f \"$f\" ] && { cat \"$f\"; echo; }; done; true"
+local READ = "for f in \"$HOME/.config/hypr/hyprland/keybinds.lua\" \"$HOME/.config/hypr/custom/keybinds.lua\" \"$HOME/.config/hypr/mesh/generated.lua\"; do [ -f \"$f\" ] && { cat \"$f\"; echo; }; done; true"
 local SAFETY_POLL_MS = 60000
 
 state = { available = false, sections = {} }

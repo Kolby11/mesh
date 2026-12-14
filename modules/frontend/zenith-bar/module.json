@@ -40,6 +40,7 @@
       ]
     },
     "surface": {
+      "aliases": ["bar"],
       "anchor": "left",
       "layer": "top",
       "keyboard_mode": "on_demand",

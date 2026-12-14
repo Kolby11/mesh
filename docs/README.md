@@ -35,6 +35,7 @@ are thin pointers to it so every coding tool reads one set of instructions.
 - [Architecture](architecture/overview.md)
 - [Getting started](guides/getting-started.md)
 - [Development](guides/development.md)
+- [Compositor integration (Hyprland)](guides/compositor-integration.md)
 - [Testing](testing/overview.md)
 - [Configuration](configuration/overview.md)
 - [Active backlog](BACKLOG.md)

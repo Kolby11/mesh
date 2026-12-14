@@ -50,6 +50,7 @@
             "network-wireless": "ms/wifi",
             "bluetooth": "ms/bluetooth",
             "computer": "ms/computer",
+            "configure": "ms/tune",
             "close": "ms/close",
             "window-close": "ms/close",
             "window-new": "ms/open_in_new",

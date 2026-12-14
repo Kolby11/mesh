@@ -103,6 +103,58 @@ in the session's `logs/blocked.log`. Hyprland-only services are unavailable.
 `tools/headless-input-anchor.py` keeps one virtual pointer on the seat so
 `wlrctl` clicks are not lost while the client re-binds its pointer.
 
+`up` returns once the shell is idle (its own CPU time settles, so a loaded
+host only makes it slower), and `wait-idle` waits the same way after any
+action. `status` reports whether the session is running and whether its
+sandbox and binary are current:
+
+- **Sandbox freshness.** The copy records a fingerprint of `config/` and every
+  module manifest. When the checkout changed since (a merge added a capability
+  or grant), `up` and `restart` re-copy it and say so, which resets the
+  session's settings. `MESH_HEADLESS_KEEP_SANDBOX=1` keeps the old copy and
+  prints a warning instead; graph or capability-grant errors from a stale copy
+  are not real blockers.
+- **Binary freshness.** `up` warns when the shell binary is older than the
+  last commit, or an uncommitted edit, touching `crates/`, `Cargo.toml` or
+  `Cargo.lock`; `MESH_HEADLESS_STRICT=1` makes that an error. Point
+  `MESH_HEADLESS_BINARY` at a fresh build. It compares timestamps, so a
+  binary built just before the commit of the same sources is also flagged.
+- **Nix lookups.** The dev shell's `LD_LIBRARY_PATH` (`nix develop`), any
+  missing tools from nixpkgs and the xkb keymap are resolved once and shared
+  by all sessions and worktrees in `~/.cache/mesh-headless`, keyed by
+  `flake.lock` and `flake.nix`. A lock makes concurrent sessions wait for one
+  lookup, and each nix call times out after `MESH_HEADLESS_NIX_TIMEOUT`
+  seconds (300) with the command to run by hand. `MESH_HEADLESS_LDPATH` skips
+  the lookup.
+
+On slow hosts raise `MESH_HEADLESS_START_TIMEOUT` (120 s),
+`MESH_HEADLESS_IDLE_TIMEOUT` (90 s) or `MESH_HEADLESS_SWITCH_TIMEOUT` (180 s).
+
+### Profile gallery
+
+`gallery` is the quick regression sweep for UX work. It switches one session
+through the given profiles (or `all`), waits for idle after each switch,
+and saves a screenshot, the shell log written during that profile and its
+warning and error lines:
+
+```bash
+MESH_HEADLESS_NAME=sweep ./tools/headless-shell gallery all
+MESH_HEADLESS_NAME=sweep ./tools/headless-shell gallery -o /tmp/sweep glass zenith
+```
+
+It starts the session when none is running (with the first profile, at
+`MESH_HEADLESS_SIZE`/`MESH_HEADLESS_SCALE`) and stops it afterwards; a running
+session is reused and left running. The summary (`summary.tsv` in the output
+directory, default `target/headless/<name>/gallery-<time>/`) lists each
+profile's switch outcome (`ok`, `started`, `rejected` with the shell's reason,
+`timeout`, `crashed`, `busy` when it never settled), seconds, error and
+warning counts, RSS and the first error. A crash restarts the shell with the
+next profile. A rejected switch leaves the previous profile on screen, so its
+screenshot shows that profile.
+
+`mesh-shell lock` answers with the lock outcome, so `headless-shell ipc
+shell:lock` reports `locked` or the refusal reason rather than `ok`.
+
 ## Performance regression checks
 
 The repository stores workload tolerances in

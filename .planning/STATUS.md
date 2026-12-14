@@ -1,6 +1,6 @@
 # Status
 
-**Updated:** 2026-12-13
+**Updated:** 2026-12-14
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
@@ -10,7 +10,9 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 Parallel lanes share one working tree; each owns its files and leaves the others' alone.
 
 - **Profile redesigns (2026-12-13 night):** done and committed for 17 profiles plus the new prose shell; a second usability round fixed prose, pocket, tapedeck and switchyard. Gallery of all 28: https://claude.ai/artifact/PjCHWYeLC241NwgvVXUo8X. Open: profile switches sometimes leave a background surface missing or a bar at content width (backlog).
-- **Headless sessions:** `tools/headless-shell` is the way to run, screenshot and click a profile without touching the live desktop.
+- **Hyprland integration (2026-12-14):** `@mesh/hyprland-config` and surface aliases landed, unit-tested only; needs a live Hyprland check (backlog).
+- **Session lock:** `mesh.session-lock`, the `lock` surface role and `@mesh/lock-screen` landed (2026-12-14 log); needs a live Hyprland check before it is trusted as the real lock (backlog).
+- **Headless sessions:** `tools/headless-shell` is the way to run, screenshot and click a profile without touching the live desktop; `headless-shell gallery all` is the quick regression sweep across profiles.
 
 - **Layout animation:** lay out once at the final state and animate changed nodes' painted rects; size content-measured surfaces to the start/end envelope.
   [Design](todos/pending/2026-12-09-layout-animation.md).

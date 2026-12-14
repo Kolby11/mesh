@@ -31,7 +31,7 @@
             <text class="status-label status-label-dark" class:compact-battery-text={props.compact} class:compact-low-text={props.compact and battery_low} hidden={not battery_show}>{battery_text}</text>
         </button>
         <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} class:rail-pill={props.rail} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
-            <icon class="status-glyph" name="settings" size="16" />
+            <icon class="status-glyph" name="configure" size="16" />
             <ControlCenter rail={props.rail} bind:this={controls} />
         </button>
     </row>

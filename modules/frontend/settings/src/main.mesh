@@ -12,7 +12,7 @@
 </props>
 
 <template>
-    <dialog class="settings-shell" aria-label={t('settings.title')}
+    <dialog class="settings-shell" aria-label={t('settings.title')} keybind="close" onkeybind={onClose}
         style:--settings-output-width={layer_width} style:--settings-output-height={layer_height}>
         <row class="settings-toolbar">
             <text class="sidebar-title">{t('settings.title')}</text>

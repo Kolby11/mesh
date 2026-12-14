@@ -1,0 +1,212 @@
+{
+  "name": "@mesh/hyprland-config",
+  "version": "0.1.0",
+  "description": "Opt-in Hyprland integration: binds keys to MESH actions and derives window colors, decoration and animations from the active theme, written to a MESH-owned Lua include.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "theme.read",
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua\\\"\\n[ -f \\\"$f\\\" ] || exit 3\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$f\\\" && exit 0\\ncat >> \\\"$f\\\" <<'EOF'\\n\\n-- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.\\ndo local path = (os.getenv(\\\"XDG_CONFIG_HOME\\\") or (os.getenv(\\\"HOME\\\") .. \\\"/.config\\\")) .. \\\"/hypr/mesh/generated.lua\\\"; local file = io.open(path, \\\"r\\\"); if file then file:close(); dofile(path) end end\\nEOF\"]",
+        "exec.argv:hyprctl:[\"eval\",\"*\"]"
+      ],
+      "binaries": [
+        {
+          "name": "hyprctl",
+          "reason": "Apply the generated configuration without a reload.",
+          "packages": {
+            "arch": "hyprland",
+            "nixos": "hyprland"
+          }
+        }
+      ],
+      "modules": {
+        "@mesh/compositor-interface": "^1.0.0"
+      }
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.compositor",
+        "version": "1.0",
+        "provider": "hyprland-config",
+        "label": "Hyprland configuration",
+        "priority": 100
+      }
+    ],
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/hyprland-config",
+        "schema": {
+          "enabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Manage part of Hyprland's configuration from MESH. Off: MESH writes nothing to the compositor."
+          },
+          "keybinds": {
+            "type": "boolean",
+            "default": true,
+            "description": "Bind keys to MESH actions (bind_* settings)."
+          },
+          "colors": {
+            "type": "boolean",
+            "default": true,
+            "description": "Border, shadow and background colors from the active theme."
+          },
+          "decoration": {
+            "type": "boolean",
+            "default": true,
+            "description": "Rounding, border width, gaps, blur and shadow geometry from the active theme."
+          },
+          "animations": {
+            "type": "boolean",
+            "default": false,
+            "description": "Window and workspace animation curves and durations from the active theme."
+          },
+          "rendering": {
+            "type": "boolean",
+            "default": false,
+            "description": "Window opacity and dimming, and layer rules for MESH surfaces (no compositor animation, blur for blur-opted surfaces)."
+          },
+          "live_apply": {
+            "type": "boolean",
+            "default": true,
+            "description": "Apply changes at once with hyprctl eval; otherwise only the include file changes."
+          },
+          "command": {
+            "type": "string",
+            "default": "mesh-shell",
+            "description": "mesh-shell executable the binds run (a name on PATH or an absolute path)."
+          },
+          "bind_launcher": {
+            "type": "string",
+            "default": "SUPER + D",
+            "description": "Toggle launcher: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle launcher`."
+          },
+          "bind_control_center": {
+            "type": "string",
+            "default": "SUPER + A",
+            "description": "Toggle control center: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle control-center`."
+          },
+          "bind_notifications": {
+            "type": "string",
+            "default": "SUPER + SHIFT + N",
+            "description": "Toggle notifications: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle notifications`."
+          },
+          "bind_cheatsheet": {
+            "type": "string",
+            "default": "SUPER + Slash",
+            "description": "Toggle cheatsheet: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle cheatsheet`."
+          },
+          "bind_keybinds": {
+            "type": "string",
+            "default": "SUPER + F1",
+            "description": "Toggle keybind help: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell keys help`."
+          },
+          "bind_settings": {
+            "type": "string",
+            "default": "SUPER + I",
+            "description": "Toggle settings: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle settings`."
+          },
+          "bind_session": {
+            "type": "string",
+            "default": "SUPER + Escape",
+            "description": "Toggle session menu: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle session`."
+          },
+          "bind_wallpapers": {
+            "type": "string",
+            "default": "CTRL + SUPER + T",
+            "description": "Toggle wallpaper picker: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle wallpapers`."
+          },
+          "bind_bar": {
+            "type": "string",
+            "default": "SUPER + J",
+            "description": "Toggle bar: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle bar`."
+          },
+          "bind_profile_next": {
+            "type": "string",
+            "default": "CTRL + SUPER + P",
+            "description": "Switch to the next profile: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell profile next`."
+          },
+          "bind_inspector": {
+            "type": "string",
+            "default": "",
+            "description": "Toggle inspector: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle inspector`."
+          },
+          "extra_binds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "More binds: key chord -> mesh-shell arguments, e.g. {\"SUPER + O\": \"surface toggle @mesh/glass-widgets\"}."
+          },
+          "rounding": {
+            "type": "number",
+            "description": "Window corner radius in pixels; unset follows the theme's radius-lg."
+          },
+          "border_size": {
+            "type": "number",
+            "description": "Window border width in pixels; unset follows the theme's border-width-thin."
+          },
+          "gaps_in": {
+            "type": "number",
+            "description": "Gap between windows; unset follows the theme's spacing-xs."
+          },
+          "gaps_out": {
+            "type": "number",
+            "description": "Gap to the screen edge; unset follows the theme's spacing-sm."
+          },
+          "active_border": {
+            "type": "string",
+            "description": "Active border color (CSS); unset uses the theme's primary color."
+          },
+          "inactive_border": {
+            "type": "string",
+            "description": "Inactive border color (CSS); unset uses the theme's outline-variant color."
+          },
+          "shadow_color": {
+            "type": "string",
+            "description": "Window shadow color (CSS); unset uses the theme's shadow."
+          },
+          "shadow_range": {
+            "type": "number",
+            "description": "Window shadow range in pixels; unset uses the theme's large shadow blur."
+          },
+          "blur_size": {
+            "type": "number",
+            "description": "Blur size; unset derives it from the theme's backdrop blur radius."
+          },
+          "blur_passes": {
+            "type": "number",
+            "description": "Blur passes (1-6); unset derives it from the theme."
+          },
+          "active_opacity": {
+            "type": "number",
+            "description": "Focused window opacity, 0.1-1 (rendering)."
+          },
+          "inactive_opacity": {
+            "type": "number",
+            "description": "Unfocused window opacity, 0.1-1 (rendering)."
+          },
+          "dim_inactive": {
+            "type": "boolean",
+            "description": "Dim unfocused windows (rendering)."
+          },
+          "dim_strength": {
+            "type": "number",
+            "description": "How much to dim unfocused windows, 0-1 (rendering)."
+          },
+          "animation_speed": {
+            "type": "number",
+            "description": "Animation speed multiplier; 2 plays theme durations twice as fast (animations)."
+          }
+        }
+      }
+    }
+  }
+}

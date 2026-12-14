@@ -105,6 +105,14 @@ impl CoreServiceRegistry {
                     commands: &[],
                 },
                 CoreServiceProvider {
+                    interface: mesh_core_frontend_shell_adapter::SESSION_LOCK_INTERFACE,
+                    base_module: "@mesh/session-lock-interface",
+                    provider_module: "@mesh/shell",
+                    backend_name: "Shell Session Lock",
+                    priority: 200,
+                    commands: &SESSION_LOCK_COMMANDS,
+                },
+                CoreServiceProvider {
                     interface: "mesh.composition",
                     base_module: "@mesh/composition-interface",
                     provider_module: "@mesh/shell",
@@ -308,6 +316,23 @@ const THEME_COMMANDS: [CoreServiceCommand; 8] = [
     },
 ];
 
+const SESSION_LOCK_COMMANDS: [CoreServiceCommand; 2] = [
+    CoreServiceCommand {
+        name: "lock",
+        translate: |_| Some(CoreRequest::LockSession),
+    },
+    CoreServiceCommand {
+        name: "authenticate",
+        // Whitespace is a valid password, so only the empty string is refused.
+        translate: |payload| {
+            let password = payload.get("password")?.as_str()?;
+            (!password.is_empty()).then(|| CoreRequest::AuthenticateSession {
+                secret: mesh_core_frontend_shell_adapter::SessionSecret::new(password),
+            })
+        },
+    },
+];
+
 fn required_text(payload: &Value, key: &str) -> Option<String> {
     payload
         .get(key)
@@ -344,7 +369,7 @@ mod tests {
         assert_eq!(registry.provider_id("mesh.theme"), Some("@mesh/shell"));
         assert_eq!(registry.provider_id("mesh.locale"), Some("@mesh/shell"));
         assert!(registry.is_provider("mesh.settings", "@mesh/shell"));
-        assert_eq!(registry.providers().count(), 7);
+        assert_eq!(registry.providers().count(), 8);
     }
 
     #[test]
@@ -426,6 +451,28 @@ mod tests {
                 .request("mesh.locale", "set_locale", &serde_json::json!({}))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn session_lock_commands_carry_the_password_only_as_a_secret() {
+        let registry = CoreServiceRegistry::builtin();
+        let interface = mesh_core_frontend_shell_adapter::SESSION_LOCK_INTERFACE;
+        assert!(matches!(
+            registry.request(interface, "lock", &serde_json::json!({})),
+            Some(CoreRequest::LockSession)
+        ));
+        let request = registry
+            .request(interface, "authenticate", &serde_json::json!({ "password": " pw " }))
+            .expect("authenticate translates");
+        assert!(matches!(
+            &request,
+            CoreRequest::AuthenticateSession { secret } if secret.as_bytes() == b" pw "
+        ));
+        assert!(!format!("{request:?}").contains(" pw "));
+        for payload in [serde_json::json!({}), serde_json::json!({ "password": "" })] {
+            assert!(registry.request(interface, "authenticate", &payload).is_none());
+        }
+        assert!(registry.request(interface, "unlock", &serde_json::json!({})).is_none());
     }
 
     #[test]

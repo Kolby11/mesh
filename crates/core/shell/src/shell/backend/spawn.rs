@@ -2,6 +2,9 @@ use super::super::*;
 use super::candidates::backend_launch_candidates_from_graph_with_capabilities;
 use super::{BackendLaunchCandidate, BackendRuntimeStatus};
 
+/// `__shell` key holding the resolved theme tokens for `theme.read` providers.
+const AMBIENT_THEME_TOKENS: &str = "theme_tokens";
+
 impl Shell {
     pub(in crate::shell) fn next_backend_identity(
         &mut self,
@@ -93,12 +96,17 @@ impl Shell {
     /// Inject the generic `__shell` context into every backend's settings:
     /// ambient shell-owned state (active theme, locale) any provider may read
     /// via `mesh.config().__shell`. This is deliberately service-agnostic —
-    /// core never injects per-interface values.
+    /// core never injects per-interface values. A provider granted
+    /// `theme.read` also receives the resolved theme tokens as
+    /// `__shell.theme_tokens`.
     pub(in crate::shell) fn apply_shell_runtime_settings(
         &self,
         candidate: &mut BackendLaunchCandidate,
     ) {
-        let ambient = self.ambient_shell_context();
+        let reads_theme = candidate
+            .capabilities
+            .is_granted(&mesh_core_capability::Capability::new("theme.read"));
+        let ambient = self.ambient_shell_context_for(reads_theme);
         if let Some(settings) = candidate.settings.as_object_mut() {
             settings.insert("__shell".to_string(), ambient);
         } else {
@@ -122,13 +130,30 @@ impl Shell {
         })
     }
 
+    fn ambient_shell_context_for(&self, reads_theme: bool) -> serde_json::Value {
+        let mut ambient = self.ambient_shell_context();
+        if reads_theme && let Some(fields) = ambient.as_object_mut() {
+            fields.insert(
+                AMBIENT_THEME_TOKENS.into(),
+                serde_json::json!(self.theme.active_snapshot().tokens),
+            );
+        }
+        ambient
+    }
+
     /// Hands running backends the committed ambient context after a profile
-    /// switch kept them, replacing the one they started with.
+    /// switch kept them or the theme changed. A generation keeps the token
+    /// projection it was granted at launch.
     pub(in crate::shell) fn refresh_backend_ambient_context(&self) {
-        let ambient = self.ambient_shell_context();
+        let base = self.ambient_shell_context();
+        let with_tokens = self.ambient_shell_context_for(true);
         for slot in self.backend_runtimes.values() {
             slot.settings_tx.send_if_modified(|current| {
-                if current.get("__shell") == Some(&ambient) {
+                let reads_theme = current
+                    .get("__shell")
+                    .is_some_and(|shell| shell.get(AMBIENT_THEME_TOKENS).is_some());
+                let ambient = if reads_theme { &with_tokens } else { &base };
+                if current.get("__shell") == Some(ambient) {
                     return false;
                 }
                 match current.as_object_mut() {

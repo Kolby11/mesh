@@ -36,6 +36,7 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | `@mesh/cheatsheet` | surface | `src/main.mesh` | Dark compositor-shortcut cheatsheet: the window manager's described keybinds in sections and columns of keycaps; reads `mesh.wm-keybinds`; open it with `mesh-shell` IPC `shell:toggle_surface:@mesh/cheatsheet` |
 | `@mesh/radial-launcher` | surface | `src/main.mesh` | Radial overlay with a retained app ring, a clock hub and media wedges |
 | `@mesh/drawing-canvas` | embedded | `src/main.mesh` | Retained drawing commands with path-shaped interactive regions |
+| `@mesh/lock-screen` | surface | `src/main.mesh` | Session lock screen on the `lock` surface role: clock, date, the user's avatar or initials and name, a password field with a Caps Lock warning and a shake on a wrong password, a backoff countdown, and optional now-playing and notification-count widgets. Themed through contract tokens and `--lock-*` module tokens; shown only while the core session lock is held ([configuration](../configuration/overview.md#session-lock)) |
 | `@mesh/glass-power` | surface | `src/main.mesh` | Hidden right-edge power panel: hovering the middle of the edge slides out sleep, restart and power off; restart and power off need a second click |
 | `@mesh/halo-orb` | surface | `src/main.mesh` | Always-visible orb that toggles the radial launcher, with the shell switcher beside it |
 | `@mesh/glass-dock` | surface | `src/main.mesh` | Glass shelf of app icons with running dots and the launchers after a separator, neighboring-icon magnification, compact shelf or vertical application rail |
@@ -109,7 +110,10 @@ dashboard and wallpaper buttons toggle those overlays. The dashboard closes with
 Escape, its close button or a click outside the panel. The wallpaper carousel
 is a widget under the bar, centred horizontally, driven by arrows,
 PageUp/PageDown and the wheel; Enter, Space or a click on the centre card
-applies the wallpaper and closes it, and Escape closes it. Notification toasts
+applies the wallpaper and closes it, and Escape or a click outside the cards
+closes it. Settings, the dashboard, the wallpaper carousel, the radial launcher
+and the dock's application launcher replace one another: opening one hides
+whichever of the others is open. Notification toasts
 anchor to the top edge and slide down from under the bar.
 The media card grows a
 spectrum strip while audio plays. Desktop media and weather cards expose a size
@@ -218,6 +222,8 @@ stale artwork requests are cancelled when the track's art URL changes.
 | `@mesh/display-interface`, `@mesh/input-interface`, `@mesh/power-profile-interface`, `@mesh/time-interface`, `@mesh/bluetooth-interface`, `@mesh/idle-interface` | interface | `module.json` | `mesh.display` (outputs, scale, HDR, adaptive sync, night light), `mesh.input` (pointer, touchpad, cursor), `mesh.power-profile`, `mesh.time` (time zone, NTP), `mesh.bluetooth`, `mesh.idle` (idle timers, lock policy) |
 | `@mesh/hyprland-display`, `@mesh/hyprland-input` | backend | `src/main.luau` | Hyprland providers over `hyprctl eval` and `hyprsunset`; input options are read from Hyprland's request socket (`getoption` through `hyprctl` only without it); changes are runtime-only, so the last values persist in `self.storage` and are re-applied at start |
 | `@mesh/power-profiles-daemon`, `@mesh/timedatectl-time`, `@mesh/bluetoothctl-bluetooth` | backend | `src/main.luau` | power-profiles-daemon properties over D-Bus, `timedatectl` and BlueZ `bluetoothctl` providers; power profiles and Bluetooth refresh on D-Bus signals |
+| `@mesh/compositor-interface` | interface | `module.json` | `mesh.compositor`: whether MESH manages compositor configuration, which parts, the shell binds and the generated file's state; methods `apply`, `install_include` |
+| `@mesh/hyprland-config` | backend | `src/main.luau` | Off by default. Writes `~/.config/hypr/mesh/generated.lua` (binds to `mesh-shell` actions, theme-derived colors, decoration, animations and rendering) and applies it with `hyprctl eval`; regenerates on theme and settings changes. Hyprland keeps it across reloads only after `install_include` appends one loader line to `hyprland.lua`. See the [compositor integration guide](../guides/compositor-integration.md) |
 | `@mesh/hypridle-idle` | backend | `src/main.luau` | Runs a MESH-owned hypridle while "Let MESH manage idle" is on. If a timer changes during a config write, the daemon starts with the latest settings. Turn off any other hypridle first |
 | `@mesh/network-details-interface`, `@mesh/hardware-interface`, `@mesh/audio-devices-interface` | interface | `module.json` | `mesh.network-details` (connection details, scan results, saved networks, VPN, hotspot), `mesh.hardware` (model, processor, memory, graphics, disks), `mesh.audio-devices` (outputs, inputs and per-application streams) |
 | `@mesh/nmcli-network-details`, `@mesh/sysfs-hardware`, `@mesh/wpctl-audio-devices` | backend | `src/main.luau` | Network details reads NetworkManager’s cached access points over D-Bus (falling back to `nmcli`) and requests a Wi-Fi scan on explicit refresh; access-point strength, last-scan and bitrate changes re-read only the scan list. Hardware reads `/sys`, `/proc`, `df` and `lspci`. Audio devices uses `wpctl` |

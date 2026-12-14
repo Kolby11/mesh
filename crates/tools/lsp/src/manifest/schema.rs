@@ -1583,10 +1583,12 @@ fn surface_layout_node() -> Node {
                 false,
                 node(
                     "Which compositor protocol realizes the surface: shell \
-                          chrome (`layer`, the default) or an ordinary \
-                          application window (`window`).",
+                          chrome (`layer`, the default), an ordinary \
+                          application window (`window`), or a session-lock \
+                          surface shown only while the session is locked \
+                          (`lock`).",
                     "enum",
-                    Kind::Enum(&["layer", "window"]),
+                    Kind::Enum(&["layer", "window", "lock"]),
                 ),
             ),
             field(
@@ -1599,6 +1601,18 @@ fn surface_layout_node() -> Node {
                      which it starts as. Runtime role changes are refused for \
                      surfaces that do not set this.",
                     "boolean",
+                ),
+            ),
+            field(
+                "aliases",
+                false,
+                string_array(
+                    "Well-known names (`launcher`, `control-center`, `settings`, …) \
+                     that `mesh-shell surface show|hide|toggle|focus` accepts in \
+                     place of the module or instance id, so a compositor keybind \
+                     reaches whichever surface the active profile provides. A name \
+                     addresses every active root surface that declares it.",
+                    "Surface alias.",
                 ),
             ),
             field(

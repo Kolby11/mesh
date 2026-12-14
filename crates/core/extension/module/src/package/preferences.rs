@@ -81,6 +81,7 @@ pub fn effective_profile_settings(
             }
             // Promotion eligibility belongs to the manifest, outside user settings.
             fields.remove("promotable");
+            fields.remove("aliases");
         }
         mesh_core_config::merge_json(target, &serde_json::json!({ "surface": placement }));
     }

@@ -40,6 +40,7 @@ fn main() {
         Some("debug") => cmd_debug(&args[2..]),
         Some("ipc") => cmd_ipc(&args[2..]),
         Some("focus") => cmd_focus(&args[2..]),
+        Some("surface") => cmd_surface(&args[2..]),
         Some("keys") => cmd_keys(&args[2..]),
         Some("ipc-socket-path") => cmd_ipc_socket_path(),
         Some("config") => cmd_config(&args[2..]),
@@ -605,6 +606,32 @@ fn cmd_focus(args: &[String]) {
         std::process::exit(1);
     };
     send_ipc_command(&format!("shell:focus_surface:{surface_id}"));
+}
+
+const SURFACE_USAGE: &str = "usage: mesh-shell surface <show|hide|toggle|focus> <surface>";
+
+fn surface_ipc_command(args: &[String]) -> Result<String, &'static str> {
+    let [action, surface] = args else {
+        return Err(SURFACE_USAGE);
+    };
+    let verb = match action.as_str() {
+        "show" => "show_surface",
+        "hide" => "hide_surface",
+        "toggle" => "toggle_surface",
+        "focus" => "focus_surface",
+        _ => return Err(SURFACE_USAGE),
+    };
+    if surface.trim().is_empty() {
+        return Err(SURFACE_USAGE);
+    }
+    Ok(format!("shell:{verb}:{surface}"))
+}
+
+fn cmd_surface(args: &[String]) {
+    match surface_ipc_command(args) {
+        Ok(command) => send_ipc_command(&command),
+        Err(usage) => exit_error(usage),
+    }
 }
 
 fn cmd_keys(args: &[String]) {
@@ -1705,9 +1732,72 @@ fn cmd_uninstall(args: &[String]) {
     println!("uninstalled {module_id}");
 }
 
+/// How long `mesh-shell lock` waits for the compositor to confirm the lock.
+const LOCK_CONFIRMATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum LockAck {
+    Locked,
+    Refused { reason: String },
+}
+
+fn parse_lock_ack(response: &str) -> Result<LockAck, IpcCommandError> {
+    serde_json::from_str(response.trim()).map_err(|error| {
+        IpcCommandError::Rejected(format!("unexpected lock response {response:?}: {error}"))
+    })
+}
+
+/// Sends `shell:lock` and waits for the shell's answer, which arrives once
+/// the compositor confirmed the lock or the lock was refused (spec 11 §4.2).
+fn request_session_lock(timeout: std::time::Duration) -> Result<LockAck, IpcCommandError> {
+    let socket_path = default_ipc_socket_path();
+    let mut stream =
+        UnixStream::connect(&socket_path).map_err(|source| IpcCommandError::Connect {
+            socket_path: socket_path.clone(),
+            source,
+        })?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(IpcCommandError::Receive)?;
+    writeln!(stream, "shell:lock").map_err(IpcCommandError::Send)?;
+    let mut response = String::new();
+    let read = BufReader::new(stream)
+        .read_line(&mut response)
+        .map_err(IpcCommandError::Receive)?;
+    if read == 0 {
+        return Err(IpcCommandError::EmptyResponse);
+    }
+    if response.starts_with("error ") {
+        return Err(IpcCommandError::Rejected(response.trim().to_string()));
+    }
+    parse_lock_ack(&response)
+}
+
 fn cmd_lock(args: &[String]) {
     match args.first().map(String::as_str) {
-        Some("verify") | None => {
+        // Locking the session is the bare command because compositor binds
+        // and idle daemons call it; module digests live under `verify`.
+        None => match request_session_lock(LOCK_CONFIRMATION_TIMEOUT) {
+            Ok(LockAck::Locked) => println!("locked"),
+            Ok(LockAck::Refused { reason }) => exit_error(format!("lock refused: {reason}")),
+            Err(error) if error.is_absent_shell() => {
+                exit_error("the MESH shell is not running; nothing locked the session")
+            }
+            Err(IpcCommandError::Receive(source))
+                if matches!(
+                    source.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                exit_error(format!(
+                    "the compositor did not confirm the lock within {}s; the request stays pending",
+                    LOCK_CONFIRMATION_TIMEOUT.as_secs()
+                ))
+            }
+            Err(error) => exit_error(error.to_string()),
+        },
+        Some("verify") => {
             let (root_path, config_dir, modules_dir) = lock_paths();
             let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
                 .unwrap_or_else(|error| exit_error(error));
@@ -1748,7 +1838,7 @@ fn cmd_lock(args: &[String]) {
             }
         }
         Some(other) => exit_error(format!(
-            "unknown lock subcommand: {other}\nsubcommands: verify"
+            "unknown lock subcommand: {other}\nusage: mesh-shell lock [verify]"
         )),
     }
 }
@@ -2067,6 +2157,10 @@ fn cmd_help() {
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
     println!("  focus <surface-id>  Give a visible surface the keyboard (for compositor keybinds)");
+    println!("  surface <show|hide|toggle|focus> <surface>");
+    println!("            Drive a surface by instance id, module id or alias");
+    println!("            (launcher, control-center, settings, ...; for compositor keybinds)");
+    println!("  keys help           Toggle the keybind help window");
     println!("  ipc       Send an IPC command to the running shell");
     println!("  ipc-socket-path  Print the shell IPC socket path");
     println!("  config    Inspect and edit the settings file");
@@ -2098,7 +2192,8 @@ fn cmd_help() {
     println!("  module diff <fork-id>    Show upstream and local changes since the fork synced");
     println!("  module rebase <fork-id>  Merge upstream changes into the fork");
     println!("  module forks             List tracked forks and whether upstream moved");
-    println!("  lock      verify   recompute digests and report local edits");
+    println!("  lock      Lock the session (the running shell shows its lock screen)");
+    println!("            verify   recompute module digests and report local edits");
     println!(
         "  install <path-or-git-url>[#ref]  Install a module; frontends are added to the active profile"
     );
@@ -2130,6 +2225,30 @@ fn cmd_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn surface_subcommands_map_to_surface_ipc_commands() {
+        let args = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            surface_ipc_command(&args(&["toggle", "launcher"])).unwrap(),
+            "shell:toggle_surface:launcher"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["show", "@mesh/settings#default"])).unwrap(),
+            "shell:show_surface:@mesh/settings#default"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["hide", "bar"])).unwrap(),
+            "shell:hide_surface:bar"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["focus", "settings"])).unwrap(),
+            "shell:focus_surface:settings"
+        );
+        assert!(surface_ipc_command(&args(&["toggle"])).is_err());
+        assert!(surface_ipc_command(&args(&["open", "launcher"])).is_err());
+        assert!(surface_ipc_command(&args(&["toggle", " "])).is_err());
+    }
 
     #[test]
     fn git_source_splits_an_optional_ref() {
@@ -2202,6 +2321,21 @@ mod tests {
         assert!(
             !IpcCommandError::Receive(io::Error::from(io::ErrorKind::BrokenPipe)).is_absent_shell()
         );
+    }
+
+    #[test]
+    fn lock_responses_parse_into_the_outcome() {
+        assert_eq!(
+            parse_lock_ack("{\"ok\":true,\"status\":\"locked\"}\n").unwrap(),
+            LockAck::Locked
+        );
+        assert_eq!(
+            parse_lock_ack("{\"ok\":false,\"status\":\"refused\",\"reason\":\"no PAM\"}").unwrap(),
+            LockAck::Refused {
+                reason: "no PAM".into()
+            }
+        );
+        assert!(parse_lock_ack("ok\n").is_err());
     }
 
     #[test]
