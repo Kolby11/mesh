@@ -12,7 +12,7 @@
             <icon class="media-art-glyph" name="audio-x-generic" size="44" hidden={art ~= ""} />
         </box>
         <column class="media-body" class:media-body-stacked={layout(props.card_width, props.card_height).stacked} class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
-            <text class="media-title" class:media-title-large={layout(props.card_width, props.card_height).large}>{title}</text>
+            <text class="media-title" class:media-title-large={layout(props.card_width, props.card_height).large} class:media-title-idle={not has_track}>{title}</text>
             <text class="media-artist">{artist}</text>
             <row class="media-progress">
                 <text class="media-time">{position_text}</text>
@@ -435,5 +435,9 @@ end
     .media-stacked { flex-direction: column; gap: 12px; }
     .media-body-stacked { width: 100%; height: fit; flex-grow: 0; }
     .media-title-large { height: 40px; font-size: 26px; }
+    /* The idle line is a status, not a track name: smaller, so it fits the
+    narrow card whole instead of ending in an ellipsis. Placed after the
+    container and large rules, which would otherwise override its size. */
+    .media-title-idle { font-size: 16px; font-weight: 500; }
 
 </style>

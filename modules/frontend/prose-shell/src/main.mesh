@@ -30,20 +30,21 @@
                     <text class="prose-punct" hidden={tok.post == ""}>{tok.post}</text>
                 </row>
             {/for}
-            <row class="prose-tok" hidden={not asking}><text class="prose-word">{t("open.lead")}</text></row>
-            {#for field in ask_field key={field.id}}
-                <input
-                    class="prose-ask"
-                    ref="prose_ask"
-                    hidden={not asking}
-                    oninput={onAsk}
-                    onkeydown={onAskKey}
-                    onblur={onAskBlur}
-                    onfocus={onAskFocus}
-                    placeholder={t("open.placeholder")}
-                    aria-label={t("hint.open")}
-                />
-            {/for}
+            <row class="prose-tok prose-ask-line" hidden={not asking}>
+                <text class="prose-word">{t("open.lead")}</text>
+                {#for field in ask_field key={field.id}}
+                    <input
+                        class="prose-ask"
+                        ref="prose_ask"
+                        oninput={onAsk}
+                        onkeydown={onAskKey}
+                        onblur={onAskBlur}
+                        onfocus={onAskFocus}
+                        placeholder={t("open.placeholder")}
+                        aria-label={t("hint.open")}
+                    />
+                {/for}
+            </row>
             <row class="prose-tok" hidden={not asking}><Line tokens={ask_tokens} onpick={onLaunch} /></row>
             <row class="prose-tok" hidden={asking}>
                 <button class="prose-phrase prose-opener" ref="prose_open" title={t("hint.open")} aria-label={t("hint.open")} onclick={onOpen}>
@@ -1078,7 +1079,7 @@ effect(function()
     for _, id in desk_choices() do
         local name = "d" .. (#names + 1)
         names[#names + 1] = name
-        phrases[name] = { text = id, key = id, active = id == active }
+        phrases[name] = { text = (string.gsub(id, "[-_]", " ")), key = id, active = id == active }
     end
     if #names == 0 then
         desk_lines = {}
@@ -1267,6 +1268,11 @@ end
 
     .prose-opener {
         color: var(--color-on-surface-variant);
+    }
+
+    /* One token, so "Launch" never wraps away from its field. */
+    .prose-ask-line {
+        column-gap: 10px;
     }
 
     .prose-ask {
