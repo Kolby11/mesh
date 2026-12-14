@@ -9,5 +9,11 @@
   "providers": {},
   "resources": {},
   "nodeSlots": {},
-  "settings": {}
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/material:material"
+      }
+    }
+  }
 }

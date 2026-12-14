@@ -726,5 +726,8 @@
   "pref.page_failed": "This page failed to load",
   "advanced.layout": "Layout customization",
   "advanced.layout.copy": "Arrange components inside regions exposed by shell modules.",
-  "advanced.layout.open": "Open layout editor"
+  "advanced.layout.open": "Open layout editor",
+  "keybind.close.label": "Close settings",
+  "keybind.close.description": "Hide the settings window",
+  "keybind.category": "Settings"
 }
