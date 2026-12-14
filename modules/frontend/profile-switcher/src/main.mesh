@@ -46,6 +46,7 @@ end)
 <style>
 
     .switcher {
+        --switcher-hover: var(--color-surface-container-high);
         height: 100%;
         flex-shrink: 0;
     }
