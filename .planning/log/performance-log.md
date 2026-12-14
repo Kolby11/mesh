@@ -12383,3 +12383,23 @@ Shell `commands`/`service_state` slice: 49 passed. Frontend `real_surfaces`
 settings/glass/audio: 96 passed; `toasts_drop_from_the_top_and_stack_newest_first`
 also fails without this change, and
 `liquid_glass_launcher_keeps_results_viewport_with_many_apps` passed on rerun.
+
+## 2026-12-14 — EGL loads only the compositor GPU's vendor
+
+`eglQueryDevicesEXT` made libglvnd load and initialize every installed vendor,
+so on the hybrid laptop (AMD Phoenix iGPU drives Hyprland, RTX 4060 idle) the
+shell opened `/dev/nvidia0` and mapped the NVIDIA driver although every frame
+renders on the iGPU. `mesh-shell start` now asks the compositor for its dmabuf
+main device over a short-lived Wayland connection before any thread exists and
+sets `__EGL_VENDOR_LIBRARY_FILENAMES` to that driver's vendor file (Mesa for
+`amdgpu`, NVIDIA's for `nvidia`); a user-set vendor variable wins.
+
+Profiling build, `tools/headless-shell` Glass at 1920×1080 on the AMD render
+node, GPU path, sampled 20 s after start, the same binary with glvnd left to load
+every vendor (`__EGL_VENDOR_LIBRARY_DIRS` set, which the new code respects) vs
+with the restriction, two sessions each: VmRSS 334.1–334.6 → 298.8–299.8 MB
+(RssAnon 185.7–186.5 → 175.4–176.9, RssFile 147.6–148.8 → 122.9–123.4), open
+NVIDIA device descriptors 5 → 0, NVIDIA library mappings 50 → 0. The discrete GPU
+is no longer opened, so it can stay in runtime D3. Headless sessions already set
+the variable, so earlier headless numbers did not include this cost; the live
+shell did.

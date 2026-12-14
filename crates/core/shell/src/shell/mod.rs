@@ -1061,6 +1061,24 @@ pub fn limit_allocator_arenas() {
     }
 }
 
+/// Keep EGL from loading vendors other than the one driving the
+/// compositor's GPU (see `mesh_core_presentation::egl_vendor`). Does nothing
+/// without the `gpu` feature or a reachable compositor.
+///
+/// # Safety
+///
+/// Mutates the process environment: call it before the process starts any
+/// other thread.
+pub unsafe fn restrict_egl_vendor() {
+    #[cfg(feature = "gpu")]
+    // SAFETY: forwarded from the caller.
+    if let Some(vendor) =
+        unsafe { mesh_core_presentation::egl_vendor::restrict_egl_vendor_to_compositor_device() }
+    {
+        tracing::info!(vendor = %vendor.display(), "restricted EGL to the compositor GPU's vendor");
+    }
+}
+
 pub fn default_ipc_socket_path() -> PathBuf {
     if let Ok(path) = std::env::var("MESH_IPC_SOCKET") {
         if !path.trim().is_empty() {

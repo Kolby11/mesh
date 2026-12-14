@@ -1,7 +1,9 @@
 mod update;
 
 use mesh_core_module::ModuleType;
-use mesh_core_shell::{Shell, default_ipc_socket_path, limit_allocator_arenas};
+use mesh_core_shell::{
+    Shell, default_ipc_socket_path, limit_allocator_arenas, restrict_egl_vendor,
+};
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -27,7 +29,11 @@ fn main() {
     let command = args.get(1).map(|s| s.as_str());
 
     match command {
-        Some("start") | None => cmd_start(),
+        Some("start") | None => {
+            // SAFETY: no thread has been started yet.
+            unsafe { restrict_egl_vendor() };
+            cmd_start()
+        }
         Some("list") => cmd_list(),
         Some("services") => cmd_services(),
         Some("types") => cmd_types(&args[2..]),

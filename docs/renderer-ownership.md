@@ -138,7 +138,11 @@ waiting for their parent do not consume the worker timeout. Newer submissions,
 removal and shutdown discard stale retries; other surfaces remain runnable.
 GPU errors switch subsequent canvases to SHM with a full repaint. The CLI enables
 GPU presentation by default when compositor device feedback and export support
-are available; `MESH_RENDER_GPU=0` selects SHM. Debug overlays and the dev-window
+are available; `MESH_RENDER_GPU=0` selects SHM. Before it starts any thread,
+`mesh-shell start` asks the compositor for its main device over a short-lived
+Wayland connection and sets `__EGL_VENDOR_LIBRARY_FILENAMES` to that driver's
+glvnd vendor (NVIDIA's for `nvidia`, Mesa's otherwise), so EGL device enumeration
+does not open or wake another GPU; a user-set vendor variable wins. Debug overlays and the dev-window
 backend use CPU pixels. Hyprland presentation has been checked live with the AMD
 780M as the main device; NVIDIA export and offscreen rendering are tested, but
 NVIDIA as compositor main device and other compositor imports remain live checks.

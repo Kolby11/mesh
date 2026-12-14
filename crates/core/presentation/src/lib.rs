@@ -1,4 +1,6 @@
 mod dev_window;
+#[cfg(feature = "gpu")]
+pub mod egl_vendor;
 mod wayland_surface;
 
 use std::collections::{HashMap, HashSet};

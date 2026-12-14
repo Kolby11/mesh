@@ -18,7 +18,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Open only the compositor device's EGL vendor: `eglQueryDevicesEXT` makes glvnd load every vendor, so on a hybrid laptop the shell holds `/dev/nvidia0` (about 30 MB of NVIDIA libraries plus a driver thread) and can keep an idle discrete GPU out of runtime D3 even when it renders on the iGPU. Restricting vendors needs a choice made before EGL loads without racing `setenv` against running threads.
 - [ ] Stream helpers (`cava`, `playerctl --follow`, `pw-mon`) outlive a shell that is killed or crashes and are reparented to the user manager. `PR_SET_PDEATHSIG` alone is unsafe here: it fires when the spawning thread exits, and backend Luau runs on Tokio threads that `block_in_place` can retire.
 - [ ] Return heap freed by hidden surfaces: opening and closing the debug inspector adds about 110 MB RSS in a headless Glass session while live heap at the end is no larger (heaptrack), so the growth is free memory glibc keeps. jemalloc measured worse and a preloaded mimalloc crashed; consider bounding the allocations that fragment it.
 - [ ] Resolve the `state` member collision on service proxies: the proxy reserves `state` and `events`, so a contract field named `state` (`mesh.media`) is read as `media.state.state` (33 module expressions). Reject reserved names in contracts and rename the media field, updating its readers in one change.

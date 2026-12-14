@@ -15,4 +15,5 @@ pub use shell::{
     FrontendFrameError, FrontendFrameRevision, FrontendFrameRevisions, FrontendInvalidation,
     FrontendPaintMetadata, FrontendServiceSnapshot, ServiceEvent, Shell, ShellComponent,
     ShellRunError, ShellShutdownPhase, SurfaceId, default_ipc_socket_path, limit_allocator_arenas,
+    restrict_egl_vendor,
 };
