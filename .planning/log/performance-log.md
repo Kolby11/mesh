@@ -12488,3 +12488,24 @@ roughly half is allocator slack and half live data.
 
 Tried and reverted: scheduling an idle reclaim when a profile handoff retires
 its components. Final Desk 317–322 / 197–202, the same as without it.
+
+## 2026-12-14 — Clock ticks keep Taffy geometry when a button label changes
+
+Each Glass bar clock tick writes the seconds text and the `title`/`aria-label`
+of the button around it. The retained text-patch check accepted only text
+leaves in the dirty set, so the button sent every tick through Taffy
+(`layout_producer` 1,095 visits over the bar). An element that is not measured
+and whose Taffy style is unchanged now brings no new layout input; text leaves
+still compare every intrinsic probe.
+
+Release test binary, `probe_glass_bar_clock_tick` (temporary probe: glass-bar
+at 1920×100 into a scene canvas, startup animations finished, waits for each
+real one-second tick, script through scene recording), CPU 6, the same binary
+with the old check behind an environment switch, four alternating pairs of 12
+ticks: p50 1.413–1.570 → 1.286–1.479 ms. With profiling on, the Layout stage
+went 410 → 104 µs and `layout_producer` 1,095 → 0. The test
+`stable_text_patches_preserve_geometry_beside_non_layout_attribute_changes`
+checks zero producer visits and full-layout parity, and that a changed button
+width still lays out. Small in absolute terms: the tick's remaining ~1 ms is
+spread across script (~0.3 ms), scene recording of the pill's eight nodes and
+display-list repair, with no single pass dominating.
