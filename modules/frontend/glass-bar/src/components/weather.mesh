@@ -36,7 +36,8 @@ effect(function()
     else
         glyph = GLYPHS[condition] or GLYPHS.cloudy
     end
-    temperature = string.format("%.1f°%s", weather.temperature or 0, weather.unit or "C")
+    -- Whole degrees, as the desktop weather card and the dashboard show them.
+    temperature = string.format("%d°%s", math.floor((weather.temperature or 0) + 0.5), weather.unit or "C")
     summary = t("weather.summary", { place = weather.location or "", condition = t("weather.condition." .. condition) })
 end)
 

@@ -13,6 +13,7 @@
     <popover
         open={open}
         class="audio-popover-shell"
+        class:audio-popover-shell-off={not available}
         anchor-ref="volumeButton"
         anchor="bottom"
         gravity="bottom"
@@ -20,24 +21,28 @@
         aria-label="Audio controls"
     >
         <column class="audio-popover" class:audio-popover-blur={props.blur_enabled}>
-            <slider
-                class="audio-slider"
-                min="0"
-                max="100"
-                value={slider_value}
-                orient="vertical"
-                onchange={onVolumeChange}
-                onrelease={onVolumeRelease}
-            />
-            <text class="audio-percent">{audio_percent_label}</text>
+            {#if available}
+                <slider
+                    class="audio-slider"
+                    min="0"
+                    max="100"
+                    value={slider_value}
+                    orient="vertical"
+                    onchange={onVolumeChange}
+                    onrelease={onVolumeRelease}
+                />
+            {/if}
+            <text class="audio-percent" class:audio-percent-off={not available}>{audio_percent_label}</text>
         </column>
     </popover>
 </template>
 
 <script lang="luau">
 local audio = require("mesh.audio")
+local t = import("mesh.i18n", "t")
 
 open = false
+available = false
 audio_percent_label = "--%"
 slider_value = 0
 volume_dragging = false
@@ -82,8 +87,10 @@ if audio and audio.VolumeChanged then
 end
 
 effect(function(self)
-    if not audio or audio.available == false then
-        audio_percent_label = "--%"
+    available = audio ~= nil and audio.available ~= false
+    if not available then
+        -- A slider with nothing to drive would read as a broken control.
+        audio_percent_label = t("audio.unavailable")
         slider_value = 0
         volume_dragging = false
         pending_slider_value = nil
@@ -183,5 +190,16 @@ end
         font-weight: 700;
         color: var(--color-on-surface);
         text-align: center;
+    }
+
+    .audio-popover-shell-off {
+        min-height: 0;
+        max-width: none;
+    }
+
+    .audio-percent-off {
+        padding: var(--spacing-xs);
+        font-weight: 500;
+        color: var(--color-on-surface-variant);
     }
 </style>

@@ -58,7 +58,19 @@ playing = false
 
 local function sourceApps()
     if query == "" then
-        return apps_service.apps or {}
+        local apps = apps_service.apps or {}
+        if #apps > 0 then
+            return apps
+        end
+        -- Without window data (no compositor connection yet) the ring still
+        -- offers the pinned apps, which launch without it.
+        local pinned = {}
+        for _, app in apps_service.installed or {} do
+            if app.pinned then
+                pinned[#pinned + 1] = app
+            end
+        end
+        return pinned
     end
     local needle = string.lower(query)
     local matches = {}
@@ -72,7 +84,7 @@ end
 
 effect(function()
     local list = {}
-    if apps_service.available then
+    do
         local width = ARC_SPAN / SLOTS
         for index, app in sourceApps() do
             if index > SLOTS then break end
@@ -226,5 +238,5 @@ function nextTrack() if media_ready then media.next() end end
     .hub-time { height: 48px; font-size: 40px; font-weight: 700; }
     .hub-date { height: 20px; font-size: 14px; color: var(--color-on-surface-variant); }
     .hub-search { width: 160px; height: 30px; margin-top: 8px; padding: 4px 10px; font-size: 13px; border-radius: var(--radius-full); border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); color: var(--color-on-surface); }
-    .hub-hint { height: 18px; margin-top: 8px; font-size: 12px; color: var(--color-primary); text-overflow: ellipsis; }
+    .hub-hint { height: 18px; margin-top: 8px; font-size: 13px; font-weight: 500; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
 </style>
