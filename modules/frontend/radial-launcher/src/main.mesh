@@ -82,6 +82,18 @@ local function sourceApps()
     return matches
 end
 
+-- A wedge's label runs along an arc of radius 227; at 12 px a character is
+-- about 6.2 px wide. Longer names end at a word boundary with an ellipsis
+-- rather than being clipped mid-word by the path's end.
+local function fit_label(name, degrees)
+    local limit = math.floor(227 * math.rad(degrees) / 6.2)
+    if (utf8.len(name) or #name) <= limit then return name end
+    local cut = utf8.offset(name, limit + 1) or (limit + 1)
+    local head = string.sub(name, 1, cut - 1)
+    local word = string.match(head, "^(.*%S)%s+%S*$")
+    return (word or head) .. "…"
+end
+
 effect(function()
     local list = {}
     do
@@ -114,7 +126,7 @@ effect(function()
                     kind = "text",
                     width = CENTRE * 2,
                     height = CENTRE * 2,
-                    text = app.name,
+                    text = fit_label(app.name or "", math.abs(label_end - label_start)),
                     text_path = path.circle_arc(CENTRE, CENTRE, 227, label_start, label_end),
                     view_box = "0 0 520 520",
                     style = "font-size: 12px; color: var(--color-on-surface)",
@@ -157,7 +169,7 @@ effect(function()
 end)
 
 local function updateClock()
-    clock_time = mesh.locale.format_time(os.time())
+    clock_time = os.date("%H:%M")
     clock_date = mesh.locale.format_date(os.time(), "month_day")
 end
 updateClock()
