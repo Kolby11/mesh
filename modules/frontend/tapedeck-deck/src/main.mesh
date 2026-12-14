@@ -33,7 +33,7 @@
                     </column>
                     <column class="deck-small-key-col">
                         <box class="deck-switcher-slot">
-                            <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+                            <ProfileSwitcher side="top" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
                         </box>
                         <text class="deck-key-caption">{t("deck.source")}</text>
                     </column>
@@ -609,12 +609,12 @@ end
     .deck-small-glyph { width: 14px; height: 14px; color: inherit; }
 
     .deck-key-caption {
-        height: 12px;
-        font-size: 9px;
+        height: 14px;
+        font-size: 11px;
         font-weight: 700;
-        letter-spacing: 1.5px;
+        letter-spacing: 1.2px;
         line-height: 1.2;
-        color: var(--deck-ink-soft);
+        color: var(--deck-ink);
     }
 
     /* Popover shells: a component-root popover lays out at its content size. */

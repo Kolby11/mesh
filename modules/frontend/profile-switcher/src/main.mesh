@@ -1,6 +1,6 @@
 <props>
 {
-    side = { type = "enum", options = { "bottom", "right" }, default = "bottom" },
+    side = { type = "enum", options = { "bottom", "top", "right" }, default = "bottom" },
     trigger_color = { type = "color", default = "var(--color-on-surface)", label = "Trigger foreground" },
     trigger_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Trigger hover background" },
 }
