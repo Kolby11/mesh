@@ -12437,3 +12437,17 @@ the dashboard, wallpaper picker, radial launcher and Settings, then the debug
 inspector: VmRSS settled 311–320 → 299–300 MB, after the four surfaces 374–382
 → 330–341 MB, after the inspector 485–491 → 428–441 MB. Desk and Material
 were unchanged within noise (settled 211/225 MB both builds).
+
+## 2026-12-14 — Stylesheet lowering maps rule locations through a line index
+
+`line_column_to_offset` scanned the stylesheet from its first byte for every
+rule location it converted, so lowering was quadratic in stylesheet size; it
+was 3.7% of shell-process CPU samples during a Glass startup (profiling build,
+`perf record -F 1999`, headless). Lowering now builds the stylesheet's line
+starts once and looks each location up; other sources (substrings) still scan.
+
+Release test build with LTO off and 16 codegen units, every shipped `.css` file
+plus every `<style>` block in shipped `.mesh` files (226 sources, 1,137,770
+bytes) parsed and lowered uncached in one process, five alternating rounds on a
+loaded machine: scanning 87.8–100.9 ms, indexed 60.7–84.0 ms per pass. In the
+startup profile `line_column_to_offset` no longer appears.

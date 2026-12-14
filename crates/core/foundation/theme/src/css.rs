@@ -545,6 +545,13 @@ fn parse_stylesheet_uncached(
     source: &str,
     source_base: usize,
 ) -> Result<Stylesheet, LoweringError> {
+    with_line_index(source, || parse_stylesheet_indexed(source, source_base))
+}
+
+fn parse_stylesheet_indexed(
+    source: &str,
+    source_base: usize,
+) -> Result<Stylesheet, LoweringError> {
     validate_source_structure(source, source_base)?;
     let stylesheet = StyleSheet::parse(
         source,
@@ -1074,7 +1081,42 @@ fn css_rule_name(rule: &LightningCssRule<'_>) -> &'static str {
     }
 }
 
-fn line_column_to_offset(source: &str, line: usize, column: usize) -> usize {
+thread_local! {
+    /// Line starts of the stylesheet being lowered on this thread, with the
+    /// address and length that identify it. Each rule maps its location to an
+    /// offset; scanning from the start every time made lowering quadratic.
+    static LINE_STARTS: RefCell<Option<(usize, usize, Vec<usize>)>> =
+        const { RefCell::new(None) };
+}
+
+fn with_line_index<R>(source: &str, lower: impl FnOnce() -> R) -> R {
+    struct Restore(Option<(usize, usize, Vec<usize>)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LINE_STARTS.with(|starts| starts.replace(self.0.take()));
+        }
+    }
+    let starts = std::iter::once(0)
+        .chain(source.match_indices('\n').map(|(offset, _)| offset + 1))
+        .collect();
+    let _restore = Restore(LINE_STARTS.with(|current| {
+        current.replace(Some((source.as_ptr() as usize, source.len(), starts)))
+    }));
+    lower()
+}
+
+/// The byte offset where zero-based `line` starts, or the last line's start
+/// when `source` has fewer lines.
+fn line_start(source: &str, line: usize) -> usize {
+    let indexed = LINE_STARTS.with(|starts| {
+        let starts = starts.borrow();
+        let (address, len, starts) = starts.as_ref()?;
+        (*address == source.as_ptr() as usize && *len == source.len())
+            .then(|| starts.get(line).or(starts.last()).copied().unwrap_or(0))
+    });
+    if let Some(start) = indexed {
+        return start;
+    }
     let mut current_line = 0;
     let mut line_start = 0;
     for (offset, ch) in source.char_indices() {
@@ -1086,6 +1128,11 @@ fn line_column_to_offset(source: &str, line: usize, column: usize) -> usize {
             line_start = offset + 1;
         }
     }
+    line_start
+}
+
+fn line_column_to_offset(source: &str, line: usize, column: usize) -> usize {
+    let line_start = line_start(source, line);
     source[line_start..]
         .char_indices()
         .take_while(|(_, ch)| *ch != '\n')
@@ -1442,6 +1489,24 @@ pub fn parse_color_rgba(value: &str) -> Option<[u8; 4]> {
 #[cfg(test)]
 mod reuse_tests {
     use super::*;
+
+    #[test]
+    fn indexed_line_offsets_match_scanning() {
+        let source = "a\n\nbé c\nlast";
+        let cases = [(0, 1), (1, 1), (2, 1), (2, 3), (2, 9), (3, 2), (7, 1)];
+        let scanned: Vec<_> = cases
+            .iter()
+            .map(|&(line, column)| line_column_to_offset(source, line, column))
+            .collect();
+        let indexed: Vec<_> = with_line_index(source, || {
+            cases
+                .iter()
+                .map(|&(line, column)| line_column_to_offset(source, line, column))
+                .collect()
+        });
+        assert_eq!(scanned, indexed);
+        assert_eq!(indexed[3], 6);
+    }
 
     fn container_query(condition: &str) -> ContainerQuery {
         let source = format!("@container ({condition}) {{ .a {{ color: red; }} }}");
