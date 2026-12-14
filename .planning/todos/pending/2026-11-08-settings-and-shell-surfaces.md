@@ -41,12 +41,12 @@ taskbar, or side rails. They share quick settings, notification center,
 application launcher, power controls and a volume/brightness OSD.
 Remaining desktop cards include the Bubblegum calendar and tasks, Paper agenda,
 and Tapedeck file shortcuts. Context menus and dialogs need their artboard
-treatments. The session lock screen and window switcher still need shell
-integration.
+treatments. The window switcher still needs shell integration; the session
+lock shipped as `mesh.session-lock` and `@mesh/lock-screen`.
 
 ## Order
 
 1. Extend the component kit across the remaining board-specific layouts.
 2. Pages that need no new service (Accessibility, Notifications policy, Apps).
 3. Contracts for Display, Pointer, Bluetooth, Session, then their pages.
-4. Lock screen and window switcher.
+4. Window switcher.

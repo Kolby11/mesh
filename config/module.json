@@ -642,6 +642,16 @@
         "shell.surface",
         "theme.read"
       ],
+      "@mesh/lock-screen": [
+        "locale.read",
+        "service.media.control",
+        "service.media.read",
+        "service.notifications.read",
+        "service.session-lock.authenticate",
+        "service.session-lock.read",
+        "shell.surface",
+        "theme.read"
+      ],
       "@mesh/glass-power": [
         "locale.read",
         "service.session.control",

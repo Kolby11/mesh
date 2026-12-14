@@ -7,6 +7,7 @@
 mod backend;
 mod handlers;
 mod popup;
+mod session_lock;
 mod state;
 
 pub use backend::{

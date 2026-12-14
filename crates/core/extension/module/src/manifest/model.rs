@@ -911,7 +911,7 @@ impl SurfaceLayoutSection {
 /// These parsers intentionally live with the manifest model rather than in a
 /// runtime resolver so graph validation and every downstream consumer agree on
 /// aliases and the normalized values.
-pub const SURFACE_ROLE_VALUES: &[&str] = &["layer", "window"];
+pub const SURFACE_ROLE_VALUES: &[&str] = &["layer", "window", "lock"];
 pub const WINDOW_DECORATIONS_VALUES: &[&str] = &["client", "server"];
 pub const SURFACE_EDGE_VALUES: &[&str] = &["top", "bottom", "left", "right"];
 pub const SURFACE_LAYER_VALUES: &[&str] = &["background", "bottom", "top", "overlay"];
@@ -921,6 +921,7 @@ pub fn canonical_surface_role(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "layer" => Some("layer"),
         "window" | "toplevel" => Some("window"),
+        "lock" => Some("lock"),
         _ => None,
     }
 }

@@ -132,6 +132,7 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("service.power.read", PrivilegeLevel::Standard),
     ("service.settings.read", PrivilegeLevel::Standard),
     ("service.wm.read", PrivilegeLevel::Standard),
+    ("service.session-lock.read", PrivilegeLevel::Standard),
     ("exec.launch-app", PrivilegeLevel::Elevated),
     ("exec.locale", PrivilegeLevel::Elevated),
     ("shell.clipboard.write", PrivilegeLevel::Elevated),
@@ -155,6 +156,8 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("service.wm.control", PrivilegeLevel::Elevated),
     ("service.notifications.post", PrivilegeLevel::Elevated),
     ("service.notifications.manage", PrivilegeLevel::Elevated),
+    ("service.session-lock.control", PrivilegeLevel::Elevated),
+    ("service.session-lock.authenticate", PrivilegeLevel::Elevated),
     ("exec.command", PrivilegeLevel::High),
     ("shell.screenshot", PrivilegeLevel::High),
     ("net.socket", PrivilegeLevel::High),
@@ -457,6 +460,9 @@ pub fn describe_capability(id: &str) -> String {
         "theme.read" => "read the theme",
         "locale.read" => "read the display language",
         "locale.write" => "change the display language",
+        "service.session-lock.read" => "read whether the session is locked",
+        "service.session-lock.control" => "lock the session",
+        "service.session-lock.authenticate" => "check your password to unlock the session",
         _ => "",
     };
     if !fixed.is_empty() {

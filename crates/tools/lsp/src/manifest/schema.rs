@@ -1583,10 +1583,12 @@ fn surface_layout_node() -> Node {
                 false,
                 node(
                     "Which compositor protocol realizes the surface: shell \
-                          chrome (`layer`, the default) or an ordinary \
-                          application window (`window`).",
+                          chrome (`layer`, the default), an ordinary \
+                          application window (`window`), or a session-lock \
+                          surface shown only while the session is locked \
+                          (`lock`).",
                     "enum",
-                    Kind::Enum(&["layer", "window"]),
+                    Kind::Enum(&["layer", "window", "lock"]),
                 ),
             ),
             field(
