@@ -1,9 +1,14 @@
 <template>
     <row class="station"><box class="space" /><column class="instruments">
+        <row class="tools" aria-label={t("tools")}>
+            <button class="tool" onclick={onSettings} title={t("settings")} aria-label={t("settings")}>
+                <icon class="tool-glyph" name="settings" size="18" />
+            </button>
+            <box class="profile-control"><ProfileSwitcher side="bottom" /></box>
+        </row>
         <row class="pair"><LoadTrace /><ChargeRunway /></row>
         <row class="pair"><CalendarProgress /><ForecastRange /></row>
         <row class="pair"><TransferPair /><LunarAlmanac /></row>
-        <row class="profile-control"><ProfileSwitcher /></row>
     </column></row>
 </template>
 
@@ -15,11 +20,21 @@ local LoadTrace = require("./components/load-trace.mesh")
 local TransferPair = require("./components/transfer-pair.mesh")
 local ForecastRange = require("./components/forecast-range.mesh")
 local CalendarProgress = require("./components/calendar-progress.mesh")
+local t = import("mesh.i18n", "t")
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
 </script>
 
 <style>
 .station { width: 100%; padding: 36px 22px; align-items: flex-start; background: transparent; exclusive-zone: none; }
-.profile-control { width: 40px; height: 40px; }
+.tools { width: 100%; gap: 6px; justify-content: flex-end; align-items: center; }
+.tool, .profile-control { width: 36px; height: 36px; }
+.tool { padding: 0; justify-content: center; align-items: center; border-radius: 999px; border: 1px solid var(--color-outline-variant); background: var(--color-surface-container); color: var(--color-on-surface); }
+.tool:hover, .tool:focus-visible { background: var(--color-surface-container-high); }
+.tool-glyph { width: 18px; height: 18px; color: inherit; }
+.profile-control { border-radius: 999px; border: 1px solid var(--color-outline-variant); background: var(--color-surface-container); }
 .space { flex-grow: 1; }
 .instruments, .pair { gap: 8px; }
 .pair { align-items: flex-start; }

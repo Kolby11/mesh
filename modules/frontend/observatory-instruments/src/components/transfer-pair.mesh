@@ -2,19 +2,27 @@
     <column class="card">
         <text class="heading">{t("network")}</text>
         <row class="transfer-controls">
-            <button ref="toggleTransferUnit" aria-pressed={bits} aria-label={t("showBitRates")}
-                title={t(bits and "switchToBytes" or "showBitRates")} onclick={toggleUnit}>{bits and "bit/s" or "B/s"}</button>
+            <row class="unit-choice" role="radiogroup" aria-label={t("units")}>
+                <button ref="showTransferBytes" class="unit" class:unit-on={not bits} role="radio" aria-checked={not bits}
+                    title={t("switchToBytes")} aria-label={t("switchToBytes")} onclick={setUnit(false)}>B/s</button>
+                <button ref="showTransferBits" class="unit" class:unit-on={bits} role="radio" aria-checked={bits}
+                    title={t("showBitRates")} aria-label={t("showBitRates")} onclick={setUnit(true)}>bit/s</button>
+            </row>
             {#if #bars > 0 or paused}
                 <button ref="toggleTransferHistory" onclick={toggleHistory}
                     aria-label={t(paused and "resumeChart" or "pauseChart")}>{t(paused and "resume" or "pause")}</button>
             {/if}
         </row>
         {#if paused}
-            <text class="small">{t("samplePosition", {index = selected, count = #bars})}</text>
-            {#if sample_time ~= ""}<text class="small">{sample_time}</text>{/if}
-            <row class="transfer-controls">
-                <button ref="previousTransferSample" disabled={selected <= 1} aria-label={t("previousSample")} onclick={moveSample(-1)}>←</button>
-                <button ref="nextTransferSample" disabled={selected >= #bars} aria-label={t("nextSample")} onclick={moveSample(1)}>→</button>
+            <row class="line">
+                <column class="sample-note">
+                    <text class="small">{t("pausedInspect", {index = selected, count = #bars})}</text>
+                    {#if sample_time ~= ""}<text class="small">{sample_time}</text>{/if}
+                </column>
+                <row class="sample-steps">
+                    <button ref="previousTransferSample" disabled={selected <= 1} title={t("previousSample")} aria-label={t("previousSample")} onclick={moveSample(-1)}>←</button>
+                    <button ref="nextTransferSample" disabled={selected >= #bars} title={t("nextSample")} aria-label={t("nextSample")} onclick={moveSample(1)}>→</button>
+                </row>
             </row>
         {/if}
         <row class="line"><text class="small">{t("rx")}</text><text>{incoming}</text></row>
@@ -114,13 +122,18 @@ function moveSample(delta)
     if paused then selected = math.clamp(selected + delta, 1, #snapshot) end
 end
 
-function toggleUnit()
-    bits = not bits
+function setUnit(value)
+    bits = value
 end
 </script>
 
 <style>
 .transfer-controls { gap: 4px; flex-wrap: wrap; }
+.unit-choice { gap: 0; padding: 2px; border-radius: 10px; background: var(--color-surface-container-high); }
+.unit { padding: 4px 8px; border-radius: 8px; background: transparent; color: var(--color-on-surface-variant); }
+.unit-on { background: var(--color-primary-container); color: var(--color-on-primary-container); }
+.sample-note { gap: 2px; flex-shrink: 1; }
+.sample-steps { gap: 4px; flex-shrink: 0; }
 .transfer-bars { height: 16px; gap: 1px; align-items: flex-end; }
 .transfer-bar { width: 3px; }
 .rx { background: var(--color-primary); }
