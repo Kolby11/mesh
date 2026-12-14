@@ -275,6 +275,22 @@ fn profile_switch_response_line(response: &IpcProfileSwitchResponse) -> String {
             .to_string()
                 + "\n"
         }
+        IpcProfileSwitchResponse::Superseded {
+            profile_id,
+            generation,
+            superseded_by,
+        } => {
+            serde_json::json!({
+                "ok": false,
+                "status": "superseded",
+                "profile_id": profile_id,
+                "generation": generation,
+                "superseded_by": superseded_by,
+                "reason": format!("superseded by a later switch to '{superseded_by}'"),
+            })
+            .to_string()
+                + "\n"
+        }
     }
 }
 

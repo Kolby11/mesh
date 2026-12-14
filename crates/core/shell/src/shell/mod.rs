@@ -777,6 +777,9 @@ pub struct Shell {
     pending_backend_runtimes: HashMap<String, PendingBackendRuntime>,
     pending_resource_preparation: Option<profile::PendingResourcePreparation>,
     pending_profile_switch: Option<profile::PendingProfileSwitch>,
+    /// The latest switch requested while another transition or provider
+    /// preparation was in flight; started once that settles.
+    queued_profile_switch: Option<profile::QueuedProfileSwitch>,
     profile_handoff: Option<profile::ProfileHandoff>,
     pending_graph_reconciliation: bool,
     /// The off-thread read of the on-disk graph a reconcile is waiting for.

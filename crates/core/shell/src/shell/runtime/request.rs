@@ -784,6 +784,12 @@ impl Shell {
                 Ok(crate::shell::types::IpcProfileSwitchResponse::Rejected { reason, .. }) => {
                     Err(reason)
                 }
+                Ok(crate::shell::types::IpcProfileSwitchResponse::Superseded {
+                    superseded_by,
+                    ..
+                }) => Err(format!(
+                    "superseded by a later switch to '{superseded_by}'"
+                )),
                 Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
                     self.pending_profile_switch_calls
                         .push((call_id, profile_id, receiver));

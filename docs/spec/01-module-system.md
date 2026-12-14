@@ -1176,6 +1176,15 @@ the authored graph or active profile observed during preparation are reconciled
 after the candidate commits or aborts. Cooperating profile pointer writers use
 a control-plane lock to reject a pointer changed during preparation.
 
+Switch requests coalesce, latest first. A request that arrives while resources
+are still being prepared for an earlier one cancels that preparation. One that
+arrives while a candidate's services are starting, a provider switch (including
+startup's) is being prepared, or a durable control-plane write is pending waits
+and starts once that work commits or aborts. A later request replaces a waiting
+one. A replaced request is answered `superseded` (`"status": "superseded"`, with
+`superseded_by`), and only the final request receives the real outcome. A
+relative "next profile" request counts from the waiting target.
+
 `mesh-shell profile use <id>` requests that transaction from a running shell
 over its private IPC socket; when no shell is running it updates the pointer for
 the next start. `profile set` and `profile unset` edit sparse profile settings.

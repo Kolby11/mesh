@@ -182,35 +182,69 @@ fn durable_writes_wait_for_the_pending_write_and_the_latest_wins() {
     assert!(!shell.pending_service_call_routes.contains_key(&2));
 }
 
-/// A `switch_profile` call is answered with the transaction's outcome, so a
-/// rejected switch reaches the caller at once instead of reading as applied.
-#[test]
-fn a_rejected_profile_switch_call_is_answered_as_failed() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let mut shell = Shell::new();
-    let (slot, _rx) = super::common::backend_runtime_slot(&runtime, "mesh.audio", "@mesh/audio");
-    shell.stage_backend_runtime_activation("mesh.audio".to_string(), slot);
-    let mut requests = VecDeque::from([CoreRequest::ServiceCall {
+fn switch_profile_call(call_id: u64, profile_id: &str) -> CoreRequest {
+    CoreRequest::ServiceCall {
         interface: "mesh.packages".to_string(),
         command: "switch_profile".to_string(),
-        payload: serde_json::json!({ "profile_id": "glass" }),
-        call_id: 9,
+        payload: serde_json::json!({ "profile_id": profile_id }),
+        call_id,
         source_instance_id: "@test/caller".to_string(),
         source_module_id: "@test/caller".to_string(),
         source_capabilities: mesh_core_capability::CapabilitySet::from_ids([
             "service.packages.control",
         ]),
-    }]);
+    }
+}
+
+fn answered_failed_calls(shell: &Shell) -> usize {
+    shell
+        .diagnostics
+        .snapshot()
+        .iter()
+        .filter(|entry| {
+            entry.module_id == "@test/caller" && entry.health.to_string().contains("dropped failed")
+        })
+        .count()
+}
+
+/// A `switch_profile` call is answered with the transaction's outcome, so a
+/// rejected switch reaches the caller at once instead of reading as applied.
+#[test]
+fn a_rejected_profile_switch_call_is_answered_as_failed() {
+    let mut shell = Shell::new();
+    let mut requests = VecDeque::from([switch_profile_call(9, "no-such-profile")]);
 
     shell.drain_requests(&mut requests).unwrap();
 
     assert!(!shell.pending_service_call_routes.contains_key(&9));
     assert!(shell.pending_profile_switch_calls.is_empty());
     assert!(
-        shell.diagnostics.snapshot().iter().any(|entry| {
-            entry.module_id == "@test/caller" && entry.health.to_string().contains("dropped failed")
-        }),
+        answered_failed_calls(&shell) > 0,
         "the call is answered failed: {:?}",
         shell.diagnostics.snapshot()
     );
+}
+
+/// A switch requested while a provider switch is being prepared waits for it;
+/// a later request replaces it and the replaced call is answered at once.
+#[test]
+fn a_switch_call_during_provider_preparation_waits_until_superseded() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let (slot, _rx) = super::common::backend_runtime_slot(&runtime, "mesh.audio", "@mesh/audio");
+    shell.stage_backend_runtime_activation("mesh.audio".to_string(), slot);
+
+    let mut requests = VecDeque::from([switch_profile_call(9, "glass")]);
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(shell.pending_service_call_routes.contains_key(&9));
+    assert_eq!(shell.pending_profile_switch_calls.len(), 1);
+    assert_eq!(answered_failed_calls(&shell), 0);
+
+    let mut requests = VecDeque::from([switch_profile_call(10, "desk")]);
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(!shell.pending_service_call_routes.contains_key(&9));
+    assert!(shell.pending_service_call_routes.contains_key(&10));
+    assert_eq!(shell.pending_profile_switch_calls.len(), 1);
+    assert_eq!(answered_failed_calls(&shell), 1);
+    assert!(shell.start_queued_profile_switch().is_empty());
 }
