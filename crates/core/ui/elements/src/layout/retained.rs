@@ -374,11 +374,17 @@ pub(super) fn preserve_text_patch_geometry(
         let Some(id) = retained_taffy_id(node, state) else {
             return false;
         };
-        if node.tag != "text" || !node.children.is_empty() {
-            return false;
-        }
         let mut report = TaffyLayoutReport::default();
         if state.tree.style(id).ok() != Some(&taffy_style_for_node(node, &mut report)) {
+            return false;
+        }
+        // Only text leaves are measured, so an element whose Taffy style is
+        // unchanged (a button whose `title` changed beside its text) brings no
+        // new layout input.
+        if node.tag != "text" && !state.text_nodes.contains_key(&node.id) {
+            continue;
+        }
+        if node.tag != "text" || !node.children.is_empty() {
             return false;
         }
         let Some(old) = state.text_nodes.get(&node.id) else {

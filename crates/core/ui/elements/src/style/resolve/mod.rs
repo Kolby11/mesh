@@ -27,6 +27,7 @@ pub use matching::selector_matches_attrs;
 pub(super) use value::ResolutionContext;
 
 pub(crate) use cache::FinalizedStyle;
+pub use cache::retain_latest_theme_style_caches;
 use cache::*;
 
 /// Resolves style values against a theme's design tokens.

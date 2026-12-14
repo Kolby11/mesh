@@ -1447,12 +1447,17 @@ pub(in crate::shell) fn register_graph_settings_schemas(
     store: &mut SettingsStore,
     graph: &InstalledModuleGraph,
 ) -> Result<(), mesh_core_config::SettingsSchemaError> {
-    let mut properties_by_namespace: BTreeMap<String, serde_json::Map<String, serde_json::Value>> =
-        graph
-            .modules()
-            .into_iter()
-            .map(|module| (module.id.clone(), module_settings_properties()))
-            .collect();
+    // Modules without settings of their own all register the module fields;
+    // they share one document instead of a copy each.
+    let module_fields = module_settings_properties();
+    let mut properties_by_namespace: BTreeMap<
+        String,
+        Option<serde_json::Map<String, serde_json::Value>>,
+    > = graph
+        .modules()
+        .into_iter()
+        .map(|module| (module.id.clone(), None))
+        .collect();
 
     for contribution in graph.settings_schemas() {
         let properties = properties_by_namespace
@@ -1460,7 +1465,8 @@ pub(in crate::shell) fn register_graph_settings_schemas(
             .ok_or_else(|| mesh_core_config::SettingsSchemaError::OwnerMismatch {
                 namespace: contribution.namespace.clone(),
                 owner: contribution.module_id.clone(),
-            })?;
+            })?
+            .get_or_insert_with(|| module_fields.clone());
         let schema = if contribution.source.local_id == "props" {
             let prop_schema = normalize_object_schema(&contribution.schema);
             serde_json::json!({
@@ -1487,16 +1493,20 @@ pub(in crate::shell) fn register_graph_settings_schemas(
         }
     }
 
+    let object = |properties| {
+        std::sync::Arc::new(serde_json::json!({
+            "type": "object",
+            "properties": properties
+        }))
+    };
+    let shared = object(module_fields);
     let schemas = properties_by_namespace
         .into_iter()
         .map(|(namespace, properties)| {
             SettingsNamespaceSchema::new(
                 namespace.clone(),
                 namespace,
-                serde_json::json!({
-                    "type": "object",
-                    "properties": properties
-                }),
+                properties.map_or_else(|| shared.clone(), object),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;

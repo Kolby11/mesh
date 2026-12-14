@@ -1584,6 +1584,7 @@ section noted.
 
 | Date | Experiment | Section | Result |
 | --- | --- | --- | --- |
+| 2026-12-14 | Full Luau collection of the shared frontend realm during idle reclaim | memory | Headless Desk → Glass → Desk ×2, profiling build, two sessions: the realm held only 3.2–8.7 MB and two collections freed 0.02–1.2 MB in 2–7 ms; RssAnon after two trips 180.0–184.0 MiB vs 172.2–173.6 without. Round-trip retention is not Luau garbage |
 | 2026-12-13 | mimalloc as the Rust global allocator (default and with immediate purge) | memory | Headless Glass, release: glibc 287/409/351 MB (settled/after debug overlay/after switches), mimalloc 499/624/598, purge-tuned 302/423/391 |
 | 2026-12-13 | Replace glibc malloc with jemalloc or mimalloc (`LD_PRELOAD`) to return free heap | memory | Headless Glass, release, settled/after debug-overlay cycle/after four switches: glibc 228/341/302 MB, jemalloc 274/383/338 MB; mimalloc crashed at start when preloaded |
 | 2026-12-09 | Closed-form `pow` for circle/squircle bezels; skip specular `pow` for circles; `tilt^5` by multiplication | rendering | Same-process SkSL variants on the 860x90 Liquid dock lens, release, 3 runs: 16.5–17.8 ms vs 16.2–17.7 ms. The closed-form profile drifts 3 levels from the `pow` reference (`refracted_bezel_matches_reference_on_sharp_color_boundaries` allows 1). A separate-binary A/B (17.4 → 14.2) was a build artefact. Reverted; lens tiles landed instead |
@@ -12514,3 +12515,84 @@ the main thread in full-tree passes a transform or opacity change forces
 `normalize_accessibility_dirty`), about 3.5 ms CPU per frame across threads.
 Recording transformed nodes in local space (layout-animation stage 4) remains
 the fix for that.
+
+## 2026-12-14 — Clock ticks keep Taffy geometry when a button label changes
+
+Each Glass bar clock tick writes the seconds text and the `title`/`aria-label`
+of the button around it. The retained text-patch check accepted only text
+leaves in the dirty set, so the button sent every tick through Taffy
+(`layout_producer` 1,095 visits over the bar). An element that is not measured
+and whose Taffy style is unchanged now brings no new layout input; text leaves
+still compare every intrinsic probe.
+
+Release test binary, `probe_glass_bar_clock_tick` (temporary probe: glass-bar
+at 1920×100 into a scene canvas, startup animations finished, waits for each
+real one-second tick, script through scene recording), CPU 6, the same binary
+with the old check behind an environment switch, four alternating pairs of 12
+ticks: p50 1.413–1.570 → 1.286–1.479 ms. With profiling on, the Layout stage
+went 410 → 104 µs and `layout_producer` 1,095 → 0. The test
+`stable_text_patches_preserve_geometry_beside_non_layout_attribute_changes`
+checks zero producer visits and full-layout parity, and that a changed button
+width still lays out. Small in absolute terms: the tick's remaining ~1 ms is
+spread across script (~0.3 ms), scene recording of the pill's eight nodes and
+display-list repair, with no single pass dominating.
+
+## 2026-12-14 — Modules without settings share one settings schema
+
+`register_graph_settings_schemas` gave every installed module (225 in the
+checkout) its own JSON copy of the module namespace fields, so the settings
+store held ~4.7 MB of identical schema documents. A namespace schema is now an
+`Arc<serde_json::Value>`, and every module without contributed settings shares
+one document; modules with props still get their own merged copy.
+
+Profiling build, `tools/headless-shell` Desk at 1920×1080, GPU, gperftools heap
+profile (`LD_PRELOAD=libtcmalloc.so`, `HEAPPROFILESIGNAL`) dumped 30 s after the
+shell went idle, one session per binary (the count is deterministic): live
+bytes under `register_graph_settings_schemas` 4.79 → 0.20 MB, whole live heap
+76.7 → 73.0 MB. Config (67) and shell lib (508) tests pass.
+
+## 2026-12-14 — What a Glass visit leaves behind, and idle release of effect rasters
+
+**Where the round-trip memory goes.** heaptrack could not run a profile switch
+(its global lock spun the shell at 145% CPU for ten minutes without finishing
+startup), so the shell ran under gperftools' heap profiler instead
+(`LD_PRELOAD=libtcmalloc.so HEAPPROFILE=… HEAPPROFILESIGNAL=12`, sandbox frame
+budget raised by a local-only patch so backends start under it), dumping after
+`wait-idle` plus 30 s at each step of Desk → Glass → Desk → Glass → Desk.
+Live heap: Desk 76.4 MB, Glass 152.2, Desk 97.2, Glass 152.9, Desk 98.3. So
+nothing leaks per trip; the first visit leaves about 21 MB live, and the rest of
+the ~70 MB RssAnon growth is glibc keeping freed memory it cannot return. The
+21 MB, by allocation site: box-shadow rasters still in the 32 MiB
+`SHADOW_RASTER_CACHE` 7.2 MB, rounded-gradient rasters 2.2 MB, Luau objects
+3.2 MB, Glass modules' compiled catalog entries and parse cache 2.4 MB, the
+previous theme revision's shared component defaults 2.2 MB, glyph pages
+filled by Glass text 3 MB.
+
+**Change.** Idle reclaim (already scheduled after profile switches and
+visibility changes) now also runs on the painting thread before its worker
+trims the heap: shadow, rounded-gradient, glass lens-tile and rim rasters whose
+Skia image has no other owner are dropped (a later CPU paint rasterizes them
+again; recorded scenes keep theirs), and the shared theme value and component
+default caches keep only their most recent theme revision.
+
+Profiling build, `tools/headless-shell` at 1920×1080, GPU, start on Desk, then
+Glass, Desk, Glass, Desk, sampling 20 s after each switch, two sessions per
+binary (the after binary also has the shared settings schema, which accounts
+for the ~5 MB at Desk start), RssAnon MiB:
+
+| Step | Before | After |
+| --- | --- | --- |
+| Desk start | 102.9–104.7 | 98.2–98.5 |
+| Glass | 178.9–188.9 | 179.3–182.6 |
+| Desk after one trip | 168.8–181.5 | 162.9–163.0 |
+| Desk after two trips | 185.0–194.5 | 172.2–173.6 |
+
+VmRSS after two trips 305.6–315.0 → 292.7–294.1 MiB. Render (480), elements
+(380) and shell lib (508) tests pass; `idle_release_drops_only_effect_rasters_nothing_else_holds`
+checks that a raster still drawn elsewhere stays cached.
+
+Remaining: ~60 MB of allocator retention after the first trip. Glass's
+component and Luau allocations interleave with long-lived ones made during its
+session, so whole pages rarely free; `malloc_trim` already runs. Candidates are
+building a retiring profile's replacement before (not while) the old one is
+alive, or giving the shared Luau realm its own allocator region.

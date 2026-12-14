@@ -2174,6 +2174,54 @@ fn stable_text_patches_preserve_geometry_only_for_equal_intrinsic_probes() {
     }
 }
 
+/// A clock tick changes its digits and the label of the button around them;
+/// the button's label is not a layout input, so geometry is still retained.
+#[test]
+fn stable_text_patches_preserve_geometry_beside_non_layout_attribute_changes() {
+    struct FixedWidth;
+    impl TextMeasurer for FixedWidth {
+        fn measure_text(&self, context: &TextMeasureContext<'_>) -> (f32, f32) {
+            (context.text.chars().count() as f32 * 8.0, 16.0)
+        }
+    }
+    let mut root = keyed_node("root", "row", Dimension::Px(200.0), Dimension::Px(40.0));
+    let mut button = keyed_node("root/button", "button", Dimension::Auto, Dimension::Auto);
+    let mut text = keyed_node("root/button/text", "text", Dimension::Auto, Dimension::Auto);
+    text.attributes.insert(Prop::Content, "12".into());
+    button.attributes.insert(Prop::Title, "12:00:12".into());
+    button.children.push(text);
+    root.children.push(button);
+    let mut state = PerSurfaceLayoutState::new();
+    let mut cache = IntrinsicLayoutCache::default();
+    LayoutEngine::compute_incremental(
+        &mut root, &mut state, 200.0, 40.0, true, true, &mut cache, Some(&FixedWidth),
+    );
+    for (turn, (digits, width)) in [("13", None), ("14", Some(90.0))].into_iter().enumerate() {
+        let snapshot = crate::FrameSnapshot::complete(&root, turn as u64, None).unwrap();
+        let button = &mut root.children[0];
+        button.attributes.insert(Prop::Title, format!("12:00:{digits}"));
+        if let Some(width) = width {
+            button.computed_style.width = Dimension::Px(width);
+        }
+        button.children[0].attributes.insert(Prop::Content, digits.into());
+        let dirty = HashSet::from([button.id, button.children[0].id]);
+        let work = crate::frame_work::Scope::new(true);
+        LayoutEngine::compute_incremental_for_stable_tree(
+            &mut root, &mut state, &snapshot, &dirty, 200.0, 40.0, &mut cache, Some(&FixedWidth),
+        );
+        if width.is_none() {
+            assert_eq!(work.snapshot()["layout_producer"], 0);
+            assert!(state.changed_nodes.as_ref().unwrap().is_empty());
+        } else {
+            assert!(work.snapshot()["layout_producer"] > 0);
+        }
+        drop(work);
+        let mut full = root.clone();
+        LayoutEngine::compute_with_measurer(&mut full, 200.0, 40.0, Some(&FixedWidth));
+        assert_layout_maps_eq(&keyed_layouts(&root), &keyed_layouts(&full));
+    }
+}
+
 /// Write-back rounds exactly as Taffy's own pass would: relative locations,
 /// and sizes at cumulative unrounded edges, including fractional padding.
 #[test]

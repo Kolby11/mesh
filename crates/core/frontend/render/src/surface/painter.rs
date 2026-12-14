@@ -1,4 +1,5 @@
 mod backend;
+pub(crate) use backend::release_unreferenced_effect_rasters;
 mod geometry;
 mod material;
 pub(crate) use material::NamedRenderPicture;

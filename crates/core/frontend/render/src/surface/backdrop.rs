@@ -7,6 +7,11 @@
 mod lens_cache;
 mod live;
 mod rim_cache;
+
+/// Release lens tiles and rim masks that no recording still draws.
+pub(crate) fn release_unreferenced_glass_rasters() -> usize {
+    lens_cache::release_unreferenced() + rim_cache::release_unreferenced()
+}
 pub(super) use live::{RasterLens, live_lens_filter, raster_lens};
 
 use mesh_core_elements::VisualFilter;

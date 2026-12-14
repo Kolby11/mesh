@@ -473,3 +473,23 @@ impl FinalizedStyle {
             )
     }
 }
+
+/// Keep only the most recently used theme revision in this thread's shared
+/// theme caches. A profile or theme switch leaves the previous theme's
+/// resolved values and component defaults behind until sixteen more
+/// revisions push them out; nothing reads them again unless that theme
+/// returns, which resolves them anew.
+pub fn retain_latest_theme_style_caches() {
+    SHARED_THEME_VALUE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        while cache.len() > 1 {
+            cache.pop_lru();
+        }
+    });
+    SHARED_THEME_DEFAULT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        while cache.len() > 1 {
+            cache.pop_lru();
+        }
+    });
+}

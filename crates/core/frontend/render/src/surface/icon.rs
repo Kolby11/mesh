@@ -768,7 +768,7 @@ pub fn release_unreferenced_images() -> usize {
 /// Whether `image` is the only reference to its `SkImage`. skia-safe keeps
 /// its reference-count accessors private; `Image` is a transparent pointer to
 /// an `SkImage`, whose first base class is `SkRefCntBase`.
-fn image_is_unique(image: &skia_safe::Image) -> bool {
+pub(crate) fn image_is_unique(image: &skia_safe::Image) -> bool {
     const _: () = assert!(
         std::mem::size_of::<skia_safe::Image>()
             == std::mem::size_of::<*const skia_bindings::SkRefCntBase>()
