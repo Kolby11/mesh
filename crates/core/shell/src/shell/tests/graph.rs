@@ -2058,6 +2058,69 @@ fn outgoing_profile_surfaces_keep_their_theme_until_they_retire() {
 }
 
 #[test]
+fn outgoing_profile_surfaces_keep_their_bound_values_until_they_retire() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    fs::write(
+        dir.path().join("modules/first/main.mesh"),
+        r#"<script lang="luau">armed = false</script>
+<template><box><icon name={armed and "object-select" or "system-reboot"} size="16" /><text>{armed and "armed" or "idle"}</text></box></template>"#,
+    )
+    .unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let old = "@test/first#default";
+    let mut shown = shell
+        .set_surface_visibility_now(old.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    shell.render_components().unwrap();
+    let bound = |shell: &Shell| {
+        let runtime = shell
+            .components
+            .iter()
+            .find(|runtime| runtime.surface_id == old)
+            .expect("the outgoing root is still mounted");
+        let tree = runtime.component.last_widget_tree().unwrap();
+        let root = tree.children.first().unwrap();
+        root.children
+            .iter()
+            .map(|node| {
+                node.attributes
+                    .get(mesh_core_elements::Prop::Name)
+                    .or_else(|| node.attributes.get(mesh_core_elements::Prop::Content))
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bound(&shell), ["system-reboot", "idle"]);
+
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    shell.render_components().unwrap();
+    assert_eq!(
+        bound(&shell),
+        ["system-reboot", "idle"],
+        "the outgoing surface keeps evaluating its bindings while it fades"
+    );
+}
+
+#[test]
 fn a_profile_root_that_fails_to_parse_is_left_out_and_reported() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

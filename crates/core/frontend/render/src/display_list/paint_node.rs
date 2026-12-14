@@ -266,16 +266,18 @@ pub(super) fn build_paint_content_with_previous(
                 focused: node.state.contains(mesh_core_elements::NodeState::FOCUSED),
             })
         }
+        // An empty `name` or `src` names no icon: it paints nothing rather
+        // than resolving "" to the missing-icon glyph and its warning.
         "icon" => DisplayPaintContent::Icon(DisplayIconPaint {
             src: retained_optional_display_str(
-                node.attributes.get(Prop::Src).map(String::as_str),
+                non_empty_attribute(node, Prop::Src),
                 match previous {
                     Some(DisplayPaintContent::Icon(icon)) => icon.src.as_ref(),
                     _ => None,
                 },
             ),
             name: retained_optional_display_str(
-                node.attributes.get(Prop::Name).map(String::as_str),
+                non_empty_attribute(node, Prop::Name),
                 match previous {
                     Some(DisplayPaintContent::Icon(icon)) => icon.name.as_ref(),
                     _ => None,
@@ -344,6 +346,13 @@ pub(super) fn retained_display_str(value: &str, previous: Option<&Arc<str>>) -> 
         Some(previous) if previous.as_ref() == value => Arc::clone(previous),
         _ => Arc::from(value),
     }
+}
+
+fn non_empty_attribute(node: &WidgetNode, prop: Prop) -> Option<&str> {
+    node.attributes
+        .get(prop)
+        .map(String::as_str)
+        .filter(|value| !value.is_empty())
 }
 
 pub(super) fn retained_optional_display_str(
