@@ -90,7 +90,10 @@ end
 local function eval_ok(code)
     local result = mesh.exec("hyprctl", { "eval", code })
     if not result.success or not (result.stdout or ""):find("ok", 1, true) then
-        log_warn("hyprctl eval failed: " .. (result.stderr or result.stdout or "unknown error"))
+        local detail = (result.stderr ~= nil and result.stderr ~= "" and result.stderr)
+            or (result.stdout ~= nil and result.stdout ~= "" and result.stdout)
+            or ("exit code " .. tostring(result.code))
+        log_warn("hyprctl eval failed: " .. detail)
         return false
     end
     return true

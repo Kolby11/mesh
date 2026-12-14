@@ -401,6 +401,85 @@ fn load_frontend_components_loads_enabled_debug_inspector() {
 }
 
 #[test]
+fn showing_a_surface_hides_the_visible_members_of_its_exclusive_group() {
+    use mesh_core_frontend_runtime::catalog::{FrontendCatalog, FrontendCatalogEntry};
+    use mesh_core_frontend_runtime::component::testing::minimal_test_manifest;
+
+    let mut shell = Shell::new();
+    let mut modules = HashMap::new();
+    for (id, group) in [
+        ("@test/settings", Some("overlay")),
+        ("@test/dashboard", Some("overlay")),
+        ("@test/notes", Some("notes")),
+        ("@test/bar", None),
+    ] {
+        let mut manifest = minimal_test_manifest(id);
+        manifest.surface_layout = Some(mesh_core_module::manifest::SurfaceLayoutSection {
+            exclusive_group: group.map(str::to_string),
+            ..Default::default()
+        });
+        let compiled = mesh_core_frontend::CompiledFrontendModule {
+            manifest,
+            source_path: "src/main.mesh".into(),
+            component: mesh_core_component::parse_component("<template><box /></template>")
+                .unwrap(),
+            public_props: Default::default(),
+            local_components: HashMap::new(),
+            module_component_imports: HashMap::new(),
+            watched_paths: Vec::new(),
+            source_bytes: Default::default(),
+        };
+        modules.insert(
+            id.to_string(),
+            FrontendCatalogEntry {
+                module_dir: ".".into(),
+                compiled: compiled.into(),
+            },
+        );
+        shell.register_component(Box::new(NamedComponent::new(id)));
+    }
+    shell.frontend_catalog.replace(
+        FrontendCatalog {
+            modules,
+            ..Default::default()
+        },
+        None,
+    );
+    let visible = |shell: &Shell, id: &str| {
+        shell
+            .core
+            .surfaces
+            .get(id)
+            .is_some_and(|state| state.visible)
+    };
+    let show = |shell: &mut Shell, id: &str| {
+        shell
+            .apply_request(CoreRequest::ShowSurface {
+                surface_id: id.into(),
+            })
+            .unwrap();
+    };
+
+    show(&mut shell, "@test/bar");
+    show(&mut shell, "@test/settings");
+    show(&mut shell, "@test/notes");
+    assert!(visible(&shell, "@test/settings") && visible(&shell, "@test/bar"));
+    show(&mut shell, "@test/dashboard");
+    assert!(visible(&shell, "@test/dashboard"));
+    assert!(!visible(&shell, "@test/settings"), "a group peer hides");
+    assert!(visible(&shell, "@test/notes"), "another group is untouched");
+    assert!(visible(&shell, "@test/bar"), "an ungrouped surface is untouched");
+
+    shell
+        .apply_request(CoreRequest::ToggleSurface {
+            surface_id: "@test/settings".into(),
+        })
+        .unwrap();
+    assert!(visible(&shell, "@test/settings"));
+    assert!(!visible(&shell, "@test/dashboard"), "toggling a member on hides its peers");
+}
+
+#[test]
 fn surface_requests_reach_roots_through_their_manifest_alias() {
     let _lock = settings_env_lock();
     let root = tempfile::tempdir().unwrap();

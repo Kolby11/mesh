@@ -679,6 +679,19 @@ impl Shell {
                 ..
             } = effect;
             let source_module = context.source.module_id.clone();
+            if let (CoreRequest::SwitchProfile { profile_id }, Some(call_id)) = (&request, call_id)
+            {
+                let profile_id = profile_id.clone();
+                self.effect_scheduler.set_active_context(context);
+                let (outcome, receiver) = tokio::sync::oneshot::channel();
+                let followups = self.apply_switch_profile_with_ack(&profile_id, Some(outcome));
+                self.enqueue_effects(followups);
+                self.effect_scheduler.clear_active_context();
+                self.pending_profile_switch_calls
+                    .push((call_id, profile_id, receiver));
+                self.settle_profile_switch_calls();
+                continue;
+            }
             let writes_before = self.durable_write_pending();
             self.effect_scheduler.set_active_context(context);
             let mut result = self.apply_request(request);
@@ -711,6 +724,7 @@ impl Shell {
                 }
             }
         }
+        self.settle_profile_switch_calls();
         let report = self.effect_scheduler.finish_frame();
         self.report_effect_scheduler(&report);
         report
@@ -752,6 +766,38 @@ impl Shell {
             pending.call_ids.push(call_id);
         } else if let Some(pending) = self.pending_profile_write.as_mut() {
             pending.call_ids.push(call_id);
+        }
+    }
+
+    /// Answer the `switch_profile` calls whose transaction committed or was
+    /// rejected. A switch that ends without either (the requested profile was
+    /// already active, say) is answered from the active profile.
+    pub(in crate::shell) fn settle_profile_switch_calls(&mut self) {
+        if self.pending_profile_switch_calls.is_empty() {
+            return;
+        }
+        for (call_id, profile_id, mut receiver) in
+            std::mem::take(&mut self.pending_profile_switch_calls)
+        {
+            let outcome = match receiver.try_recv() {
+                Ok(crate::shell::types::IpcProfileSwitchResponse::Committed { .. }) => Ok(()),
+                Ok(crate::shell::types::IpcProfileSwitchResponse::Rejected { reason, .. }) => {
+                    Err(reason)
+                }
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                    self.pending_profile_switch_calls
+                        .push((call_id, profile_id, receiver));
+                    continue;
+                }
+                Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                    if self.active_profile_id.as_deref() == Some(profile_id.as_str()) {
+                        Ok(())
+                    } else {
+                        Err(format!("profile switch to '{profile_id}' did not complete"))
+                    }
+                }
+            };
+            self.settle_core_service_call(call_id, outcome);
         }
     }
 
@@ -1715,11 +1761,20 @@ impl Shell {
                         .get(surface_id)
                         .is_some_and(|state| state.visible)
                 });
-                self.set_surfaces_visibility(targets, visible)
+                let mut requests = VecDeque::new();
+                if visible {
+                    let peers = self.exclusive_group_peers(&targets);
+                    requests.extend(self.set_surfaces_visibility(peers, false)?);
+                }
+                requests.extend(self.set_surfaces_visibility(targets, visible)?);
+                Ok(requests)
             }
             CoreRequest::ShowSurface { surface_id } => {
                 let targets = self.resolve_surface_targets(surface_id);
-                self.set_surfaces_visibility(targets, true)
+                let peers = self.exclusive_group_peers(&targets);
+                let mut requests = self.set_surfaces_visibility(peers, false)?;
+                requests.extend(self.set_surfaces_visibility(targets, true)?);
+                Ok(requests)
             }
             CoreRequest::HideSurface { surface_id } => {
                 let targets = self.resolve_surface_targets(surface_id);
@@ -3064,6 +3119,42 @@ impl Shell {
             (Some(root), None) => root.surface_id.to_string(),
             _ => surface_id,
         }
+    }
+
+    /// Visible root surfaces that share a `mesh.surface.exclusive_group` with
+    /// one of `targets` and are not themselves targets: showing a target
+    /// hides them.
+    pub(in crate::shell) fn exclusive_group_peers(&self, targets: &[SurfaceId]) -> Vec<SurfaceId> {
+        let catalog = self.frontend_catalog.snapshot().catalog;
+        let group_of = |runtime: &ComponentRuntime| {
+            catalog
+                .module(runtime.component.id())
+                .and_then(|entry| entry.compiled.manifest.surface_layout.as_ref())
+                .and_then(|layout| layout.exclusive_group.clone())
+        };
+        let roots = || {
+            self.components
+                .iter()
+                .filter(|runtime| runtime.parent.popup_parent_surface.is_none())
+        };
+        let groups = roots()
+            .filter(|runtime| targets.iter().any(|target| *target == runtime.surface_id))
+            .filter_map(group_of)
+            .collect::<std::collections::HashSet<_>>();
+        if groups.is_empty() {
+            return Vec::new();
+        }
+        roots()
+            .filter(|runtime| !targets.iter().any(|target| *target == runtime.surface_id))
+            .filter(|runtime| {
+                self.core
+                    .surfaces
+                    .get(runtime.surface_id.as_str())
+                    .is_some_and(|state| state.visible)
+            })
+            .filter(|runtime| group_of(runtime).is_some_and(|group| groups.contains(&group)))
+            .map(|runtime| runtime.surface_id.to_string())
+            .collect()
     }
 
     /// The root surfaces a surface command addresses: the surface or single
