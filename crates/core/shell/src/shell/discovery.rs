@@ -1870,6 +1870,7 @@ impl Shell {
                 session_lock::LockUser::current(),
             ),
             session_lock_published: None,
+            pending_lock_acks: Vec::new(),
             eventfd_fd: None,
             ipc_server: None,
             file_watcher: None,

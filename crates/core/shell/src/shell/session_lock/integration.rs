@@ -38,25 +38,72 @@ impl Shell {
     pub(in crate::shell) fn apply_lock_session(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let _ = self.engage_session_lock();
+        self.sync_session_lock()
+    }
+
+    /// Lock for an IPC client that waits for the outcome: `response` is
+    /// answered once the compositor confirms the lock, or when it is refused.
+    pub(in crate::shell) fn apply_ipc_lock(
+        &mut self,
+        response: IpcLockResponseSender,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let refusal = self.engage_session_lock().err();
+        let requests = self.sync_session_lock()?;
+        match refusal {
+            Some(reason) => {
+                let _ = response.send(IpcLockResponse::Refused { reason });
+            }
+            None => {
+                self.pending_lock_acks.push(response);
+                self.resolve_lock_acks();
+            }
+        }
+        Ok(requests)
+    }
+
+    fn engage_session_lock(&mut self) -> Result<(), String> {
         let supported = self.presentation_engine.session_lock_supported();
         match self.session_lock.request_lock(supported) {
-            Ok(LockRequest::Unchanged) => {}
-            Ok(LockRequest::Engage) => {
-                if let Err(error) = self.presentation_engine.lock_session() {
-                    tracing::error!(%error, "the compositor refused the session lock");
-                    self.session_lock.engage_failed();
-                }
-            }
+            Ok(LockRequest::Unchanged) => Ok(()),
+            Ok(LockRequest::Engage) => self.presentation_engine.lock_session().map_err(|error| {
+                tracing::error!(%error, "the compositor refused the session lock");
+                self.session_lock.engage_failed();
+                format!("the compositor refused the session lock: {error}")
+            }),
             Err(reason) => {
                 tracing::error!(%reason, "refusing to lock the session: it could not be unlocked");
                 self.diagnostics.record_lifecycle_error(
                     "@mesh/shell",
                     "session_lock_unavailable",
-                    reason,
+                    reason.clone(),
                 );
+                Err(reason)
             }
         }
-        self.sync_session_lock()
+    }
+
+    /// Answer waiting `shell:lock` clients once the lock left `Locking`.
+    fn resolve_lock_acks(&mut self) {
+        if self.pending_lock_acks.is_empty() {
+            return;
+        }
+        let outcome = match self.session_lock.phase() {
+            LockPhase::Locking => return,
+            LockPhase::Locked | LockPhase::Authenticating => IpcLockResponse::Locked,
+            LockPhase::Unlocked => IpcLockResponse::Refused {
+                reason: match self.session_lock.last_error() {
+                    Some(LockError::CompositorEnded) => {
+                        "the compositor ended the lock before confirming it".into()
+                    }
+                    Some(error) => error.as_str().into(),
+                    None => "the session unlocked before the lock was confirmed".into(),
+                },
+            },
+        };
+        for ack in self.pending_lock_acks.drain(..) {
+            let _ = ack.send(outcome.clone());
+        }
     }
 
     pub(in crate::shell) fn apply_authenticate_session(
@@ -132,6 +179,7 @@ impl Shell {
                 self.keyboard_focus_surface = Some(surface_id);
             }
         }
+        self.resolve_lock_acks();
         self.presentation_engine
             .set_lock_indicator(self.lock_indicator());
         requests.extend(self.publish_session_lock_state(now)?);

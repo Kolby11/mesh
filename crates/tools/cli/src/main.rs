@@ -1726,18 +1726,71 @@ fn cmd_uninstall(args: &[String]) {
     println!("uninstalled {module_id}");
 }
 
+/// How long `mesh-shell lock` waits for the compositor to confirm the lock.
+const LOCK_CONFIRMATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum LockAck {
+    Locked,
+    Refused { reason: String },
+}
+
+fn parse_lock_ack(response: &str) -> Result<LockAck, IpcCommandError> {
+    serde_json::from_str(response.trim()).map_err(|error| {
+        IpcCommandError::Rejected(format!("unexpected lock response {response:?}: {error}"))
+    })
+}
+
+/// Sends `shell:lock` and waits for the shell's answer, which arrives once
+/// the compositor confirmed the lock or the lock was refused (spec 11 §4.2).
+fn request_session_lock(timeout: std::time::Duration) -> Result<LockAck, IpcCommandError> {
+    let socket_path = default_ipc_socket_path();
+    let mut stream =
+        UnixStream::connect(&socket_path).map_err(|source| IpcCommandError::Connect {
+            socket_path: socket_path.clone(),
+            source,
+        })?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(IpcCommandError::Receive)?;
+    writeln!(stream, "shell:lock").map_err(IpcCommandError::Send)?;
+    let mut response = String::new();
+    let read = BufReader::new(stream)
+        .read_line(&mut response)
+        .map_err(IpcCommandError::Receive)?;
+    if read == 0 {
+        return Err(IpcCommandError::EmptyResponse);
+    }
+    if response.starts_with("error ") {
+        return Err(IpcCommandError::Rejected(response.trim().to_string()));
+    }
+    parse_lock_ack(&response)
+}
+
 fn cmd_lock(args: &[String]) {
     match args.first().map(String::as_str) {
         // Locking the session is the bare command because compositor binds
         // and idle daemons call it; module digests live under `verify`.
-        None => {
-            if let Err(error) = try_send_ipc_command("shell:lock") {
-                if error.is_absent_shell() {
-                    exit_error("the MESH shell is not running; nothing locked the session");
-                }
-                exit_error(error.to_string());
+        None => match request_session_lock(LOCK_CONFIRMATION_TIMEOUT) {
+            Ok(LockAck::Locked) => println!("locked"),
+            Ok(LockAck::Refused { reason }) => exit_error(format!("lock refused: {reason}")),
+            Err(error) if error.is_absent_shell() => {
+                exit_error("the MESH shell is not running; nothing locked the session")
             }
-        }
+            Err(IpcCommandError::Receive(source))
+                if matches!(
+                    source.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                exit_error(format!(
+                    "the compositor did not confirm the lock within {}s; the request stays pending",
+                    LOCK_CONFIRMATION_TIMEOUT.as_secs()
+                ))
+            }
+            Err(error) => exit_error(error.to_string()),
+        },
         Some("verify") => {
             let (root_path, config_dir, modules_dir) = lock_paths();
             let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
@@ -2262,6 +2315,21 @@ mod tests {
         assert!(
             !IpcCommandError::Receive(io::Error::from(io::ErrorKind::BrokenPipe)).is_absent_shell()
         );
+    }
+
+    #[test]
+    fn lock_responses_parse_into_the_outcome() {
+        assert_eq!(
+            parse_lock_ack("{\"ok\":true,\"status\":\"locked\"}\n").unwrap(),
+            LockAck::Locked
+        );
+        assert_eq!(
+            parse_lock_ack("{\"ok\":false,\"status\":\"refused\",\"reason\":\"no PAM\"}").unwrap(),
+            LockAck::Refused {
+                reason: "no PAM".into()
+            }
+        );
+        assert!(parse_lock_ack("ok\n").is_err());
     }
 
     #[test]

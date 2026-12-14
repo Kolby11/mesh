@@ -317,6 +317,50 @@ fn lock_is_refused_when_it_could_not_be_unlocked() {
 }
 
 #[test]
+fn ipc_lock_answers_with_the_compositor_outcome() {
+    use crate::shell::types::IpcLockResponse;
+    use tokio::sync::oneshot::{self, error::TryRecvError};
+
+    let mut shell = test_shell("pw");
+    let (response, mut outcome) = oneshot::channel();
+    shell.apply_ipc_lock(response).unwrap();
+    assert!(matches!(outcome.try_recv(), Err(TryRecvError::Empty)));
+    shell
+        .presentation_engine
+        .testing_answer_session_lock(SessionLockEvent::Locked);
+    shell.sync_session_lock().unwrap();
+    assert_eq!(outcome.try_recv(), Ok(IpcLockResponse::Locked));
+
+    let (response, mut outcome) = oneshot::channel();
+    shell.apply_ipc_lock(response).unwrap();
+    assert_eq!(outcome.try_recv(), Ok(IpcLockResponse::Locked));
+
+    let mut shell = test_shell("pw");
+    let (response, mut outcome) = oneshot::channel();
+    shell.apply_ipc_lock(response).unwrap();
+    shell
+        .presentation_engine
+        .testing_answer_session_lock(SessionLockEvent::Finished);
+    shell.sync_session_lock().unwrap();
+    assert!(matches!(
+        outcome.try_recv(),
+        Ok(IpcLockResponse::Refused { reason }) if reason.contains("compositor ended")
+    ));
+
+    let mut shell = test_shell("pw");
+    shell.session_lock = SessionLockAuthority::new(
+        Arc::new(TestAuthenticator::unavailable()),
+        LockUser::default(),
+    );
+    let (response, mut outcome) = oneshot::channel();
+    shell.apply_ipc_lock(response).unwrap();
+    assert!(matches!(
+        outcome.try_recv(),
+        Ok(IpcLockResponse::Refused { .. })
+    ));
+}
+
+#[test]
 fn requests_cannot_show_hide_or_retarget_the_lock_surface() {
     let mut shell = test_shell("pw");
     let (ui, _) = recording(LOCK_UI, mesh_core_wayland::SurfaceRole::Lock);

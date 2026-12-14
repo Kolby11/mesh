@@ -147,9 +147,15 @@ CLI subcommand land with the rest of this document.
 the session ([01 §5.4](01-module-system.md#session-lock)), so a compositor bind
 or an idle daemon can trigger it. There is deliberately no unlock command:
 only authentication through the lock screen or the core fallback unlocks.
-The line protocol answers `ok` once the request is queued; a refused lock
-(no PAM service, no `ext-session-lock-v1`) is logged and recorded as a
-diagnostic. **Status: shipped** on the raw line protocol.
+The line protocol answers once the outcome is known, as one JSON line:
+`{"ok":true,"status":"locked"}` after the compositor confirmed the lock (or
+when the session was already locked), or
+`{"ok":false,"status":"refused","reason":…}` when the lock was refused (no PAM
+service, no `ext-session-lock-v1`, the compositor refused or ended it before
+confirming). A refusal is also logged and recorded as a diagnostic. The CLI
+prints `locked` or exits non-zero with the reason; it gives up after 10 s
+without an answer, leaving the request pending in the shell.
+**Status: shipped** on the raw line protocol.
 
 ```
 hl.bind("SUPER + L", hl.dsp.exec_cmd("mesh-shell lock"))

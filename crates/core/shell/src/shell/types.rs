@@ -677,6 +677,16 @@ pub(super) enum IpcProfileSwitchResponse {
 
 pub(super) type IpcProfileSwitchResponseSender = oneshot::Sender<IpcProfileSwitchResponse>;
 
+/// How a `shell:lock` request ended: the compositor confirmed the lock, or
+/// the lock was refused or ended before it was confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum IpcLockResponse {
+    Locked,
+    Refused { reason: String },
+}
+
+pub(super) type IpcLockResponseSender = oneshot::Sender<IpcLockResponse>;
+
 #[derive(Debug, Clone)]
 pub(super) struct ThemeWatchState {
     pub(super) path: PathBuf,
@@ -760,6 +770,10 @@ pub(super) enum ShellMessage {
     IpcProfileSwitch {
         profile_id: Option<String>,
         response: IpcProfileSwitchResponseSender,
+    },
+    /// Answered once the session is locked or the lock was refused.
+    IpcLock {
+        response: IpcLockResponseSender,
     },
     ThemePreparationFinished {
         result: Result<(super::runtime::ControlPlaneSettingsCandidate, super::surface_layout::PreparedThemeState), String>,
