@@ -3,8 +3,9 @@
 -- Pinned apps are XDG desktop entries; running state comes from Hyprland
 -- clients matched by window class. Window open/close/focus events on the
 -- socket2 stream trigger a client re-read, so the idle path spawns nothing.
--- Every launchable entry is indexed once, in a task after start, for
--- launcher grids.
+-- Every launchable entry is indexed once in start, for launcher grids: the
+-- snapshot that makes the provider ready already lists them, so a launcher
+-- opened right after a profile switch is not empty.
 
 local DEFAULT_PINNED = { "kitty", "firefox", "zen", "vesktop", "spotify", "code", "steam", "blender" }
 local FALLBACK_POLL_MS = 2000
@@ -49,9 +50,36 @@ local function resolve_data_dirs()
 end
 
 -- Icon theme lookup order mirrors a typical XDG desktop: the Papirus family,
--- Adwaita, then hicolor and pixmaps. Results are cached per icon name.
-local ICON_LOOKUP = "for b in \"${XDG_DATA_HOME:-$HOME/.local/share}\" \"$HOME/.nix-profile/share\" $(printf %s \"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\" | tr : \" \"); do for t in Papirus-Light Papirus Papirus-Dark Adwaita hicolor; do for s in scalable 256x256 128x128 96x96 64x64 48x48; do for c in apps categories; do for e in svg png; do f=\"$b/icons/$t/$s/$c/$1.$e\"; [ -f \"$f\" ] && { printf %s \"$f\"; exit 0; }; done; done; done; done; for e in svg png; do f=\"$b/pixmaps/$1.$e\"; [ -f \"$f\" ] && { printf %s \"$f\"; exit 0; }; done; done; exit 1"
+-- Adwaita, then hicolor and pixmaps. Results are cached per icon name. One
+-- shell resolves every name in its newline-separated argument and prints
+-- `name<TAB>path` lines. It lists the theme directories that exist once, so a
+-- name that matches nothing costs a few stats instead of a walk over every
+-- data directory, and indexing stays well inside the command deadline.
+local ICON_LOOKUP = [==[set -f; nl=$(printf '\nx'); nl=${nl%x}; dirs=''; for b in "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/.nix-profile/share" $(printf %s "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" | tr : " "); do for t in Papirus-Light Papirus Papirus-Dark Adwaita hicolor; do for s in scalable 256x256 128x128 96x96 64x64 48x48; do for c in apps categories; do [ -d "$b/icons/$t/$s/$c" ] && dirs="$dirs$b/icons/$t/$s/$c$nl"; done; done; done; [ -d "$b/pixmaps" ] && dirs="$dirs$b/pixmaps$nl"; done; IFS=$nl; for n in $1; do p=''; for d in $dirs; do if [ -f "$d/$n.svg" ]; then p="$d/$n.svg"; break; elif [ -f "$d/$n.png" ]; then p="$d/$n.png"; break; fi; done; printf '%s\t%s\n' "$n" "$p"; done]==]
 local icon_paths = {}
+
+local function resolve_icons(names)
+    local pending, seen = {}, {}
+    for _, name in names do
+        if name ~= "" and name:sub(1, 1) ~= "/" and icon_paths[name] == nil and not seen[name] then
+            seen[name] = true
+            pending[#pending + 1] = name
+        end
+    end
+    if #pending == 0 then
+        return
+    end
+    for _, name in pending do
+        icon_paths[name] = ""
+    end
+    local result = mesh.exec("sh", { "-c", ICON_LOOKUP, "sh", table.concat(pending, "\n") })
+    for line in (result.stdout or ""):gmatch("[^\n]+") do
+        local name, path = line:match("^(.-)\t(.*)$")
+        if name then
+            icon_paths[name] = path
+        end
+    end
+end
 
 -- Resolve an Icon= value to an absolute file. Docks show full-colour app art,
 -- so they need the file itself rather than a semantic (tintable) icon name.
@@ -63,8 +91,7 @@ local function icon_path(icon)
         return icon
     end
     if icon_paths[icon] == nil then
-        local result = mesh.exec("sh", { "-c", ICON_LOOKUP, "sh", icon })
-        icon_paths[icon] = result.success and (result.stdout or "") or ""
+        resolve_icons({ icon })
     end
     return icon_paths[icon]
 end
@@ -159,16 +186,22 @@ local installed_index = {}
 
 local function index_installed()
     local result = mesh.exec("sh", { "-c", LIST_ENTRIES })
-    local seen, list = {}, {}
+    local seen, listed, icons = {}, {}, {}
     for file in (result.stdout or ""):gmatch("[^\n]+") do
         local id = file:match("^(.+)%.desktop$")
         if id and not seen[id] then
             seen[id] = true
             local entry = load_entry(id)
             if entry and entry.listed then
-                list[#list + 1] = { id = id, name = entry.name, icon = icon_path(entry.icon) }
+                listed[#listed + 1] = entry
+                icons[#icons + 1] = entry.icon
             end
         end
+    end
+    resolve_icons(icons)
+    local list = {}
+    for _, entry in listed do
+        list[#list + 1] = { id = entry.id, name = entry.name, icon = icon_path(entry.icon) }
     end
     table.sort(list, function(a, b)
         return string.lower(a.name) < string.lower(b.name)
@@ -292,11 +325,8 @@ end
 function start(self)
     try_stream()
     mesh.service.set_poll_interval(steady_interval())
+    index_installed()
     refresh()
-    task.spawn(function()
-        index_installed()
-        refresh()
-    end)
 end
 
 local CLIENT_EVENTS = {
