@@ -41,13 +41,16 @@ STARS = [[
 FAR_RIDGE = "M 0 62 C 80 50 140 58 220 48 C 300 38 360 56 440 52 C 520 48 560 30 640 36 C 720 42 780 58 860 50 C 920 44 960 52 1000 46 L 1000 100 L 0 100 Z"
 NEAR_RIDGE = "M 0 80 C 60 72 120 84 200 76 C 280 68 330 82 410 78 C 500 74 540 62 620 68 C 700 74 760 86 840 80 C 900 76 950 70 1000 74 L 1000 100 L 0 100 Z"
 
+-- Delays are whole multiples of one step (9000 ms / 8), so every star steps
+-- on the same frame and the full-screen sky repaints once per step, not once
+-- per star.
 TWINKLES = {
     { id = 1, x = "212px", y = "128px", delay = "0ms" },
-    { id = 2, x = "598px", y = "286px", delay = "2600ms" },
-    { id = 3, x = "902px", y = "96px", delay = "5200ms" },
-    { id = 4, x = "1188px", y = "352px", delay = "1300ms" },
-    { id = 5, x = "148px", y = "441px", delay = "3900ms" },
-    { id = 6, x = "1067px", y = "190px", delay = "7100ms" },
+    { id = 2, x = "598px", y = "286px", delay = "2250ms" },
+    { id = 3, x = "902px", y = "96px", delay = "4500ms" },
+    { id = 4, x = "1188px", y = "352px", delay = "1125ms" },
+    { id = 5, x = "148px", y = "441px", delay = "3375ms" },
+    { id = 6, x = "1067px", y = "190px", delay = "6750ms" },
 }
 </script>
 

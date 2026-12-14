@@ -12451,3 +12451,13 @@ plus every `<style>` block in shipped `.mesh` files (226 sources, 1,137,770
 bytes) parsed and lowered uncached in one process, five alternating rounds on a
 loaded machine: scanning 87.8–100.9 ms, indexed 60.7–84.0 ms per pass. In the
 startup profile `line_column_to_offset` no longer appears.
+
+## 2026-12-14 — Nocturne's twinkling stars step together
+
+The six twinkling stars in `@mesh/nocturne-sky` run `steps(8)` over 9 s with
+delays that fell on five different phases of the 1,125 ms step, so the
+full-screen sky repainted about 4.4 times a second and the profile never went
+idle in the gallery sweep. The delays are now whole multiples of the step
+(stars still twinkle out of phase). Profiling build, headless Nocturne at
+1920×1080, GPU, shell CPU over 20 s after a 20 s settle, alternating runs:
+4.85–5.40% → 1.95–2.35%.
