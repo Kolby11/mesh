@@ -2022,6 +2022,142 @@ fn source_reload_recompiles_contributions_consumed_from_other_modules() {
 }
 
 #[test]
+fn source_reload_recompiles_modules_imported_by_slotted_contributions() {
+    use crate::component::catalog::{
+        FrontendCatalog, FrontendCatalogEntry, ResolvedExtensionPointContribution,
+        contribution_entry_key, extension_point_key,
+    };
+    use mesh_core_component::template::{AttributeValue, TemplateNode};
+    use mesh_core_frontend::{compile_frontend_entrypoint, compile_frontend_module};
+    use std::path::PathBuf;
+
+    fn static_content(compiled: &CompiledFrontendModule) -> Option<String> {
+        let root = compiled.component.template.as_ref()?.root.first()?;
+        let TemplateNode::Element(root) = root else {
+            return None;
+        };
+        let attribute = root
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "content")?;
+        match &attribute.value {
+            AttributeValue::Static(value) => Some(value.clone()),
+            _ => None,
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let host_dir = temp.path().join("host");
+    let widget_dir = temp.path().join("widget");
+    let popover_dir = temp.path().join("popover");
+    for dir in [&host_dir, &widget_dir, &popover_dir] {
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+    }
+    std::fs::write(
+        host_dir.join("src/main.mesh"),
+        "<template><slot extension-point=\"test.bar.item\" /></template>",
+    )
+    .unwrap();
+    std::fs::write(
+        widget_dir.join("src/main.mesh"),
+        "<template><box><LangMenu /></box></template>\n\
+         <script lang=\"luau\">\nlocal LangMenu = require(\"@mesh/test-popover\")\n</script>\n",
+    )
+    .unwrap();
+    let popover_path = popover_dir.join("src/main.mesh");
+    std::fs::write(&popover_path, "<template><text content=\"before\" /></template>").unwrap();
+
+    let host_id = "@test/bar-host";
+    let widget_id = "@test/bar-widget";
+    let popover_id = "@mesh/test-popover";
+    let host_manifest = minimal_test_manifest(host_id);
+    let mut widget_manifest = minimal_test_manifest(widget_id);
+    widget_manifest.package.module_type = mesh_core_module::ModuleType::Widget;
+    widget_manifest.dependencies.modules.insert(
+        popover_id.into(),
+        mesh_core_module::manifest::DependencySpec::Simple(">=0.1.0".into()),
+    );
+    widget_manifest.extension_point_contributions.insert(
+        "test.bar.item".into(),
+        vec![mesh_core_module::manifest::ExtensionPointContribution {
+            id: "item".into(),
+            entry: "src/main.mesh".into(),
+            order: Some(0),
+            props: Default::default(),
+        }],
+    );
+    let mut popover_manifest = minimal_test_manifest(popover_id);
+    popover_manifest.package.module_type = mesh_core_module::ModuleType::Component;
+
+    let host_compiled = compile_frontend_module(&host_manifest, &host_dir).unwrap();
+    let widget_compiled = compile_frontend_module(&widget_manifest, &widget_dir).unwrap();
+    let contribution =
+        compile_frontend_entrypoint(&widget_manifest, &widget_dir, "src/main.mesh").unwrap();
+    let popover_compiled = compile_frontend_module(&popover_manifest, &popover_dir).unwrap();
+    assert_eq!(
+        contribution.module_component_imports.get("LangMenu").map(String::as_str),
+        Some(popover_id)
+    );
+    let entry = |dir: &PathBuf, compiled: CompiledFrontendModule| FrontendCatalogEntry {
+        module_dir: dir.clone(),
+        compiled: compiled.into(),
+    };
+    let catalog = FrontendCatalog {
+        modules: HashMap::from([
+            (host_id.into(), entry(&host_dir, host_compiled.clone())),
+            (widget_id.into(), entry(&widget_dir, widget_compiled)),
+            (popover_id.into(), entry(&popover_dir, popover_compiled)),
+        ]),
+        diagnostics: Default::default(),
+        extension_point_contributions: HashMap::from([(
+            extension_point_key(host_id, "test.bar.item"),
+            vec![ResolvedExtensionPointContribution {
+                source_module_id: widget_id.into(),
+                contribution_id: "item".into(),
+                order: 0,
+                props_fingerprint: 0,
+                props: Default::default(),
+            }],
+        )]),
+        extension_point_entries: HashMap::from([(
+            contribution_entry_key(widget_id, "item"),
+            contribution.into(),
+        )]),
+        node_slot_placements: Default::default(),
+        dependency_forks: Default::default(),
+    };
+    let mut component = FrontendSurfaceComponent::new_for_test(
+        host_compiled,
+        host_dir.clone(),
+        catalog,
+        mesh_core_service::InterfaceCatalog::default(),
+        test_settings_store(),
+    );
+    component
+        .mount(ComponentContext {
+            component_id: host_id.into(),
+            surface_id: host_id.into(),
+            diagnostics: Diagnostics::new(host_id),
+        })
+        .unwrap();
+
+    assert!(
+        component.watched_source_paths().contains(&popover_path),
+        "a host must watch the modules its slotted contributions import"
+    );
+
+    std::fs::write(&popover_path, "<template><text content=\"after\" /></template>").unwrap();
+    assert!(component.reload_source().unwrap());
+
+    let state = component.frontend_catalog_handle.snapshot();
+    assert!(state.changed_modules.contains(popover_id));
+    assert_eq!(
+        static_content(&state.catalog.module(popover_id).unwrap().compiled),
+        Some("after".into())
+    );
+}
+
+#[test]
 fn contribution_only_import_dependency_invalidates_its_host() {
     use crate::component::catalog::{
         FrontendCatalog, FrontendCatalogEntry, FrontendCatalogHandle,

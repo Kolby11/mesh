@@ -149,6 +149,7 @@
       ]
     },
     "surface": {
+      "exclusive_group": "overlay",
       "aliases": ["settings"],
       "role": "layer",
       "promotable": true,

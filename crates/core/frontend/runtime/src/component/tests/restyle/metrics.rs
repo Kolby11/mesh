@@ -442,6 +442,49 @@ fn spanning_side_rail_lays_out_into_the_configured_height() {
     );
 }
 
+/// The Glass dock measured its fit width while its width was still unknown,
+/// then kept laying out at that width inside the full-width buffer the
+/// compositor configured: the centred shelf sat at the bottom-left corner
+/// until an input event forced a remeasure.
+#[test]
+fn spanning_bottom_bar_lays_out_into_the_configured_width() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.dock { width: 100%; justify-content: center; }
+.shelf { width: 150px; height: 40px; }
+</style>
+<template><row class="dock"><box class="shelf" /></row></template>
+"#,
+    );
+    component.surface_layout.edge = mesh_core_wayland::Edge::Bottom;
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::intrinsic((1, 40)),
+            &mut PixelBuffer::new(1, 40),
+            1.0,
+        )
+        .unwrap();
+    assert!(component.surface_spans_width, "a 100% bottom bar spans");
+    assert_eq!(component.requested_layout_size().0, 0);
+
+    component.request_paint();
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(1920, 40),
+            &mut PixelBuffer::new(1920, 40),
+            1.0,
+        )
+        .unwrap();
+    let tree = component.last_tree.as_ref().unwrap();
+    let dock = first_node_by_tag(tree, "row").unwrap();
+    assert_eq!(dock.layout.width, 1920.0);
+    let shelf = first_node_by_tag(dock, "box").unwrap();
+    assert_eq!(shelf.layout.x, 885.0, "the shelf centres in the configured width");
+}
+
 #[derive(Default)]
 struct RequestedSize(Option<(u32, u32)>);
 

@@ -844,3 +844,37 @@ fn accepted_state_keeps_its_blobs_until_a_replacement_is_accepted() {
     )));
     assert!(lookup_blob(&accepted).is_none());
 }
+
+#[test]
+fn a_prepared_frontend_receives_updates_published_after_it_was_seeded() {
+    let mut shell = Shell::new();
+    for (service, provider) in [("mesh.audio", "@mesh/audio"), ("mesh.apps", "@mesh/apps")] {
+        shell
+            .broadcast_service_event(service_update(
+                service,
+                provider,
+                serde_json::json!({ "available": true, "count": 0 }),
+            ))
+            .unwrap();
+    }
+    let mut component = NamedComponent::new("@test/seed");
+    shell.seed_frontend_services(&mut component).unwrap();
+    component.seen.sort();
+    assert_eq!(component.seen, ["mesh.apps", "mesh.audio"]);
+    let seeded = shell.service_state_marks();
+
+    // A kept provider publishes while the profile switch waits on candidates.
+    shell
+        .broadcast_service_event(service_update(
+            "mesh.apps",
+            "@mesh/apps",
+            serde_json::json!({ "available": true, "count": 80 }),
+        ))
+        .unwrap();
+
+    component.seen.clear();
+    shell
+        .seed_frontend_services_since(&mut component, &seeded)
+        .unwrap();
+    assert_eq!(component.seen, ["mesh.apps"]);
+}
