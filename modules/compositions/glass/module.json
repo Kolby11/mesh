@@ -96,6 +96,7 @@
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.surface-geometry": "@mesh/hyprland-surface-geometry",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
