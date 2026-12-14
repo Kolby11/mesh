@@ -365,7 +365,7 @@ fn retained_change_paths_cover_geometry_and_overlapping_subtrees() {
     changes.mark(tree.children[1].id, ChangeClass::LAYOUT);
     let roots = HashSet::from([tree.children[0].id, tree.children[0].children[0].id]);
     let scope = mesh_core_elements::frame_work::Scope::new(true);
-    let dirty = retained.synchronize_changes(&tree, &snapshot, &changes, &roots);
+    let dirty = retained.synchronize_changes(&tree, &snapshot, &changes, &roots, &HashSet::new());
     assert_eq!(dirty.layout, 1);
     assert_eq!(scope.snapshot()["retained_discovery"], 0);
     assert_eq!(scope.snapshot()["retained_sync"], 3);
@@ -375,7 +375,7 @@ fn retained_change_paths_cover_geometry_and_overlapping_subtrees() {
     tree.children.push(WidgetNode::new("button"));
     annotate_with_empty_context(&mut tree);
     changes.mark(tree.children[1].id, ChangeClass::STRUCTURE);
-    retained.synchronize_changes(&tree, &snapshot, &changes, &HashSet::new());
+    retained.synchronize_changes(&tree, &snapshot, &changes, &HashSet::new(), &HashSet::new());
     retained.assert_complete(&tree);
     assert_eq!(retained.nodes.len(), 4);
 }

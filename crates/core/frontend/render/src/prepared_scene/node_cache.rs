@@ -17,16 +17,50 @@ pub struct ScenePreparationMetrics {
     pub reused_nodes: usize,
     pub live_commands: usize,
     pub recorded_operations: usize,
+    /// Reused nodes replayed under a translation because only their
+    /// position changed.
+    pub translated_nodes: usize,
 }
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct NodePaintKey {
     pub scale: u32,
+    /// The device bounds the node was recorded at. A recording replays at
+    /// another position under a whole-pixel translation.
+    pub bounds: (i32, i32, i32, i32),
+    /// The effective clip, relative to the origin of `bounds`.
     pub clip: (i32, i32, i32, i32),
     /// The canvas translation a node inside scroll content was recorded
     /// under (its scroll offset); zero for every other node.
     pub origin: (u32, u32),
     pub module: Option<String>,
+}
+
+/// Whether `next` paints exactly what `previous` painted, moved by whole
+/// device pixels: only its position differs, and nothing it draws depends on
+/// where it sits on the surface (affine clips and transforms, backdrop reads,
+/// materials, render sources, filters).
+fn paints_like_translated(previous: &DisplayPaintNode, next: &DisplayPaintNode) -> bool {
+    use mesh_core_elements::style::VisualFilter;
+    let positional = |node: &DisplayPaintNode| {
+        node.in_scroll_content
+            || node.render_source.is_some()
+            || node.render_export
+            || node.group_backdrop.is_some()
+            || node.style.material.is_some()
+            || node.style.filter != VisualFilter::NONE
+            || node.style.backdrop_filter != VisualFilter::NONE
+            || node.requires_affine_paint()
+    };
+    !positional(previous)
+        && !positional(next)
+        && previous.id == next.id
+        && previous.local_layout == next.local_layout
+        && previous.content_size == next.content_size
+        && previous.module_id == next.module_id
+        && previous.scrollbars == next.scrollbars
+        && previous.content == next.content
+        && previous.style == next.style
 }
 
 #[derive(Clone)]
@@ -76,30 +110,44 @@ impl SceneNodeCache {
         }
     }
 
+    /// The node's recording and the whole device-pixel translation to replay
+    /// it under. A node whose payload differs only by its position (a box a
+    /// layout animation moves) reuses the recording made at its old place.
     pub fn get(
         &mut self,
         node: &Arc<DisplayPaintNode>,
-        scale: u32,
-        clip: (i32, i32, i32, i32),
-        origin: (u32, u32),
-        module: Option<&str>,
-    ) -> Option<Rc<NodePicture>> {
+        key: &NodePaintKey,
+    ) -> Option<(Rc<NodePicture>, (i32, i32))> {
         self.sync_resources(mesh_core_resources::resource_revision());
         #[cfg(test)]
         if self.disabled {
             return None;
         }
-        let entry = self.entries.get(&node.id)?;
-        if !Arc::ptr_eq(&entry.node, node)
-            || entry.key.scale != scale
-            || entry.key.clip != clip
-            || entry.key.origin != origin
-            || entry.key.module.as_deref() != module
+        let entry = self.entries.get_mut(&node.id)?;
+        let offset = (
+            key.bounds.0 - entry.key.bounds.0,
+            key.bounds.1 - entry.key.bounds.1,
+        );
+        if entry.key.scale != key.scale
+            || entry.key.clip != key.clip
+            || entry.key.origin != key.origin
+            || (entry.key.bounds.2, entry.key.bounds.3) != (key.bounds.2, key.bounds.3)
+            || entry.key.module != key.module
+            || (offset != (0, 0) && key.origin != (0, 0))
         {
             return None;
         }
+        if !Arc::ptr_eq(&entry.node, node) {
+            if !paints_like_translated(&entry.node, node) {
+                return None;
+            }
+            entry.node = Arc::clone(node);
+        }
         self.metrics.reused_nodes += 1;
-        Some(entry.recording.clone())
+        if offset != (0, 0) {
+            self.metrics.translated_nodes += 1;
+        }
+        Some((entry.recording.clone(), offset))
     }
 
     pub fn insert(
@@ -227,6 +275,7 @@ mod tests {
         );
         let key = || NodePaintKey {
             scale: 1f32.to_bits(),
+            bounds: (0, 0, 8, 8),
             clip: (0, 0, 8, 8),
             origin: (0, 0),
             module: None,

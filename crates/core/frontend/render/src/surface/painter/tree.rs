@@ -1181,15 +1181,25 @@ impl FrontendRenderEngine {
                 if let Some(cache) = session.scene_cache.clone()
                     && let Some(origin) = origin
                 {
-                    let cache_clip = (clip.x, clip.y, clip.width, clip.height);
-                    let cached = cache.borrow_mut().get(
-                        &command.node,
-                        scale.to_bits(),
-                        cache_clip,
+                    let key = crate::prepared_scene::NodePaintKey {
+                        scale: scale.to_bits(),
+                        bounds: (
+                            node_bounds.x,
+                            node_bounds.y,
+                            node_bounds.width,
+                            node_bounds.height,
+                        ),
+                        clip: (
+                            clip.x - node_bounds.x,
+                            clip.y - node_bounds.y,
+                            clip.width,
+                            clip.height,
+                        ),
                         origin,
-                        module_id,
-                    );
-                    let recording = cached.unwrap_or_else(|| {
+                        module: module_id.map(str::to_owned),
+                    };
+                    let cached = cache.borrow_mut().get(&command.node, &key);
+                    let (recording, offset) = cached.unwrap_or_else(|| {
                         let epoch = (
                             crate::prepared_scene::resource_completion_epoch(),
                             crate::surface::completion_snapshot(),
@@ -1236,18 +1246,8 @@ impl FrontendRenderEngine {
                             drawable: std::cell::RefCell::new(drawable),
                             images: images.borrow().values().cloned().collect(),
                         });
-                        cache.borrow_mut().insert(
-                            &command.node,
-                            crate::prepared_scene::NodePaintKey {
-                                scale: scale.to_bits(),
-                                clip: cache_clip,
-                                origin,
-                                module: module_id.map(str::to_owned),
-                            },
-                            recording.clone(),
-                            epoch,
-                        );
-                        recording
+                        cache.borrow_mut().insert(&command.node, key, recording.clone(), epoch);
+                        (recording, (0, 0))
                     });
                     session.with_canvas(|canvas| {
                         for image in &recording.images {
@@ -1255,7 +1255,12 @@ impl FrontendRenderEngine {
                         }
                         // Skia inlines small pictures into recording canvases. A drawable
                         // keeps one reference here and freezes its immutable record at snapshot.
-                        canvas.draw_drawable(&mut recording.drawable.borrow_mut(), None);
+                        if offset == (0, 0) {
+                            canvas.draw_drawable(&mut recording.drawable.borrow_mut(), None);
+                        } else {
+                            let matrix = skia_safe::Matrix::translate((offset.0 as f32, offset.1 as f32));
+                            canvas.draw_drawable(&mut recording.drawable.borrow_mut(), Some(&matrix));
+                        }
                     });
                 } else {
                     self.render_display_node_self(

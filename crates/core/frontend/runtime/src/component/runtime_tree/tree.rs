@@ -328,12 +328,15 @@ impl RetainedWidgetTree {
     /// Synchronize producer-reported nodes and subtrees through the previous
     /// frame's paths. Geometry changes must include every moved node, including
     /// siblings; topology changes require `synchronize_rebuilt_tree` instead.
+    /// Nodes in `geometry_only` changed nothing but their painted geometry and
+    /// keep their other fingerprints.
     pub(in crate::component) fn synchronize_changes(
         &mut self,
         root: &WidgetNode,
         snapshot: &mesh_core_elements::FrameSnapshot,
         dirty: &mesh_core_elements::FrameDirty,
         subtrees: &HashSet<NodeId>,
+        geometry_only: &HashSet<NodeId>,
     ) -> RetainedTreeDirtySummary {
         let ids: HashSet<NodeId> = dirty
             .iter()
@@ -369,7 +372,7 @@ impl RetainedWidgetTree {
                 select(node, &mut selected);
                 subtree_path = Some(path);
             } else {
-                selected.push((node, false));
+                selected.push((node, geometry_only.contains(&node.id)));
             }
         }
         if selected.iter().any(|(node, _)| {
