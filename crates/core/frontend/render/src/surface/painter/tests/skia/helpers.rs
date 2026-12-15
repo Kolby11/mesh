@@ -489,7 +489,7 @@ fn painter_strokes_the_border_along_a_scooped_corner() {
     let red = Color::from_hex("#ff0000").unwrap();
     let mut root = scooped_box(40.0, 40.0);
     root.computed_style.border_width = mesh_core_elements::style::Edges::all(2.0);
-    root.computed_style.border_color = red;
+    root.computed_style.border_color = red.into();
 
     let mut buffer = PixelBuffer::new(40, 40);
     FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
@@ -551,7 +551,7 @@ fn inset_shadows_paint_over_fill_inside_border_first_on_top() {
     let style = &mut root.computed_style;
     style.border_radius = Corners::all(8.0);
     style.border_width = Edges::all(2.0);
-    style.border_color = Color::BLACK;
+    style.border_color = Color::BLACK.into();
     style.box_shadow = BoxShadow {
         inset: true,
         offset_x: 4.0,

@@ -20,7 +20,7 @@ Unsupported properties produce style diagnostics or parser errors instead of hid
 | color | implemented | `background`, `background-color`, and `color` resolve from literals, local variables, and theme tokens into `ComputedStyle` colors. |
 | size | implemented | `width`, `height`, `min-width`, `max-width`, `min-height`, and `max-height` feed retained layout dimensions. All six accept lengths, percentages, `auto`, and `fit-content`; the four `min-`/`max-` properties also accept `none`. |
 | spacing | implemented | `padding`, `padding-*`, `padding-x`, `padding-y`, `padding-inline`, `padding-block`, `margin`, `margin-*`, `margin-x`, `margin-y`, `margin-inline`, and `margin-block` resolve into edge values. |
-| border | implemented | `border`, `border-color`, `border-width`, `border-*-width`, and the side shorthands `border-top`, `border-right`, `border-bottom` and `border-left` resolve into backend-neutral border color and width fields. A side shorthand sets only its side's width; the painter draws one border color, so its color applies to every side, and a color that conflicts with another visible side is diagnosed. |
+| border | implemented | `border`, `border-color`, `border-*-color`, `border-width`, `border-*-width`, and the side shorthands `border-top`, `border-right`, `border-bottom` and `border-left` resolve into backend-neutral per-side border color and width fields. `border-color` takes one to four colors in `top right bottom left` order; a side shorthand sets only its side's width and color. Sides with different colors meet along a mitre from the outer corner through the padding-box corner, including across a rounded corner; a zero-width or transparent side draws nothing. A border whose visible sides share one color is drawn as a single ring. |
 | border | diagnostic-only | Browser-specific `border-style` is not part of the executable supported-property list; practical shell border shorthands accept solid-style syntax as a compatibility parse detail. |
 | radius | implemented | `border-radius` and corner-specific radius properties resolve into `Corners`; `corner-shape` (`round`, `scoop`) and its per-corner longhands resolve into `CornerShapes` ([04 §12.1](spec/04-styling.md#121-corner-shapes-corner-shape)). |
 | opacity | implemented | `opacity` resolves into a numeric style field and remains backend-neutral. |
@@ -76,7 +76,7 @@ Icon transitions also accept `--icon-fill`, `--icon-weight`, `--icon-grade`, and
 The current shell animator interpolates this practical visual set:
 
 - `background` / `background-color`
-- `border-color`
+- `border-color` and `border-<side>-color`
 - `border-radius`
 - `border-width`
 - `color`

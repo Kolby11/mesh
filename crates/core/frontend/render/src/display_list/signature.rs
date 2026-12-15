@@ -79,11 +79,10 @@ pub(super) fn for_each_primitive_slot(
         emitted = true;
         visit(DisplayPrimitiveSlot::Background);
     }
-    if node.computed_style.border_color.a > 0
-        && (node.computed_style.border_width.top > 0.0
-            || node.computed_style.border_width.right > 0.0
-            || node.computed_style.border_width.bottom > 0.0
-            || node.computed_style.border_width.left > 0.0)
+    if node
+        .computed_style
+        .border_color
+        .paints(&node.computed_style.border_width)
     {
         emitted = true;
         visit(DisplayPrimitiveSlot::Border);
@@ -237,7 +236,9 @@ pub(super) fn hash_batch_material(
             hash_background_paint(&node.computed_style.background_paint, hasher);
         }
         DisplayPrimitiveSlot::Border => {
-            hash_color(node.computed_style.border_color, hasher);
+            for color in node.computed_style.border_color.sides() {
+                hash_color(color, hasher);
+            }
         }
         DisplayPrimitiveSlot::Icon => {
             hash_color(node.computed_style.color, hasher);
@@ -418,7 +419,10 @@ pub(super) fn batch_barrier(
     }
     let translucent = match slot {
         DisplayPrimitiveSlot::Background => node.computed_style.background_color.a < 255,
-        DisplayPrimitiveSlot::Border => node.computed_style.border_color.a < 255,
+        DisplayPrimitiveSlot::Border => !node
+            .computed_style
+            .border_color
+            .is_opaque(&node.computed_style.border_width),
         DisplayPrimitiveSlot::Generic => false,
         DisplayPrimitiveSlot::Text | DisplayPrimitiveSlot::Icon => false,
     };

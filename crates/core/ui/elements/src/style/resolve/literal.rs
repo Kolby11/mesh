@@ -90,8 +90,12 @@ literal_properties! { raw, style, value;
         => { style.padding.left = value; style.padding.right = value };
     PaddingBlock(f32): "padding-y" | "padding-block" => Some(parse_px(raw))
         => { style.padding.top = value; style.padding.bottom = value };
-    BorderColor(Color): "border-color" => Some(parse_border_color_shorthand(raw))
+    BorderColor(BorderColors): "border-color" => Some(parse_border_colors(raw))
         => style.border_color = value;
+    BorderTopColor(Color): "border-top-color" => Color::from_css(raw) => style.border_color.top = value;
+    BorderRightColor(Color): "border-right-color" => Color::from_css(raw) => style.border_color.right = value;
+    BorderBottomColor(Color): "border-bottom-color" => Color::from_css(raw) => style.border_color.bottom = value;
+    BorderLeftColor(Color): "border-left-color" => Color::from_css(raw) => style.border_color.left = value;
     Overflow(OverflowPair): "overflow" => Some(OverflowPair(parse_overflow_shorthand(raw)))
         => { style.overflow_x = value.0 .0; style.overflow_y = value.0 .1 };
     OverflowX(Overflow): "overflow-x" => Some(parse_overflow(raw)) => style.overflow_x = value;

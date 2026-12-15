@@ -86,7 +86,9 @@ fn hash_material(style: &ComputedStyle) -> u64 {
     }
     hash_color(style.background_color, &mut hasher);
     hash_background_paint(&style.background_paint, &mut hasher);
-    hash_color(style.border_color, &mut hasher);
+    for color in style.border_color.sides() {
+        hash_color(color, &mut hasher);
+    }
     hash_edges(style.border_width, &mut hasher);
     hash_edges(style.padding, &mut hasher);
     hash_corners(style.border_radius, &mut hasher);

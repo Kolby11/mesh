@@ -1250,8 +1250,8 @@ Container queries are supported:
 }
 ```
 
-Transitions currently interpolate `background-color`, `border-color`,
-`border-radius`, `border-width`, `color`, `opacity`, `width`, `height`,
+Transitions currently interpolate `background-color`, `border-color` (each
+side separately, including `border-<side>-color`), `border-radius`, `border-width`, `color`, `opacity`, `width`, `height`,
 `padding`, `margin`, and `transform`. On an `icon`, numeric axis values such
 as `--icon-fill` can also transition. See [icon axes](../spec/05-icons.md#7-variable-axes--style-tokens).
 `transition-timing-function` accepts the standard easing keywords plus

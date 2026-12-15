@@ -1769,22 +1769,28 @@ fn push_scoop_border_commands(
     radii: Corners,
     clip: ClipRect,
 ) {
-    if style.border_color.a == 0 {
-        return;
-    }
     let radii =
         crate::shape_geometry::normalize_corners(bounds.width as f32, bounds.height as f32, radii);
     let widths = &style.border_width;
+    let colors = style.border_color;
     let (left, top) = (bounds.x as f32, bounds.y as f32);
     let (right, bottom) = (left + bounds.width as f32, top + bounds.height as f32);
     let shapes = style.corner_shape;
-    for (shape, radius, cx, cy, width) in [
+    // A scooped arc is one stroke, so it takes the color of the wider of the
+    // two sides meeting there.
+    let wider = |block: (f32, Color), inline: (f32, Color)| {
+        if inline.0 > block.0 { inline.1 } else { block.1 }
+    };
+    let (top_side, right_side) = ((widths.top, colors.top), (widths.right, colors.right));
+    let (bottom_side, left_side) = ((widths.bottom, colors.bottom), (widths.left, colors.left));
+    for (shape, radius, cx, cy, width, color) in [
         (
             shapes.top_left,
             radii.top_left,
             left,
             top,
             (widths.top + widths.left) / 2.0,
+            wider(top_side, left_side),
         ),
         (
             shapes.top_right,
@@ -1792,6 +1798,7 @@ fn push_scoop_border_commands(
             right,
             top,
             (widths.top + widths.right) / 2.0,
+            wider(top_side, right_side),
         ),
         (
             shapes.bottom_right,
@@ -1799,6 +1806,7 @@ fn push_scoop_border_commands(
             right,
             bottom,
             (widths.bottom + widths.right) / 2.0,
+            wider(bottom_side, right_side),
         ),
         (
             shapes.bottom_left,
@@ -1806,15 +1814,20 @@ fn push_scoop_border_commands(
             left,
             bottom,
             (widths.bottom + widths.left) / 2.0,
+            wider(bottom_side, left_side),
         ),
     ] {
         let width = width * scale;
-        if shape != mesh_core_elements::style::CornerShape::Scoop || radius <= 0.0 || width <= 0.0 {
+        if shape != mesh_core_elements::style::CornerShape::Scoop
+            || radius <= 0.0
+            || width <= 0.0
+            || color.a == 0
+        {
             continue;
         }
         commands.push(PainterCommand::DrawPath {
             path: circle_path(cx, cy, radius + width / 2.0),
-            paint: PainterPaint::stroke(style.border_color, width),
+            paint: PainterPaint::stroke(color, width),
             clip,
         });
     }
@@ -1966,10 +1979,10 @@ fn shape_commands(
         }
     }
     let stroke_width = style.border_width.top * scale;
-    if stroke_width > 0.0 && style.border_color.a > 0 {
+    if stroke_width > 0.0 && style.border_color.top.a > 0 {
         commands.push(PainterCommand::DrawPath {
             path: path.clone(),
-            paint: PainterPaint::stroke(style.border_color, stroke_width),
+            paint: PainterPaint::stroke(style.border_color.top, stroke_width),
             clip: node_clip,
         });
     }
@@ -2160,20 +2173,11 @@ pub(super) fn push_border_commands(
     bounds: ClipRect,
     border_widths: &Edges,
     radii: Corners,
-    color: Color,
+    colors: mesh_core_elements::style::BorderColors,
     scale: f32,
     clip: ClipRect,
 ) {
-    if color.a == 0
-        || [
-            border_widths.top,
-            border_widths.right,
-            border_widths.bottom,
-            border_widths.left,
-        ]
-        .iter()
-        .all(|width| *width <= 0.0)
-    {
+    if !colors.paints(border_widths) {
         return;
     }
     let widths = Edges {
@@ -2182,6 +2186,10 @@ pub(super) fn push_border_commands(
         bottom: (border_widths.bottom * scale).max(0.0),
         left: (border_widths.left * scale).max(0.0),
     };
+    let Some(color) = colors.uniform(border_widths) else {
+        push_border_side_commands(commands, bounds, widths, radii, colors, clip);
+        return;
+    };
     commands.push(PainterCommand::DrawBorder {
         rect: bounds,
         radii,
@@ -2189,6 +2197,99 @@ pub(super) fn push_border_commands(
         paint: PainterPaint::fill(color),
         clip,
     });
+}
+
+/// Borders whose visible sides differ in color. Each distinct color draws the
+/// whole border ring clipped to its sides' regions, which meet along the CSS
+/// mitre line from the outer corner through the padding-box corner. The line
+/// runs on past the inner corner arc so a rounded corner splits along it too.
+fn push_border_side_commands(
+    commands: &mut Vec<PainterCommand>,
+    bounds: ClipRect,
+    widths: Edges,
+    radii: Corners,
+    colors: mesh_core_elements::style::BorderColors,
+    clip: ClipRect,
+) {
+    let (x0, y0) = (bounds.x as f32, bounds.y as f32);
+    let (x1, y1) = (x0 + bounds.width as f32, y0 + bounds.height as f32);
+    let (center_x, center_y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    // The far end of a corner's mitre line: past the inner corner arc by a
+    // pixel, so the region's inner edge never trims the ring's own edge
+    // coverage, and never beyond the box centre, so regions cannot cross.
+    let mitre_end = |corner_x: f32, corner_y: f32, inline: f32, block: f32, radius: f32| {
+        let (sign_x, sign_y) = (
+            if corner_x < center_x { 1.0 } else { -1.0 },
+            if corner_y < center_y { 1.0 } else { -1.0 },
+        );
+        let inner_radius = (radius - inline.max(block)).max(0.0);
+        let shorter = match (inline > 0.0, block > 0.0) {
+            (true, true) => inline.min(block),
+            _ => inline.max(block),
+        };
+        if shorter <= 0.0 {
+            return (corner_x, corner_y);
+        }
+        let mut reach = 1.0 + (inner_radius + 1.0) / shorter;
+        if inline > 0.0 {
+            reach = reach.min((center_x - corner_x).abs() / inline);
+        }
+        if block > 0.0 {
+            reach = reach.min((center_y - corner_y).abs() / block);
+        }
+        (
+            corner_x + sign_x * inline * reach,
+            corner_y + sign_y * block * reach,
+        )
+    };
+    let top_left = mitre_end(x0, y0, widths.left, widths.top, radii.top_left);
+    let top_right = mitre_end(x1, y0, widths.right, widths.top, radii.top_right);
+    let bottom_right = mitre_end(x1, y1, widths.right, widths.bottom, radii.bottom_right);
+    let bottom_left = mitre_end(x0, y1, widths.left, widths.bottom, radii.bottom_left);
+    let sides = [
+        (widths.top, colors.top, [(x0, y0), (x1, y0), top_right, top_left]),
+        (widths.right, colors.right, [(x1, y0), (x1, y1), bottom_right, top_right]),
+        (widths.bottom, colors.bottom, [(x1, y1), (x0, y1), bottom_left, bottom_right]),
+        (widths.left, colors.left, [(x0, y1), (x0, y0), top_left, bottom_left]),
+    ];
+    let paints = |width: f32, color: Color| width > 0.0 && color.a > 0;
+    for (index, &(width, color, _)) in sides.iter().enumerate() {
+        if !paints(width, color)
+            || sides[..index]
+                .iter()
+                .any(|&(width, earlier, _)| paints(width, earlier) && earlier == color)
+        {
+            continue;
+        }
+        let mut elements = Vec::new();
+        for (_, _, region) in sides
+            .iter()
+            .filter(|&&(width, other, _)| paints(width, other) && other == color)
+        {
+            elements.push(PainterPathElement::MoveTo(region[0].0, region[0].1));
+            elements.extend(
+                region[1..]
+                    .iter()
+                    .map(|&(x, y)| PainterPathElement::LineTo(x, y)),
+            );
+            elements.push(PainterPathElement::Close);
+        }
+        commands.push(PainterCommand::PushPathClip {
+            path: PainterPath {
+                elements,
+                ..PainterPath::default()
+            },
+            clip,
+        });
+        commands.push(PainterCommand::DrawBorder {
+            rect: bounds,
+            radii,
+            widths,
+            paint: PainterPaint::fill(color),
+            clip,
+        });
+        commands.push(PainterCommand::PopClip);
+    }
 }
 
 fn scale_corners(corners: Corners, scale: f32) -> Corners {

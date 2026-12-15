@@ -247,7 +247,7 @@ checkbox:checked {
     );
     assert_eq!(
         active_button.computed_style.border_color,
-        Color::from_hex("#303030").unwrap()
+        Color::from_hex("#303030").unwrap().into()
     );
 
     let checked_box = node_by_mesh_key(tree, "root/0/3");

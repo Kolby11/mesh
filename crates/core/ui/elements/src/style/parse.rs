@@ -172,6 +172,26 @@ pub(super) fn parse_border_color_shorthand(value: &str) -> Color {
         .unwrap_or(Color::TRANSPARENT)
 }
 
+/// `border-color: <color>{1,4}` in the CSS `top right bottom left` order.
+/// Tokens that are not colors are skipped; with no color every side is
+/// transparent.
+pub(super) fn parse_border_colors(value: &str) -> BorderColors {
+    if let Some(color) = Color::from_css(value) {
+        return BorderColors::all(color);
+    }
+    let mut colors = shorthand_tokens(value).filter_map(Color::from_css);
+    let top = colors.next().unwrap_or(Color::TRANSPARENT);
+    let right = colors.next().unwrap_or(top);
+    let bottom = colors.next().unwrap_or(top);
+    let left = colors.next().unwrap_or(right);
+    BorderColors {
+        top,
+        right,
+        bottom,
+        left,
+    }
+}
+
 /// Whitespace-separated shorthand components, keeping functional notation
 /// such as `color-mix(in srgb, #000 30%, transparent)` in one token.
 fn shorthand_tokens(value: &str) -> impl Iterator<Item = &str> {
@@ -201,7 +221,7 @@ fn shorthand_tokens(value: &str) -> impl Iterator<Item = &str> {
 pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
     if value.trim() == "none" {
         style.border_width = Edges::zero();
-        style.border_color = Color::TRANSPARENT;
+        style.border_color = BorderColors::all(Color::TRANSPARENT);
         return;
     }
 
@@ -209,7 +229,7 @@ pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
         if token.ends_with("px") || token.parse::<f32>().is_ok() {
             style.border_width = Edges::all(parse_px(token));
         } else if let Some(color) = Color::from_css(token) {
-            style.border_color = color;
+            style.border_color = BorderColors::all(color);
         }
     }
 }
@@ -239,8 +259,8 @@ pub(super) fn parse_inset_shorthand(value: &str) -> [(Option<f32>, Option<f32>);
     [top, right, bottom, left]
 }
 
-/// A side of the border box addressed by `border-top`, `border-right`,
-/// `border-bottom` or `border-left`.
+/// A side of the border box addressed by `border-<side>` or
+/// `border-<side>-color`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BorderSide {
     Top,
@@ -260,6 +280,16 @@ impl BorderSide {
         }
     }
 
+    pub(super) fn from_color_property(property: &str) -> Option<Self> {
+        match property {
+            "border-top-color" => Some(Self::Top),
+            "border-right-color" => Some(Self::Right),
+            "border-bottom-color" => Some(Self::Bottom),
+            "border-left-color" => Some(Self::Left),
+            _ => None,
+        }
+    }
+
     fn width_mut(self, edges: &mut Edges) -> &mut f32 {
         match self {
             Self::Top => &mut edges.top,
@@ -269,30 +299,18 @@ impl BorderSide {
         }
     }
 
-    /// Whether any other side of `edges` has a visible width.
-    pub(super) fn others_have_width(self, edges: &Edges) -> bool {
-        [
-            (Self::Top, edges.top),
-            (Self::Right, edges.right),
-            (Self::Bottom, edges.bottom),
-            (Self::Left, edges.left),
-        ]
-        .into_iter()
-        .any(|(side, width)| side != self && width > 0.0)
+    pub(super) fn color_mut(self, colors: &mut BorderColors) -> &mut Color {
+        match self {
+            Self::Top => &mut colors.top,
+            Self::Right => &mut colors.right,
+            Self::Bottom => &mut colors.bottom,
+            Self::Left => &mut colors.left,
+        }
     }
 }
 
-/// The color token of a `border`/`border-<side>` value, if it names one.
-pub(super) fn border_shorthand_color(value: &str) -> Option<Color> {
-    shorthand_tokens(value)
-        .filter(|token| !(token.ends_with("px") || token.parse::<f32>().is_ok()))
-        .find_map(Color::from_css)
-}
-
 /// `border-<side>: [<width>] [<style>] [<color>]`. Only that side's width
-/// changes. The painter draws one border color, so a color token applies to
-/// every side; resolution diagnoses a side color that conflicts with another
-/// visible side.
+/// and color change.
 pub(super) fn apply_border_side_shorthand(style: &mut ComputedStyle, side: BorderSide, value: &str) {
     if matches!(value.trim(), "none" | "hidden") {
         *side.width_mut(&mut style.border_width) = 0.0;
@@ -302,7 +320,7 @@ pub(super) fn apply_border_side_shorthand(style: &mut ComputedStyle, side: Borde
         if token.ends_with("px") || token.parse::<f32>().is_ok() {
             *side.width_mut(&mut style.border_width) = parse_px(token);
         } else if let Some(color) = Color::from_css(token) {
-            style.border_color = color;
+            *side.color_mut(&mut style.border_color) = color;
         }
     }
 }
@@ -1462,7 +1480,7 @@ mod tests {
 
         apply_border_shorthand(&mut style, "2px solid rgba(255, 0, 0, 0.5)");
         assert_eq!(style.border_width, Edges::all(2.0));
-        assert_eq!((style.border_color.r, style.border_color.a), (255, 128));
+        assert_eq!((style.border_color.top.r, style.border_color.top.a), (255, 128));
 
         assert_eq!(
             parse_border_color_shorthand("color-mix(in srgb, #ffffff 50%, transparent)").a,

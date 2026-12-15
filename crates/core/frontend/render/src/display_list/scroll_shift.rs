@@ -233,7 +233,7 @@ pub(super) fn plan_scroll_shift(
         let style = &command.node.style;
         let paints_edge = style.background_color.a > 0
             || !matches!(style.background_paint, BackgroundPaint::None)
-            || style.border_color.a > 0;
+            || style.border_color.paints(&style.border_width);
         if command.kind != DisplayPaintCommandKind::Node || !paints_edge {
             continue;
         }
@@ -368,7 +368,7 @@ fn beneath_varying_parts(
     let bottom = (layout.y + layout.height).ceil().max(0.0) as u32;
     let band = |side: f32| (side.max(0.0).ceil() as u32).saturating_add(1);
     let border = style.border_width;
-    if style.border_color.a > 0 {
+    if style.border_color.paints(&border) {
         let width = right.saturating_sub(left);
         let height = bottom.saturating_sub(top);
         let mut push_band = |x: u32, y: u32, width: u32, height: u32| {
