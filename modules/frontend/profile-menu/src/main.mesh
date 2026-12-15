@@ -19,8 +19,8 @@
         class="menu-shell"
         aria-label={t("switch")}
         anchor-ref="profileButton"
-        anchor={props.side}
-        gravity={props.side}
+        anchor={props.side == "right" and "top-right" or props.side}
+        gravity={props.side == "right" and "bottom-right" or props.side}
         offset-x={props.side == "right" and 8 or 0}
         offset-y={props.side == "bottom" and 8 or props.side == "top" and -8 or 0}
         open-on="click"
@@ -44,9 +44,9 @@
                 {/if}
             </row>
             {#if searchable}<input ref="profileFilter" class="filter" value={query} oninput={onFilter} onkeydown={onFilterKey} aria-label={t("filter")} placeholder={t("filter")} />{/if}
-            {#if empty}<text class="empty">{t("empty")}</text>{/if}
             {#if status_text ~= ""}<text class="status" class:status-error={status_error} role="status">{status_text}</text>{/if}
             <scroll-area class="results" style={list_style} aria-label={t("profiles")}>
+                {#if empty}<text class="empty" role="status">{t("empty")}</text>{/if}
                 <column class="rows" role="menu" aria-label={t("profiles")}>
                     {#for profile in profiles key={profile.id}}
                         <button
@@ -155,7 +155,10 @@ effect(function()
     end
     profiles = list
     empty = #list == 0
-    list_style = string.format("height: %dpx;", math.min(6, #list)*40)
+    -- A searchable list keeps the height it opened with while filtering: a
+    -- shrinking popup would be repositioned by the compositor, often off-screen.
+    local visible_rows = searchable and 6 or math.max(1, #list)
+    list_style = string.format("height: %dpx;", visible_rows * 40)
 end)
 
 function onFilter(value)
@@ -267,7 +270,7 @@ end
     }
 
     .menu {
-        min-width: 200px;
+        width: 240px;
         gap: 4px;
         padding: 10px;
         border-radius: var(--menu-radius);
@@ -280,10 +283,28 @@ end
 
     .results, .filter, .rows { width: 100%; }
     .rows { gap: 4px; }
-    .empty { color: var(--menu-muted-ink); }
+    .empty {
+        height: 20px;
+        margin: 8px 10px;
+        color: var(--menu-muted-ink);
+    }
+
+    /* The bottom margin keeps the platform focus ring (2px outline at a 2px
+    offset) clear of the results, which paint above the input. */
+    .filter {
+        margin-bottom: 4px;
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--menu-outline);
+        border-radius: var(--menu-row-radius);
+        background: var(--menu-surface);
+        color: var(--menu-ink);
+    }
+
+    .filter::placeholder { color: var(--menu-muted-ink); }
+
     .status {
         width: 100%;
-        max-width: 240px;
         height: auto;
         padding: 4px 8px;
         white-space: normal;
@@ -312,8 +333,10 @@ end
     .clear:hover { background: var(--menu-row-hover); }
 
     .menu-title {
-        flex-shrink: 0;
+        flex-shrink: 1;
+        min-width: 0;
         height: 20px;
+        text-overflow: ellipsis;
         padding-inline: 8px;
         font-size: var(--typography-size-xs);
         font-weight: 600;
@@ -360,7 +383,10 @@ end
     }
 
     .row-label {
+        flex-shrink: 1;
+        min-width: 0;
         height: 20px;
+        text-overflow: ellipsis;
         font-size: var(--typography-size-md);
         font-weight: 500;
         color: inherit;
