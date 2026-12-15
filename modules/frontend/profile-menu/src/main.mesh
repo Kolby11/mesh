@@ -27,15 +27,6 @@
     >
         <column
             class="menu"
-            style:--menu-surface={props.surface}
-            style:--menu-outline={props.outline}
-            style:--menu-radius={props.radius}
-            style:--menu-ink={props.ink}
-            style:--menu-muted-ink={props.muted_ink}
-            style:--menu-row-hover={props.row_hover}
-            style:--menu-row-radius={props.row_radius}
-            style:--menu-accent={props.accent}
-            style:--menu-on-accent={props.on_accent}
         >
             <row class="menu-heading">
                 <text class="menu-title">{t("title")}</text>
@@ -278,9 +269,9 @@ end
         width: 240px;
         gap: 4px;
         padding: 10px;
-        border-radius: var(--menu-radius);
-        border: 1px solid var(--menu-outline);
-        background: var(--menu-surface);
+        border-radius: prop(radius);
+        border: 1px solid prop(outline);
+        background: prop(surface);
         backdrop-filter: blur(var(--effect-backdrop-blur-popup-radius));
         box-shadow: var(--shadow-umbra-lg);
         animation: menu-in 220 cubic-bezier(0.05, 0.7, 0.1, 1) both;
@@ -291,7 +282,7 @@ end
     .empty {
         height: 20px;
         margin: 8px 10px;
-        color: var(--menu-muted-ink);
+        color: prop(muted_ink);
     }
 
     /* The bottom margin keeps the platform focus ring (2px outline at a 2px
@@ -300,13 +291,13 @@ end
         margin-bottom: 4px;
         border-width: 1px;
         border-style: solid;
-        border-color: var(--menu-outline);
-        border-radius: var(--menu-row-radius);
-        background: var(--menu-surface);
-        color: var(--menu-ink);
+        border-color: prop(outline);
+        border-radius: prop(row_radius);
+        background: prop(surface);
+        color: prop(ink);
     }
 
-    .filter::placeholder { color: var(--menu-muted-ink); }
+    .filter::placeholder { color: prop(muted_ink); }
 
     .status {
         width: 100%;
@@ -314,7 +305,7 @@ end
         padding: 4px 8px;
         white-space: normal;
         font-size: var(--typography-size-sm);
-        color: var(--menu-muted-ink);
+        color: prop(muted_ink);
     }
     .status-error {
         border-radius: var(--radius-md);
@@ -332,10 +323,10 @@ end
         border-radius: var(--radius-full);
         background: transparent;
         font-size: var(--typography-size-xs);
-        color: var(--menu-accent);
+        color: prop(accent);
     }
 
-    .clear:hover { background: var(--menu-row-hover); }
+    .clear:hover { background: prop(row_hover); }
 
     .menu-title {
         flex-shrink: 1;
@@ -345,7 +336,7 @@ end
         padding-inline: 8px;
         font-size: var(--typography-size-xs);
         font-weight: 600;
-        color: var(--menu-muted-ink);
+        color: prop(muted_ink);
     }
 
     .row {
@@ -354,12 +345,12 @@ end
         padding: 0 10px;
         justify-content: space-between;
         align-items: center;
-        border-radius: var(--menu-row-radius);
+        border-radius: prop(row_radius);
         border-width: 1px;
         border-style: solid;
         border-color: transparent;
         background: transparent;
-        color: var(--menu-ink);
+        color: prop(ink);
         transform: scale(1);
         transition-property: transform, background-color, border-color, color;
         transition-duration: var(--animation-duration-short);
@@ -369,7 +360,7 @@ end
     /* Rows span the popover, so hover fills rather than scales (a scaled row
     would clip at the menu edge); focus and press match every other control. */
     .row:hover {
-        background: var(--menu-row-hover);
+        background: prop(row_hover);
     }
 
     .row:active {
@@ -379,8 +370,8 @@ end
 
     .row-active,
     .row-active:hover {
-        background: var(--menu-accent);
-        color: var(--menu-on-accent);
+        background: prop(accent);
+        color: prop(on_accent);
     }
 
     .row-pending {

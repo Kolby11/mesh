@@ -1891,10 +1891,6 @@ end
     }
     /* The platform outline draws the ring; the fill and rim match hover so a
     keyboard-focused card reads like a pointed-at one. */
-    .profile-choice:focus-visible {
-        background-image: linear-gradient(to bottom, var(--glass-control-fill-hover), var(--glass-control-fill-hover));
-        border-color: var(--glass-control-rim-focus);
-    }
     .profile-choice:active {
         background-image: linear-gradient(to bottom, var(--glass-control-fill-pressed), var(--glass-control-fill-pressed));
     }
