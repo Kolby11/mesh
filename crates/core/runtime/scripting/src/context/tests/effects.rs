@@ -557,3 +557,72 @@ function bump() source = source + 1 end
     assert_eq!(ctx.state().get("effect_runs"), Some(json!(2)));
     assert_eq!(ctx.state().get("log"), Some(json!([1, 2])));
 }
+
+#[test]
+fn table_globals_return_to_the_environment_after_an_effect_reads_or_fails() {
+    let mut ctx =
+        ScriptContext::new("@test/effect-table-restore", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+source = 1
+rows = { 1, 2 }
+other = { "x" }
+untouched = { "y" }
+effect(function()
+    local total = 0
+    for _ = 1, 3 do total += rows[1] end
+    shown = total
+    if source > 1 then error("boom") end
+    other = { "z" }
+end)
+function bump() source = source + 1 end
+function probe()
+    probed = #rows .. other[1] .. untouched[1]
+end
+"#,
+    )
+    .unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    ctx.call_handler("bump", &[]).unwrap();
+    assert_eq!(ctx.run_reactive_effects().len(), 1);
+    ctx.call_handler("probe", &[]).unwrap();
+    assert_eq!(ctx.state().get("probed"), Some(json!("2zy")));
+    assert_eq!(ctx.state().get("shown"), Some(json!(3)));
+}
+
+/// Per-run cost of a forced effect in a component with many compound
+/// globals: 32 small tables beside 16 top-level functions. `fixed` reads one
+/// scalar; `table_reads` reads a table global by name 300 times per run.
+#[test]
+#[ignore = "release-only effect run profile"]
+fn compound_global_effect_run_profile() {
+    const RUNS: usize = 2_000;
+    let mut globals = String::new();
+    for index in 0..32 {
+        if index < 16 {
+            globals.push_str(&format!("function handler_{index}() return {index} end\n"));
+        }
+        globals.push_str(&format!("table_{index} = {{ {index}, \"v{index}\" }}\n"));
+    }
+    for (shape, body) in [
+        ("fixed", "out = source * 2"),
+        (
+            "table_reads",
+            "local total = 0 for index = 1, 300 do total += table_3[1] + index end out = total + source",
+        ),
+    ] {
+        let mut ctx = table_effect_context(&format!(
+            "source = 0\nout = 0\n{globals}effect(function() {body} end)\nfunction bump() source = source + 1 end\n"
+        ));
+        for round in 0..5 {
+            let started = std::time::Instant::now();
+            for _ in 0..RUNS {
+                bump(&mut ctx);
+            }
+            let per_run = started.elapsed().as_secs_f64() * 1e6 / RUNS as f64;
+            eprintln!(
+                "MESH_PERF compound_global_effect {shape} round {round}: {per_run:.2} us/run"
+            );
+        }
+    }
+}

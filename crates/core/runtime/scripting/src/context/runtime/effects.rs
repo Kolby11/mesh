@@ -153,45 +153,92 @@ impl ScriptContext {
     /// Move every compound global behind the environment's `__index`, so the
     /// running effect's reads of them are recorded like scalar reads. A raw
     /// key in `_ENV` is read without any metamethod, which is why they are
-    /// otherwise invisible. Returns the moved names for
-    /// [`Self::restore_compound_globals`].
-    fn observe_compound_global_reads(&self) -> Vec<String> {
-        let Some(backing) = self.reactive_scalar_globals.as_ref() else {
-            return Vec::new();
-        };
-        let env = self.env();
-        self.user_global_keys
-            .iter()
-            .filter(|key| !self.proxied_scalar_global_keys.contains(*key))
-            .filter(|key| {
-                let Ok(value) = env.raw_get::<LuaValue>(key.as_str()) else {
-                    return false;
-                };
-                !matches!(value, LuaValue::Nil)
-                    && backing.raw_set(key.as_str(), value).is_ok()
-                    && env.raw_set(key.as_str(), LuaValue::Nil).is_ok()
-            })
-            .cloned()
-            .collect()
-    }
-
-    /// Return observed globals to `_ENV`. A name the effect set to nil and
-    /// then assigned again already lives there and is left alone.
-    fn restore_compound_globals(&self, observed: Vec<String>) {
-        let Some(backing) = self.reactive_scalar_globals.as_ref() else {
+    /// otherwise invisible. The first read or write of a moved name returns
+    /// it to `_ENV`; [`Self::restore_compound_globals`] returns the rest.
+    fn observe_compound_global_reads(&mut self) {
+        let Some(observed) = self.observed_compound_globals.clone() else {
             return;
         };
-        let env = self.env();
-        for key in observed {
-            let Ok(value) = backing.raw_get::<LuaValue>(key.as_str()) else {
-                continue;
+        let compound = |key: &&String| !self.proxied_scalar_global_keys.contains(*key);
+        let current = self
+            .compound_global_names
+            .as_ref()
+            .is_some_and(|(cached, _)| {
+                cached
+                    .iter()
+                    .eq(self.user_global_keys.iter().filter(compound))
+            });
+        if !current {
+            let cached: Vec<String> = self
+                .user_global_keys
+                .iter()
+                .filter(compound)
+                .cloned()
+                .collect();
+            let Ok(table) = self
+                .lua()
+                .create_sequence_from(cached.iter().map(String::as_str))
+            else {
+                return;
             };
-            if matches!(value, LuaValue::Nil) {
-                continue;
-            }
-            let _ = backing.raw_set(key.as_str(), LuaValue::Nil);
-            let _ = env.raw_set(key.as_str(), value);
+            self.compound_global_names = Some((cached, table));
         }
+        let Some((_, names)) = self.compound_global_names.as_ref() else {
+            return;
+        };
+        // SAFETY: slots 1–3 hold `_ENV`, the observed table and the name
+        // array. Each iteration pushes at most three values above them and
+        // truncates back to slot 3. Raw access runs no metamethods.
+        let _ = unsafe {
+            self.lua()
+                .exec_raw::<()>((self.env().clone(), observed, names.clone()), |state| {
+                    use mlua::ffi;
+                    if ffi::lua_checkstack(state, 4) == 0 {
+                        return;
+                    }
+                    for index in 1..=ffi::lua_objlen(state, 3) {
+                        ffi::lua_rawgeti(state, 3, index as ffi::lua_Integer);
+                        ffi::lua_pushvalue(state, 4);
+                        if ffi::lua_rawget(state, 1) != ffi::LUA_TNIL {
+                            ffi::lua_pushvalue(state, 4);
+                            ffi::lua_insert(state, -2);
+                            ffi::lua_rawset(state, 2);
+                            ffi::lua_pushnil(state);
+                            ffi::lua_rawset(state, 1);
+                        }
+                        ffi::lua_settop(state, 3);
+                    }
+                    ffi::lua_settop(state, 0);
+                })
+        };
+    }
+
+    /// Return the moved globals the effect neither read nor assigned to `_ENV`.
+    fn restore_compound_globals(&self) {
+        let Some(observed) = self.observed_compound_globals.as_ref() else {
+            return;
+        };
+        // SAFETY: slots 1–2 hold `_ENV` and the observed table. `lua_next`
+        // leaves the key at slot 3 and the value at slot 4; the raw set on
+        // `_ENV` consumes a copy of the key and the value. Assigning existing
+        // fields during traversal is permitted.
+        let _ = unsafe {
+            self.lua()
+                .exec_raw::<()>((self.env().clone(), observed.clone()), |state| {
+                    use mlua::ffi;
+                    if ffi::lua_checkstack(state, 4) == 0 {
+                        return;
+                    }
+                    ffi::lua_pushnil(state);
+                    while ffi::lua_next(state, 2) != 0 {
+                        ffi::lua_pushvalue(state, 3);
+                        ffi::lua_insert(state, 4);
+                        ffi::lua_rawset(state, 1);
+                    }
+                    ffi::lua_cleartable(state, 2);
+                    ffi::lua_settop(state, 0);
+                })
+        };
     }
 
     /// The address of the Lua table a global holds; zero for anything else.
@@ -305,7 +352,7 @@ impl ScriptContext {
                 *self.effect_member_reads.lock().unwrap() = Some(HashSet::new());
                 self.tracking_effect_members.store(true, Ordering::Release);
                 self.tracking_storage_reads.store(true, Ordering::Release);
-                let observed = self.observe_compound_global_reads();
+                self.observe_compound_global_reads();
                 let result = (|| {
                     let _budget = self.realm_policy.begin_callback();
                     let callback: Function = self
@@ -316,7 +363,7 @@ impl ScriptContext {
                         .call::<LuaValue>(self.current_self_table()?)
                         .map_err(map_lua_error)
                 })();
-                self.restore_compound_globals(observed);
+                self.restore_compound_globals();
                 self.tracking_storage_reads.store(false, Ordering::Release);
                 let members = self
                     .effect_member_reads
