@@ -32,10 +32,10 @@ struct EffectInputs {
     generation: u64,
     revision: u64,
     public: HashMap<String, Option<Arc<serde_json::Value>>>,
-    /// Table globals the effect did not read through its environment, with
-    /// the Lua table each held. The effect can still reach such a table
-    /// through a reference taken earlier, so an in-place change re-runs it;
-    /// a replaced table is one no earlier reference points at.
+    /// Table globals the effect did not read by name, with the Lua table each
+    /// held. The effect can still reach such a table through a reference
+    /// taken earlier, so an in-place change re-runs it; a replaced table is
+    /// one no earlier reference points at.
     aliased: HashMap<String, (usize, Option<Arc<serde_json::Value>>)>,
     services: HashMap<String, (Option<Arc<serde_json::Value>>, HashSet<String>)>,
 }
@@ -150,6 +150,50 @@ impl ScriptContext {
         }
     }
 
+    /// Move every compound global behind the environment's `__index`, so the
+    /// running effect's reads of them are recorded like scalar reads. A raw
+    /// key in `_ENV` is read without any metamethod, which is why they are
+    /// otherwise invisible. Returns the moved names for
+    /// [`Self::restore_compound_globals`].
+    fn observe_compound_global_reads(&self) -> Vec<String> {
+        let Some(backing) = self.reactive_scalar_globals.as_ref() else {
+            return Vec::new();
+        };
+        let env = self.env();
+        self.user_global_keys
+            .iter()
+            .filter(|key| !self.proxied_scalar_global_keys.contains(*key))
+            .filter(|key| {
+                let Ok(value) = env.raw_get::<LuaValue>(key.as_str()) else {
+                    return false;
+                };
+                !matches!(value, LuaValue::Nil)
+                    && backing.raw_set(key.as_str(), value).is_ok()
+                    && env.raw_set(key.as_str(), LuaValue::Nil).is_ok()
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Return observed globals to `_ENV`. A name the effect set to nil and
+    /// then assigned again already lives there and is left alone.
+    fn restore_compound_globals(&self, observed: Vec<String>) {
+        let Some(backing) = self.reactive_scalar_globals.as_ref() else {
+            return;
+        };
+        let env = self.env();
+        for key in observed {
+            let Ok(value) = backing.raw_get::<LuaValue>(key.as_str()) else {
+                continue;
+            };
+            if matches!(value, LuaValue::Nil) {
+                continue;
+            }
+            let _ = backing.raw_set(key.as_str(), LuaValue::Nil);
+            let _ = env.raw_set(key.as_str(), value);
+        }
+    }
+
     /// The address of the Lua table a global holds; zero for anything else.
     fn global_table_identity(&self, key: &str) -> usize {
         match self.env().raw_get::<LuaValue>(key) {
@@ -261,6 +305,7 @@ impl ScriptContext {
                 *self.effect_member_reads.lock().unwrap() = Some(HashSet::new());
                 self.tracking_effect_members.store(true, Ordering::Release);
                 self.tracking_storage_reads.store(true, Ordering::Release);
+                let observed = self.observe_compound_global_reads();
                 let result = (|| {
                     let _budget = self.realm_policy.begin_callback();
                     let callback: Function = self
@@ -271,6 +316,7 @@ impl ScriptContext {
                         .call::<LuaValue>(self.current_self_table()?)
                         .map_err(map_lua_error)
                 })();
+                self.restore_compound_globals(observed);
                 self.tracking_storage_reads.store(false, Ordering::Release);
                 let members = self
                     .effect_member_reads
