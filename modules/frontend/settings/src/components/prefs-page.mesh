@@ -48,8 +48,20 @@
                                     <row class="profile-grid">
                                         {#for row in section.rows key={row.id}}
                                             <button class="profile-choice" class:profile-choice-active={row.disabled} disabled={row.disabled} onclick={onAction(row.id)}>
+                                                <box class="profile-preview" aria-hidden="true" style:background={row.preview.surface}>
+                                                    <column class="profile-preview-window" style:background={row.preview.surface_container_low}>
+                                                        <row class="profile-preview-head">
+                                                            <box class="profile-preview-dot" style:background={row.preview.primary} />
+                                                            <box class="profile-preview-heading" style:background={row.preview.on_surface} />
+                                                        </row>
+                                                        <box class="profile-preview-line" style:background={row.preview.outline_variant} />
+                                                        <box class="profile-preview-panel" style:background={row.preview.surface_container_high} />
+                                                    </column>
+                                                    <box class="profile-preview-accent" style:background={row.preview.primary} />
+                                                </box>
                                                 <text class="pref-title">{row.label_text}</text>
-                                                <text class="pref-hint" hidden={not row.disabled}>{t('common.active')}</text>
+                                                <text class="pref-hint" hidden={row.theme_text == ""}>{row.theme_text}</text>
+                                                <text class="pref-hint profile-choice-state" hidden={not row.disabled}>{t('common.active')}</text>
                                             </button>
                                         {/for}
                                     </row>
@@ -376,6 +388,57 @@ local function profile_name(id)
         words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
     end
     return #words > 0 and table.concat(words, " ") or tostring(id)
+end
+
+local NEUTRAL_PREVIEW = {
+    surface = "var(--glass-settings-inset)",
+    surface_container_low = "var(--glass-settings-rim)",
+    surface_container_high = "var(--glass-settings-rim)",
+    primary = "var(--glass-settings-text-muted)",
+    outline_variant = "var(--glass-settings-text-muted)",
+    on_surface = "var(--glass-settings-text-muted)",
+}
+
+local function theme_short_name(id)
+    return string.match(tostring(id or ""), ":([^:]+)$") or tostring(id or "")
+end
+
+-- `mesh.packages` publishes only profile ids, so a card is coloured by the
+-- theme designed for that shell: the theme of the same short name, else one
+-- whose `recommends.composition` names it (`@mesh/glass`,
+-- `@mesh/paper-desktop`). The active profile uses the live theme. Service
+-- fields are converted on every read, so the theme list is indexed once.
+local function profile_theme_index()
+    local themes = theme and theme.themes
+    local index = { by_id = {}, by_name = {}, by_composition = {} }
+    if type(themes) ~= "table" then return index end
+    for _, candidate in ipairs(themes) do
+        if type(candidate) == "table" and candidate.id ~= nil then
+            local id = tostring(candidate.id)
+            index.by_id[id] = candidate
+            index.by_name[theme_short_name(id)] = index.by_name[theme_short_name(id)] or candidate
+            local recommends = type(candidate.recommends) == "table" and candidate.recommends or {}
+            local composition = string.match(tostring(recommends.composition or ""), "^@[%w%-_]+/([%w%-_]+)$")
+            if composition then
+                composition = string.gsub(composition, "%-desktop$", "")
+                index.by_composition[composition] = index.by_composition[composition] or candidate
+            end
+        end
+    end
+    index.current = tostring(theme.current or theme.theme_id or "")
+    return index
+end
+
+local function profile_preview(index, profile_id, is_active)
+    local source = (is_active and index.by_id[index.current or ""])
+        or index.by_name[profile_id] or index.by_composition[profile_id]
+    local palette = source and type(source.palette) == "table" and source.palette or {}
+    local preview = {}
+    for key, fallback in pairs(NEUTRAL_PREVIEW) do
+        local value = palette[key]
+        preview[key] = (type(value) == "string" and value ~= "" and value ~= "transparent" and value ~= "currentcolor") and value or fallback
+    end
+    return preview, source and tostring(source.label or theme_short_name(source.id)) or ""
 end
 
 local function action(id, action_label, run, extra)
@@ -1443,7 +1506,7 @@ local function dynamic_sections(page)
             local is_active = id == active
             list[#list + 1] = action("profile:" .. id, is_active and "common.active" or "pref.switch", function()
                 if packages and not is_active then packages.switch_profile(id) end
-            end, { label_text = profile_name(id), copy = "", disabled = is_active })
+            end, { label_text = profile_name(id), copy = "", disabled = is_active, profile_id = id })
         end
         if #list == 0 then list[1] = info("profiles_empty", function() return t("pref.unavailable") end) end
         return { { id = "profiles", title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list } }
@@ -1593,6 +1656,7 @@ local function build_view(page)
         for _, section in ipairs(PAGES[page] or {}) do source[#source + 1] = section end
         for _, section in ipairs(dynamic_sections(page)) do source[#source + 1] = section end
     end
+    local profile_themes
     for _, section in ipairs(source) do
         local rows = {}
         for _, def in ipairs(section.rows) do
@@ -1604,6 +1668,11 @@ local function build_view(page)
                 value_text = "", label_text = def.label_text or "", action_label = def.action_label or "",
                 danger = def.danger == true, options = {}, fraction = math.clamp(tonumber(def.fraction) or 0, 0, 1),
             }
+            if def.profile_id then
+                profile_themes = profile_themes or profile_theme_index()
+                row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id, def.disabled == true)
+                if string.lower(row.theme_text) == string.lower(def.label_text or "") then row.theme_text = "" end
+            end
             if def.kind == "stepper" then
                 row.value_text = format_value(def, value)
             elseif def.kind == "info" then
@@ -1782,6 +1851,36 @@ end
         box-shadow: var(--glass-shadow-group);
     }
     .profile-choice-active { border-color: var(--color-primary); }
+    .profile-preview {
+        position: relative;
+        width: 100%;
+        height: 64px;
+        flex-shrink: 0;
+        padding: 8px 10px 0;
+        overflow: hidden;
+        border: 1px solid var(--glass-settings-rim);
+        border-radius: var(--radius-sm);
+    }
+    .profile-preview-window {
+        flex-grow: 1;
+        height: 100%;
+        gap: 5px;
+        padding: 7px;
+        border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    }
+    .profile-preview-head { width: 100%; gap: 5px; align-items: center; }
+    .profile-preview-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: var(--radius-full); }
+    .profile-preview-heading { width: 46%; height: 6px; border-radius: var(--radius-full); }
+    .profile-preview-line { width: 70%; height: 4px; border-radius: var(--radius-full); }
+    .profile-preview-panel { width: 100%; flex-grow: 1; border-radius: 3px; }
+    .profile-preview-accent {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        width: 14px;
+        height: 14px;
+        border-radius: var(--radius-full);
+    }
     .pref-band { width: 100%; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
     .pref-lane { flex-basis: 270px; flex-grow: 1; min-width: 0; max-width: 100%; gap: 14px; }
     .pref-section { width: 100%; gap: 8px; height: auto; flex-shrink: 0; }
