@@ -1202,20 +1202,28 @@ mod tests {
 
     #[test]
     fn worker_missing_publication_keeps_warning_deduplication_on_the_live_registry() {
-        let mut live = IconRegistry::empty();
-        let snapshot = live.resolution_snapshot();
-        let revision = resource_revision();
-        for size in [16, 24] {
-            let result = snapshot.resolve_uncached("frontend", "missing-worker-icon", size);
-            live.publish_resolution(
-                &snapshot,
-                revision,
-                "frontend",
-                "missing-worker-icon",
-                size,
-                &result,
-            );
-        }
+        // Other tests advance the process-wide resource revision, which makes
+        // `publish_resolution` drop a result as stale; retry until one attempt
+        // ran against a single revision.
+        let (live, snapshot) = (0..100)
+            .find_map(|_| {
+                let mut live = IconRegistry::empty();
+                let snapshot = live.resolution_snapshot();
+                let revision = resource_revision();
+                for size in [16, 24] {
+                    let result = snapshot.resolve_uncached("frontend", "missing-worker-icon", size);
+                    live.publish_resolution(
+                        &snapshot,
+                        revision,
+                        "frontend",
+                        "missing-worker-icon",
+                        size,
+                        &result,
+                    );
+                }
+                (resource_revision() == revision).then_some((live, snapshot))
+            })
+            .expect("the resource revision settles within 100 attempts");
         assert!(snapshot.warned_misses.is_empty());
         assert_eq!(live.warned_misses.len(), 1);
         assert_eq!(live.cache.len(), 2);
