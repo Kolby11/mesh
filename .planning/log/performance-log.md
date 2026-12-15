@@ -12647,3 +12647,34 @@ recording-only build put the remaining cost in `RetainedDisplayList::update_inne
 (every moved node is a dirty display entry, past the sparse-patch threshold),
 retained-fingerprint hashing (now skipped for painted-only nodes),
 `FrameSnapshot` capture and per-sample `lifecycle_node_by_id_mut` lookups.
+
+## 2026-12-15 — Effect read observation of table globals: measured, then made cheap
+
+`a47a1dd7` · area: scripting effects
+
+03524d51 moved every table global out of `_ENV` and back around each effect
+run, one mlua call per name that re-created the name string, and sent every
+read of a moved global through the Rust `__index` callback for the whole run.
+The names are now a cached Lua array moved in one raw-stack pass into a
+separate observed table; the first read or assignment of a name puts it back in
+`_ENV`, so later reads are raw, and one `lua_next` pass returns the rest. Which
+effects re-run is unchanged.
+
+Builds: HEAD; HEAD with only the observation call disabled (the pre-03524d51
+effect path, isolated from 54 later commits); HEAD plus the fix. Release,
+alternating runs, shared machine at load average 9–34.
+
+New ignored `compound_global_effect_run_profile`: one effect, 32 small table
+globals and 16 functions, 2,000 forced re-runs per sample, 25 samples per
+build. Reads one number: 152.4–225.4 µs/run (median 160.6) with observation,
+75.1–91.8 (78.2) without, 80.0–210.9 (84.5, one outlier) fixed. Reads a table
+global 300×: 252.3–296.1 (265.3), 84.5–98.0 (87.5), 90.6–101.8 (94.6).
+
+End to end the difference is inside noise in all three builds.
+`launcher_typing_profile` (glass-dock, 300 apps, "applic 21",
+`MESH_TYPING_ROUNDS=6`, median keystroke, 8 runs): 1.93–3.85 / 1.81–2.30 /
+1.87–2.37 ms. `glass_service_delivery_profile` (shipped Glass, shell-thread
+CPU, median of 5 rounds, 6 runs): visualizer 137.7–256.8 / 135.8–263.8 /
+139.7–274.2 µs per update; apps 1062.8–1867.1 / 1079.3–1873.8 / 1174.6–1854.8.
+
+Merged main: scripting lib 508 passed, 1 known failure.
