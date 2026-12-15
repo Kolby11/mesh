@@ -27,6 +27,7 @@ pub struct StylePropertyMask {
     pub letter_spacing: bool,
     pub text_align: bool,
     pub text_direction: bool,
+    pub text_shadow: bool,
 }
 
 impl StylePropertyMask {
@@ -49,6 +50,7 @@ impl StylePropertyMask {
             "letter-spacing" => self.letter_spacing = true,
             "text-align" => self.text_align = true,
             "direction" => self.text_direction = true,
+            "text-shadow" => self.text_shadow = true,
             _ => {}
         }
     }
@@ -64,6 +66,7 @@ impl StylePropertyMask {
             && (!self.letter_spacing || accumulated.letter_spacing)
             && (!self.text_align || accumulated.text_align)
             && (!self.text_direction || accumulated.text_direction)
+            && (!self.text_shadow || accumulated.text_shadow)
     }
 }
 
@@ -78,6 +81,7 @@ impl std::ops::BitOrAssign for StylePropertyMask {
         self.letter_spacing |= rhs.letter_spacing;
         self.text_align |= rhs.text_align;
         self.text_direction |= rhs.text_direction;
+        self.text_shadow |= rhs.text_shadow;
     }
 }
 
@@ -659,6 +663,11 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "text-shadow",
+        category: "shadow",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "outline",
         category: "outline",
         status: StyleProfileStatus::Implemented,
@@ -986,6 +995,8 @@ pub struct ComputedStyle {
     pub text_overflow: TextOverflow,
     pub white_space: WhiteSpace,
     pub text_direction: TextDirection,
+    /// `text-shadow` layers in CSS front-to-back order; inherited.
+    pub text_shadows: Arc<[TextShadow]>,
     pub display: Display,
     pub visibility: Visibility,
     /// `pointer-events`; `None` inherits the parent's value, as in CSS.
@@ -1072,6 +1083,24 @@ impl ComputedStyle {
     /// that replaces `color` after the cascade (inheritance, a transition
     /// sample) calls this.
     pub fn resolve_current_color(&mut self) {
+        let color = self.color;
+        if self
+            .text_shadows
+            .iter()
+            .any(|shadow| shadow.follows_color && shadow.color != color)
+        {
+            self.text_shadows = self
+                .text_shadows
+                .iter()
+                .map(|&shadow| {
+                    if shadow.follows_color {
+                        TextShadow { color, ..shadow }
+                    } else {
+                        shadow
+                    }
+                })
+                .collect();
+        }
         let uses = self.current_color;
         if uses == CurrentColorUses::default() {
             return;
@@ -1115,6 +1144,7 @@ impl ComputedStyle {
         probe.transform_origin = self.transform_origin;
         probe.box_shadow = self.box_shadow;
         probe.additional_box_shadows = self.additional_box_shadows.clone();
+        probe.text_shadows = self.text_shadows.clone();
         probe.outline = self.outline;
         probe.filter = self.filter.clone();
         probe.backdrop_filter = self.backdrop_filter.clone();
@@ -1190,6 +1220,7 @@ impl Default for ComputedStyle {
             text_overflow: TextOverflow::Clip,
             white_space: WhiteSpace::Normal,
             text_direction: TextDirection::Ltr,
+            text_shadows: TextShadow::empty_list(),
             display: Display::Flex,
             visibility: Visibility::Visible,
             pointer_events: None,
@@ -1546,6 +1577,7 @@ macro_rules! for_each_transition_property {
             margin,
             transform,
             box_shadow,
+            text_shadow,
             filter,
             backdrop_filter,
             font_size,
@@ -1583,6 +1615,7 @@ pub struct TransitionProperties {
     pub margin: bool,
     pub transform: bool,
     pub box_shadow: bool,
+    pub text_shadow: bool,
     pub filter: bool,
     pub backdrop_filter: bool,
     pub font_size: bool,
@@ -1631,6 +1664,7 @@ impl TransitionProperties {
             margin: true,
             transform: true,
             box_shadow: true,
+            text_shadow: true,
             filter: true,
             backdrop_filter: true,
             font_size: true,
@@ -1730,6 +1764,7 @@ impl TransitionProperties {
             "max-height" => properties.max_height = true,
             "transform" => properties.transform = true,
             "box-shadow" => properties.box_shadow = true,
+            "text-shadow" => properties.text_shadow = true,
             "filter" => properties.filter = true,
             "backdrop-filter" => properties.backdrop_filter = true,
             "font" => {
@@ -1849,6 +1884,10 @@ impl TransitionProperties {
         self.all || self.box_shadow
     }
 
+    pub fn animates_text_shadow(self) -> bool {
+        self.all || self.text_shadow
+    }
+
     pub fn animates_filter(self) -> bool {
         self.all || self.filter
     }
@@ -1940,6 +1979,7 @@ impl TransitionProperties {
             || self.background_color
             || self.border_color
             || self.color
+            || self.text_shadow
             || self.icon_fill
             || self.icon_weight
             || self.icon_grade
@@ -2027,6 +2067,50 @@ impl BoxShadow {
 impl Default for BoxShadow {
     fn default() -> Self {
         Self::NONE
+    }
+}
+
+/// One `text-shadow` layer: a blurred copy of the glyphs drawn beneath them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextShadow {
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub blur_radius: f32,
+    pub color: Color,
+    /// Authored as `currentColor` (or with no color): `color` tracks the
+    /// node's own `color`, including when the shadow is inherited.
+    pub follows_color: bool,
+}
+
+impl TextShadow {
+    pub const NONE: Self = Self {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        blur_radius: 0.0,
+        color: Color::TRANSPARENT,
+        follows_color: false,
+    };
+
+    /// The shared empty shadow list, so a style without shadows allocates none.
+    pub fn empty_list() -> Arc<[TextShadow]> {
+        static EMPTY: std::sync::LazyLock<Arc<[TextShadow]>> =
+            std::sync::LazyLock::new(|| Arc::from([]));
+        Arc::clone(&EMPTY)
+    }
+
+    pub fn paints(self) -> bool {
+        self.color.a > 0
+    }
+
+    /// How far past the glyphs' ink, in logical pixels, a blur of this
+    /// radius can reach. Bounds the Gaussian with sigma `0.58 * blur + 0.5`
+    /// that the painter uses for shadow blurs, to three sigma.
+    pub fn blur_extent(self) -> f32 {
+        if self.blur_radius > 0.0 {
+            self.blur_radius * 1.75 + 2.0
+        } else {
+            0.0
+        }
     }
 }
 

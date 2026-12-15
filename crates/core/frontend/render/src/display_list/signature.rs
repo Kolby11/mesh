@@ -5,7 +5,7 @@ use std::path::Path;
 #[cfg(test)]
 use mesh_core_elements::BoxShadow;
 use mesh_core_elements::style::{BackgroundPaint, Color, GradientGeometry};
-use mesh_core_elements::{AffineTransform, LayoutRect, WidgetNode};
+use mesh_core_elements::{AffineTransform, LayoutRect, TextShadow, WidgetNode};
 
 use crate::FractionalScale;
 use crate::paint_input::{PaintInput, PaintPrimitiveSlot};
@@ -148,6 +148,7 @@ pub(super) fn visual_bounds_for_node_with_transform(
         },
         node.computed_style.box_shadow,
         &node.computed_style.additional_box_shadows,
+        super::build::painted_text_shadows(node),
         node.computed_style.outline.extent(),
         node.computed_style.filter.blur_radius,
     )
@@ -291,9 +292,22 @@ pub(super) fn hash_text_batch_material(node: &WidgetNode, hasher: &mut DisplaySi
     std::mem::discriminant(&node.computed_style.text_align).hash(hasher);
     std::mem::discriminant(&node.computed_style.text_direction).hash(hasher);
     std::mem::discriminant(&node.computed_style.white_space).hash(hasher);
+    for shadow in node.computed_style.text_shadows.iter() {
+        hash_text_shadow(*shadow, hasher);
+    }
     node.attributes.get(Prop::Lang).hash(hasher);
     node.attributes.get(Prop::FontFeatures).hash(hasher);
     mesh_core_resources::resource_revision().hash(hasher);
+}
+
+fn hash_text_shadow(shadow: TextShadow, hasher: &mut impl Hasher) {
+    shadow.offset_x.to_bits().hash(hasher);
+    shadow.offset_y.to_bits().hash(hasher);
+    shadow.blur_radius.to_bits().hash(hasher);
+    shadow.color.r.hash(hasher);
+    shadow.color.g.hash(hasher);
+    shadow.color.b.hash(hasher);
+    shadow.color.a.hash(hasher);
 }
 
 pub(super) fn hash_color(color: Color, hasher: &mut DisplaySignatureHasher) {

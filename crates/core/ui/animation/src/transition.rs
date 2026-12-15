@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use mesh_core_elements::{
-    BoxShadow, Corners, Dimension, Edges, NodeId, TransitionProperties, TransitionStyle,
-    VisualFilter, WidgetNode,
+    BoxShadow, Corners, Dimension, Edges, NodeId, TextShadow, TransitionProperties,
+    TransitionStyle, VisualFilter, WidgetNode,
     style::{BorderColors, Color, ComputedStyle, Visibility},
 };
 
@@ -43,6 +43,8 @@ pub struct AnimatableStyle {
     pub margin: Edges,
     pub transform: mesh_core_elements::Transform2D,
     pub box_shadow: BoxShadow,
+    /// The first `text-shadow` layer; later layers do not interpolate.
+    pub text_shadow: TextShadow,
     pub filter: VisualFilter,
     pub backdrop_filter: VisualFilter,
     pub font_size: f32,
@@ -95,6 +97,7 @@ impl AnimatableStyle {
             margin: s.margin,
             transform: s.transform,
             box_shadow: s.box_shadow,
+            text_shadow: s.text_shadows.first().copied().unwrap_or(TextShadow::NONE),
             filter: s.filter,
             backdrop_filter: s.backdrop_filter,
             font_size: s.font_size,
@@ -173,6 +176,7 @@ impl AnimatableStyle {
         s.background_color = self.background_color;
         s.border_color = self.border_color;
         s.color = self.color;
+        apply_first_text_shadow(s, self.text_shadow);
         s.resolve_current_color();
         s.icon_fill = self.icon_fill;
         s.icon_weight = self.icon_weight;
@@ -296,6 +300,11 @@ impl AnimatableStyle {
                 previous.box_shadow,
                 desired.box_shadow,
             ),
+            text_shadow: pick(
+                props.animates_text_shadow(),
+                previous.text_shadow,
+                desired.text_shadow,
+            ),
             filter: pick(props.animates_filter(), previous.filter, desired.filter),
             backdrop_filter: pick(
                 props.animates_backdrop_filter(),
@@ -385,6 +394,7 @@ impl AnimatableStyle {
             || (props.animates_margin() && self.margin != other.margin)
             || (props.animates_transform() && self.transform != other.transform)
             || (props.animates_box_shadow() && self.box_shadow != other.box_shadow)
+            || (props.animates_text_shadow() && self.text_shadow != other.text_shadow)
             || (props.animates_filter() && self.filter != other.filter)
             || (props.animates_backdrop_filter() && self.backdrop_filter != other.backdrop_filter)
             || (props.animates_font_size() && self.font_size != other.font_size)
@@ -429,6 +439,7 @@ impl AnimatableStyle {
             margin,
             transform,
             box_shadow,
+            text_shadow,
             filter,
             backdrop_filter,
             font_size,
@@ -497,6 +508,7 @@ impl Interpolate for AnimatableStyle {
             margin: self.margin.lerp(other.margin, progress),
             transform: self.transform.lerp(other.transform, progress),
             box_shadow: lerp_box_shadow(self.box_shadow, other.box_shadow, progress),
+            text_shadow: lerp_text_shadow(self.text_shadow, other.text_shadow, progress),
             filter: lerp_visual_filter(self.filter, other.filter, progress),
             backdrop_filter: lerp_visual_filter(
                 self.backdrop_filter,
@@ -1127,6 +1139,31 @@ fn lerp_box_shadow(from: BoxShadow, to: BoxShadow, progress: f32) -> BoxShadow {
         spread_radius: from.spread_radius.lerp(to.spread_radius, progress),
         color: from.color.lerp(to.color, progress),
         inset: if progress < 0.5 { from.inset } else { to.inset },
+    }
+}
+
+fn lerp_text_shadow(from: TextShadow, to: TextShadow, progress: f32) -> TextShadow {
+    TextShadow {
+        offset_x: from.offset_x.lerp(to.offset_x, progress),
+        offset_y: from.offset_y.lerp(to.offset_y, progress),
+        blur_radius: from.blur_radius.lerp(to.blur_radius, progress),
+        color: from.color.lerp(to.color, progress),
+        follows_color: from.follows_color && to.follows_color,
+    }
+}
+
+/// Write an interpolated first `text-shadow` layer over `style`'s list,
+/// adding the layer when the list is empty and the sample is visible.
+fn apply_first_text_shadow(style: &mut ComputedStyle, shadow: TextShadow) {
+    match style.text_shadows.first() {
+        Some(first) if *first == shadow => {}
+        Some(_) => {
+            let mut shadows = style.text_shadows.to_vec();
+            shadows[0] = shadow;
+            style.text_shadows = shadows.into();
+        }
+        None if shadow.paints() => style.text_shadows = std::sync::Arc::from([shadow]),
+        None => {}
     }
 }
 
@@ -1896,6 +1933,7 @@ mod tests {
             margin: Edges::zero(),
             transform: Transform2D::IDENTITY,
             box_shadow: BoxShadow::NONE,
+            text_shadow: TextShadow::NONE,
             filter: VisualFilter::NONE,
             backdrop_filter: VisualFilter::NONE,
             font_size: 10.0,
@@ -1933,6 +1971,36 @@ mod tests {
         assert_eq!(mid.font_size, 15.0);
         assert_eq!(mid.gap, 8.0);
         assert_eq!(mid.inset_top, Some(10.0));
+    }
+
+    #[test]
+    fn text_shadow_interpolates_its_first_layer_and_writes_it_back() {
+        let mut node = WidgetNode::new("text");
+        let from = AnimatableStyle::from_node(&node);
+        assert_eq!(from.text_shadow, TextShadow::NONE);
+        let shadow = TextShadow {
+            offset_x: 4.0,
+            offset_y: 2.0,
+            blur_radius: 6.0,
+            color: Color::BLACK,
+            follows_color: false,
+        };
+        let to = AnimatableStyle {
+            text_shadow: shadow,
+            ..from
+        };
+        let props = TransitionProperties::of_property("text-shadow");
+        assert!(from.differs(&to, props));
+        assert!(!from.differs(&to, TransitionProperties::of_property("box-shadow")));
+
+        from.lerp(to, 0.5).apply_to_node(&mut node);
+        let painted = node.computed_style.text_shadows[0];
+        assert_eq!((painted.offset_x, painted.offset_y, painted.blur_radius), (2.0, 1.0, 3.0));
+        assert!(painted.color.a > 0 && painted.color.a < 255);
+
+        node.computed_style.text_shadows = std::sync::Arc::from([shadow, shadow]);
+        from.apply_to_node(&mut node);
+        assert_eq!(node.computed_style.text_shadows[..], [TextShadow::NONE, shadow]);
     }
 
     fn timed_transition(easing: Easing, delay_ms: u64, started_at: Instant) -> ActiveTransition {

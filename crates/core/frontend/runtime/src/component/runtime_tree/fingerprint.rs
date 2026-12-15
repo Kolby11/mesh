@@ -245,6 +245,13 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.text_overflow.hash(hasher);
     style.white_space.hash(hasher);
     style.text_direction.hash(hasher);
+    style.text_shadows.len().hash(hasher);
+    for shadow in style.text_shadows.iter() {
+        shadow.offset_x.to_bits().hash(hasher);
+        shadow.offset_y.to_bits().hash(hasher);
+        shadow.blur_radius.to_bits().hash(hasher);
+        hash_color(shadow.color, hasher);
+    }
     style.display.hash(hasher);
     std::mem::discriminant(&style.visibility).hash(hasher);
     style.direction.hash(hasher);

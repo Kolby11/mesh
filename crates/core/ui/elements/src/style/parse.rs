@@ -1521,6 +1521,71 @@ fn parse_single_box_shadow(value: &str) -> Option<BoxShadow> {
     })
 }
 
+/// `text-shadow: none | <shadow>#`, each shadow being two offsets, an
+/// optional non-negative blur radius (`px` or unitless) and an optional
+/// color before or after the lengths. An omitted color is `currentColor`.
+/// A malformed list yields no shadows rather than a valid prefix.
+pub fn parse_text_shadows(value: &str) -> Vec<TextShadow> {
+    if value.trim().eq_ignore_ascii_case("none") {
+        return Vec::new();
+    }
+    split_paint_list(value)
+        .unwrap_or_default()
+        .iter()
+        .map(|item| parse_single_text_shadow(item))
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+fn parse_single_text_shadow(value: &str) -> Option<TextShadow> {
+    let mut color = None;
+    let mut color_trails_lengths = false;
+    let mut lengths = Vec::new();
+    let normalized = value.replace(['\t', '\n', '\r'], " ");
+    for token in split_paren_aware(&normalized, ' ') {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if let Some(parsed) = parse_color_value(token) {
+            // Lengths form one run: a color may lead or trail it, not split it.
+            if color.replace(parsed).is_some() || lengths.len() == 1 {
+                return None;
+            }
+            color_trails_lengths = !lengths.is_empty();
+        } else {
+            let length = token
+                .strip_suffix("px")
+                .unwrap_or(token)
+                .parse::<f32>()
+                .ok()
+                .filter(|length| length.is_finite())?;
+            if color_trails_lengths {
+                return None;
+            }
+            lengths.push(length);
+        }
+    }
+    if !(2..=3).contains(&lengths.len()) {
+        return None;
+    }
+    let blur_radius = lengths.get(2).copied().unwrap_or(0.0);
+    if blur_radius < 0.0 {
+        return None;
+    }
+    let (color, follows_color) = match color.unwrap_or(ColorValue::Current) {
+        ColorValue::Current => (Color::TRANSPARENT, true),
+        ColorValue::Color(color) => (color, false),
+    };
+    Some(TextShadow {
+        offset_x: lengths[0],
+        offset_y: lengths[1],
+        blur_radius,
+        color,
+        follows_color,
+    })
+}
+
 /// `aspect-ratio: auto | <number> | <number> / <number>`.
 ///
 /// Returns `None` for `auto` and for any ratio that is not a usable positive

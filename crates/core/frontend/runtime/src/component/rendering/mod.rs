@@ -59,6 +59,7 @@ fn state_rule_requires_layout<'a>(
                     | "transform"
                     | "transform-origin"
                     | "box-shadow"
+                    | "text-shadow"
                     | "outline"
                     | "outline-width"
                     | "outline-color"

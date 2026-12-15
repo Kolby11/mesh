@@ -4,6 +4,7 @@ use super::common::*;
 use crate::{RenderObjectDirtySummary, RenderObjectFingerprint};
 use mesh_core_elements::style::{Color, FontStyle};
 use mesh_core_elements::{ControlPart, NodeState, Prop, WidgetNode};
+use std::sync::Arc;
 
 /// An indicator part as the style resolver leaves it for a host.
 fn indicator(id: u64, part: ControlPart, checked: bool) -> WidgetNode {
@@ -353,4 +354,51 @@ fn shared_retained_display_fingerprint_benchmark() {
     }
     let shared = start.elapsed();
     eprintln!("display entries: 1025 nodes, 100 collections: fresh {fresh:?}, shared {shared:?}");
+}
+
+#[test]
+fn text_shadow_changes_dirty_text_paint_and_damage_its_whole_extent() {
+    let shadow = mesh_core_elements::TextShadow {
+        offset_x: 60.0,
+        offset_y: 50.0,
+        blur_radius: 4.0,
+        color: Color::BLACK,
+        follows_color: false,
+    };
+    let mut root = node(1, "box", 0.0, 0.0, 200.0, 200.0);
+    root.computed_style.background_color = Color::TRANSPARENT;
+    let mut text = node(2, "text", 20.0, 20.0, 40.0, 20.0);
+    text.computed_style.background_color = Color::TRANSPARENT;
+    text.attributes.insert(Prop::Content, "Hi".into());
+    root.children.push(text);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 200, 200, false, true);
+
+    let before = RenderObjectFingerprint::for_node(&root.children[0], None);
+    let signature = primitive_signature(&root.children[0], DisplayPrimitiveSlot::Text);
+    root.children[0].computed_style.text_shadows = Arc::from([shadow]);
+    let after = RenderObjectFingerprint::for_node(&root.children[0], Some(&before));
+    let mut dirty = RenderObjectDirtySummary::default();
+    assert!(dirty.add_fingerprint_diff(&before, &after));
+    assert_eq!(dirty.text, 1);
+    assert_ne!(primitive_signature(&root.children[0], DisplayPrimitiveSlot::Text), signature);
+
+    let covers = |list: &RetainedDisplayList, x: u32, y: u32| {
+        list.damage_rects().iter().any(|rect| {
+            (rect.x..rect.x + rect.width).contains(&x) && (rect.y..rect.y + rect.height).contains(&y)
+        })
+    };
+    // The shadow of the box's bottom-right corner, blurred a few pixels past it.
+    let (shadow_x, shadow_y) = (20 + 40 + 60 + 4, 20 + 20 + 50 + 4);
+    list.update(&root, 200, 200, false, false);
+    assert!(covers(&list, shadow_x, shadow_y), "{:?}", list.damage_rects());
+
+    root.children[0].computed_style.text_shadows = mesh_core_elements::TextShadow::empty_list();
+    list.update(&root, 200, 200, false, false);
+    assert!(covers(&list, shadow_x, shadow_y), "removing the shadow repaints where it was");
+
+    root.children[0].tag = "box".into();
+    root.children[0].computed_style.text_shadows = Arc::from([shadow]);
+    let boxed = build_paint_node(&root.children[0], 0.0, 0.0);
+    assert!(boxed.style.text_shadows.is_empty(), "only text paints text shadows");
 }

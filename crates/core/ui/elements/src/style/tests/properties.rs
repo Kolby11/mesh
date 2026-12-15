@@ -764,3 +764,137 @@ fn color_prop_holding_a_var_reference_resolves_through_the_theme() {
         }
     }
 }
+
+fn text_shadow(offset_x: f32, offset_y: f32, blur_radius: f32, color: Color) -> TextShadow {
+    TextShadow {
+        offset_x,
+        offset_y,
+        blur_radius,
+        color,
+        follows_color: false,
+    }
+}
+
+#[test]
+fn text_shadow_parses_layers_colors_and_rejects_malformed_lists() {
+    let red = Color::from_hex("#ff0000").unwrap();
+    assert_eq!(
+        super::super::parse::parse_text_shadows("1px 2px 3px #ff0000, rgba(0, 0, 255, 0.5) -1 0"),
+        vec![
+            text_shadow(1.0, 2.0, 3.0, red),
+            text_shadow(-1.0, 0.0, 0.0, Color::from_css("rgba(0, 0, 255, 0.5)").unwrap()),
+        ]
+    );
+    let [current] = super::super::parse::parse_text_shadows("0 1px")[..] else {
+        panic!("one shadow");
+    };
+    assert!(current.follows_color);
+    assert!(super::super::parse::parse_text_shadows("0 1px currentColor")[0].follows_color);
+    assert!(super::super::parse::parse_text_shadows("none").is_empty());
+    for malformed in [
+        "1px",
+        "1px 2px 3px 4px red",
+        "1px red 2px",
+        "1px 2px red 3px",
+        "1px 2px -3px red",
+        "1px 2px red blue",
+        "1px 2px red,",
+        "1px 2px red, 1px",
+        "1px 2px nope",
+    ] {
+        assert!(super::super::parse::parse_text_shadows(malformed).is_empty(), "{malformed}");
+    }
+}
+
+#[test]
+fn text_shadow_resolves_variables_tokens_and_current_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.local { --glow: #00ff00; text-shadow: 0 0 4px var(--glow), 1px 1px currentColor; color: #ff0000; }
+         .token { text-shadow: 2px 2px var(--color-primary); }
+         .cleared { text-shadow: 1px 1px red; text-shadow: none; }
+         .primary { color: var(--color-primary); }</style>",
+    );
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "local");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let green = Color::from_hex("#00ff00").unwrap();
+    let red = Color::from_hex("#ff0000").unwrap();
+    assert_eq!(style.text_shadows[0], text_shadow(0.0, 0.0, 4.0, green));
+    assert_eq!(style.text_shadows[1].color, red);
+    assert!(style.text_shadows[1].follows_color);
+
+    let (token, diagnostics) = resolve_class(&resolver, &rules, "token");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let (primary, _) = resolve_class(&resolver, &rules, "primary");
+    assert_eq!(token.text_shadows[0].color, primary.color);
+    assert!(token.text_shadows[0].color.a > 0);
+
+    let (cleared, _) = resolve_class(&resolver, &rules, "cleared");
+    assert!(cleared.text_shadows.is_empty());
+}
+
+#[test]
+fn text_shadow_inherits_and_inherited_current_color_follows_the_child() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.parent { color: #ff0000; text-shadow: 1px 2px 3px; } \
+         .parent:hover { text-shadow: 4px 4px #000000; } \
+         .child { color: #0000ff; } .plain { text-shadow: none; }</style>",
+    );
+    let mut root = crate::tree::WidgetNode::new("row");
+    root.id = 1;
+    root.attributes.insert(crate::Prop::Class, "parent".into());
+    let mut child = crate::tree::WidgetNode::new("text");
+    child.id = 2;
+    child.attributes.insert(crate::Prop::Class, "child".into());
+    let mut plain = crate::tree::WidgetNode::new("text");
+    plain.id = 3;
+    plain.attributes.insert(crate::Prop::Class, "plain".into());
+    root.children.push(child);
+    root.children.push(plain);
+
+    resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+    let blue = Color::from_hex("#0000ff").unwrap();
+    let red = Color::from_hex("#ff0000").unwrap();
+    assert_eq!(root.computed_style.text_shadows[0].color, red);
+    let inherited = &root.children[0].computed_style;
+    assert_eq!(inherited.text_shadows.len(), 1);
+    assert_eq!((inherited.text_shadows[0].offset_x, inherited.text_shadows[0].offset_y), (1.0, 2.0));
+    assert_eq!(inherited.text_shadows[0].color, blue);
+    assert!(inherited.inherited_properties.text_shadow);
+    assert!(root.children[1].computed_style.text_shadows.is_empty());
+    assert!(root.children[1].computed_style.explicit_properties.text_shadow);
+
+    root.state.set(NodeState::HOVERED, true);
+    resolver.restyle_subtree_for_ids(
+        &mut root,
+        &rules,
+        StyleContext::default(),
+        &std::collections::HashSet::from([1]),
+    );
+    assert_eq!(
+        root.children[0].computed_style.text_shadows[..],
+        [text_shadow(4.0, 4.0, 0.0, Color::BLACK)]
+    );
+    assert!(root.children[1].computed_style.text_shadows.is_empty());
+}
+
+#[test]
+fn text_shadow_is_paint_only_scaled_and_transitionable() {
+    let mut theme = mesh_core_theme::default_theme();
+    theme.set_ui_scale(2.0);
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style("<style>.proof { text-shadow: 1px 2px 3px #000000; }</style>");
+    let (style, _) = resolve_class(&resolver, &rules, "proof");
+    assert_eq!(style.text_shadows[..], [text_shadow(2.0, 4.0, 6.0, Color::BLACK)]);
+    let mut unshadowed = style.clone();
+    unshadowed.text_shadows = TextShadow::empty_list();
+    assert!(unshadowed.same_layout_inputs(&style));
+
+    let properties = TransitionProperties::of_property("text-shadow");
+    assert!(properties.animates_text_shadow());
+    assert_eq!(properties.animation_bucket(), AnimationPropertyBucket::PaintOnly);
+    assert!(supported_css_properties().contains(&"text-shadow"));
+}

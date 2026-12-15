@@ -1270,6 +1270,7 @@ fn build_unwrapped_element_node(
             letter_spacing: inherited_mask.letter_spacing || explicit.letter_spacing,
             text_align: inherited_mask.text_align || explicit.text_align,
             text_direction: inherited_mask.text_direction || explicit.text_direction,
+            text_shadow: inherited_mask.text_shadow || explicit.text_shadow,
         };
         inherit_text_style(&mut node.computed_style, parent_style, mask);
     }

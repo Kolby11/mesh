@@ -142,6 +142,10 @@ pub(super) fn inherit_retained_text_style(
         style.text_direction = parent.text_direction;
         inherited.text_direction = true;
     }
+    if !explicit.text_shadow {
+        style.text_shadows = parent.text_shadows.clone();
+        inherited.text_shadow = true;
+    }
     style.inherited_properties = inherited;
     style.resolve_em_gaps();
     style.resolve_current_color();

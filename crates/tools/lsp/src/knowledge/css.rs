@@ -105,6 +105,11 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &[],
     },
     CssProp {
+        name: "text-shadow",
+        description: "Comma-separated text shadows: offset-x offset-y [blur] [color]; inherited.",
+        values: &["none"],
+    },
+    CssProp {
         name: "text-overflow",
         description: "Text truncation behavior.",
         values: &["clip", "ellipsis"],

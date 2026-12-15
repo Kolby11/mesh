@@ -997,6 +997,7 @@ pub fn is_transition_safe_keyframe_property(property: &str) -> bool {
             | "margin-block"
             | "transform"
             | "box-shadow"
+            | "text-shadow"
             | "filter"
             | "backdrop-filter"
             | "font-size"

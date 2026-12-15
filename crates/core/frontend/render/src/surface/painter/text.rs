@@ -1132,6 +1132,9 @@ fn insert_ellipsis_cache_entry(
 }
 
 impl FrontendRenderEngine {
+    /// `clip` bounds the glyphs; `shadow_clip`, the clip outside the node's
+    /// box, bounds its `text-shadow`s, which paint past the box like CSS.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_display_text_node(
         &self,
         node: &DisplayPaintNode,
@@ -1141,6 +1144,7 @@ impl FrontendRenderEngine {
         x: i32,
         y: i32,
         clip: ClipRect,
+        shadow_clip: ClipRect,
     ) {
         let style = &node.style;
         if text.text.is_empty() {
@@ -1163,6 +1167,13 @@ impl FrontendRenderEngine {
             });
             if let Some(path) = path {
                 session.with_canvas(|canvas| {
+                    let shadows = &style.text_shadows;
+                    with_text_shadow_layer(canvas, shadows, scale, shadow_clip, |canvas| {
+                        self.text_renderer.render_on_path(
+                            &text.text, text_style, effective_align, style.color, canvas, &path,
+                            clip_to_tuple(clip),
+                        );
+                    });
                     self.text_renderer.render_on_path(
                         &text.text, text_style, effective_align, style.color, canvas, &path,
                         clip_to_tuple(clip),
@@ -1202,6 +1213,25 @@ impl FrontendRenderEngine {
             scale,
             y,
         );
+
+        if !style.text_shadows.is_empty() {
+            session.with_canvas(|canvas| {
+                let shadows = &style.text_shadows;
+                with_text_shadow_layer(canvas, shadows, scale, shadow_clip, |canvas| {
+                    self.text_renderer.render_clipped_on_canvas_with_text_style(
+                        &display_text,
+                        text_style,
+                        effective_align,
+                        style.color,
+                        canvas,
+                        tx,
+                        ty,
+                        clip_to_tuple(clip),
+                        render_max_width,
+                    );
+                });
+            });
+        }
 
         if let Some(selection) = selection_geometry_for_display(
             &self.text_renderer,
@@ -1653,6 +1683,66 @@ impl FrontendRenderEngine {
             });
         }
     }
+}
+
+/// Paints the shadows `draw`'s glyphs cast, without the glyphs: `draw` runs
+/// inside a layer whose filter keeps only the offset, blurred, recoloured
+/// copies. The first shadow ends on top, as in CSS.
+fn with_text_shadow_layer(
+    canvas: &Canvas,
+    shadows: &[mesh_core_elements::TextShadow],
+    scale: f32,
+    clip: ClipRect,
+    draw: impl FnOnce(&Canvas),
+) {
+    if clip.width <= 0 || clip.height <= 0 {
+        return;
+    }
+    let layers = shadows
+        .iter()
+        .rev()
+        .filter(|shadow| shadow.paints())
+        .map(|shadow| {
+            let sigma = if shadow.blur_radius > 0.0 {
+                super::backend::blur_radius_to_sigma(shadow.blur_radius * scale)
+            } else {
+                0.0
+            };
+            let color = shadow.color;
+            skia_safe::image_filters::drop_shadow_only(
+                (shadow.offset_x * scale, shadow.offset_y * scale),
+                (sigma, sigma),
+                skia_safe::Color::from_argb(color.a, color.r, color.g, color.b),
+                None,
+                None,
+                None,
+            )
+        })
+        .collect::<Vec<_>>();
+    let filter = match layers.len() {
+        0 => return,
+        1 => layers.into_iter().next().flatten(),
+        _ => skia_safe::image_filters::merge(layers, None),
+    };
+    let Some(filter) = filter else {
+        return;
+    };
+    let save_count = canvas.save();
+    canvas.clip_rect(
+        skia_safe::Rect::from_xywh(
+            clip.x as f32,
+            clip.y as f32,
+            clip.width as f32,
+            clip.height as f32,
+        ),
+        None,
+        false,
+    );
+    let mut paint = skia_safe::Paint::default();
+    paint.set_image_filter(filter);
+    canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&paint));
+    draw(canvas);
+    canvas.restore_to_count(save_count);
 }
 
 fn with_opacity(color: Color, opacity: f32) -> Color {
