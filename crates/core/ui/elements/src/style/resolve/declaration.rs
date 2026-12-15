@@ -797,7 +797,9 @@ fn apply_declaration_with_context(
 ) {
         "background" => {
             resolver.with_resolved_str(value, variables, |resolved| {
-                style.set_background_paint(parse_background_image_with_current_color(resolved));
+                style.set_background_shorthand_paint(parse_background_image_with_current_color(
+                    resolved,
+                ));
                 style.set_background_color(
                     parse_color_value(resolved).unwrap_or(ColorValue::TRANSPARENT),
                 );
@@ -1043,6 +1045,18 @@ fn apply_declaration_with_context(
                 variables,
                 parse_background_image_with_current_color,
             ));
+        }
+        "background-size" => {
+            if let Some(size) = resolver.with_resolved_str(value, variables, BackgroundSize::from_css) {
+                style.background_size = size;
+            }
+        }
+        "background-repeat" => {
+            if let Some(repeat) =
+                resolver.with_resolved_str(value, variables, BackgroundRepeat::from_css)
+            {
+                style.background_repeat = repeat;
+            }
         }
         "filter" => {
             style.filter =

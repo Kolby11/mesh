@@ -539,6 +539,13 @@ pub(crate) enum PainterCommand {
         radii: Corners,
         clip: ClipRect,
     },
+    /// A background image or gradient sized and repeated within `rect`.
+    DrawTiledBackground {
+        background: TiledBackground,
+        rect: ClipRect,
+        radii: Corners,
+        clip: ClipRect,
+    },
     DrawShadow {
         rect: ClipRect,
         radii: Corners,
@@ -765,6 +772,22 @@ pub(crate) enum PainterPathElement {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PainterImage {
     pub source: PainterImageSource,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TiledBackgroundSource {
+    Image(PainterImage),
+    Gradient(mesh_core_elements::style::StyleGradient),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TiledBackground {
+    pub source: TiledBackgroundSource,
+    pub size: mesh_core_elements::style::BackgroundSize,
+    pub repeat: mesh_core_elements::style::BackgroundRepeat,
+    /// Device pixels per logical pixel, for `px` sizes and image sizes.
+    pub scale: f32,
+    pub alpha: u8,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1169,6 +1192,21 @@ impl SkiaPaintBackend {
                         *rect,
                         *radii,
                         effective_clip(*clip, &clip_stack),
+                    );
+                }
+                PainterCommand::DrawTiledBackground {
+                    background,
+                    rect,
+                    radii,
+                    clip,
+                } => {
+                    self.draw_tiled_background_command(
+                        canvas,
+                        background,
+                        *rect,
+                        *radii,
+                        effective_clip(*clip, &clip_stack),
+                        diagnostics,
                     );
                 }
                 PainterCommand::DrawShadow {
@@ -2518,6 +2556,160 @@ impl SkiaPaintBackend {
         }
         canvas.draw_rect(local, &paint);
         canvas.restore_to_count(save_count);
+    }
+
+    /// Paint `background` into `rect` as `background-size` and
+    /// `background-repeat` lay it out. A single tile covering the box takes
+    /// the untiled image or gradient path; otherwise the tile is recorded
+    /// once and repeated through a picture shader.
+    fn draw_tiled_background_command(
+        &self,
+        canvas: &Canvas,
+        background: &TiledBackground,
+        rect: ClipRect,
+        radii: Corners,
+        clip: ClipRect,
+        diagnostics: &mut Vec<PainterDiagnostic>,
+    ) {
+        let clipped = intersect_clip(rect, clip);
+        if clipped.width <= 0 || clipped.height <= 0 {
+            return;
+        }
+        let raster = match &background.source {
+            TiledBackgroundSource::Image(image) => {
+                let PainterImageSource::Path(path) = &image.source;
+                let Some(raster) = icon::load_raster_image(std::path::Path::new(path)) else {
+                    diagnostics.push(PainterDiagnostic {
+                        backend_id: self.id(),
+                        feature: UnsupportedPainterFeature::Image,
+                        message: format!("missing image asset '{path}'"),
+                        source: None,
+                    });
+                    return;
+                };
+                Some((path, raster))
+            }
+            TiledBackgroundSource::Gradient(_) => None,
+        };
+        let intrinsic = raster
+            .as_ref()
+            .map(|(_, raster)| (raster.width() as f32, raster.height() as f32));
+        let Some(layout) = super::background_tiling::tile_layout(
+            (rect.width as f32, rect.height as f32),
+            intrinsic,
+            background.size,
+            background.repeat,
+            background.scale,
+        ) else {
+            return;
+        };
+        if layout.covers_box(rect.width as f32, rect.height as f32) {
+            match &background.source {
+                TiledBackgroundSource::Image(image) => {
+                    let save = canvas.save();
+                    if corners_have_radius(radii) {
+                        rounded::clip(canvas, rect, radii, CornerShapes::default());
+                    }
+                    self.draw_image_command(
+                        canvas,
+                        image,
+                        rect,
+                        PainterPaint::fill(Color {
+                            a: background.alpha,
+                            ..Color::WHITE
+                        }),
+                        clip,
+                        diagnostics,
+                    );
+                    canvas.restore_to_count(save);
+                }
+                TiledBackgroundSource::Gradient(gradient) => {
+                    self.draw_gradient_command(canvas, gradient.clone(), rect, radii, clip);
+                }
+            }
+            return;
+        }
+
+        let tile = Rect::from_wh(layout.x.size, layout.y.size);
+        let cell = Rect::from_wh(layout.x.step, layout.y.step);
+        let mut recorder = skia_safe::PictureRecorder::new();
+        let tile_canvas = recorder.begin_recording(cell, false);
+        match (&background.source, raster) {
+            (TiledBackgroundSource::Gradient(gradient), _) => {
+                let Some(shader) = build_gradient_shader(gradient, tile) else {
+                    return;
+                };
+                let mut paint = skia_safe::Paint::default();
+                paint.set_anti_alias(true);
+                paint.set_shader(shader);
+                tile_canvas.draw_rect(tile, &paint);
+            }
+            (TiledBackgroundSource::Image(_), Some((path, raster))) => {
+                let downscaled = tile.width() < raster.width() as f32 - 0.5
+                    || tile.height() < raster.height() as f32 - 0.5;
+                let (raster, sampling) = if downscaled {
+                    (
+                        icon::with_image_mipmaps(std::path::Path::new(path), raster),
+                        SamplingOptions::new(
+                            skia_safe::FilterMode::Linear,
+                            skia_safe::MipmapMode::Linear,
+                        ),
+                    )
+                } else {
+                    (
+                        raster,
+                        SamplingOptions::new(skia_safe::FilterMode::Linear, skia_safe::MipmapMode::None),
+                    )
+                };
+                crate::prepared_scene::retain_image(&raster);
+                tile_canvas.draw_image_rect_with_sampling_options(
+                    raster,
+                    None,
+                    tile,
+                    sampling,
+                    &skia_safe::Paint::default(),
+                );
+            }
+            (TiledBackgroundSource::Image(_), None) => return,
+        }
+        let Some(picture) = recorder.finish_recording_as_picture(None) else {
+            return;
+        };
+        let tile_mode = |repeats: bool| if repeats { TileMode::Repeat } else { TileMode::Decal };
+        let shader = picture.to_shader(
+            (tile_mode(layout.x.repeats), tile_mode(layout.y.repeats)),
+            skia_safe::FilterMode::Linear,
+            &Matrix::translate((rect.x as f32, rect.y as f32)),
+            &cell,
+        );
+        let save = canvas.save();
+        canvas.clip_rect(
+            Rect::from_xywh(
+                clipped.x as f32,
+                clipped.y as f32,
+                clipped.width as f32,
+                clipped.height as f32,
+            ),
+            None,
+            false,
+        );
+        if corners_have_radius(radii) {
+            rounded::clip(canvas, rect, radii, CornerShapes::default());
+        }
+        let mut paint = skia_safe::Paint::default();
+        paint.set_anti_alias(true);
+        paint.set_shader(shader);
+        paint.set_alpha(background.alpha);
+        canvas.draw_rect(
+            Rect::from_xywh(
+                rect.x as f32,
+                rect.y as f32,
+                rect.width as f32,
+                rect.height as f32,
+            ),
+            &paint,
+        );
+        canvas.restore_to_count(save);
     }
 
     fn draw_image_command(

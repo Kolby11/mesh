@@ -846,6 +846,83 @@ fn a_later_color_replaces_current_color_in_color() {
 }
 
 #[test]
+fn background_size_and_repeat_parse_like_css() {
+    use crate::style::{BackgroundLength, BackgroundRepeat, BackgroundRepeatMode, BackgroundSize};
+    assert_eq!(BackgroundSize::from_css("cover"), Some(BackgroundSize::Cover));
+    assert_eq!(BackgroundSize::from_css("contain"), Some(BackgroundSize::Contain));
+    assert_eq!(BackgroundSize::from_css("auto"), Some(BackgroundSize::default()));
+    assert_eq!(
+        BackgroundSize::from_css("12px"),
+        Some(BackgroundSize::Explicit {
+            width: BackgroundLength::Px(12.0),
+            height: BackgroundLength::Auto
+        })
+    );
+    assert_eq!(
+        BackgroundSize::from_css(" 50%  auto "),
+        Some(BackgroundSize::Explicit {
+            width: BackgroundLength::Percent(50.0),
+            height: BackgroundLength::Auto
+        })
+    );
+    for invalid in ["", "cover contain", "-4px", "1px 2px 3px", "big", "10em"] {
+        assert_eq!(BackgroundSize::from_css(invalid), None, "{invalid}");
+    }
+
+    use BackgroundRepeatMode::*;
+    let repeat = |x, y| Some(BackgroundRepeat { x, y });
+    assert_eq!(BackgroundRepeat::from_css("repeat-x"), repeat(Repeat, NoRepeat));
+    assert_eq!(BackgroundRepeat::from_css("repeat-y"), repeat(NoRepeat, Repeat));
+    assert_eq!(BackgroundRepeat::from_css("space"), repeat(Space, Space));
+    assert_eq!(BackgroundRepeat::from_css("round no-repeat"), repeat(Round, NoRepeat));
+    assert_eq!(BackgroundRepeat::default(), BackgroundRepeat { x: Repeat, y: Repeat });
+    for invalid in ["", "repeat-x repeat", "tile", "repeat repeat repeat"] {
+        assert_eq!(BackgroundRepeat::from_css(invalid), None, "{invalid}");
+    }
+}
+
+#[test]
+fn background_size_and_repeat_resolve_scale_and_reset_with_the_shorthand() {
+    use crate::style::{BackgroundLength, BackgroundRepeat, BackgroundRepeatMode, BackgroundSize};
+    let mut theme = mesh_core_theme::default_theme();
+    theme.set_ui_scale(2.0);
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.tiles { --tile: 8px 25%; background-image: linear-gradient(red, blue); \
+         background-size: var(--tile); background-repeat: space round; }
+         .kept { background-size: 4px; background-size: bogus; background-repeat: repeat-y; }
+         .reset { background-size: 4px; background-repeat: no-repeat; background: linear-gradient(red, blue); }</style>",
+    );
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "tiles");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(
+        style.background_size,
+        BackgroundSize::Explicit {
+            width: BackgroundLength::Px(16.0),
+            height: BackgroundLength::Percent(25.0)
+        }
+    );
+    assert_eq!(
+        style.background_repeat,
+        BackgroundRepeat { x: BackgroundRepeatMode::Space, y: BackgroundRepeatMode::Round }
+    );
+
+    let (style, _) = resolve_class(&resolver, &rules, "kept");
+    assert_eq!(
+        style.background_size,
+        BackgroundSize::Explicit {
+            width: BackgroundLength::Px(8.0),
+            height: BackgroundLength::Auto
+        }
+    );
+    assert_eq!(style.background_repeat.x, BackgroundRepeatMode::NoRepeat);
+
+    let (style, _) = resolve_class(&resolver, &rules, "reset");
+    assert_eq!(style.background_size, BackgroundSize::default());
+    assert_eq!(style.background_repeat, BackgroundRepeat::default());
+}
+
+#[test]
 fn shell_scale_scales_absolute_lengths_and_keeps_percentages() {
     let mut theme = mesh_core_theme::default_theme();
     theme.set_ui_scale(1.5);

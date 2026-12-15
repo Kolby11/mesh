@@ -770,3 +770,41 @@ row { color: #00ff00; }
     ));
     assert_eq!(find_class(&tree, "b").unwrap().computed_style.color, red);
 }
+
+#[test]
+fn background_size_and_repeat_survive_component_style_parsing() {
+    use mesh_core_elements::style::{
+        BackgroundLength, BackgroundRepeat, BackgroundRepeatMode, BackgroundSize,
+    };
+    let component = mesh_core_component::parse_component(
+        r#"
+<template><column><row>Label</row></column></template>
+<style>row { background-image: linear-gradient(red, blue); background-size: 10px 50%;
+  background-repeat: repeat no-repeat; }</style>"#,
+    )
+    .unwrap();
+    let rules = &component.style.as_ref().unwrap().rules;
+    let tree = build_widget_tree_from_component(
+        &component,
+        &test_manifest(),
+        &mesh_core_theme::default_theme(),
+        200.0,
+        80.0,
+        None,
+        "root",
+        None,
+        rules,
+    );
+    let row = &find_tag(&tree, "row").unwrap().computed_style;
+    assert_eq!(
+        row.background_size,
+        BackgroundSize::Explicit {
+            width: BackgroundLength::Px(10.0),
+            height: BackgroundLength::Percent(50.0)
+        }
+    );
+    assert_eq!(
+        row.background_repeat,
+        BackgroundRepeat { x: BackgroundRepeatMode::Repeat, y: BackgroundRepeatMode::NoRepeat }
+    );
+}

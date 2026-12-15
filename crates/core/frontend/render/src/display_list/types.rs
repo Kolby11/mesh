@@ -724,6 +724,8 @@ pub struct DisplayPaintStyle {
     pub resource_revision: u64,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
+    pub background_size: mesh_core_elements::style::BackgroundSize,
+    pub background_repeat: mesh_core_elements::style::BackgroundRepeat,
     pub background_image_alpha: u8,
     pub border_color: mesh_core_elements::style::BorderColors,
     pub border_width: Edges,

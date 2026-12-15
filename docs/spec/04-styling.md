@@ -1125,6 +1125,38 @@ or percentage coordinates. Still outside this profile: repeating gradients,
 `conic-gradient`, length stop positions, explicit radial radii, and multiple
 background layers.
 
+`background-size` and `background-repeat` lay out the image or gradient as in
+CSS. `background-size` takes `cover`, `contain`, or one or two of a length, a
+percentage of the box, or `auto` (one value sets the width and leaves the
+height `auto`). The initial `auto auto` draws an image at its own size — its
+pixels count as logical pixels — and a gradient over the whole box; one `auto`
+keeps an image's aspect ratio and, for a gradient, takes the box's extent.
+`background-repeat` takes `repeat-x`, `repeat-y`, or one or two of `repeat`
+(the initial value), `no-repeat`, `space` (whole tiles with the leftover
+space shared between them; one tile when fewer than two fit) and `round`
+(tiles resized so a whole number fills the box, keeping the ratio when the
+other size is `auto`). Tiles start at the box's top-left corner: MESH has no
+`background-position`, `background-origin` or `background-clip`, and the
+background box is the border box. Tiles are clipped to the box and its
+rounded corners. The `background` shorthand resets both properties to their
+initial values and does not accept them; set them with the longhands after
+it. Invalid values are ignored. A background whose single tile covers the
+box paints exactly as an untiled one; other tiles are recorded once and
+repeated through a picture shader, so a tile with a fractional device size
+is resampled.
+
+```css
+.dots {
+  background-image: radial-gradient(circle, var(--color-outline) 30%, transparent 35%);
+  background-size: 8px 8px;
+}
+.wallpaper {
+  background-image: url("ribbon.jpg");
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+```
+
 `box-shadow` accepts comma-separated shadows in logical pixels.
 Each shadow has two offsets, optional blur and spread lengths (`px` or unitless),
 and an optional theme-compatible CSS color or `currentColor` before or after

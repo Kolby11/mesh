@@ -218,6 +218,8 @@ mod tests {
             resource_revision: 0,
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
+            background_size: Default::default(),
+            background_repeat: Default::default(),
             background_image_alpha: 255,
             border_color: mesh_core_elements::style::BorderColors::all(Color::TRANSPARENT),
             border_width: Edges::zero(),

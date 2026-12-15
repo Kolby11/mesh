@@ -235,6 +235,8 @@ pub(super) fn hash_batch_material(
         DisplayPrimitiveSlot::Background => {
             hash_color(node.computed_style.background_color, hasher);
             hash_background_paint(&node.computed_style.background_paint, hasher);
+            node.computed_style.background_size.hash(hasher);
+            node.computed_style.background_repeat.hash(hasher);
         }
         DisplayPrimitiveSlot::Border => {
             for color in node.computed_style.border_color.sides() {

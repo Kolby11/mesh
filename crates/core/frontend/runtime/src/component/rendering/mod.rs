@@ -40,6 +40,8 @@ fn state_rule_requires_layout<'a>(
                     | "background"
                     | "background-color"
                     | "background-image"
+                    | "background-size"
+                    | "background-repeat"
                     | "border-color"
                     | "border-top-color"
                     | "border-right-color"

@@ -53,7 +53,7 @@ macro_rules! literal_properties {
 }
 
 literal_properties! { raw, style, value;
-    BackgroundShorthand(ColorValue): "background" => parse_color_value(raw) => { style.set_background_color(value); style.set_background_paint((BackgroundPaint::None, 0)) };
+    BackgroundShorthand(ColorValue): "background" => parse_color_value(raw) => { style.set_background_color(value); style.set_background_shorthand_paint((BackgroundPaint::None, 0)) };
     Background(ColorValue): "background-color" => parse_color_value(raw) => style.set_background_color(value);
     Color(Color): "color" => Color::from_css(raw) => { style.color = value; style.current_color.color = false; style.resolve_current_color() };
     FontSize(f32): "font-size" => Some(parse_px(raw)) => style.font_size = value;

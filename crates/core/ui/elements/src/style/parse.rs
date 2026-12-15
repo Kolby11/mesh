@@ -273,6 +273,14 @@ impl ComputedStyle {
         self.resolve_current_color();
     }
 
+    /// What the `background` shorthand sets besides the color: the image
+    /// and its stop mask, with size and repeat back at their initial values.
+    pub(super) fn set_background_shorthand_paint(&mut self, paint: (BackgroundPaint, u64)) {
+        self.set_background_paint(paint);
+        self.background_size = BackgroundSize::default();
+        self.background_repeat = BackgroundRepeat::default();
+    }
+
     pub(super) fn set_outline_color(&mut self, value: ColorValue) {
         self.set_color_value(value, |style| {
             (&mut style.outline.color, &mut style.current_color.outline)
