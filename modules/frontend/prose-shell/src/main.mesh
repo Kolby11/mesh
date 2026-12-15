@@ -179,10 +179,9 @@ end
 local function capitalize(tok)
     local field = tok.phrase and tok.pre ~= "" and "pre" or "text"
     local value = tok[field]
-    local first = string.byte(value, 1)
-    if first and first < 128 then
-        tok[field] = string.upper(string.sub(value, 1, 1)) .. string.sub(value, 2)
-    end
+    if value == "" then return end
+    local rest = utf8.offset(value, 2) or #value + 1
+    tok[field] = mesh.locale.upper(string.sub(value, 1, rest - 1)) .. string.sub(value, rest)
 end
 
 -- Joins clauses into one sentence: "a, b and c." in every shipped locale.
