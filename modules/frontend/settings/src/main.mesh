@@ -472,6 +472,7 @@ end
         flex-grow: 1;
         overflow-y: auto;
         overflow-x: hidden;
+        scroll-fade: 20px;
     }
 
     .sidebar-groups {
@@ -651,12 +652,15 @@ end
         display: flex;
     }
 
+    /* The panel behind is a gradient or glass, so the page fades its
+       scrolled-off edges with a mask instead of a colour scrim. */
     .settings-scroll {
         width: 100%;
         min-height: 0;
         flex-grow: 1;
         overflow-y: auto;
         overflow-x: hidden;
+        scroll-fade: 28px;
     }
 
     .settings-page-stack {
