@@ -79,7 +79,7 @@ local function rate(bytes)
     return mesh.locale.format_number(string.format(index == 1 and "%.0f" or "%.1f", value)) .. " " .. RATE_UNITS[index]
 end
 local function timeNow()
-    clock = os.date("%H:%M")
+    clock = mesh.locale.format_time(os.time())
     date = mesh.locale.format_date(os.time(), "long")
 end
 timeNow()

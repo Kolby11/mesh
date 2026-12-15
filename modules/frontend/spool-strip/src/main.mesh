@@ -225,7 +225,7 @@ local function tick()
     date_label = mesh.locale.format_date(now, "full")
     if show_date then
         timecode = string.upper(os.date("%d·%m", now))
-        timecode_caption = string.upper(os.date("%A", now))
+        timecode_caption = mesh.locale.upper(mesh.locale.format_weekday(now))
         timecode_label = t("strip.date_label", { date = date_label })
     else
         timecode = os.date("%H:%M", now)

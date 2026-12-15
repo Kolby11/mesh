@@ -169,7 +169,7 @@ effect(function()
 end)
 
 local function updateClock()
-    clock_time = os.date("%H:%M")
+    clock_time = mesh.locale.format_time(os.time())
     clock_date = mesh.locale.format_date(os.time(), "month_day")
 end
 updateClock()

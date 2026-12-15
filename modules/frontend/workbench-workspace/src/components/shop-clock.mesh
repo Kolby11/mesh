@@ -72,7 +72,7 @@ local function tick()
     if not ok or not parts then return 0 end
     hour_turn = string.format("rotate(%.1fdeg)", (parts.hour % 12) * 30 + parts.min * 0.5)
     minute_turn = string.format("rotate(%ddeg)", parts.min * 6)
-    digital = string.upper(os.date("%a %d %b · %H:%M", now))
+    digital = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short")) .. " · " .. mesh.locale.format_time(now)
     date_label = mesh.locale.format_date(now, "full")
     clock_label = t("clock.label", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
     return parts.sec
