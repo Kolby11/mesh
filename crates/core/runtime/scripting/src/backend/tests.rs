@@ -3354,6 +3354,151 @@ async fn typed_stream_events_expose_handle_identity_and_exit_status() {
     ctx.shutdown_streams().await;
 }
 
+/// `(ppid, starttime)` of a live process, or `None` once it is gone.
+fn helper_process(pid: i32) -> Option<(i32, u64)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let fields: Vec<&str> = stat[stat.rfind(')')? + 2..].split(' ').collect();
+    (fields[0] != "Z").then(|| (fields[1].parse().unwrap(), fields[19].parse().unwrap()))
+}
+
+/// Pids and start times of children of `parent` whose argv is exactly `argv`.
+fn helper_children(parent: u32, argv: &[&str]) -> Vec<(i32, u64)> {
+    let wanted = argv.iter().fold(Vec::new(), |mut cmdline, arg| {
+        cmdline.extend_from_slice(arg.as_bytes());
+        cmdline.push(0);
+        cmdline
+    });
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<i32>().ok())
+        .filter_map(|pid| {
+            let (ppid, started) = helper_process(pid)?;
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+            (ppid == parent as i32 && cmdline == wanted).then_some((pid, started))
+        })
+        .collect()
+}
+
+fn helper_alive(pid: i32, started: u64) -> bool {
+    helper_process(pid).is_some_and(|(_, current)| current == started)
+}
+
+fn sleep_stream_context(seconds: &str) -> BackendScriptContext {
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@test/helper-lifetime",
+        [format!("exec.argv:sleep:[\"{seconds}\"]")],
+    );
+    ctx.load_script(&format!(
+        "state = {{}}\nfunction start()\n  mesh.exec_stream(\"sleep\", {{ \"{seconds}\" }})\nend"
+    ))
+    .unwrap();
+    ctx.call_init().unwrap();
+    ctx
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_helpers_stop_on_provider_shutdown() {
+    let ctx = sleep_stream_context("997");
+    let helpers = helper_children(std::process::id(), &["sleep", "997"]);
+    assert_eq!(helpers.len(), 1, "one helper should be running");
+    ctx.shutdown_streams().await;
+    let (pid, started) = helpers[0];
+    assert!(!helper_alive(pid, started), "shutdown must reap the helper");
+}
+
+/// The shell side of `stream_helpers_die_with_a_killed_shell`: starts one
+/// helper through Luau and one from a thread that then exits, and waits to be
+/// killed.
+async fn helper_lifetime_child() {
+    let ctx = sleep_stream_context("1000");
+    let streams = ctx.stream_state();
+    let runtime = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        let _runtime = runtime.enter();
+        exec_stream::spawn_stream_with_launch_program(
+            &streams,
+            "sleep".into(),
+            vec!["1000".into()],
+            "sleep".into(),
+            "sleep".into(),
+            &exec::ExecLocale::Neutral,
+        )
+        .unwrap();
+    })
+    .join()
+    .unwrap();
+    println!("helper-lifetime-ready");
+    std::thread::sleep(std::time::Duration::from_secs(600));
+    drop(ctx);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_helpers_die_with_a_killed_shell() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    if std::env::var_os("MESH_PRIVATE_HELPER_LIFETIME_CHILD").is_some() {
+        return helper_lifetime_child().await;
+    }
+    let mut shell = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "backend::tests::stream_helpers_die_with_a_killed_shell",
+            "--nocapture",
+        ])
+        .env("MESH_PRIVATE_HELPER_LIFETIME_CHILD", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(shell.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.is_ok_and(|line| line == "helper-lifetime-ready"));
+    let helpers = helper_children(shell.id(), &["sleep", "1000"]);
+    let cleanup = |helpers: &[(i32, u64)]| {
+        for &(pid, started) in helpers {
+            if helper_alive(pid, started) {
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
+    };
+    if !ready || helpers.len() != 2 {
+        let _ = shell.kill();
+        let _ = shell.wait();
+        cleanup(&helpers);
+        panic!("expected two helpers once ready, found {helpers:?} (ready: {ready})");
+    }
+
+    // The helper whose spawning thread exited must still be running.
+    std::thread::sleep(Duration::from_millis(300));
+    let survived = helpers
+        .iter()
+        .all(|&(pid, started)| helper_alive(pid, started));
+
+    let killed = Instant::now();
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    let deadline = killed + Duration::from_secs(2);
+    while Instant::now() < deadline
+        && helpers
+            .iter()
+            .any(|&(pid, started)| helper_alive(pid, started))
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let remaining: Vec<_> = helpers
+        .iter()
+        .copied()
+        .filter(|&(pid, started)| helper_alive(pid, started))
+        .collect();
+    cleanup(&remaining);
+    assert!(survived, "a helper died with the thread that spawned it");
+    assert!(
+        remaining.is_empty(),
+        "helpers {remaining:?} outlived the killed shell"
+    );
+    eprintln!("helpers gone {:?} after SIGKILL", killed.elapsed());
+}
+
 #[test]
 fn backend_tasks_resume_without_poll_and_isolate_failures() {
     let mut ctx = BackendScriptContext::new("@test/backend-tasks");
