@@ -12689,3 +12689,26 @@ p50 1.13–1.41 ms, p90 1.39–1.90 ms, 59/60 finger frames shifted. With
 scroll repaints the whole viewport each frame. Settings' use was reverted;
 the mask feature stays. Next: shift retained content and repaint only the
 fade bands.
+
+## 2026-12-16 — Masked scrolls shift pixels; Settings scroll-fade restored
+
+`b9b90fd2`, `12350526` · area: scroll shift, mask-image/scroll-fade
+
+A scroll element that composites as its own group (opacity, `scroll-fade`, or a
+horizontal/vertical `mask-image` whose opaque part is one span) now plans the
+in-place pixel shift. The mask's partial bands across the motion are anchored,
+and a `scroll-fade` band covers the fade length before and after the scroll;
+the anchored-copy damage replays the rows the old band pixels moved into.
+Horizontal and vertical masks draw as a precomputed alpha strip sampled at
+pixel centres (the Skia gradient was relative to the repaint region, so a band
+repainted alone was one colour level off a full paint at 1.25×). Angled or
+split masks keep the viewport repaint; a non-solid backdrop under the viewport
+still falls back to full repaint as before.
+
+`d9_settings_scroll_frame_gate` (release, 920×900 Appearance page, 60 finger +
+30 momentum frames): fade before the fix p50 8.94–9.44 ms, 0/60 shifted (5
+runs); after p50 1.49–2.06 ms, p90 1.84–3.17 ms, 59/60 shifted (8 runs); no
+fade, same build, p50 1.42–1.55 ms, 59/60 (5 runs). Host load average 6–19.
+Parity: `scrolling_inside_a_masked_scroll_matches_a_full_paint` (19 offsets × 3
+scales) and `settings_scroll_repaints_match_full_paint` with the fade. Merged
+main: render lib 511 passed; frontend-runtime 863 / 17, all baseline.
