@@ -45,7 +45,7 @@
             </button>
             <box class="fn-switcher">
                 <ProfileSwitcher
-                    side="bottom"
+                    side="top"
                     trigger_color="var(--color-on-surface)"
                     trigger_hover="var(--color-surface-container-high)"
                     menu_outline="var(--color-on-surface)"
