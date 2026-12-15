@@ -1140,6 +1140,26 @@ All stops and shadows participate in retained paint signatures; all outer shadow
 extents participate in damage bounds. Rounded gradients preserve exact pixels
 between full and partial repainting.
 
+**Shipped:** `text-shadow` accepts `none` or comma-separated shadows, each
+two offsets, an optional non-negative blur radius (`px` or unitless) and an
+optional color before or after the lengths. The color may be a literal, a
+`var()` of a local custom property or theme token, or `currentColor`; an
+omitted color is `currentColor`, which follows the element's own `color`
+even when the shadow is inherited. Malformed lists clear the value. Like CSS,
+the property inherits. A `text` element paints each layer as a blurred,
+recoloured copy of its glyphs beneath them, first layer on top, past the
+element box and clipped only by its ancestors; damage bounds and retained paint
+signatures include every layer. A `text-shadow` transition or keyframe
+interpolates the first layer only. Inputs, tooltips and key hints do not paint
+text shadows.
+
+```css
+.title {
+  color: var(--color-on-surface);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 8px var(--color-primary);
+}
+```
+
 `outline` draws a solid ring `outline-offset` outside the border box, following
 the border radius grown by that offset. It never affects layout, and its extent
 participates in damage bounds like an outer shadow. The shorthand takes a width,

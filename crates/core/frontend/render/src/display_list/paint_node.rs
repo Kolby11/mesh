@@ -101,6 +101,11 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
             opacity: node.computed_style.opacity,
             box_shadow: node.computed_style.box_shadow,
             additional_box_shadows: node.computed_style.additional_box_shadows.clone(),
+            text_shadows: if node.tag == "text" {
+                node.computed_style.text_shadows.clone()
+            } else {
+                mesh_core_elements::TextShadow::empty_list()
+            },
             outline: node.computed_style.outline,
             filter: node.computed_style.filter,
             material: build_material(

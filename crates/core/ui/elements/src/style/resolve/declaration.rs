@@ -1021,6 +1021,11 @@ fn apply_declaration_with_context(
             style.box_shadow = if shadows.is_empty() { BoxShadow::NONE } else { shadows.remove(0) };
             style.additional_box_shadows = shadows;
         }
+        "text-shadow" => {
+            let shadows = resolver.with_resolved_str(value, variables, parse_text_shadows);
+            style.text_shadows = shadows.into();
+            style.resolve_current_color();
+        }
         "background-image" => {
             style.background_paint = resolver.with_resolved_str(value, variables, |resolved| {
                 parse_background_image(resolved)

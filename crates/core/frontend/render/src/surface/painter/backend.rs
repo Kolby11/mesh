@@ -2865,7 +2865,7 @@ fn blend_mode_to_skia(blend: PainterBlendMode) -> skia_safe::BlendMode {
     }
 }
 
-fn blur_radius_to_sigma(radius: f32) -> f32 {
+pub(super) fn blur_radius_to_sigma(radius: f32) -> f32 {
     (radius.max(0.0) * 0.57735 + 0.5).max(0.01)
 }
 

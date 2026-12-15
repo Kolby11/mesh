@@ -73,6 +73,18 @@ impl ComputedStyle {
             shadow.blur_radius *= factor;
             shadow.spread_radius *= factor;
         }
+        if !self.text_shadows.is_empty() {
+            self.text_shadows = self
+                .text_shadows
+                .iter()
+                .map(|shadow| super::TextShadow {
+                    offset_x: shadow.offset_x * factor,
+                    offset_y: shadow.offset_y * factor,
+                    blur_radius: shadow.blur_radius * factor,
+                    ..*shadow
+                })
+                .collect();
+        }
         self.outline.width *= factor;
         self.outline.offset *= factor;
         for filter in [&mut self.filter, &mut self.backdrop_filter] {

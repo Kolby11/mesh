@@ -1474,7 +1474,7 @@ impl FrontendRenderEngine {
 
         match &node.content {
             DisplayPaintContent::Text(text) => {
-                self.render_display_text_node(node, text, session, scale, x, y, node_clip);
+                self.render_display_text_node(node, text, session, scale, x, y, node_clip, clip);
             }
             DisplayPaintContent::Input(input) => {
                 self.render_display_input_node(node, input, session, scale, x, y, node_clip);

@@ -218,6 +218,12 @@ fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaint
         .letter_spacing
         .to_bits()
         .hash(&mut hasher);
+    for shadow in node.computed_style.text_shadows.iter() {
+        shadow.offset_x.to_bits().hash(&mut hasher);
+        shadow.offset_y.to_bits().hash(&mut hasher);
+        shadow.blur_radius.to_bits().hash(&mut hasher);
+        hash_color(shadow.color, &mut hasher);
+    }
     TextPaintInput {
         content,
         signature: hasher.finish(),

@@ -6,7 +6,9 @@ use mesh_core_elements::style::{
     BackgroundPaint, BlendMode, Color, CornerShapes, Corners, Edges, FontStyle, Overflow,
     TextAlign, TextDirection, TextOverflow, WhiteSpace,
 };
-use mesh_core_elements::{AffineClip, AffineTransform, BoxShadow, Outline, VisualFilter};
+use mesh_core_elements::{
+    AffineClip, AffineTransform, BoxShadow, Outline, TextShadow, VisualFilter,
+};
 use mesh_core_elements::{LayoutRect, NodeId};
 
 use crate::fractional_scale::{DeviceRect, FractionalScale};
@@ -746,6 +748,8 @@ pub struct DisplayPaintStyle {
     pub opacity: f32,
     pub box_shadow: BoxShadow,
     pub additional_box_shadows: Vec<BoxShadow>,
+    /// The node's `text-shadow` layers when it paints text; empty otherwise.
+    pub text_shadows: Arc<[TextShadow]>,
     pub outline: Outline,
     pub filter: VisualFilter,
     pub material: Option<DisplayMaterial>,

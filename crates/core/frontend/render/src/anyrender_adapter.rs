@@ -242,6 +242,7 @@ mod tests {
             opacity: 1.0,
             box_shadow: BoxShadow::NONE,
             additional_box_shadows: Vec::new(),
+            text_shadows: mesh_core_elements::TextShadow::empty_list(),
             outline: mesh_core_elements::Outline::NONE,
             filter: VisualFilter::NONE,
             material: None,

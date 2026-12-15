@@ -190,6 +190,10 @@ pub(crate) fn inherit_text_style(
         style.text_direction = parent_style.text_direction;
         inherited.text_direction = true;
     }
+    if !explicit.text_shadow {
+        style.text_shadows = parent_style.text_shadows.clone();
+        inherited.text_shadow = true;
+    }
     style.explicit_properties = explicit;
     style.inherited_properties = inherited;
     style.resolve_em_gaps();

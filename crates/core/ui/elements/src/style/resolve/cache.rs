@@ -108,6 +108,7 @@ pub(super) struct ParentInheritedStyle {
     pub(super) letter_spacing: f32,
     pub(super) text_align: TextAlign,
     pub(super) text_direction: TextDirection,
+    pub(super) text_shadows: Arc<[TextShadow]>,
 }
 
 impl From<&ComputedStyle> for ParentInheritedStyle {
@@ -123,6 +124,7 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
             letter_spacing: s.letter_spacing,
             text_align: s.text_align,
             text_direction: s.text_direction,
+            text_shadows: s.text_shadows.clone(),
         }
     }
 }
