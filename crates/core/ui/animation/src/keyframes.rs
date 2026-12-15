@@ -446,6 +446,7 @@ mod tests {
                 ..Transform2D::IDENTITY
             },
             box_shadow: BoxShadow::NONE,
+            box_shadow_follows_color: false,
             text_shadow: mesh_core_elements::TextShadow::NONE,
             filter: VisualFilter::NONE,
             backdrop_filter: VisualFilter::NONE,

@@ -154,7 +154,7 @@ pub(crate) fn inherit_text_style(
     explicit: StylePropertyMask,
 ) {
     let mut inherited = StylePropertyMask::default();
-    if !explicit.color {
+    if !explicit.color || style.current_color.color {
         style.color = parent_style.color;
         inherited.color = true;
     }

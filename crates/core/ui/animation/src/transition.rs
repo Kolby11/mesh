@@ -43,6 +43,8 @@ pub struct AnimatableStyle {
     pub margin: Edges,
     pub transform: mesh_core_elements::Transform2D,
     pub box_shadow: BoxShadow,
+    /// The first `box-shadow` layer is colored `currentColor`.
+    pub box_shadow_follows_color: bool,
     /// The first `text-shadow` layer; later layers do not interpolate.
     pub text_shadow: TextShadow,
     pub filter: VisualFilter,
@@ -97,6 +99,7 @@ impl AnimatableStyle {
             margin: s.margin,
             transform: s.transform,
             box_shadow: s.box_shadow,
+            box_shadow_follows_color: s.current_color.box_shadows & 1 != 0,
             text_shadow: s.text_shadows.first().copied().unwrap_or(TextShadow::NONE),
             filter: s.filter,
             backdrop_filter: s.backdrop_filter,
@@ -177,7 +180,6 @@ impl AnimatableStyle {
         s.border_color = self.border_color;
         s.color = self.color;
         apply_first_text_shadow(s, self.text_shadow);
-        s.resolve_current_color();
         s.icon_fill = self.icon_fill;
         s.icon_weight = self.icon_weight;
         s.icon_grade = self.icon_grade;
@@ -192,6 +194,9 @@ impl AnimatableStyle {
         s.margin = self.margin;
         s.transform = self.transform;
         s.box_shadow = self.box_shadow;
+        s.current_color.box_shadows =
+            (s.current_color.box_shadows & !1) | u64::from(self.box_shadow_follows_color);
+        s.resolve_current_color();
         s.filter = self.filter;
         s.backdrop_filter = self.backdrop_filter;
         s.font_size = self.font_size;
@@ -299,6 +304,11 @@ impl AnimatableStyle {
                 props.animates_box_shadow(),
                 previous.box_shadow,
                 desired.box_shadow,
+            ),
+            box_shadow_follows_color: pick(
+                props.animates_box_shadow(),
+                previous.box_shadow_follows_color,
+                desired.box_shadow_follows_color,
             ),
             text_shadow: pick(
                 props.animates_text_shadow(),
@@ -508,6 +518,13 @@ impl Interpolate for AnimatableStyle {
             margin: self.margin.lerp(other.margin, progress),
             transform: self.transform.lerp(other.transform, progress),
             box_shadow: lerp_box_shadow(self.box_shadow, other.box_shadow, progress),
+            // A shadow that leaves or joins `currentColor` interpolates its
+            // sampled color and follows `color` again once it arrives.
+            box_shadow_follows_color: if progress >= 1.0 {
+                other.box_shadow_follows_color
+            } else {
+                self.box_shadow_follows_color && other.box_shadow_follows_color
+            },
             text_shadow: lerp_text_shadow(self.text_shadow, other.text_shadow, progress),
             filter: lerp_visual_filter(self.filter, other.filter, progress),
             backdrop_filter: lerp_visual_filter(
@@ -1729,6 +1746,78 @@ mod tests {
     }
 
     #[test]
+    fn a_sampled_color_reaches_current_color_shadows_and_gradient_stops() {
+        let mut node = WidgetNode::new("box");
+        node.computed_style.color = Color::WHITE;
+        node.computed_style.box_shadow = BoxShadow {
+            blur_radius: 2.0,
+            color: Color::WHITE,
+            ..BoxShadow::NONE
+        };
+        node.computed_style.additional_box_shadows = vec![BoxShadow {
+            blur_radius: 4.0,
+            color: Color::WHITE,
+            ..BoxShadow::NONE
+        }];
+        node.computed_style.background_paint =
+            mesh_core_elements::style::BackgroundPaint::MultiStopLinearGradient(vec![
+                Color::WHITE,
+                Color::TRANSPARENT,
+                Color::WHITE,
+            ]);
+        node.computed_style.current_color.box_shadows = 0b11;
+        node.computed_style.current_color.gradient_stops = 0b100;
+
+        let sample = AnimatableStyle {
+            color: Color::BLACK,
+            ..AnimatableStyle::from_node(&node)
+        };
+        assert!(sample.box_shadow_follows_color);
+        sample.apply_to_node(&mut node);
+        let style = &node.computed_style;
+        assert_eq!(style.box_shadow.color, Color::BLACK);
+        assert_eq!(style.additional_box_shadows[0].color, Color::BLACK);
+        assert_eq!(
+            style.background_paint,
+            mesh_core_elements::style::BackgroundPaint::MultiStopLinearGradient(vec![
+                Color::WHITE,
+                Color::TRANSPARENT,
+                Color::BLACK,
+            ])
+        );
+    }
+
+    #[test]
+    fn a_shadow_joining_current_color_interpolates_its_color_until_it_arrives() {
+        let mut node = WidgetNode::new("box");
+        node.computed_style.color = Color::WHITE;
+        let target = AnimatableStyle {
+            box_shadow: BoxShadow {
+                blur_radius: 2.0,
+                color: Color::WHITE,
+                ..BoxShadow::NONE
+            },
+            box_shadow_follows_color: true,
+            ..AnimatableStyle::from_node(&node)
+        };
+        let start = AnimatableStyle {
+            box_shadow: BoxShadow {
+                blur_radius: 2.0,
+                color: Color::BLACK,
+                ..BoxShadow::NONE
+            },
+            box_shadow_follows_color: false,
+            ..target
+        };
+        let middle = start.lerp(target, 0.5);
+        assert!(!middle.box_shadow_follows_color);
+        middle.apply_to_node(&mut node);
+        assert_ne!(node.computed_style.box_shadow.color, Color::WHITE);
+        assert_ne!(node.computed_style.box_shadow.color, Color::BLACK);
+        assert!(start.lerp(target, 1.0).box_shadow_follows_color);
+    }
+
+    #[test]
     fn a_later_entry_wins_a_property_an_earlier_one_also_names() {
         let colour = mesh_core_elements::TransitionProperties {
             color: true,
@@ -1933,6 +2022,7 @@ mod tests {
             margin: Edges::zero(),
             transform: Transform2D::IDENTITY,
             box_shadow: BoxShadow::NONE,
+            box_shadow_follows_color: false,
             text_shadow: TextShadow::NONE,
             filter: VisualFilter::NONE,
             backdrop_filter: VisualFilter::NONE,

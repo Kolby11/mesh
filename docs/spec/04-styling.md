@@ -1127,8 +1127,8 @@ background layers.
 
 `box-shadow` accepts comma-separated shadows in logical pixels.
 Each shadow has two offsets, optional blur and spread lengths (`px` or unitless),
-and an optional theme-compatible CSS color before or after the lengths.
-The existing omitted-color default is half-alpha black; negative blur
+and an optional theme-compatible CSS color or `currentColor` before or after
+the lengths. As in CSS, an omitted color is `currentColor`; negative blur
 is clamped to zero. `none` clears the entire list. Malformed lists clear the
 shadow value rather than painting a valid prefix. Outer shadows paint behind
 the box. On rectangular and rounded boxes, `inset` shadows paint above the
@@ -1148,6 +1148,19 @@ CPU painting preserves the existing two-stop and single-shadow raster behavior.
 All stops and shadows participate in retained paint signatures; all outer shadow
 extents participate in damage bounds. Rounded gradients preserve exact pixels
 between full and partial repainting.
+
+**Shipped:** `currentColor` is accepted wherever a color is: `color`,
+`background`/`background-color`, gradient stops, the border color properties
+and shorthands, `outline`/`outline-color`, and every `box-shadow` and
+`text-shadow` layer, written directly or through `var()` of a local custom
+property or theme token. Like CSS, it resolves against the `color` of the
+element that *uses* it, not of the element or theme that defines the
+variable, and it keeps following that color through inheritance, restyles
+(such as a parent's `:hover`) and `color` transitions and keyframes. In
+`color` itself it means the inherited color, like `color: inherit`; both
+override an earlier rule's color. A surface root has no parent, so there
+both leave the color unchanged. `currentColor` inside a color
+function such as `color-mix()` is not supported.
 
 **Shipped:** `text-shadow` accepts `none` or comma-separated shadows, each
 two offsets, an optional non-negative blur radius (`px` or unitless) and an

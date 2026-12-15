@@ -1143,6 +1143,19 @@ impl ComputedStyle {
         if uses.outline {
             self.outline.color = self.color;
         }
+        for_each_bit(uses.box_shadows, |layer| {
+            let shadow = if layer == 0 {
+                Some(&mut self.box_shadow)
+            } else {
+                self.additional_box_shadows.get_mut(layer - 1)
+            };
+            if let Some(shadow) = shadow {
+                shadow.color = color;
+            }
+        });
+        if uses.gradient_stops != 0 {
+            self.background_paint.set_stop_colors(uses.gradient_stops, color);
+        }
     }
 
     /// Whether `other` feeds layout the same inputs as `self`. Fields that
@@ -1282,12 +1295,29 @@ impl Default for ComputedStyle {
 /// Which color properties follow the node's `color` (`currentColor`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CurrentColorUses {
+    /// `color` itself is `currentColor` or `inherit`: it takes the parent's
+    /// color even when an earlier rule set one.
+    pub color: bool,
     pub background: bool,
     pub border_top: bool,
     pub border_right: bool,
     pub border_bottom: bool,
     pub border_left: bool,
     pub outline: bool,
+    /// Bit `i` set: `box-shadow` layer `i` (0 is `box_shadow`, later layers
+    /// index `additional_box_shadows`). Layers past 64 never follow.
+    pub box_shadows: u64,
+    /// Bit `i` set: gradient stop `i` of `background_paint`. Stops past 64
+    /// never follow.
+    pub gradient_stops: u64,
+}
+
+fn for_each_bit(mask: u64, mut visit: impl FnMut(usize)) {
+    let mut rest = mask;
+    while rest != 0 {
+        visit(rest.trailing_zeros() as usize);
+        rest &= rest - 1;
+    }
 }
 
 /// Gap tracks authored as multiples of the font size (`gap: 0.5em`).
@@ -2182,6 +2212,26 @@ pub enum BackgroundPaint {
     /// `to bottom` forms keep the dedicated variants above so existing
     /// themes keep their render path; everything else lowers here.
     Gradient(StyleGradient),
+}
+
+impl BackgroundPaint {
+    fn stop_colors_mut(&mut self) -> Vec<&mut Color> {
+        match self {
+            Self::None | Self::Image(_) => Vec::new(),
+            Self::LinearGradient(gradient) => vec![&mut gradient.from, &mut gradient.to],
+            Self::MultiStopLinearGradient(colors) => colors.iter_mut().collect(),
+            Self::Gradient(gradient) => gradient.stops.iter_mut().map(|stop| &mut stop.color).collect(),
+        }
+    }
+
+    fn set_stop_colors(&mut self, mask: u64, color: Color) {
+        let mut stops = self.stop_colors_mut();
+        for_each_bit(mask, |index| {
+            if let Some(stop) = stops.get_mut(index) {
+                **stop = color;
+            }
+        });
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

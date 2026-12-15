@@ -730,3 +730,43 @@ fn current_color_border_takes_the_color_inherited_at_build() {
     let red = mesh_core_elements::style::Color::from_hex("#ff0000").unwrap();
     assert_eq!(row.computed_style.border_color.sides(), [red; 4]);
 }
+
+#[test]
+fn current_color_in_color_shadows_and_gradients_takes_the_color_inherited_at_build() {
+    let component = mesh_core_component::parse_component(
+        r#"
+<template><column><row class="a">Label</row><row class="b">Other</row></column></template>
+<style>column { color: #ff0000; }
+row { color: #00ff00; }
+.a { color: currentColor; box-shadow: 0 0 2px currentColor; background-image: linear-gradient(currentColor, #000000); }
+.b { color: inherit; }</style>"#,
+    )
+    .unwrap();
+    let rules = &component.style.as_ref().unwrap().rules;
+    let tree = build_widget_tree_from_component(
+        &component,
+        &test_manifest(),
+        &mesh_core_theme::default_theme(),
+        200.0,
+        80.0,
+        None,
+        "root",
+        None,
+        rules,
+    );
+    let red = mesh_core_elements::style::Color::from_hex("#ff0000").unwrap();
+    fn find_class<'a>(node: &'a WidgetNode, class: &str) -> Option<&'a WidgetNode> {
+        if node.attributes.get(mesh_core_elements::Prop::Class).map(String::as_str) == Some(class) {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| find_class(child, class))
+    }
+    let a = &find_class(&tree, "a").unwrap().computed_style;
+    assert_eq!(a.color, red);
+    assert_eq!(a.box_shadow.color, red);
+    assert!(matches!(
+        &a.background_paint,
+        mesh_core_elements::style::BackgroundPaint::LinearGradient(gradient) if gradient.from == red
+    ));
+    assert_eq!(find_class(&tree, "b").unwrap().computed_style.color, red);
+}

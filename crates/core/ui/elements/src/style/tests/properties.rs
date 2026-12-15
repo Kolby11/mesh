@@ -647,6 +647,204 @@ fn current_color_uses_the_inherited_color_and_follows_its_changes() {
     assert_eq!(root.children[0].computed_style.border_color.sides(), [blue; 4]);
 }
 
+fn current_color_tree(rules: &str, child_class: &str) -> (crate::tree::WidgetNode, Vec<mesh_core_component::style::StyleRule>) {
+    let rules = parse_fixture_style(rules);
+    let mut root = crate::tree::WidgetNode::new("row");
+    root.id = 1;
+    root.attributes.insert(crate::Prop::Class, "parent".into());
+    let mut child = crate::tree::WidgetNode::new("row");
+    child.id = 2;
+    child.attributes.insert(crate::Prop::Class, child_class.into());
+    root.children.push(child);
+    (root, rules)
+}
+
+fn hover_parent(resolver: &StyleResolver, root: &mut crate::tree::WidgetNode, rules: &[mesh_core_component::style::StyleRule]) {
+    root.state.set(NodeState::HOVERED, true);
+    resolver.restyle_subtree_for_ids(
+        root,
+        rules,
+        StyleContext::default(),
+        &std::collections::HashSet::from([1]),
+    );
+}
+
+#[test]
+fn box_shadow_layers_follow_current_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.proof { --glow: currentColor; color: #ff0000; \
+         box-shadow: 0 1px 2px currentColor, 0 0 4px #000000, inset 0 0 3px var(--glow); }
+         .reset { box-shadow: 0 0 2px currentColor; box-shadow: 0 0 2px #00ff00; color: #ff0000; }
+         .omitted { color: #ff0000; box-shadow: 0 0 2px, 1px 1px currentColor; }</style>",
+    );
+    let red = Color::from_hex("#ff0000").unwrap();
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(style.box_shadow.color, red);
+    assert_eq!(style.box_shadow.blur_radius, 2.0);
+    assert_eq!(style.additional_box_shadows[0].color, Color::BLACK);
+    assert_eq!(style.additional_box_shadows[1].color, red);
+    assert!(style.additional_box_shadows[1].inset);
+    assert_eq!(style.current_color.box_shadows, 0b101);
+
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "omitted");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(style.box_shadow.color, red, "an omitted color is currentColor");
+    assert_eq!(style.additional_box_shadows[0].color, red);
+
+    let (style, _) = resolve_class(&resolver, &rules, "reset");
+    assert_eq!(style.box_shadow.color, Color::from_hex("#00ff00").unwrap());
+    assert_eq!(style.current_color.box_shadows, 0);
+}
+
+#[test]
+fn gradient_stops_follow_current_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.legacy { color: #ff0000; background-image: linear-gradient(currentColor, #000000); }
+         .multi { color: #ff0000; background: linear-gradient(#000000, currentColor, #000000); }
+         .angled { color: #ff0000; background-image: linear-gradient(90deg, currentColor 20%, transparent); }
+         .radial { color: #ff0000; background-image: radial-gradient(circle, #000000, currentColor); }
+         .cleared { color: #ff0000; background-image: linear-gradient(currentColor, #000000); background: #000000; }</style>",
+    );
+    let red = Color::from_hex("#ff0000").unwrap();
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "legacy");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(
+        style.background_paint,
+        BackgroundPaint::LinearGradient(crate::style::StyleLinearGradient { from: red, to: Color::BLACK })
+    );
+    let (style, _) = resolve_class(&resolver, &rules, "multi");
+    assert_eq!(
+        style.background_paint,
+        BackgroundPaint::MultiStopLinearGradient(vec![Color::BLACK, red, Color::BLACK])
+    );
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "angled");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let BackgroundPaint::Gradient(gradient) = &style.background_paint else {
+        panic!("{:?}", style.background_paint);
+    };
+    assert_eq!(gradient.stops[0].color, red);
+    assert_eq!(gradient.stops[0].position, 0.2);
+    let (style, _) = resolve_class(&resolver, &rules, "radial");
+    let BackgroundPaint::Gradient(gradient) = &style.background_paint else {
+        panic!("{:?}", style.background_paint);
+    };
+    assert_eq!(gradient.stops[1].color, red);
+    let (style, _) = resolve_class(&resolver, &rules, "cleared");
+    assert_eq!(style.background_paint, BackgroundPaint::None);
+    assert_eq!(style.current_color.gradient_stops, 0);
+}
+
+#[test]
+fn current_color_shadows_and_stops_follow_inherited_color_changes() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let (mut root, rules) = current_color_tree(
+        "<style>.parent { color: #ff0000; } .parent:hover { color: #0000ff; } \
+         .child { box-shadow: 0 0 2px currentColor; background-image: linear-gradient(currentColor, #000000); }</style>",
+        "child",
+    );
+    resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+    let red = Color::from_hex("#ff0000").unwrap();
+    let child = &root.children[0].computed_style;
+    assert_eq!(child.box_shadow.color, red);
+    assert!(matches!(&child.background_paint, BackgroundPaint::LinearGradient(g) if g.from == red));
+
+    hover_parent(&resolver, &mut root, &rules);
+    let blue = Color::from_hex("#0000ff").unwrap();
+    let child = &root.children[0].computed_style;
+    assert_eq!(child.box_shadow.color, blue);
+    assert!(matches!(&child.background_paint, BackgroundPaint::LinearGradient(g) if g.from == blue));
+}
+
+#[test]
+fn theme_token_current_color_resolves_against_the_using_element() {
+    let mut theme = mesh_core_theme::default_theme();
+    theme.set_token(
+        "color.ring",
+        mesh_core_theme::TokenValue::String("currentColor".into()),
+        mesh_core_theme::ThemeProvenance::BaseRecovery,
+    );
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.red { color: #ff0000; border: 1px solid var(--color-ring); outline-color: var(--color-ring); \
+         background-color: var(--color-ring); box-shadow: 0 0 2px var(--color-ring); }
+         .blue { color: #0000ff; border-color: var(--color-ring); \
+         background-image: linear-gradient(var(--color-ring), #000000); }</style>",
+    );
+    let red = Color::from_hex("#ff0000").unwrap();
+    let blue = Color::from_hex("#0000ff").unwrap();
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "red");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(style.border_color.sides(), [red; 4]);
+    assert_eq!(style.outline.color, red);
+    assert_eq!(style.background_color, red);
+    assert_eq!(style.box_shadow.color, red);
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "blue");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(style.border_color.sides(), [blue; 4]);
+    assert!(matches!(&style.background_paint, BackgroundPaint::LinearGradient(g) if g.from == blue));
+}
+
+#[test]
+fn inherited_custom_property_current_color_uses_the_child_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let (mut root, rules) = current_color_tree(
+        "<style>.parent { --ring: currentColor; color: #ff0000; } \
+         .child { color: #0000ff; border: 1px solid var(--ring); box-shadow: 0 0 1px var(--ring); }</style>",
+        "child",
+    );
+    resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+    let blue = Color::from_hex("#0000ff").unwrap();
+    let child = &root.children[0].computed_style;
+    assert_eq!(child.border_color.sides(), [blue; 4]);
+    assert_eq!(child.box_shadow.color, blue);
+}
+
+#[test]
+fn color_current_color_and_inherit_take_the_parent_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    for value in ["currentColor", "inherit", "var(--self)"] {
+        let (mut root, rules) = current_color_tree(
+            &format!(
+                "<style>.parent {{ color: #ff0000; }} .parent:hover {{ color: #0000ff; }} \
+                 .child {{ --self: currentColor; color: #00ff00; border: 1px solid; }} \
+                 .child {{ color: {value}; }}</style>"
+            ),
+            "child",
+        );
+        resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+        let red = Color::from_hex("#ff0000").unwrap();
+        let child = &root.children[0].computed_style;
+        assert_eq!(child.color, red, "{value}");
+        assert_eq!(child.border_color.sides(), [red; 4], "{value}");
+
+        hover_parent(&resolver, &mut root, &rules);
+        let blue = Color::from_hex("#0000ff").unwrap();
+        let child = &root.children[0].computed_style;
+        assert_eq!(child.color, blue, "{value}");
+        assert_eq!(child.border_color.sides(), [blue; 4], "{value}");
+    }
+}
+
+#[test]
+fn a_later_color_replaces_current_color_in_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let (mut root, rules) = current_color_tree(
+        "<style>.parent { color: #ff0000; } .child { color: currentColor; } .child { color: #00ff00; }</style>",
+        "child",
+    );
+    resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+    assert_eq!(root.children[0].computed_style.color, Color::from_hex("#00ff00").unwrap());
+}
+
 #[test]
 fn shell_scale_scales_absolute_lengths_and_keeps_percentages() {
     let mut theme = mesh_core_theme::default_theme();

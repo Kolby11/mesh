@@ -265,6 +265,14 @@ impl ComputedStyle {
         });
     }
 
+    /// A background image with its `currentColor` stop mask, as
+    /// [`parse_background_image_with_current_color`] returns it.
+    pub(super) fn set_background_paint(&mut self, (paint, current): (BackgroundPaint, u64)) {
+        self.background_paint = paint;
+        self.current_color.gradient_stops = current;
+        self.resolve_current_color();
+    }
+
     pub(super) fn set_outline_color(&mut self, value: ColorValue) {
         self.set_color_value(value, |style| {
             (&mut style.outline.color, &mut style.current_color.outline)
@@ -1074,24 +1082,25 @@ pub fn parse_backdrop_filter(value: &str) -> VisualFilter {
 }
 
 pub fn parse_background_image(value: &str) -> BackgroundPaint {
+    parse_background_image_with_current_color(value).0
+}
+
+/// [`parse_background_image`], with bit `i` of the mask set when gradient
+/// stop `i` is `currentColor`; such a stop is transparent until
+/// [`ComputedStyle::resolve_current_color`] runs.
+pub fn parse_background_image_with_current_color(value: &str) -> (BackgroundPaint, u64) {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "none" {
-        return BackgroundPaint::None;
+        return (BackgroundPaint::None, 0);
     }
 
     if let Some(path) = parse_background_url(trimmed) {
-        return BackgroundPaint::Image(StyleImageSource { path });
+        return (BackgroundPaint::Image(StyleImageSource { path }), 0);
     }
 
-    if let Some(gradient) = parse_linear_gradient(trimmed) {
-        return gradient;
-    }
-
-    if let Some(gradient) = parse_radial_gradient(trimmed) {
-        return gradient;
-    }
-
-    BackgroundPaint::None
+    parse_linear_gradient(trimmed)
+        .or_else(|| parse_radial_gradient(trimmed))
+        .unwrap_or((BackgroundPaint::None, 0))
 }
 
 pub(super) fn is_supported_background_image(value: &str) -> bool {
@@ -1151,7 +1160,7 @@ fn split_paint_list(value: &str) -> Option<Vec<String>> {
 /// The plain evenly spaced `to bottom` forms keep the dedicated legacy
 /// variants so existing themes keep their render path; an angle, another
 /// direction, or any authored stop position lowers to `BackgroundPaint::Gradient`.
-fn parse_linear_gradient(value: &str) -> Option<BackgroundPaint> {
+fn parse_linear_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
     let inner = value
         .strip_prefix("linear-gradient(")
         .and_then(|rest| rest.strip_suffix(')'))?;
@@ -1168,24 +1177,26 @@ fn parse_linear_gradient(value: &str) -> Option<BackgroundPaint> {
     if stop_parts.len() < 2 {
         return None;
     }
-    let (colors, authored) = parse_gradient_stops(stop_parts)?;
+    let (colors, authored, current) = parse_gradient_stops(stop_parts)?;
     if plain_vertical && authored.iter().all(Option::is_none) {
-        return Some(if colors.len() == 2 {
+        let paint = if colors.len() == 2 {
             BackgroundPaint::LinearGradient(StyleLinearGradient {
                 from: colors[0],
                 to: colors[1],
             })
         } else {
             BackgroundPaint::MultiStopLinearGradient(colors)
-        });
+        };
+        return Some((paint, current));
     }
-    Some(BackgroundPaint::Gradient(StyleGradient {
+    let paint = BackgroundPaint::Gradient(StyleGradient {
         geometry: GradientGeometry::Linear { angle_degrees },
         stops: resolve_gradient_stops(colors, authored),
-    }))
+    });
+    Some((paint, current))
 }
 
-fn parse_radial_gradient(value: &str) -> Option<BackgroundPaint> {
+fn parse_radial_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
     let inner = value
         .strip_prefix("radial-gradient(")
         .and_then(|rest| rest.strip_suffix(')'))?;
@@ -1211,11 +1222,12 @@ fn parse_radial_gradient(value: &str) -> Option<BackgroundPaint> {
     if stop_parts.len() < 2 {
         return None;
     }
-    let (colors, authored) = parse_gradient_stops(stop_parts)?;
-    Some(BackgroundPaint::Gradient(StyleGradient {
+    let (colors, authored, current) = parse_gradient_stops(stop_parts)?;
+    let paint = BackgroundPaint::Gradient(StyleGradient {
         geometry: GradientGeometry::Radial { shape, extent, center },
         stops: resolve_gradient_stops(colors, authored),
-    }))
+    });
+    Some((paint, current))
 }
 
 enum GradientDirection {
@@ -1345,29 +1357,40 @@ fn parse_radial_position(tokens: &[&str]) -> Option<((f32, f32), usize)> {
     }
 }
 
-fn parse_gradient_stops(parts: &[&str]) -> Option<(Vec<Color>, Vec<Option<f32>>)> {
+/// Stop colors, authored positions, and the mask of `currentColor` stops
+/// (left transparent here).
+fn parse_gradient_stops(parts: &[&str]) -> Option<(Vec<Color>, Vec<Option<f32>>, u64)> {
     let mut colors = Vec::with_capacity(parts.len());
     let mut positions = Vec::with_capacity(parts.len());
-    for part in parts {
+    let mut current = 0;
+    for (index, part) in parts.iter().enumerate() {
         let (color, position) = parse_gradient_stop(part)?;
-        colors.push(color);
+        colors.push(match color {
+            ColorValue::Color(color) => color,
+            ColorValue::Current => {
+                if index < 64 {
+                    current |= 1 << index;
+                }
+                Color::TRANSPARENT
+            }
+        });
         positions.push(position);
     }
-    Some((colors, positions))
+    Some((colors, positions, current))
 }
 
 /// One stop: a color optionally followed by one percentage position. The
 /// position is the last whitespace-separated token at paren depth zero, so
 /// functional colors with inner spaces or commas never split.
-fn parse_gradient_stop(part: &str) -> Option<(Color, Option<f32>)> {
+fn parse_gradient_stop(part: &str) -> Option<(ColorValue, Option<f32>)> {
     let part = part.trim();
     if let Some(index) = last_top_level_space(part) {
         if let Some(position) = parse_stop_position(part[index..].trim()) {
-            let color = Color::from_css(part[..index].trim())?;
+            let color = parse_color_value(part[..index].trim())?;
             return Some((color, Some(position)));
         }
     }
-    Some((Color::from_css(part)?, None))
+    Some((parse_color_value(part)?, None))
 }
 
 fn parse_stop_position(token: &str) -> Option<f32> {
@@ -1453,15 +1476,36 @@ fn resolve_gradient_stops(colors: Vec<Color>, authored: Vec<Option<f32>>) -> Vec
 }
 
 pub fn parse_box_shadows(value: &str) -> Vec<BoxShadow> {
+    parse_box_shadows_with_current_color(value).0
+}
+
+/// [`parse_box_shadows`], with bit `i` of the mask set when layer `i` is
+/// colored `currentColor`; such a layer's color is transparent until
+/// [`ComputedStyle::resolve_current_color`] runs.
+pub fn parse_box_shadows_with_current_color(value: &str) -> (Vec<BoxShadow>, u64) {
     if value.trim() == "none" {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
-    split_paint_list(value)
+    let Some(layers) = split_paint_list(value)
         .unwrap_or_default()
         .iter()
         .map(|item| parse_single_box_shadow(item))
         .collect::<Option<Vec<_>>>()
-        .unwrap_or_default()
+    else {
+        return (Vec::new(), 0);
+    };
+    let mut current = 0;
+    let shadows = layers
+        .into_iter()
+        .enumerate()
+        .map(|(index, (shadow, follows_color))| {
+            if follows_color && index < 64 {
+                current |= 1 << index;
+            }
+            shadow
+        })
+        .collect();
+    (shadows, current)
 }
 
 #[cfg(test)]
@@ -1472,7 +1516,7 @@ pub(super) fn parse_box_shadow(value: &str) -> BoxShadow {
         .unwrap_or(BoxShadow::NONE)
 }
 
-fn parse_single_box_shadow(value: &str) -> Option<BoxShadow> {
+fn parse_single_box_shadow(value: &str) -> Option<(BoxShadow, bool)> {
     let mut inset = false;
     let mut color = None;
     let mut lengths = Vec::new();
@@ -1487,7 +1531,7 @@ fn parse_single_box_shadow(value: &str) -> Option<BoxShadow> {
                 return None;
             }
             inset = true;
-        } else if let Some(parsed) = Color::from_css(token) {
+        } else if let Some(parsed) = parse_color_value(token) {
             if color.replace(parsed).is_some() {
                 return None;
             }
@@ -1506,19 +1550,21 @@ fn parse_single_box_shadow(value: &str) -> Option<BoxShadow> {
     if !(2..=4).contains(&lengths.len()) {
         return None;
     }
-    Some(BoxShadow {
+    // An omitted color is `currentColor`, as in CSS; the stylesheet parser
+    // drops an authored `currentColor` because it is the default.
+    let (color, follows_color) = match color.unwrap_or(ColorValue::Current) {
+        ColorValue::Color(color) => (color, false),
+        ColorValue::Current => (Color::TRANSPARENT, true),
+    };
+    let shadow = BoxShadow {
         offset_x: lengths[0],
         offset_y: lengths[1],
         blur_radius: lengths.get(2).copied().unwrap_or(0.0).max(0.0),
         spread_radius: lengths.get(3).copied().unwrap_or(0.0),
-        color: color.unwrap_or(Color {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 128,
-        }),
+        color,
         inset,
-    })
+    };
+    Some((shadow, follows_color))
 }
 
 /// `text-shadow: none | <shadow>#`, each shadow being two offsets, an

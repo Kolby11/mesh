@@ -304,7 +304,7 @@ pub(super) type ThemeDefaultDiagnosticPrototype = (Rc<ThemeComponentDefaults>, V
 #[derive(Debug, Clone)]
 pub(super) struct CachedThemeString {
     raw: Arc<str>,
-    pub(super) color: Color,
+    pub(super) color: crate::style::parse::ColorValue,
     pub(super) number: f32,
 }
 
@@ -335,7 +335,8 @@ impl CachedThemeTokenValue {
     pub(super) fn from_resolution(value: Result<Option<TokenValue>, ThemeTokenError>) -> Self {
         match value {
             Ok(Some(TokenValue::String(value))) => Self::String(CachedThemeString {
-                color: Color::from_css(&value).unwrap_or(Color::TRANSPARENT),
+                color: crate::style::parse::parse_color_value(&value)
+                    .unwrap_or(crate::style::parse::ColorValue::TRANSPARENT),
                 number: crate::style::parse::parse_px(&value),
                 raw: Arc::from(value),
             }),
