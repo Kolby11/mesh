@@ -377,6 +377,12 @@ removed, so each row keeps its identity and state.
 {/if}
 ```
 
+Blocks open only between tags, and only as `{#if` or `{#for` followed by
+whitespace. Any other brace starting with `#` is the Luau length operator:
+`<text>{#devices}</text>`, and inside a tag every brace is an attribute
+expression, so `title={#devices}` and `value={#list > 0 and #list or 0}` need
+no parentheses.
+
 #### Long lists are windowed
 
 A `{#for}` over many items inside a scrolling container builds only the items
