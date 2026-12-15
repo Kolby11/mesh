@@ -82,6 +82,12 @@ pub struct ScriptContext {
     /// passes through `__newindex`. Handler sync then consumes the write log
     /// instead of re-reading every unchanged scalar.
     pub(super) reactive_scalar_globals: Option<Table>,
+    /// Compound globals moved out of `_ENV` while an effect runs, so its first
+    /// read by name passes through `__index`; that read moves the global back.
+    pub(super) observed_compound_globals: Option<Table>,
+    /// Lua array of the compound global names last moved for an effect, kept
+    /// with its Rust copy so unchanged sets are not re-interned per run.
+    pub(super) compound_global_names: Option<(Vec<String>, Table)>,
     pub(super) interface_catalog: Arc<ResolvedServiceCatalog>,
     pub(in crate::context) interface_bindings: HashMap<String, InterfaceResolution>,
     pub(super) shared_interface_bindings: Arc<Mutex<SharedInterfaceBindings>>,
@@ -352,6 +358,8 @@ impl ScriptContext {
             callback_props: HashMap::new(),
             initial_callback_props: Default::default(),
             reactive_scalar_globals: None,
+            observed_compound_globals: None,
+            compound_global_names: None,
             interface_catalog: Arc::new(ResolvedServiceCatalog::default()),
             interface_bindings: HashMap::new(),
             shared_interface_bindings: Arc::new(Mutex::new(SharedInterfaceBindings::default())),
@@ -474,6 +482,9 @@ impl ScriptContext {
         let meta = lua.create_table().map_err(lua_err)?;
         let reactive_scalar_globals = lua.create_table().map_err(lua_err)?;
         let reactive_scalar_reads = reactive_scalar_globals.clone();
+        let observed_compound_globals = lua.create_table().map_err(lua_err)?;
+        let observed_reads = observed_compound_globals.clone();
+        let observed_env = env.clone();
         let fallback_globals = lua.globals();
         let effect_member_reads = Arc::clone(&self.effect_member_reads);
         let tracking_effect_members = Arc::clone(&self.tracking_effect_members);
@@ -490,11 +501,19 @@ impl ScriptContext {
                     reads.insert(name.to_owned());
                 }
                 let value = reactive_scalar_reads.raw_get::<LuaValue>(&key)?;
-                if matches!(value, LuaValue::Nil) {
-                    fallback_globals.get::<LuaValue>(&key)
-                } else {
-                    Ok(value)
+                if !matches!(value, LuaValue::Nil) {
+                    return Ok(value);
                 }
+                if tracking_effect_members.load(Ordering::Acquire) {
+                    let value = observed_reads.raw_get::<LuaValue>(&key)?;
+                    if !matches!(value, LuaValue::Nil) {
+                        // The read is recorded; later reads in this run are raw.
+                        observed_reads.raw_set(&key, LuaValue::Nil)?;
+                        observed_env.raw_set(&key, &value)?;
+                        return Ok(value);
+                    }
+                }
+                fallback_globals.get::<LuaValue>(&key)
             })
             .map_err(lua_err)?,
         )
@@ -502,6 +521,8 @@ impl ScriptContext {
         let assigned_global_keys = Arc::clone(&self.assigned_global_keys);
         let pending_assigned_global_keys = Arc::clone(&self.pending_assigned_global_keys);
         let reactive_scalar_writes = reactive_scalar_globals.clone();
+        let observed_writes = observed_compound_globals.clone();
+        let tracking_effect_writes = Arc::clone(&self.tracking_effect_members);
         meta.set(
             "__newindex",
             lua.create_function(move |_, (table, key, value): (Table, String, LuaValue)| {
@@ -515,6 +536,9 @@ impl ScriptContext {
                 ) {
                     reactive_scalar_writes.raw_set(key, value)
                 } else {
+                    if tracking_effect_writes.load(Ordering::Acquire) {
+                        observed_writes.raw_set(key.as_str(), LuaValue::Nil)?;
+                    }
                     table.raw_set(key, value)
                 }
             })
@@ -526,6 +550,7 @@ impl ScriptContext {
         self.vm = Some(vm);
         self.env_table = Some(env.clone());
         self.reactive_scalar_globals = Some(reactive_scalar_globals);
+        self.observed_compound_globals = Some(observed_compound_globals);
 
         // Install the host API into the per-component env table.
         self.install_host_api(&env)?;
@@ -571,6 +596,10 @@ impl ScriptContext {
         if let Some(globals) = self.reactive_scalar_globals.take() {
             let _ = globals.clear();
         }
+        if let Some(observed) = self.observed_compound_globals.take() {
+            let _ = observed.clear();
+        }
+        self.compound_global_names = None;
         self.builtin_globals.clear();
         self.user_global_keys.clear();
         self.user_global_key_set.clear();
