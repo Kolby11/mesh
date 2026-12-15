@@ -583,6 +583,71 @@ fn em_gaps_use_the_inherited_font_size_and_follow_its_changes() {
 }
 
 #[test]
+fn current_color_resolves_against_the_final_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.proof { background-color: currentColor; \
+         border: 2px solid currentcolor; border-left-color: #0000ff; outline: 1px solid; \
+         color: #ff0000; }
+         .mixed { --ring: currentColor; color: #00ff00; border-color: currentColor #000000; outline-color: var(--ring); }
+         .fixed { border: 1px solid currentColor; outline: 1px solid currentColor; \
+         border-color: #000000; outline-color: #000000; background: currentColor; \
+         background-color: #000000; color: #ff0000; }</style>",
+    );
+    let red = Color::from_hex("#ff0000").unwrap();
+    let green = Color::from_hex("#00ff00").unwrap();
+    let blue = Color::from_hex("#0000ff").unwrap();
+
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(style.background_color, red);
+    assert_eq!(style.border_color.sides(), [red, red, red, blue]);
+    assert_eq!(style.outline.color, red);
+
+    let (style, _) = resolve_class(&resolver, &rules, "mixed");
+    assert_eq!(style.border_color.sides(), [green, Color::BLACK, green, Color::BLACK]);
+    assert_eq!(style.outline.color, green);
+
+    let (style, _) = resolve_class(&resolver, &rules, "fixed");
+    assert_eq!(style.border_color.sides(), [Color::BLACK; 4]);
+    assert_eq!(style.outline.color, Color::BLACK);
+    assert_eq!(style.background_color, Color::BLACK);
+    assert_eq!(style.current_color, crate::style::CurrentColorUses::default());
+}
+
+#[test]
+fn current_color_uses_the_inherited_color_and_follows_its_changes() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.parent { color: #ff0000; } .parent:hover { color: #0000ff; } \
+         .child { border: 1px solid currentColor; }</style>",
+    );
+    let mut root = crate::tree::WidgetNode::new("row");
+    root.id = 1;
+    root.attributes.insert(crate::Prop::Class, "parent".into());
+    let mut child = crate::tree::WidgetNode::new("row");
+    child.id = 2;
+    child.attributes.insert(crate::Prop::Class, "child".into());
+    root.children.push(child);
+
+    resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+    let red = Color::from_hex("#ff0000").unwrap();
+    assert_eq!(root.children[0].computed_style.border_color.sides(), [red; 4]);
+
+    root.state.set(NodeState::HOVERED, true);
+    resolver.restyle_subtree_for_ids(
+        &mut root,
+        &rules,
+        StyleContext::default(),
+        &std::collections::HashSet::from([1]),
+    );
+    let blue = Color::from_hex("#0000ff").unwrap();
+    assert_eq!(root.children[0].computed_style.border_color.sides(), [blue; 4]);
+}
+
+#[test]
 fn shell_scale_scales_absolute_lengths_and_keeps_percentages() {
     let mut theme = mesh_core_theme::default_theme();
     theme.set_ui_scale(1.5);

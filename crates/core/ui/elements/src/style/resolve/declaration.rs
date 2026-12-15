@@ -26,6 +26,15 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
             .resolve_color_with_variables_context(value, variables, self.context)
     }
 
+    fn resolve_color_value_with_variables(
+        &mut self,
+        value: &StyleValue,
+        variables: &HashMap<String, StyleValue>,
+    ) -> ColorValue {
+        self.resolver
+            .resolve_color_value_with_variables_context(value, variables, self.context)
+    }
+
     fn resolve_number_with_variables(
         &mut self,
         value: &StyleValue,
@@ -794,13 +803,20 @@ fn apply_declaration_with_context(
         "background" => {
             resolver.with_resolved_str(value, variables, |resolved| {
                 style.background_paint = parse_background_image(resolved);
-                style.background_color = Color::from_css(resolved).unwrap_or(Color::TRANSPARENT);
+                style.set_background_color(
+                    parse_color_value(resolved).unwrap_or(ColorValue::TRANSPARENT),
+                );
             });
         }
         "background-color" => {
-            style.background_color = resolver.resolve_color_with_variables(value, variables)
+            style.set_background_color(
+                resolver.resolve_color_value_with_variables(value, variables),
+            )
         }
-        "color" => style.color = resolver.resolve_color_with_variables(value, variables),
+        "color" => {
+            style.color = resolver.resolve_color_with_variables(value, variables);
+            style.resolve_current_color();
+        }
         "border" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_border_shorthand(style, resolved)
         }),
@@ -812,14 +828,15 @@ fn apply_declaration_with_context(
             }
         }
         "border-color" => {
-            style.border_color = resolver
-                .with_resolved_str(value, variables, |resolved| parse_border_colors(resolved))
+            style.set_border_colors(resolver.with_resolved_str(value, variables, parse_border_colors))
         }
         "border-top-color" | "border-right-color" | "border-bottom-color"
         | "border-left-color" => {
             if let Some(side) = BorderSide::from_color_property(property) {
-                *side.color_mut(&mut style.border_color) =
-                    resolver.resolve_color_with_variables(value, variables);
+                style.set_border_side_color(
+                    side,
+                    resolver.resolve_color_value_with_variables(value, variables),
+                );
             }
         }
         "font" => apply_font_shorthand(
@@ -994,9 +1011,7 @@ fn apply_declaration_with_context(
             style.outline.offset = resolver.resolve_number_with_variables(value, variables)
         }
         "outline-color" => {
-            style.outline.color = resolver.with_resolved_str(value, variables, |resolved| {
-                parse_border_color_shorthand(resolved)
-            })
+            style.set_outline_color(resolver.with_resolved_str(value, variables, parse_outline_color))
         }
         "outline-style" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_outline_style(style, resolved)

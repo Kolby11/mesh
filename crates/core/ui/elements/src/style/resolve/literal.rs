@@ -6,6 +6,9 @@ use mesh_core_component::style::StyleValue;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct GapPair(GapLength, GapLength);
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BorderColorValues([ColorValue; 4]);
+
 macro_rules! literal_properties {
     ($raw:ident, $style:ident, $value:ident; $($variant:ident($ty:ident): $($name:literal)|+ => $parse:expr => $apply:expr;)*) => {
         #[derive(Debug, Clone, Copy)]
@@ -50,9 +53,9 @@ macro_rules! literal_properties {
 }
 
 literal_properties! { raw, style, value;
-    BackgroundShorthand(Color): "background" => Color::from_css(raw) => { style.background_color = value; style.background_paint = BackgroundPaint::None };
-    Background(Color): "background-color" => Color::from_css(raw) => style.background_color = value;
-    Color(Color): "color" => Color::from_css(raw) => style.color = value;
+    BackgroundShorthand(ColorValue): "background" => parse_color_value(raw) => { style.set_background_color(value); style.background_paint = BackgroundPaint::None };
+    Background(ColorValue): "background-color" => parse_color_value(raw) => style.set_background_color(value);
+    Color(Color): "color" => Color::from_css(raw) => { style.color = value; style.resolve_current_color() };
     FontSize(f32): "font-size" => Some(parse_px(raw)) => style.font_size = value;
     FontWeight(u16): "font-weight" => Some(parse_px(raw) as u16) => style.font_weight = value;
     LetterSpacing(f32): "letter-spacing" => Some(parse_px(raw)) => style.letter_spacing = value;
@@ -90,12 +93,12 @@ literal_properties! { raw, style, value;
         => { style.padding.left = value; style.padding.right = value };
     PaddingBlock(f32): "padding-y" | "padding-block" => Some(parse_px(raw))
         => { style.padding.top = value; style.padding.bottom = value };
-    BorderColor(BorderColors): "border-color" => Some(parse_border_colors(raw))
-        => style.border_color = value;
-    BorderTopColor(Color): "border-top-color" => Color::from_css(raw) => style.border_color.top = value;
-    BorderRightColor(Color): "border-right-color" => Color::from_css(raw) => style.border_color.right = value;
-    BorderBottomColor(Color): "border-bottom-color" => Color::from_css(raw) => style.border_color.bottom = value;
-    BorderLeftColor(Color): "border-left-color" => Color::from_css(raw) => style.border_color.left = value;
+    BorderColor(BorderColorValues): "border-color" => Some(BorderColorValues(parse_border_colors(raw)))
+        => style.set_border_colors(value.0);
+    BorderTopColor(ColorValue): "border-top-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Top, value);
+    BorderRightColor(ColorValue): "border-right-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Right, value);
+    BorderBottomColor(ColorValue): "border-bottom-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Bottom, value);
+    BorderLeftColor(ColorValue): "border-left-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Left, value);
     Overflow(OverflowPair): "overflow" => Some(OverflowPair(parse_overflow_shorthand(raw)))
         => { style.overflow_x = value.0 .0; style.overflow_y = value.0 .1 };
     OverflowX(Overflow): "overflow-x" => Some(parse_overflow(raw)) => style.overflow_x = value;

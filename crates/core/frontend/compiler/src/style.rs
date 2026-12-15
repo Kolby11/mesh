@@ -193,6 +193,7 @@ pub(crate) fn inherit_text_style(
     style.explicit_properties = explicit;
     style.inherited_properties = inherited;
     style.resolve_em_gaps();
+    style.resolve_current_color();
 }
 
 pub(crate) fn inherited_style_mask(
