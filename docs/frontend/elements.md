@@ -80,7 +80,9 @@ including with an empty theme. Authors declare a bounded viewport and its conten
 core handles wheel/touchpad input, momentum, offset clamping, scrollbar input,
 clipping and popup coordinate mapping. No scroll handlers or scripts are required.
 `scroll` and `scroll-view` use the same behavior. Explicit overflow and layout
-styles can select horizontal scrolling or disable an axis.
+styles can select horizontal scrolling or disable an axis. `scroll-fade: 24px`
+fades the viewport edges that have content scrolled past them, over any
+background ([04 §12.4](../spec/04-styling.md#124-alpha-masks-mask-image-scroll-fade)).
 
 Example:
 

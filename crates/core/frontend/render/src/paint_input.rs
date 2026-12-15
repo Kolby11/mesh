@@ -98,6 +98,8 @@ fn hash_material(style: &ComputedStyle) -> u64 {
     style.overflow_x.hash(&mut hasher);
     style.overflow_y.hash(&mut hasher);
     style.mix_blend_mode.hash(&mut hasher);
+    style.mask_image.hash(&mut hasher);
+    style.scroll_fade.to_bits().hash(&mut hasher);
     style.z_index.hash(&mut hasher);
     hash_box_shadow(style.box_shadow, &mut hasher);
     if !style.additional_box_shadows.is_empty() {

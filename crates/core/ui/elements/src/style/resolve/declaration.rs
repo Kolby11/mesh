@@ -10,6 +10,7 @@ use crate::style::*;
 use mesh_core_component::style::{Declaration, Selector, StyleValue};
 use mesh_core_theme::TokenValue;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 struct ContextualStyleResolver<'a, 'b> {
     resolver: &'a StyleResolver<'b>,
@@ -186,6 +187,20 @@ macro_rules! css_property_table {
             true
         }
     };
+}
+
+/// The diagnostic for a resolved `background-image` or `mask-image` value
+/// the painter cannot draw; `None` when it is supported.
+pub(super) fn unsupported_image_message(property: &str, resolved: &str) -> Option<String> {
+    match property {
+        "background-image" if !is_supported_background_image(resolved) => {
+            Some(format!("unsupported background-image '{resolved}'"))
+        }
+        "mask-image" if parse_mask_image(resolved).is_none() => Some(format!(
+            "unsupported mask-image '{resolved}'; use none or one linear-gradient()"
+        )),
+        _ => None,
+    }
 }
 
 pub(crate) fn lowered_css_properties() -> &'static [&'static str] {
@@ -430,7 +445,7 @@ impl<'a> StyleResolver<'a> {
             IndexedProperty::Lowered {
                 name,
                 strict_animation,
-                background_image,
+                validates_image,
                 literal_property,
             } => {
                 let mut context = ResolutionContext::default();
@@ -478,7 +493,7 @@ impl<'a> StyleResolver<'a> {
                     );
                     return;
                 }
-                if *background_image {
+                if *validates_image {
                     let resolved = self
                         .resolve_value_with_variables_mode_context(
                             &decl.value,
@@ -487,13 +502,9 @@ impl<'a> StyleResolver<'a> {
                             &mut context,
                         )
                         .unwrap_or_default();
-                    if !is_supported_background_image(&resolved) {
+                    if let Some(message) = unsupported_image_message(name, &resolved) {
                         push_indexed_cycle_diagnostics(&mut diagnostics, name, &mut context);
-                        push_indexed_style_diagnostic(
-                            &mut diagnostics,
-                            name.clone(),
-                            format!("unsupported background-image '{resolved}'"),
-                        );
+                        push_indexed_style_diagnostic(&mut diagnostics, name.clone(), message);
                         return;
                     }
                 }
@@ -547,11 +558,11 @@ impl<'a> StyleResolver<'a> {
         {
             return;
         }
-        if property == "background-image" {
+        if matches!(property, "background-image" | "mask-image") {
             let resolved = self
                 .resolve_value_with_variables_mode_context(value, variables, false, &mut context)
                 .unwrap_or_default();
-            if !is_supported_background_image(&resolved) {
+            if unsupported_image_message(property, &resolved).is_some() {
                 return;
             }
         }
@@ -673,7 +684,7 @@ impl<'a> StyleResolver<'a> {
             });
             return;
         }
-        if decl.property == "background-image" {
+        if matches!(decl.property.as_str(), "background-image" | "mask-image") {
             let resolved = self
                 .resolve_value_with_variables_mode_context(
                     &decl.value,
@@ -682,7 +693,7 @@ impl<'a> StyleResolver<'a> {
                     &mut context,
                 )
                 .unwrap_or_default();
-            if !is_supported_background_image(&resolved) {
+            if let Some(message) = unsupported_image_message(&decl.property, &resolved) {
                 push_cycle_diagnostics(
                     diagnostics,
                     &decl.property,
@@ -692,7 +703,7 @@ impl<'a> StyleResolver<'a> {
                 diagnostics.push(StyleDiagnostic {
                     property: decl.property.clone(),
                     selector,
-                    message: format!("unsupported background-image '{resolved}'"),
+                    message,
                 });
                 return;
             }
@@ -1043,6 +1054,20 @@ fn apply_declaration_with_context(
         "backdrop-filter" => {
             style.backdrop_filter = resolver
                 .with_resolved_str(value, variables, |resolved| parse_backdrop_filter(resolved))
+        }
+        "mask-image" => {
+            style.mask_image = resolver
+                .with_resolved_str(value, variables, parse_mask_image)
+                .flatten()
+                .map(Arc::new);
+        }
+        "scroll-fade" => {
+            style.scroll_fade = resolver.with_resolved_str(value, variables, |resolved| {
+                match resolved.trim() {
+                    "none" => 0.0,
+                    resolved => parse_px(resolved).max(0.0),
+                }
+            });
         }
         "transition-duration" => {
             resolver.with_resolved_str(value, variables, |resolved| {

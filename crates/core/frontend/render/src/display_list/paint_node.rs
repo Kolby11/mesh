@@ -115,6 +115,8 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
             ),
             backdrop_filter: node.computed_style.backdrop_filter,
             mix_blend_mode: node.computed_style.mix_blend_mode,
+            mask_image: node.computed_style.mask_image.clone(),
+            scroll_fade: node.computed_style.scroll_fade,
             icon_fill: node.computed_style.icon_fill,
             icon_weight: node.computed_style.icon_weight,
             icon_grade: node.computed_style.icon_grade,

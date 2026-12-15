@@ -269,6 +269,8 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.align_self.hash(hasher);
     style.position.hash(hasher);
     style.mix_blend_mode.hash(hasher);
+    style.mask_image.hash(hasher);
+    style.scroll_fade.to_bits().hash(hasher);
     style.z_index.hash(hasher);
     style.box_shadow.offset_x.to_bits().hash(hasher);
     style.box_shadow.offset_y.to_bits().hash(hasher);

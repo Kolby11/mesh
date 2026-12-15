@@ -1328,6 +1328,44 @@ Text with a baseline path uses the first contour and keeps the existing
 single-line shaping and text semantics. See [vector elements and path
 attributes](../frontend/elements.md#vector-paths).
 
+## 12.4 Alpha masks (`mask-image`, `scroll-fade`)
+
+**Shipped:** `mask-image` takes `none` or one `linear-gradient(...)` with a
+direction or angle and two or more stops. A stop's position may be a
+percentage, a `px` length, or `calc(<percentage> ± <length>)`; lengths resolve
+against the gradient line when the element paints, so a fixed-width fade keeps
+its width at any box size:
+
+```css
+.page-scroll {
+  mask-image: linear-gradient(to bottom, transparent, black 24px,
+                              black calc(100% - 24px), transparent);
+}
+```
+
+Only each stop's alpha masks. The element and its descendants composite as
+one group (like `opacity`), the group is multiplied by the mask over the
+element's border box, and paint outside the border box is masked out, as with
+CSS `mask-clip: border-box`. Opacity and blend mode apply to the masked group,
+and a `filter` or in-surface backdrop blur inside it is masked with the rest
+of its pixels. A compositor blur region (§10) requested inside a masked
+element is not masked: the compositor blurs its whole rectangle. A masked
+element's own `backdrop-filter` does not share the group's backdrop copy.
+Image masks, multiple mask layers and the `mask-size`,
+`mask-repeat`, `mask-position` and `mask-mode` longhands are not supported; an
+unsupported value is a style diagnostic and leaves the element unmasked.
+
+`scroll-fade: none | <length>` is a MESH property for scroll containers. It
+fades an edge only while content is scrolled past it: the fade at each edge
+grows with the scroll distance to that end, up to the given length, so a page
+at rest at the top has a sharp top edge and a faded bottom edge. It applies to
+both scroll axes, multiplies with `mask-image`, and masks nothing while the
+element has nothing to scroll. Either property moves the mask with the
+viewport, so scrolling a masked scroll container repaints its viewport instead
+of shifting retained pixels; a masked element inside scrolled content moves
+with the content. Both are paint-only and do not animate. The CPU and GPU
+painters apply them identically.
+
 ## 13. Tooltips
 
 **Status: shipped.** Tooltips are shell-painted overlay chrome, not elements,

@@ -547,12 +547,11 @@ fn build_paint_subtree_with_transform(
     );
 
     let mut subtree = PaintSubtreeBuilder::default();
-    // Opacity and blend mode apply to the element as a single compositing
+    // Opacity, blend mode and masks apply to the element as a single compositing
     // group, including all descendants and non-solid paint. `filter: blur()`
     // likewise operates on the whole subtree, so its layer is nested inside
     // the compositing group when both are present.
-    let compositing_layer =
-        paint_node.style.opacity < 1.0 || paint_node.style.mix_blend_mode != BlendMode::Normal;
+    let compositing_layer = paint_node.needs_compositing_group();
     let filter_layer = paint_node.style.filter.blur_radius > 0.0
         || paint_node.style.material.is_some();
     let backdrop = paint_node.style.backdrop_filter;
@@ -560,6 +559,7 @@ fn build_paint_subtree_with_transform(
         && compositing_layer
         && !filter_layer
         && paint_node.style.mix_blend_mode == BlendMode::Normal
+        && !paint_node.has_mask()
         && (backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0)
         && !(backdrop.has_refraction() && refraction_source.source)
         && backdrop_blur_policy != BackdropBlurPolicy::Rejected

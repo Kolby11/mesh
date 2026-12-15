@@ -1185,6 +1185,116 @@ fn parse_linear_gradient(value: &str) -> Option<BackgroundPaint> {
     }))
 }
 
+/// `mask-image`: `none` (outer `Some(None)`) or one `linear-gradient(...)`
+/// whose stops may be positioned by percentage, length or
+/// `calc(<percentage> ± <length>)`. Anything else is `None`.
+pub fn parse_mask_image(value: &str) -> Option<Option<MaskImage>> {
+    let value = value.trim();
+    if value == "none" {
+        return Some(None);
+    }
+    let inner = value
+        .strip_prefix("linear-gradient(")
+        .and_then(|rest| rest.strip_suffix(')'))?;
+    let parts = split_paint_list(inner)?;
+    let parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
+    let (angle_degrees, stop_parts) = match parse_linear_direction(parts.first()?) {
+        Some(GradientDirection::ToBottom) => (180.0, &parts[1..]),
+        Some(GradientDirection::Angle(degrees)) => (degrees, &parts[1..]),
+        None => (180.0, parts.as_slice()),
+    };
+    let stops = stop_parts
+        .iter()
+        .map(|part| parse_mask_stops(part))
+        .collect::<Option<Vec<_>>>()?
+        .concat();
+    if stops.len() < 2 {
+        return None;
+    }
+    Some(Some(MaskImage {
+        angle_degrees,
+        stops,
+    }))
+}
+
+/// A color with up to two positions; two positions are two stops of that
+/// color (the form the stylesheet lowering writes for adjacent equal stops).
+fn parse_mask_stops(part: &str) -> Option<Vec<MaskStop>> {
+    let tokens = split_paren_aware(part, ' ')
+        .into_iter()
+        .filter(|token| !token.trim().is_empty())
+        .collect::<Vec<_>>();
+    let (color, positions) = tokens.split_first()?;
+    let color = Color::from_css(color.trim())?;
+    match positions {
+        [] => Some(vec![MaskStop {
+            color,
+            position: None,
+        }]),
+        [_] | [_, _] => positions
+            .iter()
+            .map(|position| {
+                Some(MaskStop {
+                    color,
+                    position: Some(parse_mask_stop_position(position.trim())?),
+                })
+            })
+            .collect(),
+        _ => None,
+    }
+}
+
+fn parse_mask_stop_position(token: &str) -> Option<MaskStopPosition> {
+    if let Some(inner) = token
+        .strip_prefix("calc(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let mut position = MaskStopPosition {
+            fraction: 0.0,
+            px: 0.0,
+        };
+        let mut sign = 1.0;
+        let mut expect_term = true;
+        for token in inner.split_whitespace() {
+            match token {
+                "+" | "-" if !expect_term => {
+                    sign = if token == "-" { -1.0 } else { 1.0 };
+                    expect_term = true;
+                }
+                _ if expect_term => {
+                    let term = parse_mask_stop_position(token)?;
+                    position.fraction += sign * term.fraction;
+                    position.px += sign * term.px;
+                    expect_term = false;
+                }
+                _ => return None,
+            }
+        }
+        return (!expect_term).then_some(position);
+    }
+    let (number, fraction) = if let Some(number) = token.strip_suffix('%') {
+        (number, true)
+    } else if let Some(number) = token.strip_suffix("px") {
+        (number, false)
+    } else if token == "0" {
+        (token, false)
+    } else {
+        return None;
+    };
+    let value = number.trim().parse::<f32>().ok().filter(|v| v.is_finite())?;
+    Some(if fraction {
+        MaskStopPosition {
+            fraction: value / 100.0,
+            px: 0.0,
+        }
+    } else {
+        MaskStopPosition {
+            fraction: 0.0,
+            px: value,
+        }
+    })
+}
+
 fn parse_radial_gradient(value: &str) -> Option<BackgroundPaint> {
     let inner = value
         .strip_prefix("radial-gradient(")

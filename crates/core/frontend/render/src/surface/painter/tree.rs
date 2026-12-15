@@ -1098,6 +1098,10 @@ impl FrontendRenderEngine {
                     PainterBlendMode::from_style(command.node.style.mix_blend_mode),
                 );
                 layer.backdrop_root = root;
+                layer.mask = command
+                    .node
+                    .has_mask()
+                    .then(|| display_node_mask(&command.node, scale));
                 if self.paint_backend_supports_backdrop_blur()
                     && command.node.group_backdrop.is_some_and(has_backdrop_input)
                 {
@@ -2318,6 +2322,46 @@ fn scaled_visual_filter(filter: VisualFilter, scale: f32) -> VisualFilter {
         dispersion: filter.dispersion,
         grain: filter.grain,
         reflection: filter.reflection,
+    }
+}
+
+/// The node's `mask-image` and `scroll-fade` over its border box. A scroll
+/// fade covers only the edges with content scrolled past them, growing with
+/// the scroll distance up to the authored length.
+fn display_node_mask(node: &DisplayPaintNode, scale: f32) -> super::backend::PainterMask {
+    let (transform, width, height) = if node.requires_affine_paint() {
+        (
+            crate::shape_geometry::device_transform(node.transform, scale),
+            node.local_layout.width * scale,
+            node.local_layout.height * scale,
+        )
+    } else {
+        let bounds = scaled_display_node_bounds(node, scale);
+        (
+            AffineTransform::translation(bounds.x as f32, bounds.y as f32),
+            bounds.width as f32,
+            bounds.height as f32,
+        )
+    };
+    let fade = node.style.scroll_fade;
+    let scroll = node.scrollbars;
+    let edge = |distance: f32| (fade.min(distance.max(0.0))) * scale;
+    super::backend::PainterMask {
+        transform,
+        width,
+        height,
+        scale,
+        image: node.style.mask_image.clone(),
+        fade: if fade > 0.0 {
+            [
+                edge(scroll.scroll_y),
+                edge(scroll.max_x - scroll.scroll_x),
+                edge(scroll.max_y - scroll.scroll_y),
+                edge(scroll.scroll_x),
+            ]
+        } else {
+            [0.0; 4]
+        },
     }
 }
 

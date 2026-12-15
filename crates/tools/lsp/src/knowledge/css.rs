@@ -317,6 +317,16 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         description: "Opacity (0.0 = invisible, 1.0 = fully visible).",
         values: &["0", "0.5", "1"],
     },
+    CssProp {
+        name: "mask-image",
+        description: "Alpha mask over the element and its descendants: none or one linear-gradient() whose stops take %, px or calc(% ± px).",
+        values: &["none", "linear-gradient()"],
+    },
+    CssProp {
+        name: "scroll-fade",
+        description: "Fades a scroll container's edges over this length, only where content is scrolled past them.",
+        values: &["none", "24px"],
+    },
     // Flexbox layout
     CssProp {
         name: "display",

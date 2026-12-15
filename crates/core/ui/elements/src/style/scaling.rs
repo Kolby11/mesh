@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::{ComputedStyle, Corners, Dimension, Edges};
 
 impl ComputedStyle {
@@ -92,6 +94,10 @@ impl ComputedStyle {
             filter.refract_depth *= factor;
             filter.refract_edge *= factor;
         }
+        if let Some(mask) = &mut self.mask_image {
+            Arc::make_mut(mask).scale_lengths(factor);
+        }
+        self.scroll_fade *= factor;
         if let Some((x, y)) = &mut self.tooltip_offset {
             *x *= factor;
             *y *= factor;

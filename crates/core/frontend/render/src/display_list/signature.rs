@@ -406,7 +406,10 @@ pub(super) fn batch_barrier(
         | DisplayPrimitiveSlot::Border
         | DisplayPrimitiveSlot::Generic => {}
     }
-    if node.computed_style.opacity < 1.0 {
+    if node.computed_style.opacity < 1.0
+        || node.computed_style.mask_image.is_some()
+        || node.computed_style.scroll_fade > 0.0
+    {
         return Some(DisplayBatchBarrier::Opacity);
     }
     if !node.computed_style.additional_box_shadows.is_empty()
