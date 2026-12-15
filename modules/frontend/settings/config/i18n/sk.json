@@ -115,8 +115,8 @@
   "audio.muted": "STLMENÉ",
   "audio.default_output": "Predvolený výstup",
   "audio.default_system_output": "Predvolený systémový výstup",
-  "audio.discovery_unavailable": "Aktívny poskytovateľ nesprístupňuje zisťovanie zariadení.",
-  "audio.install_backend": "Ak chcete ovládať výstup, nainštalujte alebo povoľte službu mesh.audio.",
+  "audio.discovery_unavailable": "Nie je dostupné žiadne výstupné zariadenie.",
+  "audio.install_backend": "V tomto shelli nebeží žiadna zvuková služba, preto tu nemožno meniť hlasitosť.",
   "audio.output_muted": "Predvolený výstup je stlmený",
   "audio.output_active": "Predvolený výstup je aktívny",
   "audio.active_provider": "Aktívny poskytovateľ zvuku",
@@ -736,5 +736,9 @@
   "appearance.theme.light_dark": "Svetlý a tmavý",
   "appearance.coverage.summary": "Vlastné štýly pre tento shell: {tuned} častí. Predvolený vzhľad: {defaults}.",
   "pref.profile_theme_yours": "Používa vašu tému",
-  "appearance.wallpaper.not_drawn": "Tento shell nekreslí tapetu pracovnej plochy. Váš výber sa zobrazí na uzamknutej obrazovke a v shelloch, ktoré ju majú, napríklad Glass."
+  "appearance.wallpaper.not_drawn": "Tento shell nekreslí tapetu pracovnej plochy. Váš výber sa zobrazí na uzamknutej obrazovke a v shelloch, ktoré ju majú, napríklad Glass.",
+  "advanced.scope_global": "Všetky inštancie",
+  "keybind.close.label": "Zavrieť nastavenia",
+  "keybind.close.description": "Skryť okno nastavení",
+  "keybind.category": "Nastavenia"
 }
