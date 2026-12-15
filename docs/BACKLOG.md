@@ -176,6 +176,20 @@ October log.
 - [ ] **Glass vibrancy:** wallpaper-sampling lenses use a fixed saturation lift and highlight compression.
       Add `saturate()` and `brightness()` to `backdrop-filter`, covering the live-filter and raster lens paths too.
 
+## Module system rethink
+
+Bundles as the distribution unit, domain UI modules with named exports, headless
+models shared across shells, host presets, theme `extends`.
+[Design](../.planning/todos/pending/2026-12-16-module-system-rethink.md) (§7
+migration plan, §8 open questions for the owner).
+
+- [ ] Steps needing no new concept first: `doctor --grain` report (step 1), drop
+      redundant sole-provider bindings from compositions (step 2), domain models
+      for clock/audio/power/workspaces/media/network (step 4), theme `extends` and
+      the contract 1.2 material group (step 8).
+- [ ] Owner decisions in §8 (bundle name and file, host preset, theme binding,
+      shells kept in core) before steps 3, 5–7 and 9–14.
+
 ## Authoring model
 
 Goal: components written as plain Luau, with the framework owning dependency
