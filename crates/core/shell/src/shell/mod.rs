@@ -760,6 +760,10 @@ pub struct Shell {
     /// bindings are listed first.
     keybind_help_context: Option<SurfaceId>,
     last_keybind_payload: Option<serde_json::Value>,
+    /// The `(graph epoch, locale revision)` the latest `mesh.packages`
+    /// snapshot was built from; its module details resolve labels and prop
+    /// schemas against both.
+    packages_state_inputs: Option<(u64, u64)>,
     /// The surface each held key's press went to. Its repeats and release
     /// follow it there even if key routing moves while it is held.
     held_key_surfaces: HashMap<String, SurfaceId>,

@@ -1222,6 +1222,17 @@ and mark the current selection. A newly mounted frontend can read the latest
 state of its declared services even if its first read occurs on a page opened
 after activation and the provider has published no changes.
 
+`mesh.packages` 1.1 also describes each installed module in `modules`: `id`,
+`kind`, `enabled`, `root_layout` and `path`; `uses` (modules, required and
+optional interfaces, the active `interface=provider` bindings, resource packs,
+keybind actions, native binaries with availability, required and optional
+capabilities); `provides` (interfaces and themes with localized labels,
+settings namespaces, the localized generated prop schema, live root instances
+and any settings page); and graph `diagnostics` and `health`. The shell
+rebuilds it when the graph, profile, packages or locale change, independent of
+the debug overlay. Prop values are not repeated there: they are read from
+`mesh.settings.namespaces`, which republishes on every write.
+
 The fifth core interface, mesh.composition, publishes the active profile
 generation, roots, named slots, effective/default placements, and compatible
 contribution palette. Its apply_node_slot, apply_node_slots and reset_node_slot

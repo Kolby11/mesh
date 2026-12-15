@@ -626,7 +626,9 @@ pub enum CoreRequest {
     SetFontSize {
         size: u32,
     },
-    SetShellScale { scale: u32 },
+    SetShellScale {
+        scale: u32,
+    },
     SetFontFamily {
         family: String,
     },
@@ -2283,5 +2285,6 @@ pub trait ShellComponent: Send {
 
 mod builtin_contracts;
 pub use builtin_contracts::{
-    SESSION_LOCK_AUTHENTICATE_CAPABILITY, SESSION_LOCK_INTERFACE, builtin_interface_catalog,
+    PACKAGES_INTERFACE, PACKAGES_INTERFACE_VERSION, SESSION_LOCK_AUTHENTICATE_CAPABILITY,
+    SESSION_LOCK_INTERFACE, builtin_interface_catalog,
 };

@@ -17,6 +17,8 @@ pub(super) struct CoreServiceCommand {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct CoreServiceProvider {
     pub(super) interface: &'static str,
+    /// Must equal the built-in contract's version, or no consumer binds.
+    version: &'static str,
     pub(super) base_module: &'static str,
     pub(super) provider_module: &'static str,
     pub(super) backend_name: &'static str,
@@ -28,7 +30,7 @@ impl CoreServiceProvider {
     pub(super) fn interface_provider(self) -> InterfaceProvider {
         InterfaceProvider {
             interface: self.interface.to_string(),
-            version: Some("1.0".to_string()),
+            version: Some(self.version.to_string()),
             base_module: Some(self.base_module.to_string()),
             provider_module: self.provider_module.to_string(),
             backend_name: self.backend_name.to_string(),
@@ -58,6 +60,7 @@ impl CoreServiceRegistry {
             providers: vec![
                 CoreServiceProvider {
                     interface: DEBUG_INTERFACE,
+                    version: "1.0",
                     base_module: "@mesh/debug",
                     provider_module: DEBUG_SOURCE_MODULE_ID,
                     backend_name: "Shell",
@@ -66,6 +69,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: "mesh.theme",
+                    version: "1.0",
                     base_module: "@mesh/theme-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Theme",
@@ -74,6 +78,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: "mesh.keybinds",
+                    version: "1.0",
                     base_module: "@mesh/keybinds-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Keybinds",
@@ -82,6 +87,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: "mesh.locale",
+                    version: "1.0",
                     base_module: "@mesh/locale-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Locale",
@@ -90,6 +96,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: "mesh.settings",
+                    version: "1.0",
                     base_module: "@mesh/settings-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Settings Store",
@@ -97,7 +104,8 @@ impl CoreServiceRegistry {
                     commands: &[],
                 },
                 CoreServiceProvider {
-                    interface: "mesh.packages",
+                    interface: mesh_core_frontend_shell_adapter::PACKAGES_INTERFACE,
+                    version: mesh_core_frontend_shell_adapter::PACKAGES_INTERFACE_VERSION,
                     base_module: "@mesh/packages-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Package Graph",
@@ -106,6 +114,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: mesh_core_frontend_shell_adapter::SESSION_LOCK_INTERFACE,
+                    version: "1.0",
                     base_module: "@mesh/session-lock-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Session Lock",
@@ -114,6 +123,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: "mesh.composition",
+                    version: "1.0",
                     base_module: "@mesh/composition-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Composition",
@@ -279,9 +289,11 @@ const THEME_COMMANDS: [CoreServiceCommand; 8] = [
     },
     CoreServiceCommand {
         name: "set_shell_scale",
-        translate: |payload| Some(CoreRequest::SetShellScale {
-            scale: u32::try_from(payload.get("scale")?.as_u64()?).ok()?,
-        }),
+        translate: |payload| {
+            Some(CoreRequest::SetShellScale {
+                scale: u32::try_from(payload.get("scale")?.as_u64()?).ok()?,
+            })
+        },
     },
     CoreServiceCommand {
         name: "set_font_family",
@@ -462,7 +474,11 @@ mod tests {
             Some(CoreRequest::LockSession)
         ));
         let request = registry
-            .request(interface, "authenticate", &serde_json::json!({ "password": " pw " }))
+            .request(
+                interface,
+                "authenticate",
+                &serde_json::json!({ "password": " pw " }),
+            )
             .expect("authenticate translates");
         assert!(matches!(
             &request,
@@ -470,9 +486,17 @@ mod tests {
         ));
         assert!(!format!("{request:?}").contains(" pw "));
         for payload in [serde_json::json!({}), serde_json::json!({ "password": "" })] {
-            assert!(registry.request(interface, "authenticate", &payload).is_none());
+            assert!(
+                registry
+                    .request(interface, "authenticate", &payload)
+                    .is_none()
+            );
         }
-        assert!(registry.request(interface, "unlock", &serde_json::json!({})).is_none());
+        assert!(
+            registry
+                .request(interface, "unlock", &serde_json::json!({}))
+                .is_none()
+        );
     }
 
     #[test]
@@ -481,14 +505,20 @@ mod tests {
         let request = |payload| registry.request("mesh.theme", "set_tokens", &payload);
         assert!(matches!(
             request(serde_json::json!({"tokens": {"glass.example": null}})),
-            Some(CoreRequest::SetThemeTokens { accessibility: false, .. })
+            Some(CoreRequest::SetThemeTokens {
+                accessibility: false,
+                ..
+            })
         ));
         assert!(matches!(
             request(serde_json::json!({
                 "tokens": {"glass.example": "none"},
                 "layer": "accessibility",
             })),
-            Some(CoreRequest::SetThemeTokens { accessibility: true, .. })
+            Some(CoreRequest::SetThemeTokens {
+                accessibility: true,
+                ..
+            })
         ));
         for invalid in [serde_json::json!("unknown"), serde_json::json!(true)] {
             assert!(request(serde_json::json!({"tokens": {}, "layer": invalid})).is_none());

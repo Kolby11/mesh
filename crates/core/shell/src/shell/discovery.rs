@@ -1903,6 +1903,7 @@ impl Shell {
             keyboard_focus_surface: None,
             keybind_help_context: None,
             last_keybind_payload: None,
+            packages_state_inputs: None,
             held_key_surfaces: HashMap::new(),
             user_activation: None,
             surface_openers: HashMap::new(),

@@ -7,12 +7,11 @@
     "kind": "ui",
     "uses": {
       "interfaces": {
-        "mesh.debug": ">=1.0",
         "mesh.theme": ">=1.0",
         "mesh.locale": ">=1.0",
         "mesh.audio": ">=1.0",
         "mesh.settings": ">=1.0",
-        "mesh.packages": ">=1.0",
+        "mesh.packages": ">=1.1",
         "mesh.keybinds": ">=1.0"
       },
       "optionalInterfaces": {
@@ -43,7 +42,6 @@
       },
       "capabilities": [
         "shell.surface",
-        "service.debug.read",
         "service.sounds.read",
         "service.sounds.play",
         "service.audio.read",

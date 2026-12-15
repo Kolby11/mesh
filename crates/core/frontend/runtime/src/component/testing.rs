@@ -1789,12 +1789,14 @@ pub fn settings_catalog() -> InterfaceCatalog {
         "mesh.locale",
         "mesh.keybinds",
     ] {
+        let mut version = None;
         for contract in builtins.contracts_for(interface) {
+            version = Some(contract.version.to_string());
             catalog.register_contract(contract);
         }
         catalog.register_provider(InterfaceProvider {
             interface: interface.into(),
-            version: Some("1.0".into()),
+            version,
             base_module: None,
             provider_module: "@mesh/shell".into(),
             backend_name: "Fixture Core Service".into(),

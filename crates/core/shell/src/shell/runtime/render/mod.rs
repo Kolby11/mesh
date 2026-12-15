@@ -109,6 +109,8 @@ impl Shell {
 
         let mut keybind_requests = self.sync_keybind_service_state()?;
         self.enqueue_effects(std::mem::take(&mut keybind_requests));
+        let mut package_requests = self.refresh_packages_service_state()?;
+        self.enqueue_effects(std::mem::take(&mut package_requests));
         if self.debug.enabled {
             let mut debug_requests = self.publish_debug_snapshot()?;
             self.enqueue_effects(std::mem::take(&mut debug_requests));

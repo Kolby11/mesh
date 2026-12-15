@@ -12,9 +12,13 @@ use std::collections::VecDeque;
 /// to perform these operations without shelling out to a privileged
 /// management process.
 impl Shell {
+    /// Publish the installed modules with what each one uses, provides and
+    /// reports, so management UIs never depend on `mesh.debug`. Built when
+    /// the graph, profile, packages or locale change, never per frame.
     pub(in crate::shell) fn sync_packages_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        self.packages_state_inputs = Some(self.packages_state_inputs());
         let paths = mesh_core_module::package::ProfilePaths::from_root_graph(
             &self.installed_module_graph_path(),
         )?;
@@ -22,15 +26,16 @@ impl Shell {
             tracing::warn!("failed to list installed profiles: {error}");
             Vec::new()
         });
-        let modules = self
+        let kinds = self
             .installed_module_graph
             .iter()
             .flat_map(|graph| graph.modules())
-            .map(|module| serde_json::json!({
-                "id": module.id,
-                "kind": module.kind,
-                "enabled": module.enabled,
-            }))
+            .map(|module| (module.id.clone(), module.kind))
+            .collect::<HashMap<_, _>>();
+        let modules = self
+            .module_graph_entries()
+            .iter()
+            .map(|entry| package_module_json(entry, kinds.get(&entry.module_id)))
             .collect::<Vec<_>>();
         let providers = self
             .backend_runtimes
@@ -44,10 +49,25 @@ impl Shell {
             "providers": providers,
         });
         self.broadcast_service_event(ServiceEvent::Updated {
-            service: "mesh.packages".into(),
+            service: mesh_core_frontend_shell_adapter::PACKAGES_INTERFACE.into(),
             source_module: "@mesh/shell".into(),
             payload,
         })
+    }
+
+    /// Republish `mesh.packages` after a graph commit or locale change that
+    /// did not publish it itself, such as a hot-reloaded manifest.
+    pub(in crate::shell) fn refresh_packages_service_state(
+        &mut self,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        if self.packages_state_inputs == Some(self.packages_state_inputs()) {
+            return Ok(VecDeque::new());
+        }
+        self.sync_packages_service_state()
+    }
+
+    fn packages_state_inputs(&self) -> (u64, u64) {
+        (self.graph_epoch, self.locale.revision())
     }
 
     pub(in crate::shell) fn apply_install_module(
@@ -335,4 +355,54 @@ impl Shell {
 
 fn package_error(message: impl Into<String>) -> ShellRunError {
     ShellRunError::Package(message.into())
+}
+
+/// One `mesh.packages.modules` entry. Prop values are not repeated here:
+/// they live in `mesh.settings.namespaces`, which republishes on every write.
+fn package_module_json(
+    entry: &mesh_core_debug::ModuleGraphEntry,
+    kind: Option<&mesh_core_module::package::ModuleKind>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "id": entry.module_id,
+        "kind": kind.map_or_else(|| serde_json::json!(entry.kind), |kind| serde_json::json!(kind)),
+        "enabled": entry.enabled,
+        "root_layout": entry.root_layout,
+        "path": entry.path,
+        "uses": {
+            "modules": entry.uses_modules,
+            "interfaces": entry.uses_interfaces,
+            "optional_interfaces": entry.uses_optional_interfaces,
+            "active_providers": entry.active_providers,
+            "icon_packs": entry.uses_icon_packs,
+            "i18n_packs": entry.uses_i18n_packs,
+            "theme_packs": entry.uses_theme_packs,
+            "font_packs": entry.uses_font_packs,
+            "keybinds": entry.keybind_actions,
+            "native_binaries": entry.native_binaries.iter().map(|binary| serde_json::json!({
+                "name": binary.name,
+                "optional": binary.optional,
+                "available": binary.available,
+            })).collect::<Vec<_>>(),
+            "capabilities": entry.capabilities,
+            "optional_capabilities": entry.optional_capabilities,
+        },
+        "provides": {
+            "interfaces": entry.provides_interfaces.iter().zip(&entry.provides_interface_labels)
+                .map(|(interface, label)| serde_json::json!({ "interface": interface, "label": label }))
+                .collect::<Vec<_>>(),
+            "themes": entry.provides_themes.iter().zip(&entry.provides_theme_labels)
+                .map(|(id, label)| serde_json::json!({ "id": id, "label": label }))
+                .collect::<Vec<_>>(),
+            "settings": entry.provides_settings,
+            "settings_schema": entry.settings_schema,
+            "settings_instances": entry.settings_instances,
+            "settings_page": entry.settings_page,
+            "i18n": entry.provides_i18n,
+            "required_icons": entry.required_icons,
+            "optional_icons": entry.optional_icons,
+        },
+        "diagnostics": entry.diagnostics,
+        "health": entry.health,
+    })
 }

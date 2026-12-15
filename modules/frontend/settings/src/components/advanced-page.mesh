@@ -140,36 +140,24 @@
 local GlassButton = require("@mesh/glass-controls")
 hidden = false
 
-local debug_service = require("mesh.debug")
+local packages = require("mesh.packages")
+local settings_service = require("mesh.settings")
 
--- The debug service carries the full module graph only while the developer
--- overlay runs. Outside it, the package service still lists every module with
--- its kind and state and the active provider of each interface, which is
--- enough to list modules and provider bindings.
 local function published_graph()
-    local graph = debug_service and debug_service.module_graph
-    if type(graph) == "table" and #graph > 0 then
-        return graph
-    end
-    local ok, packages = pcall(require, "mesh.packages")
-    if not ok or type(packages) ~= "table" or type(packages.modules) ~= "table" then
-        return {}
-    end
-    local bindings = {}
-    for interface, provider in pairs(type(packages.providers) == "table" and packages.providers or {}) do
-        bindings[#bindings + 1] = { interface = tostring(interface), provider = tostring(provider) }
-    end
-    table.sort(bindings, function(a, b) return a.interface < b.interface end)
-    local entries = {}
-    for index, module in ipairs(packages.modules) do
-        entries[#entries + 1] = {
-            module_id = module.id,
-            kind = module.kind,
-            enabled = module.enabled,
-            uses = index == 1 and { active_providers = bindings } or {},
-        }
-    end
-    return entries
+    local modules = packages and packages.modules
+    if type(modules) ~= "table" then return {} end
+    return modules
+end
+
+-- Prop overrides come from the settings store rather than the package
+-- snapshot, which republishes only when the graph changes.
+local function prop_overrides(module_id)
+    local namespaces = settings_service and settings_service.namespaces
+    local namespace = type(namespaces) == "table" and namespaces[module_id] or nil
+    local props = type(namespace) == "table" and namespace.props or nil
+    if type(props) ~= "table" then return {}, {} end
+    return type(props.global) == "table" and props.global or {},
+        type(props.instances) == "table" and props.instances or {}
 end
 local raw_t = import("mesh.i18n", "t")
 -- An empty or missing key yields no text instead of the "!!" miss marker.
@@ -203,7 +191,6 @@ local provider_notice = ""
 local module_notice = ""
 local pending_props = {}
 optimistic_revision = 0
-local packages = require("mesh.packages")
 local pending_profile = packages and packages.active_profile
 
 local function settle_edit(pending, key, edit, send)
@@ -289,7 +276,7 @@ end
 
 local function module_matches(entry, query)
     if query == "" then return true end
-    if string.find(lower(entry.module_id), query, 1, true) then return true end
+    if string.find(lower(entry.id), query, 1, true) then return true end
     if string.find(lower(entry.kind), query, 1, true) then return true end
     local uses = entry.uses or {}
     if string.find(lower(join_limited(uses.interfaces, 16)), query, 1, true) then return true end
@@ -302,7 +289,7 @@ local function localized_text(value, fallback)
     if type(value) == "table" then
         if type(value.t) == "string" and value.t ~= "" then
             -- Generated schemas are resolved by the shell with the schema
-            -- owner's catalog before they cross the debug service boundary.
+            -- owner's catalog before they cross the package service boundary.
             -- Never resolve here with the settings module's catalog.
             return "!!" .. value.t
         end
@@ -380,7 +367,7 @@ effect(function()
                     interface = tostring(interface or "")
                     if interface ~= "" then
                         provider_candidates[interface] = provider_candidates[interface] or {}
-                        provider_candidates[interface][#provider_candidates[interface] + 1] = tostring(entry.module_id or "")
+                        provider_candidates[interface][#provider_candidates[interface] + 1] = tostring(entry.id or "")
                     end
                 end
             end
@@ -410,7 +397,7 @@ effect(function()
     prop_rows = {}
     for i = 1, math.min(#matched, 12) do
         local entry = matched[i]
-        local module_id = tostring(entry.module_id or "")
+        local module_id = tostring(entry.id or "")
         local edit = pending_module_enabled[module_id]
         local enabled = entry.enabled ~= false
         if edit ~= nil then enabled = edit.value end
@@ -477,9 +464,8 @@ effect(function()
         if provides.settings_page == nil then
             properties = settings_schema.properties or {}
         end
-        local overrides = provides.settings_values or {}
+        local overrides, instance_overrides = prop_overrides(module_id)
         local instances = provides.settings_instances or {}
-        local instance_overrides = provides.settings_instance_values or {}
         local selected_instance = selected_prop_scope_module == module_id
             and selected_prop_scope_instance or ""
         local selected_exists = selected_instance == ""
@@ -557,15 +543,14 @@ effect(function()
 end)
 
 local function write_prop(method, module_id, name, value, instance_id)
-    local settings = require("mesh.settings")
     local scope = instance_id ~= "" and instance_id or nil
     local key = pending_key(module_id, instance_id, name)
     local edit = pending_props[key]
     settle_edit(pending_props, key, edit, function()
         if method == "unset_prop" then
-            return settings.unset_prop(module_id, scope, name)
+            return settings_service.unset_prop(module_id, scope, name)
         end
-        return settings.set_prop(module_id, scope, name, value)
+        return settings_service.set_prop(module_id, scope, name, value)
     end)
 end
 
