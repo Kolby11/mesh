@@ -71,7 +71,9 @@ including when hovered transforms move a scroll subtree onto the affine path.
 
 Scroll scopes retain source-over opacity groups with their content and
 select each group as a complete replay span. CPU pixel shifting also requires a
-stationary backdrop that is uniform along the displacement. The full viewport
+stationary backdrop that is uniform along the displacement. The scroll owner's
+own opacity or mask group may shift; a mask's partial bands across the motion
+are replayed with the rows their old pixels moved into. The full viewport
 stays in presentation damage while replay can cover only exposed strips and
 anchored edges.
 

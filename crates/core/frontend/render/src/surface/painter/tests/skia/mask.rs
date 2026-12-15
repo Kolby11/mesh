@@ -177,17 +177,119 @@ fn scroll_scene(masked_owner: bool) -> WidgetNode {
     root
 }
 
+/// The damage a shifted frame replays, as the runtime plans it: other damage
+/// outside the moved viewports, partially covered device edge rows and
+/// columns, the strips the shift exposed, and the anchored parts with their
+/// moved copies. `None` where the runtime keeps the ordinary repaint.
+fn shift_and_plan_replay(
+    list: &RetainedDisplayList,
+    buffer: &mut PixelBuffer,
+    factor: f32,
+) -> Option<Vec<DamageRect>> {
+    let shifts = list.scroll_shifts();
+    if shifts.is_empty() {
+        return None;
+    }
+    let damage = list.damage_rects();
+    let mut displacements = Vec::new();
+    for shift in shifts {
+        let inside = |rect: &DamageRect| {
+            rect.x >= shift.viewport.x
+                && rect.y >= shift.viewport.y
+                && rect.right() <= shift.viewport.right()
+                && rect.bottom() <= shift.viewport.bottom()
+        };
+        if damage
+            .iter()
+            .any(|rect| rect.intersects(shift.viewport) && !inside(rect))
+        {
+            return None;
+        }
+        let (dx, dy) = (
+            -shift.scroll_delta.0 * factor,
+            -shift.scroll_delta.1 * factor,
+        );
+        if dx.fract().abs() > 1e-3 || dy.fract().abs() > 1e-3 {
+            return None;
+        }
+        displacements.push((dx.round() as i32, dy.round() as i32));
+    }
+    let mut paint = damage
+        .iter()
+        .copied()
+        .filter(|rect| !shifts.iter().any(|shift| rect.intersects(shift.viewport)))
+        .collect::<Vec<_>>();
+    for (shift, (dx, dy)) in shifts.iter().zip(displacements) {
+        let v = shift.viewport;
+        let left = (v.x as f32 * factor).ceil() as u32;
+        let top = (v.y as f32 * factor).ceil() as u32;
+        let right = (v.right() as f32 * factor).floor() as u32;
+        let bottom = (v.bottom() as f32 * factor).floor() as u32;
+        let edge = |logical: u32| (logical as f32 * factor).fract() != 0.0;
+        if edge(v.x) {
+            paint.push(DamageRect { width: 1, ..v });
+        }
+        if edge(v.right()) {
+            paint.push(DamageRect {
+                x: v.right() - 1,
+                width: 1,
+                ..v
+            });
+        }
+        if edge(v.y) {
+            paint.push(DamageRect { height: 1, ..v });
+        }
+        if edge(v.bottom()) {
+            paint.push(DamageRect {
+                y: v.bottom() - 1,
+                height: 1,
+                ..v
+            });
+        }
+        let device = DamageRect {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        };
+        for strip in buffer.shift_region_pixels(device, dx, dy) {
+            let x = (strip.x as f32 / factor).floor() as u32;
+            let y = (strip.y as f32 / factor).floor() as u32;
+            let right = ((strip.x + strip.width) as f32 / factor).ceil() as u32;
+            let bottom = ((strip.y + strip.height) as f32 / factor).ceil() as u32;
+            let x0 = x.max(v.x);
+            let y0 = y.max(v.y);
+            let (x1, y1) = (right.min(v.right()), bottom.min(v.bottom()));
+            if x1 > x0 && y1 > y0 {
+                paint.push(DamageRect {
+                    x: x0,
+                    y: y0,
+                    width: x1 - x0,
+                    height: y1 - y0,
+                });
+            }
+        }
+        shift.append_anchor_damage(factor, &mut paint);
+    }
+    Some(paint)
+}
+
 /// Scrolls `root`'s scroll area through `offsets`, repainting only the
 /// retained list's damage each step, and compares every frame with a fresh
 /// full paint. With `painted_base`, each frame marks the list painted, which
-/// lets it plan an in-place pixel shift; the scopes here must not plan one.
+/// lets it plan an in-place pixel shift; a planned shift moves the retained
+/// pixels and replays only what the runtime would. Returns the number of
+/// shifted frames over all scales.
 fn assert_incremental_scroll_matches_fresh(
     mut root: WidgetNode,
     offsets: &[f32],
     painted_base: bool,
     mut each: impl FnMut(&mut WidgetNode, usize),
-) {
+) -> usize {
+    let mut shifted = 0;
+    let initial = root.children[0].scroll_metrics.unwrap().y;
     for factor in [1.0, 1.25, 2.0] {
+        root.children[0].scroll_metrics.as_mut().unwrap().y = initial;
         let scaling = FractionalScale::new(factor);
         let (width, height) = (scaling.physical_extent(120), scaling.physical_extent(100));
         let engine = FrontendRenderEngine::new();
@@ -213,15 +315,15 @@ fn assert_incremental_scroll_matches_fresh(
                 false,
                 true,
             );
-            assert!(
-                list.scroll_shifts().is_empty(),
-                "factor={factor} step={step}: a mask stays with the viewport, so pixels cannot shift"
-            );
-            let damage = list.damage_rects().to_vec();
+            let replay = shift_and_plan_replay(&list, &mut buffer, factor);
+            shifted += usize::from(replay.is_some());
+            let damage = replay.unwrap_or_else(|| list.damage_rects().to_vec());
             let selected = list
                 .select_paint_commands_for_rects(&damage, DisplayListRepaintPolicy::MinimalDamage);
             for rect in damage {
-                let rect = scaling.clip_damage_rect(rect, width, height).unwrap();
+                let Some(rect) = scaling.clip_damage_rect(rect, width, height) else {
+                    continue;
+                };
                 buffer.clear_rect(rect.x, rect.y, rect.width, rect.height, Color::TRANSPARENT);
                 engine.render_selected_display_list_for_module(
                     &selected,
@@ -237,47 +339,93 @@ fn assert_incremental_scroll_matches_fresh(
             }
             let mut fresh = PixelBuffer::new(width, height);
             engine.render_tree(&root, &mut fresh, factor);
-            assert!(buffer.data() == fresh.data(), "factor={factor} step={step}");
+            if buffer.data() != fresh.data() {
+                let w = width as usize;
+                let diffs = buffer
+                    .data()
+                    .chunks(4)
+                    .zip(fresh.data().chunks(4))
+                    .enumerate()
+                    .filter(|(_, (a, b))| a != b)
+                    .map(|(i, (a, b))| (i % w, i / w, a.to_vec(), b.to_vec()))
+                    .take(6)
+                    .collect::<Vec<_>>();
+                panic!(
+                    "factor={factor} step={step} offset={offset} shifts={:?} diffs={diffs:?}",
+                    list.scroll_shifts()
+                );
+            }
         }
     }
+    shifted
 }
 
+/// Small steps near the start (the top fade grows), mid-page, a jump past the
+/// viewport, fractional offsets, and steps into and back from the end.
+const SCROLL_OFFSETS: [f32; 19] = [
+    4.0, 8.0, 12.0, 20.0, 32.0, 24.5, 24.0, 16.0, 2.0, 0.0, 120.0, 280.0, 300.0, 312.0, 318.0,
+    320.0, 316.0, 300.0, 296.0,
+];
+
 #[test]
-fn scrolling_inside_a_masked_scroll_repaints_through_the_mask() {
+fn scrolling_inside_a_masked_scroll_matches_a_full_paint() {
     // Control: the same unmasked scope over a solid backdrop shifts its pixels.
-    let mut objects = RenderObjectTree::default();
-    let mut plain = scroll_scene(false);
-    objects.update(&plain);
-    let mut list = RetainedDisplayList::default();
-    list.update(&plain, 120, 100, true, true);
-    list.mark_painted();
-    plain.children[0].scroll_metrics.as_mut().unwrap().y = 8.0;
-    let dirty = objects.update(&plain);
-    list.update_with_dirty_nodes(
-        &plain,
-        dirty,
-        objects.dirty_node_ids(),
-        120,
-        100,
-        false,
+    let plain = assert_incremental_scroll_matches_fresh(
+        scroll_scene(false),
+        &SCROLL_OFFSETS,
         true,
+        |_, _| {},
     );
-    assert_eq!(list.scroll_shifts().len(), 1);
+    assert!(plain > 30, "{plain}");
+    // Tests running alongside can bump the shared resource revision, which
+    // repaints a whole frame instead of shifting it.
+    let shifts_like_plain = |shifted: usize| shifted + 3 >= plain;
 
-    let offsets = [8.0, 24.5, 4.0, 0.0, 120.0, 320.0, 300.0];
-    assert_incremental_scroll_matches_fresh(scroll_scene(true), &offsets, true, |_, _| {});
+    // An edge-fade mask stays with the viewport: the scope shifts its pixels
+    // and replays the fade bands and the rows their pixels moved into.
+    let masked = assert_incremental_scroll_matches_fresh(
+        scroll_scene(true),
+        &SCROLL_OFFSETS,
+        true,
+        |_, _| {},
+    );
+    assert!(shifts_like_plain(masked), "{masked} of {plain}");
 
-    // A scroll fade changes with the offset, so every frame repaints it.
+    // A scroll fade also changes length near each end; its bands cover the
+    // extent at both offsets.
     let mut faded = scroll_scene(false);
     faded.children[0].computed_style.scroll_fade = 24.0;
-    assert_incremental_scroll_matches_fresh(faded, &offsets, true, |_, _| {});
+    let shifted = assert_incremental_scroll_matches_fresh(faded, &SCROLL_OFFSETS, true, |_, _| {});
+    assert!(shifts_like_plain(shifted), "{shifted} of {plain}");
+
+    // Opacity composes with the fade in the same group.
+    let mut translucent = scroll_scene(false);
+    translucent.children[0].computed_style.scroll_fade = 24.0;
+    translucent.children[0].computed_style.opacity = 0.6;
+    let shifted =
+        assert_incremental_scroll_matches_fresh(translucent, &SCROLL_OFFSETS, true, |_, _| {});
+    assert!(shifts_like_plain(shifted), "{shifted} of {plain}");
+
+    // A mask that varies only across the motion moves with no replayed band.
+    let mut across = scroll_scene(false);
+    across.children[0].computed_style.mask_image =
+        mask("linear-gradient(90deg, transparent, black 30px)");
+    let shifted = assert_incremental_scroll_matches_fresh(across, &SCROLL_OFFSETS, true, |_, _| {});
+    assert!(shifts_like_plain(shifted), "{shifted} of {plain}");
+
+    // An opaque part split in two cannot shift, and repaints through the mask.
+    let mut split = scroll_scene(false);
+    split.children[0].computed_style.mask_image =
+        mask("linear-gradient(to bottom, black, transparent 50%, black)");
+    let shifted = assert_incremental_scroll_matches_fresh(split, &SCROLL_OFFSETS, true, |_, _| {});
+    assert_eq!(shifted, 0);
 
     // A masked row inside the scrolled content moves with it, and a content
     // edit under its mask repaints through the mask.
     let mut inner = scroll_scene(false);
     inner.children[0].children[3].computed_style.mask_image =
         mask("linear-gradient(90deg, black, transparent)");
-    assert_incremental_scroll_matches_fresh(inner, &offsets, false, |root, step| {
+    assert_incremental_scroll_matches_fresh(inner, &SCROLL_OFFSETS, false, |root, step| {
         if step == 2 {
             root.children[0].children[3]
                 .attributes
