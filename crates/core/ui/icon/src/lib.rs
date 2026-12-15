@@ -190,38 +190,59 @@ pub fn prepared_icon_for_module(module_id: &str, name: &str, size: u32) -> Optio
         .prepared_resolution(module_id, name, size)
 }
 
-/// Resolve on a private binding snapshot so blocking host lookup never holds
-/// the committed registry lock. Only matching-generation results enter its cache.
-pub fn resolve_icon_for_module_on_worker(module_id: &str, name: &str, size: u32) -> IconResolution {
-    let registry = registry_for_module(module_id);
-    let revision = mesh_core_resources::resource_revision();
-    let snapshot = registry.lock().unwrap().resolution_snapshot();
-    let path = Path::new(name);
-    let resolution = if path.is_file() {
-        IconResolution::Found {
-            semantic_name: name.into(),
-            candidate: name.into(),
-            target: ResolvedTarget::File(path.to_path_buf()),
-            multicolor: file_icon_is_multicolor(path),
-            provenance: IconResolutionProvenance {
-                owner_module: None,
-                pack_id: None,
-                candidate: name.into(),
-                fallback_stage: "direct-path".into(),
-            },
+/// A module's icon lookup bound to the registry that module resolves against
+/// when the lookup is made. A worker that runs it later keeps that registry,
+/// so a retiring profile surface's queued lookups still resolve against its
+/// own pack chains after the hand-off clears its pin.
+#[derive(Clone)]
+pub struct ModuleIconLookup {
+    registry: IconRegistryHandle,
+    module_id: String,
+}
+
+impl ModuleIconLookup {
+    pub fn new(module_id: impl Into<String>) -> Self {
+        let module_id = module_id.into();
+        Self {
+            registry: registry_for_module(&module_id),
+            module_id,
         }
-    } else {
-        snapshot.resolve_uncached(module_id, name, size)
-    };
-    registry.lock().unwrap().publish_resolution(
-        &snapshot,
-        revision,
-        module_id,
-        name,
-        size,
-        &resolution,
-    );
-    resolution
+    }
+
+    /// Resolve on a private binding snapshot so blocking host lookup never
+    /// holds the committed registry lock. Only matching-generation results
+    /// enter its cache.
+    pub fn resolve_on_worker(&self, name: &str, size: u32) -> IconResolution {
+        let module_id = self.module_id.as_str();
+        let revision = mesh_core_resources::resource_revision();
+        let snapshot = self.registry.lock().unwrap().resolution_snapshot();
+        let path = Path::new(name);
+        let resolution = if path.is_file() {
+            IconResolution::Found {
+                semantic_name: name.into(),
+                candidate: name.into(),
+                target: ResolvedTarget::File(path.to_path_buf()),
+                multicolor: file_icon_is_multicolor(path),
+                provenance: IconResolutionProvenance {
+                    owner_module: None,
+                    pack_id: None,
+                    candidate: name.into(),
+                    fallback_stage: "direct-path".into(),
+                },
+            }
+        } else {
+            snapshot.resolve_uncached(module_id, name, size)
+        };
+        self.registry.lock().unwrap().publish_resolution(
+            &snapshot,
+            revision,
+            module_id,
+            name,
+            size,
+            &resolution,
+        );
+        resolution
+    }
 }
 
 /// Install or replace a frontend's icon resolution context on the shared
@@ -309,14 +330,77 @@ mod tests {
         assert!(got.is_some());
     }
 
+    /// Pins are process-wide and every pin call replaces them all.
+    fn pins_test_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn pinned_modules_resolve_against_their_registry_until_cleared() {
+        let _pins = pins_test_lock();
         let outgoing: IconRegistryHandle = Arc::new(Mutex::new(IconRegistry::empty()));
         pin_module_registries(["@test/outgoing-pinned".to_string()], outgoing.clone());
         assert!(Arc::ptr_eq(&registry_for_module("@test/outgoing-pinned"), &outgoing));
         assert!(!Arc::ptr_eq(&registry_for_module("@test/incoming"), &outgoing));
         clear_module_registry_pins();
         assert!(!Arc::ptr_eq(&registry_for_module("@test/outgoing-pinned"), &outgoing));
+    }
+
+    #[test]
+    fn a_worker_lookup_made_while_pinned_outlives_the_pin() {
+        let _pins = pins_test_lock();
+        let td = tempfile::tempdir().unwrap();
+        let theme = td.path().join("files/scalable");
+        fs::create_dir_all(&theme).unwrap();
+        fs::write(
+            td.path().join("files/index.theme"),
+            "[Icon Theme]\nName=Test theme\nDirectories=scalable\n\n[scalable]\nSize=16\nType=Scalable\nMinSize=1\nMaxSize=512\n",
+        )
+        .unwrap();
+        write_svg(&theme.join("power.svg"));
+        let mut registry = IconRegistry::from_catalog(Arc::new(
+            mesh_core_resources::SystemResourceCatalog::from_icon_dirs(vec![td.path().into()]),
+        ))
+        .unwrap();
+        registry
+            .replace_bindings(
+                vec![IconPackBindings {
+                    pack_id: "outgoing".into(),
+                    module_id: "@test/outgoing-pack".into(),
+                    mappings: std::collections::HashMap::from([(
+                        "system-shutdown".into(),
+                        "files/power".into(),
+                    )]),
+                    vocabularies: std::collections::HashMap::new(),
+                    axes: SupportedAxes::default(),
+                    font_aliases: std::collections::HashMap::new(),
+                }],
+                vec![(
+                    "@test/retiring-bar".into(),
+                    FrontendIconBindings {
+                        declared_pack_chain: vec!["@test/outgoing-pack".into()],
+                        ..FrontendIconBindings::default()
+                    },
+                )],
+                None,
+            )
+            .unwrap();
+        let outgoing: IconRegistryHandle = Arc::new(Mutex::new(registry));
+        pin_module_registries(["@test/retiring-bar".to_string()], outgoing);
+
+        // The surface paints during its exit fade and queues the lookup; the
+        // hand-off then ends before the worker runs it.
+        let queued = ModuleIconLookup::new("@test/retiring-bar");
+        clear_module_registry_pins();
+        let resolution = std::thread::spawn(move || queued.resolve_on_worker("system-shutdown", 16))
+            .join()
+            .unwrap();
+
+        assert!(
+            matches!(resolution, IconResolution::Found { .. }),
+            "{resolution:?}"
+        );
     }
 
     #[test]

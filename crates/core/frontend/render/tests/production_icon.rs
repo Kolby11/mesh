@@ -77,11 +77,8 @@ fn production_module_icon_path_renders_prepared_material_glyph() {
     .unwrap();
 
     let prepared = std::thread::spawn(|| {
-        mesh_core_icon::resolve_icon_for_module_on_worker(
-            "@mesh/navigation-bar",
-            "prepared-glyph.svg",
-            18,
-        )
+        mesh_core_icon::ModuleIconLookup::new("@mesh/navigation-bar")
+            .resolve_on_worker("prepared-glyph.svg", 18)
     })
     .join()
     .unwrap();
