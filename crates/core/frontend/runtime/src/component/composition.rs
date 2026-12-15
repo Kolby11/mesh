@@ -467,7 +467,12 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         }
         let marks_before = self.memo_effect_marks();
         let build_started = self.profiling_enabled.then(std::time::Instant::now);
-        let props_json = normalized_runtime_props_json(props, &entry.compiled.component);
+        let mut props_json = normalized_runtime_props_json(props, &entry.compiled.component);
+        qualify_authored_module_tokens(
+            &self.active_theme.borrow(),
+            &host.package.id,
+            &mut props_json,
+        );
         let bind_this = props.bind_this.clone();
         let mut node = self.render_embedded_instance(
             &instance_key,
@@ -798,6 +803,24 @@ fn local_style_binding<'a>(
         }
     }
     Some(serde_json::Value::String(style))
+}
+
+/// Prop values are written in the host module's template, so a `var(--x)`
+/// naming one of the host's tokens is qualified with the host module before
+/// it crosses into a component from another module, whose own scope would
+/// otherwise resolve it (`docs/spec/03-components.md` §3).
+fn qualify_authored_module_tokens(
+    theme: &mesh_core_theme::Theme,
+    host_module_id: &str,
+    props_json: &mut HashMap<String, serde_json::Value>,
+) {
+    for value in props_json.values_mut() {
+        if let serde_json::Value::String(text) = value
+            && let Some(qualified) = theme.qualify_module_token_references(host_module_id, text)
+        {
+            *text = qualified;
+        }
+    }
 }
 
 fn normalized_runtime_props_json(

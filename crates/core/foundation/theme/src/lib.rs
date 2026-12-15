@@ -1107,6 +1107,53 @@ impl Theme {
         &mut self.modules
     }
 
+    /// Rewrite each `var(--name)` in `value` that names a token visible in
+    /// `module_id`'s scope (its own or a family's) to the explicitly
+    /// qualified `var(--\@module\.token)`, so the value resolves to that
+    /// module's token wherever it is used. The qualified name is written as a
+    /// CSS-escaped identifier so stylesheets and inline styles accept it;
+    /// [`canonical_token_name`] unescapes it. Root tokens and unknown names
+    /// are left alone. `None` when nothing names a module token.
+    pub fn qualify_module_token_references(&self, module_id: &str, value: &str) -> Option<String> {
+        let tokens = &self.modules.get(module_id)?.tokens;
+        if !module_id.starts_with('@') || tokens.is_empty() || !value.contains("var(") {
+            return None;
+        }
+        let mut output = String::with_capacity(value.len());
+        let mut rest = value;
+        let mut changed = false;
+        while let Some(start) = rest.find("var(") {
+            let name_start = start + "var(".len();
+            let after = &rest[name_start..];
+            let leading = after.len() - after.trim_start().len();
+            let name_start = name_start + leading;
+            let name_len = rest[name_start..]
+                .find(|c: char| c == ',' || c == ')' || c.is_whitespace())
+                .unwrap_or(rest.len() - name_start);
+            let name = &rest[name_start..name_start + name_len];
+            output.push_str(&rest[..name_start]);
+            let token = name
+                .strip_prefix("--")
+                .filter(|local| !local.starts_with('@'))
+                .and_then(|local| {
+                    tokens
+                        .keys()
+                        .find(|key| key.len() == local.len() && key.replace('.', "-") == local)
+                });
+            match token {
+                Some(token) => {
+                    output.push_str("--");
+                    push_css_escaped(&mut output, &format!("@{}.{token}", &module_id[1..]));
+                    changed = true;
+                }
+                None => output.push_str(name),
+            }
+            rest = &rest[name_start + name_len..];
+        }
+        output.push_str(rest);
+        changed.then_some(output)
+    }
+
     pub fn style_rules(&self) -> &[ThemeStyleRule] {
         &self.rules
     }
@@ -2244,6 +2291,9 @@ fn css_custom_property_to_token_name(token: &str) -> String {
     if token.starts_with('@') {
         return token.to_string();
     }
+    if token.starts_with("\\@") {
+        return css_unescape(token);
+    }
     let Some((group, rest)) = token.split_once('-') else {
         return token.to_string();
     };
@@ -2325,6 +2375,31 @@ fn parse_token_value(value: &str) -> TokenValue {
     }
 }
 
+/// Append `value` as identifier text, escaping every character an
+/// identifier cannot hold literally.
+fn push_css_escaped(output: &mut String, value: &str) {
+    for c in value.chars() {
+        if !(c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            output.push('\\');
+        }
+        output.push(c);
+    }
+}
+
+/// Undo [`push_css_escaped`]: drop each backslash and keep the character it
+/// escapes.
+fn css_unescape(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => output.extend(chars.next()),
+            c => output.push(c),
+        }
+    }
+    output
+}
+
 /// Split `@scope/module.token.name` into the module ID and its local token.
 ///
 /// Module IDs may themselves contain dots, so the longest known module ID
@@ -2365,6 +2440,38 @@ mod tests {
             );
         }
         theme
+    }
+
+    #[test]
+    fn module_token_references_qualify_to_the_authoring_module() {
+        let mut theme = theme_with_tokens(&[("color.primary", "#111111")]);
+        let mut deck = ThemeModule::default();
+        deck.tokens
+            .insert("deck.metal".into(), TokenValue::String("#123456".into()));
+        theme.modules.insert("@mesh/deck".into(), deck);
+
+        let qualified = theme
+            .qualify_module_token_references(
+                "@mesh/deck",
+                "var( --deck-metal, var(--color-primary)) var(--deck-ink)",
+            )
+            .unwrap();
+        assert_eq!(
+            qualified,
+            r"var( --\@mesh\/deck\.deck\.metal, var(--color-primary)) var(--deck-ink)"
+        );
+        assert_eq!(
+            theme.resolve_token_value(r"--\@mesh\/deck\.deck\.metal"),
+            Ok(Some(TokenValue::String("#123456".into())))
+        );
+        assert_eq!(
+            theme.qualify_module_token_references("@mesh/deck", "var(--color-primary)"),
+            None
+        );
+        assert_eq!(
+            theme.qualify_module_token_references("@mesh/other", "var(--deck-metal)"),
+            None
+        );
     }
 
     #[test]

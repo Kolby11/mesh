@@ -1002,6 +1002,18 @@ mod prop_value_conversion_tests {
     }
 
     #[test]
+    fn module_qualified_token_references_are_css_values() {
+        for value in [
+            r"var(--\@mesh\/tapedeck-deck\.deck\.metal)",
+            r"var(--\@acme\/panel\.v2\.glass\.tint, #fff)",
+        ] {
+            assert!(is_css_color_value(value), "{value}");
+            assert!(is_css_size_value(value), "{value}");
+        }
+        assert!(!is_css_color_value("var(--@mesh/deck.metal)"));
+    }
+
+    #[test]
     fn prop_literals_share_normalization_and_constraint_validation() {
         let component = parse_component(
             r#"

@@ -340,9 +340,22 @@ same pass, before `calc()` evaluation, and each position type-checks against
 its sub-property's domain.
 
 An embedded instance's `prop()` always resolves to that instance's value, on
-the first build and on later restyles alike; a value may itself be a `var()`
-reference (`default = "var(--color-on-surface)"`) and resolves against the
-theme where it is used. **Shipped.**
+the first build and on later restyles alike, for local components and for
+components imported from other modules, including inside a `<popover>`
+promoted to a child surface. A value may itself be a `var()` reference
+(`default = "var(--color-on-surface)"`) and resolves against the theme where
+it is used. **Shipped.**
+
+A prop value is resolved in the scope of the module that wrote it. When a
+template passes a value naming one of its own module's tokens to a component
+from another module (`<ProfileSwitcher menu_surface="var(--deck-metal)" />`),
+the runtime rewrites that reference to the explicitly qualified token
+(`var(--\@mesh\/tapedeck-deck\.deck\.metal)`, see
+[04 §4](04-styling.md#4-module-theme-contributions-meshtheme)) before the
+child receives it, so the child — and any component it passes the value on
+to — resolves the author's token even when it declares a token of the same
+name. Root tokens and names the author's module does not declare pass
+unchanged. **Shipped.**
 
 ### 3.2 Types
 

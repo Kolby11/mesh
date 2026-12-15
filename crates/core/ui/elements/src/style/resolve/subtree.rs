@@ -849,7 +849,8 @@ struct ControlPartScope<'a> {
 /// instance identity and slot provenance. Its compiler-assigned layout style
 /// is structural, not author CSS, so a normal restyle must not replace it.
 /// Inherited variables and text values still cross the wrapper boundary for
-/// the authored contribution subtree below it.
+/// the authored contribution subtree below it, together with the instance's
+/// own props, which the compiler declares inline on the wrapper.
 fn preserve_synthetic_surface_style(
     node: &mut crate::tree::WidgetNode,
     parent_style: Option<&ParentInheritedStyle>,
@@ -859,7 +860,17 @@ fn preserve_synthetic_surface_style(
     }
 
     if let Some(parent_style) = parent_style {
-        node.computed_style.custom_properties = parent_style.custom_properties.clone();
+        let mut variables = VariableScope::new(parent_style.custom_properties.clone());
+        if let Some(inline) = node.attributes.get(crate::Prop::Style)
+            && let CachedInlineStyle::Declarations(declarations) = cached_inline_style(inline)
+        {
+            for declaration in declarations.iter() {
+                if let IndexedProperty::Custom(property) = &declaration.property {
+                    variables.insert_variable(property, &declaration.value);
+                }
+            }
+        }
+        node.computed_style.custom_properties = variables.finish();
         inherit_retained_text_style(&mut node.computed_style, parent_style);
     }
     true
