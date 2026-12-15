@@ -257,6 +257,7 @@ fn build_widget_tree_from_component_inner(
             unwrap_root_popover(child);
         }
         let mut container = WidgetNode::new("box");
+        container.mark_component_wrapper();
         attach_module_id(&mut container, &host_manifest.package.id);
         style_context::declare_instance_css_props(&mut container, &css_props);
         container.children = children.into();
@@ -264,6 +265,7 @@ fn build_widget_tree_from_component_inner(
         container
     } else {
         let mut container = WidgetNode::new("box");
+        container.mark_component_wrapper();
         attach_module_id(&mut container, &host_manifest.package.id);
         normalize_accessibility(&mut container);
         container

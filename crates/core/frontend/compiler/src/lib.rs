@@ -853,6 +853,7 @@ impl CompiledFrontendModule {
 
         let css_props = render::resolve_css_props(self.component.props.as_ref(), state);
         if mode == FrontendRenderMode::Embedded {
+            root.mark_component_wrapper();
             render::declare_instance_css_props(&mut root, &css_props);
         }
         let resolver = StyleResolver::new(theme).with_props(css_props);

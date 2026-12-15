@@ -259,6 +259,7 @@ pub struct PerSurfaceLayoutState {
     /// alongside the retained Taffy nodes avoids rebuilding text content and
     /// style contexts on every layout-dirty frame.
     text_nodes: HashMap<NodeId, TextMeasureData>,
+    component_wrappers: lowering::ComponentWrapperStyles,
     /// Revisions used by the last successful layout pass. A revision change
     /// invalidates intrinsic text geometry even when no node dirty flag was
     /// emitted by the caller.
@@ -296,6 +297,7 @@ impl PerSurfaceLayoutState {
             node_map: HashMap::new(),
             stable_node_ids: HashSet::new(),
             text_nodes: HashMap::new(),
+            component_wrappers: HashMap::new(),
             text_measure_revisions: TextMeasureRevisions::default(),
             last_available: (0.0, 0.0),
             valid: false,
@@ -387,7 +389,14 @@ impl LayoutEngine {
         let mut node_map = HashMap::new();
         let mut text_nodes = HashMap::new();
 
-        match build_taffy_tree(root, &mut tree, &mut node_map, &mut text_nodes, &mut report) {
+        match build_taffy_tree(
+            root,
+            &mut tree,
+            &mut node_map,
+            &mut text_nodes,
+            &mut HashMap::new(),
+            &mut report,
+        ) {
             Ok(root_id) => {
                 let available_space = TaffySize {
                     width: TaffyAvailableSpace::Definite(available_width),
@@ -697,11 +706,18 @@ impl LayoutEngine {
             // nodes omitted from a sparse dirty snapshot. Synchronize the
             // complete retained tree and mark it dirty so Taffy cannot reuse
             // its prior intrinsic result.
-            update_retained_node_styles(root, state, true, None, &mut report)
+            update_retained_node_styles(root, false, state, true, None, &mut report)
         } else if let Some(dirty_node_snapshots) = dirty_node_snapshots {
             update_retained_node_snapshots(state, dirty_layout, dirty_node_snapshots, &mut report)
         } else {
-            update_retained_node_styles(root, state, dirty_layout, dirty_node_ids, &mut report)
+            update_retained_node_styles(
+                root,
+                false,
+                state,
+                dirty_layout,
+                dirty_node_ids,
+                &mut report,
+            )
         };
         if let Err(error) = synchronization {
             tracing::warn!(

@@ -150,7 +150,108 @@ fn input_line_min_height(node: &WidgetNode) -> Option<f32> {
     }
 }
 
+/// Whether `node` wraps one embedded component whose sole root lays out as
+/// the flex item its parent sees (spec 03 §2.2). A promoted popover wrapper
+/// is out of flow and keeps its own style.
+pub(super) fn proxies_component_root(node: &WidgetNode) -> bool {
+    node.is_component_wrapper() && node.children.len() == 1 && !node.is_promoted_popover()
+}
+
+/// The Taffy style `node` lays out with: its own, then for a component root
+/// the fill of its wrapper.
 pub(super) fn taffy_style_for_node(
+    node: &WidgetNode,
+    in_component_wrapper: bool,
+    report: &mut TaffyLayoutReport,
+) -> taffy_style::Style {
+    let mut style = item_taffy_style(node, report);
+    if in_component_wrapper {
+        fill_component_wrapper(&mut style);
+    }
+    style
+}
+
+/// `node`'s style as a flex item of its parent. A component wrapper takes its
+/// root's item properties, recursively when that root is itself a wrapper.
+pub(super) fn item_taffy_style(
+    node: &WidgetNode,
+    report: &mut TaffyLayoutReport,
+) -> taffy_style::Style {
+    let mut style = own_taffy_style(node, report);
+    if proxies_component_root(node) {
+        let root = item_taffy_style(&node.children[0], &mut TaffyLayoutReport::default());
+        hoist_component_root(&mut style, &root);
+    }
+    style
+}
+
+/// Give a component wrapper the outer box of its root: the root's size
+/// constraints, margins and flex-item properties resolve against the
+/// wrapper's parent, as they would if the root were that parent's child. An
+/// out-of-flow root leaves the wrapper's own style in place.
+pub(super) fn hoist_component_root(wrapper: &mut taffy_style::Style, root: &taffy_style::Style) {
+    if root.position == taffy_style::Position::Absolute {
+        return;
+    }
+    if root.display == taffy_style::Display::None {
+        wrapper.display = taffy_style::Display::None;
+    }
+    // A clipping root has a zero automatic minimum size; the wrapper keeps
+    // that without reserving a scrollbar gutter twice.
+    let clips = |overflow| match overflow {
+        taffy_style::Overflow::Visible => taffy_style::Overflow::Visible,
+        _ => taffy_style::Overflow::Hidden,
+    };
+    wrapper.overflow = TaffyPoint {
+        x: clips(root.overflow.x),
+        y: clips(root.overflow.y),
+    };
+    wrapper.size = root.size;
+    wrapper.min_size = root.min_size;
+    wrapper.max_size = root.max_size;
+    wrapper.margin = root.margin;
+    wrapper.aspect_ratio = root.aspect_ratio;
+    wrapper.flex_grow = root.flex_grow;
+    wrapper.flex_shrink = root.flex_shrink;
+    wrapper.flex_basis = root.flex_basis;
+    wrapper.align_self = root.align_self;
+}
+
+/// Size a component root to exactly its wrapper, whose outer box already
+/// carries the root's own constraints.
+pub(super) fn fill_component_wrapper(root: &mut taffy_style::Style) {
+    if root.position == taffy_style::Position::Absolute {
+        return;
+    }
+    let auto = taffy_style::Dimension::auto();
+    let zero = taffy_style::Dimension::length(0.0);
+    root.size = TaffySize {
+        width: auto,
+        height: auto,
+    };
+    root.min_size = TaffySize {
+        width: zero,
+        height: zero,
+    };
+    root.max_size = TaffySize {
+        width: auto,
+        height: auto,
+    };
+    root.margin = TaffyRect {
+        left: taffy_style::LengthPercentageAuto::length(0.0),
+        right: taffy_style::LengthPercentageAuto::length(0.0),
+        top: taffy_style::LengthPercentageAuto::length(0.0),
+        bottom: taffy_style::LengthPercentageAuto::length(0.0),
+    };
+    root.aspect_ratio = None;
+    root.flex_grow = 1.0;
+    root.flex_shrink = 1.0;
+    root.flex_basis = auto;
+    root.align_self = Some(taffy_style::AlignSelf::Stretch);
+}
+
+/// The style `node`'s own computed style lowers to.
+pub(super) fn own_taffy_style(
     node: &WidgetNode,
     report: &mut TaffyLayoutReport,
 ) -> taffy_style::Style {
@@ -295,15 +396,34 @@ pub(super) fn is_expected_taffy_measurement_diagnostic(reason: &str) -> bool {
     reason == CONTENT_DIMENSION_TAFFY_DIAGNOSTIC
 }
 
+/// Own styles of the component wrappers that proxy their root, by Taffy
+/// node. A root's style change re-hoists its wrapper from this base without
+/// the wrapper's widget node.
+pub(super) type ComponentWrapperStyles = HashMap<TaffyNodeId, taffy_style::Style>;
+
 pub(super) fn build_taffy_tree(
     node: &WidgetNode,
     tree: &mut impl super::producer::LayoutStore,
     node_map: &mut HashMap<NodeId, TaffyNodeId>,
     text_nodes: &mut HashMap<NodeId, TextMeasureData>,
+    wrappers: &mut ComponentWrapperStyles,
+    report: &mut TaffyLayoutReport,
+) -> Result<TaffyNodeId, taffy::TaffyError> {
+    build_taffy_subtree(node, false, tree, node_map, text_nodes, wrappers, report)
+}
+
+fn build_taffy_subtree(
+    node: &WidgetNode,
+    in_component_wrapper: bool,
+    tree: &mut impl super::producer::LayoutStore,
+    node_map: &mut HashMap<NodeId, TaffyNodeId>,
+    text_nodes: &mut HashMap<NodeId, TextMeasureData>,
+    wrappers: &mut ComponentWrapperStyles,
     report: &mut TaffyLayoutReport,
 ) -> Result<TaffyNodeId, taffy::TaffyError> {
     crate::frame_work::visit(crate::frame_work::Pass::LayoutBuild);
-    let style = taffy_style_for_node(node, report);
+    let style = taffy_style_for_node(node, in_component_wrapper, report);
+    let proxies = proxies_component_root(node);
     let taffy_node = if node.children.is_empty() {
         if node.tag == "text" {
             text_nodes.insert(node.id, TextMeasureData::from_node(node));
@@ -313,10 +433,18 @@ pub(super) fn build_taffy_tree(
         let children = node
             .children
             .iter()
-            .map(|child| build_taffy_tree(child, tree, node_map, text_nodes, report))
+            .map(|child| {
+                build_taffy_subtree(child, proxies, tree, node_map, text_nodes, wrappers, report)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         tree.branch(style, &children)?
     };
+    if proxies {
+        wrappers.insert(
+            taffy_node,
+            own_taffy_style(node, &mut TaffyLayoutReport::default()),
+        );
+    }
 
     node_map.insert(node.id, taffy_node);
     Ok(taffy_node)

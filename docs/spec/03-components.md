@@ -282,6 +282,26 @@ editors arrange only compatible public components inside the regions the author
 chose to expose. An editor is a replaceable `ui` module consuming the
 generic mesh.composition interface.
 
+### 2.2 An embedded component's root is the parent's flex item
+
+**Status: shipped.** A component embedded in another component's template lays
+out as if its root element were a direct child of the element that contains it.
+The root's `flex-grow`, `flex-shrink`, `flex-basis`, `align-self`, `width`,
+`height`, `min-*`, `max-*`, `aspect-ratio` and `margin` act in that parent's
+flex container, and their percentages resolve against that parent's box. A
+root that sets no flex-item property keeps its content size, and a root that
+clips its overflow has a zero automatic minimum size, as in CSS. An
+`align-self: auto` root follows the parent's `align-items`.
+
+The instance's synthetic wrapper node (which carries instance identity, slot
+provenance and the instance's props) takes those properties during layout and
+its root fills it exactly, so the wrapper and the root report the same box.
+This holds for local and imported components and through a component whose
+root is itself a component. It applies when the template has exactly one root
+in flow; a template with several roots, an absolutely or fixed positioned
+root, and a promoted popover keep the wrapper as an ordinary box sized by its
+contents.
+
 ## 3. The `<props>` block
 
 **Status: shipped** for `.mesh` components. Backend and interface declarations

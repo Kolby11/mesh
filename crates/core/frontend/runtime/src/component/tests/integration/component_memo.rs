@@ -441,6 +441,10 @@ items = { { label = "first" }, { label = "second" } }
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(240, 60), &mut initial, 1.0)
         .unwrap();
+    // Two loop-rendered roots overfill the surface measured from the first;
+    // their 22px text roots shrink to their content once, changing the
+    // container size the memo is keyed by.
+    rebuild(&mut component, 240, 60);
     rebuild(&mut component, 240, 60);
 
     assert_eq!(
@@ -528,6 +532,9 @@ items = { { id = "first", label = "First" }, { id = "second", label = "Second" }
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(240, 60), &mut initial, 1.0)
         .unwrap();
+    // As in `loop_rendered_local_aliases_have_independent_positional_instances`,
+    // the overfull surface settles on the second rebuild.
+    rebuild(&mut component, 240, 60);
     rebuild(&mut component, 240, 60);
     let hits_before = component.component_memo_hit_count();
 
