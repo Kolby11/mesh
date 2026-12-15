@@ -1,6 +1,6 @@
 <template><column class="usage-card"><row class="usage-heading"><icon name="utilities-system-monitor" size="24" /><text class="usage-label">USAGE</text></row><box class="usage-space" /><text class="usage-value">—</text><text class="usage-caption">No usage source connected</text></column></template>
 <style>
-.usage-card { width: 242px; height: 202px; padding: 20px; border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
+.usage-card { flex-grow: 1; flex-basis: 0; min-width: 0; height: 202px; padding: 20px; border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
 .usage-heading { justify-content: space-between; align-items: center; }
 .usage-label { font-size: 11px; color: var(--color-on-surface-variant); }
 .usage-space { flex-grow: 1; }

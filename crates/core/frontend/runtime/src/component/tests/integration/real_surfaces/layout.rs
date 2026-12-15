@@ -309,3 +309,77 @@ fn shipped_tiny_nav_popovers_are_embeddable_components_without_surface_geometry(
         );
     }
 }
+
+#[test]
+fn shipped_orbit_widget_cards_share_the_column_through_flex_grow() {
+    use crate::component::catalog::FrontendCatalog;
+    use mesh_core_diagnostics::Diagnostics;
+    use mesh_core_frontend::compile_frontend_module;
+    use mesh_core_frontend_shell_adapter::ComponentContext;
+
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../..")
+        .canonicalize()
+        .unwrap()
+        .join("modules/frontend/orbit-widgets");
+    let manifest = mesh_core_module::manifest::load_canonical_manifest(&dir)
+        .unwrap()
+        .manifest;
+    let compiled = compile_frontend_module(&manifest, &dir).unwrap();
+    let mut entries = HashMap::new();
+    entries.insert(
+        "@mesh/orbit-widgets".to_string(),
+        FrontendCatalogEntry {
+            module_dir: dir.clone(),
+            compiled: compiled.clone().into(),
+        },
+    );
+    let mut component = FrontendSurfaceComponent::new_for_test(
+        compiled,
+        dir,
+        FrontendCatalog {
+            modules: entries,
+            ..Default::default()
+        },
+        mesh_core_frontend_shell_adapter::builtin_interface_catalog(),
+        test_settings_store(),
+    )
+    .with_instance_id("@mesh/orbit-widgets#default");
+    component
+        .mount(ComponentContext {
+            component_id: "@mesh/orbit-widgets".into(),
+            surface_id: "@mesh/orbit-widgets#default".into(),
+            diagnostics: Diagnostics::new("@mesh/orbit-widgets".to_string()),
+        })
+        .unwrap();
+    component.visible = true;
+
+    let mut pixels = PixelBuffer::new(1280, 800);
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(1280, 800),
+            &mut pixels,
+            1.0,
+        )
+        .unwrap();
+
+    let tree = component
+        .last_tree
+        .as_ref()
+        .expect("rendered orbit widgets");
+    let card = |class: &str| {
+        first_node_with_class_token(tree, class)
+            .unwrap_or_else(|| panic!("{class} rendered"))
+            .layout
+    };
+    let (market, activity, usage) = (
+        card("market-card"),
+        card("activity-card"),
+        card("usage-card"),
+    );
+    assert_eq!(market.width, 500.0);
+    assert_eq!((activity.width, usage.width), (242.0, 242.0));
+    assert_eq!(activity.x, market.x);
+    assert_eq!(usage.x + usage.width, market.x + market.width);
+}
