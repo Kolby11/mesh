@@ -528,7 +528,7 @@ pub(crate) fn spawn_stream_with_launch_program(
         .stdin(Stdio::null())
         .kill_on_drop(true);
     configure_argv0(&mut command, &argv0);
-    let mut child = match command.spawn() {
+    let mut child = match super::child_spawn::spawn_tokio(command, executor.clone()) {
         Ok(child) => child,
         Err(error) => {
             state.resources.release_child();

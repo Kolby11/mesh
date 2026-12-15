@@ -529,7 +529,7 @@ fn run_bounded_command(
         .stderr(Stdio::piped());
     configure_argv0(&mut command, argv0);
     configure_process_group(&mut command);
-    let mut child = command.spawn()?;
+    let mut child = super::child_spawn::spawn_std(command)?;
     let stdout = child
         .stdout
         .take()

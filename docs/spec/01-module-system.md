@@ -1462,6 +1462,12 @@ without the grant.
   own environment. The option requires the elevated `exec.locale` capability,
   sets only `LC_ALL`, and accepts names of letters, digits and `_ . @ -` up to
   64 bytes; no other environment variable is settable.
+- **Shipped — helper lifetime.** `mesh.exec` and `mesh.exec_stream` children
+  are forked from one process-lifetime thread with `PR_SET_PDEATHSIG`, so the
+  kernel kills them when the shell process dies, including on SIGKILL or a
+  crash; provider shutdown still stops them first. Only the direct child is
+  bound: a descendant it starts itself can outlive the shell. Launched
+  applications are deliberately not bound.
 - **Shipped — application launch.** `exec.launch-app` exposes
   `mesh.launch_app(desktop_id)`, which finds `<desktop_id>.desktop` under
   `$XDG_DATA_HOME/applications` and `$XDG_DATA_DIRS/*/applications`, expands

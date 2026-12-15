@@ -1,3 +1,4 @@
+mod child_spawn;
 mod command;
 mod dbus_call;
 mod dbus_serve;
