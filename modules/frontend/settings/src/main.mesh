@@ -241,9 +241,11 @@ end)
 
 search_query = ""
 
-function onSearch(value)
-    search_query = string.lower(tostring(type(value) == "table" and value.value or value or ""))
-end
+local NAV_ORDER = {
+    "wifi", "bluetooth", "audio", "display", "keyboard", "pointer", "power",
+    "appearance", "notifications", "language", "accessibility",
+    "apps", "privacy", "shell", "advanced", "users", "device",
+}
 
 -- A page matches when the query appears in its localized name or subtitle.
 function nav_visible(page)
@@ -255,6 +257,19 @@ end
 local function activate(page)
     active_page = page
     refs.settings_scroll:scroll_to(0)
+end
+
+-- Typing a query opens the first matching page when the open one no longer
+-- matches, so the result is shown rather than only filtered in the sidebar.
+function onSearch(value)
+    search_query = string.lower(tostring(type(value) == "table" and value.value or value or ""))
+    if nav_visible(active_page) then return end
+    for _, page in ipairs(NAV_ORDER) do
+        if nav_visible(page) then
+            activate(page)
+            return
+        end
+    end
 end
 
 function showWifi() activate("wifi") end
@@ -276,6 +291,7 @@ function showShell() activate("shell") end
 function showUsers() activate("users") end
 
 function onClose()
+    search_query = ""
     mesh.shell.hide_surface("@mesh/settings")
 end
 
