@@ -12678,3 +12678,14 @@ CPU, median of 5 rounds, 6 runs): visualizer 137.7–256.8 / 135.8–263.8 /
 139.7–274.2 µs per update; apps 1062.8–1867.1 / 1079.3–1873.8 / 1174.6–1854.8.
 
 Merged main: scripting lib 508 passed, 1 known failure.
+
+## 2026-12-15 — `scroll-fade` on Settings disables the scroll shift: reverted
+
+Release, `d9_settings_scroll_frame_gate` (shipped Settings, 60 touchpad frames
+plus momentum to offset 276, CPU raster), 5 runs each. Before (3f353712):
+p50 1.13–1.41 ms, p90 1.39–1.90 ms, 59/60 finger frames shifted. With
+`scroll-fade: 28px` on `.settings-scroll` and `20px` on `.sidebar-scroll`
+(c4c4b6fe): p50 8.94–9.44 ms, p90 10.13–10.80 ms, 0/60 shifted. The masked
+scroll repaints the whole viewport each frame. Settings' use was reverted;
+the mask feature stays. Next: shift retained content and repaint only the
+fade bands.
