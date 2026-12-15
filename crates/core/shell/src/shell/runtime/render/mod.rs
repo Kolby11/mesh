@@ -1855,27 +1855,28 @@ impl Shell {
         }
     }
 
+    /// The size a spanning layer axis lays out at: the compositor's configure
+    /// when one has arrived, else the last size the component was told.
+    ///
+    /// It leaves `known_surface_size` alone. That field is the size the
+    /// component last received through `surface_size_changed`, and callers
+    /// compare against it to deliver the change; caching a configure here
+    /// would skip that delivery and keep the component's measurement from
+    /// before the configure.
     fn resolve_dynamic_surface_size(
         &mut self,
         index: usize,
         surface_id: &str,
     ) -> Result<Option<(u32, u32)>, ShellRunError> {
         if let Some(size) = self.presentation_engine.surface_size_if_known(surface_id) {
-            let content_size = self.content_size_for_target(index, TargetRef::Parent, size);
-            self.components[index].parent.known_surface_size = Some(content_size);
-            return Ok(Some(content_size));
+            return Ok(Some(self.content_size_for_target(index, TargetRef::Parent, size)));
         }
         if let Some(size) = self.components[index].parent.known_surface_size {
             return Ok(Some(size));
         }
-        let size = self
-            .presentation_engine
+        self.presentation_engine
             .surface_size(surface_id)
-            .map_err(ShellRunError::Presentation)?;
-        if let Some(size) = size {
-            self.components[index].parent.known_surface_size = Some(size);
-        }
-        Ok(size)
+            .map_err(ShellRunError::Presentation)
     }
 
     fn popup_intrinsic_measurement_bound(&self, index: usize) -> Option<(u32, u32)> {
