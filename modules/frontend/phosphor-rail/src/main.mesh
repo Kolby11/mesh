@@ -436,7 +436,7 @@ end
         height: 14px;
         font-size: 10px;
         letter-spacing: 3px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .pr-channels {
@@ -454,7 +454,7 @@ end
         border-radius: 9999px;
         border: 1px solid transparent;
         background: transparent;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
         transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
