@@ -1,13 +1,13 @@
 # Status
 
-**Updated:** 2026-12-14
+**Updated:** 2026-12-15
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
 - **Live replay:** check search and visibility flags if the zero-sized Settings tab recurs on battery.
 
-- **Agent lanes (2026-12-14/15), all merged:** Glass bar style scoping, module polish, proxy-reserved contract names (`mesh.media` 2.0 `playback_state`, session-lock `phase`), `mesh.locale` weekday/month/case formatters, per-side border colors, CSS `em` gaps/`currentColor`/input auto height, effects following reassigned table globals, `{#x}` in attributes. None checked on live Hyprland; see the 2026-12-15 log entries. Agent worktrees must build in their own `target/` (a shared `CARGO_TARGET_DIR` mixed sources across trees).
+- **Agent lanes (2026-12-14/15), merged:** style scoping, contract names, locale formatters, border colours, CSS `em` gaps/`currentColor`/input height/`text-shadow`/`line-clamp`, text wrapping at `max-width`, spanning-root first measurement, effects on table reassignment, `{#x}`, exec helpers bound to the shell, theme contrast, profile-menu styling and filtering, Zenith clock panel, Settings Shell Layout previews and states, visual sweep fixes. In flight: `prop()` inside promoted popovers + module-token prop values; Settings › Modules data without the debug overlay. Release binary rebuilt 19:58 from main; the owner's live shell (started 12:36) predates all of it. None checked on live Hyprland. Agent worktrees build in their own `target/`.
 
 Parallel lanes share one working tree; each owns its files and leaves the others' alone.
 
