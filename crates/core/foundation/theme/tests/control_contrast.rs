@@ -27,6 +27,7 @@ fn contrast(foreground: [u8; 4], background: [f64; 3]) -> f64 {
 #[test]
 fn shipped_controls_are_legible_on_the_theme_surface() {
     let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/themes");
+    let mut failures = Vec::new();
     for entry in fs::read_dir(packs).unwrap() {
         let path = entry.unwrap().path();
         if !path.is_dir() {
@@ -52,10 +53,9 @@ fn shipped_controls_are_legible_on_the_theme_surface() {
                 let highlight = composite(resolve("var(--color-selection-background)"), surface);
                 let selected_text =
                     contrast(resolve("var(--color-selection-foreground)"), highlight);
-                assert!(
-                    selected_text >= 4.5,
-                    "{id}/{mode} selected text: {selected_text:.2}"
-                );
+                if selected_text < 4.5 {
+                    failures.push(format!("{id}/{mode} selected text: {selected_text:.2}"));
+                }
                 let base_ink = theme
                     .component_defaults("base")
                     .unwrap()
@@ -66,15 +66,20 @@ fn shipped_controls_are_legible_on_the_theme_surface() {
                     let ink = defaults.get("color").unwrap_or(base_ink);
                     let fill = composite(resolve(defaults.get("background").unwrap()), surface);
                     let text = contrast(resolve(ink), fill);
-                    assert!(text >= 4.5, "{id}/{mode} {tag} text: {text:.2}");
+                    if text < 4.5 {
+                        failures.push(format!("{id}/{mode} {tag} text: {text:.2}"));
+                    }
                     if tag == "input" {
                         let edge = contrast(resolve(defaults.get("border-color").unwrap()), fill);
-                        assert!(edge >= 3.0, "{id}/{mode} input outline: {edge:.2}");
+                        if edge < 3.0 {
+                            failures.push(format!("{id}/{mode} input outline: {edge:.2}"));
+                        }
                     }
                 }
             }
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]

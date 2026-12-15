@@ -77,7 +77,7 @@ local TITLE_CELLS = 18
 
 local function cells(text, count)
     local list = {}
-    local upper = string.upper(text or "")
+    local upper = mesh.locale.upper(text or "")
     local chars = {}
     for _, code in utf8.codes(upper) do
         chars[#chars + 1] = utf8.char(code)
@@ -102,8 +102,8 @@ local function tick()
     end
     clock_cells = list
     clock_label = text
-    date_label = string.upper(mesh.locale.format_date(now, "medium"))
-    weekday = string.upper(t("day." .. tostring(os.date("*t", now).wday)))
+    date_label = mesh.locale.upper(mesh.locale.format_date(now, "medium"))
+    weekday = mesh.locale.upper(t("day." .. tostring(os.date("*t", now).wday)))
 end
 tick()
 task.spawn(function()
@@ -129,7 +129,7 @@ effect(function()
     local online = network.available == true and network.kind ~= "none"
     list[1] = {
         id = "net", alt = true, time = "--:--", plat = "2",
-        dest = string.upper(online and (network.kind == "ethernet" and t("status.wired") or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))) or t("board.network")),
+        dest = mesh.locale.upper(online and (network.kind == "ethernet" and t("status.wired") or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))) or t("board.network")),
         status = online and t("board.on_time") or t("board.no_link"),
         tone = online and "go" or "stop",
     }
@@ -139,7 +139,7 @@ effect(function()
     list[2] = {
         id = "pwr", alt = false, plat = "3",
         time = present and minutes and minutes > 0 and string.format("%d:%02d", math.floor(minutes / 60), math.floor(minutes % 60)) or "--:--",
-        dest = string.upper(t("board.battery")),
+        dest = mesh.locale.upper(t("board.battery")),
         status = not present and t("status.mains") or (power.charging and t("board.charging", { value = tostring(level) }) or mesh.locale.format_percent(level)),
         tone = (not present or power.charging or level >= 50) and "go" or level >= 20 and "hold" or "stop",
     }
@@ -147,14 +147,14 @@ effect(function()
     local count = ready and #(notifications.notifications or {}) or 0
     list[3] = {
         id = "msg", alt = true, time = "--:--", plat = "4",
-        dest = string.upper(t("board.messages")),
+        dest = mesh.locale.upper(t("board.messages")),
         status = ready and notifications.dnd == true and t("board.quiet") or count > 0 and t("board.new", { count = tostring(count) }) or t("board.clear"),
         tone = count > 0 and "hold" or "go",
     }
     local cpu = system.available == true and math.floor((system.cpu or 0) + 0.5) or nil
     list[4] = {
         id = "sys", alt = false, time = "--:--", plat = "5",
-        dest = string.upper(t("board.load")),
+        dest = mesh.locale.upper(t("board.load")),
         status = cpu and mesh.locale.format_percent(cpu) or "--",
         tone = not cpu and "stop" or cpu >= 85 and "stop" or cpu >= 50 and "hold" or "go",
     }

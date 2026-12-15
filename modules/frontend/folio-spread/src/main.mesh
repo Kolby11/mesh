@@ -176,7 +176,7 @@ colophon_label = ""
 
 effect(function()
     local host = device and device.available and (device.hostname or "") or ""
-    colophon_label = string.upper(host ~= "" and t("colophon.host", { host = host }) or t("colophon.plain"))
+    colophon_label = mesh.locale.upper(host ~= "" and t("colophon.host", { host = host }) or t("colophon.plain"))
 end)
 letters = {}
 
@@ -200,7 +200,8 @@ effect(function()
     if not weather_present then return end
     weather_temp = string.format("%d°", math.floor((weather.temperature or 0) + 0.5))
     local condition = t("weather." .. (weather.condition or "clear"))
-    weather_condition = string.upper(string.sub(condition, 1, 1)) .. string.sub(condition, 2)
+    local split = utf8.offset(condition, 2) or (#condition + 1)
+    weather_condition = mesh.locale.upper(string.sub(condition, 1, split - 1)) .. string.sub(condition, split)
     weather_place = t("weather.place", { place = weather.location or "" })
     local parts = {}
     if weather.high and weather.low then
@@ -208,7 +209,7 @@ effect(function()
     end
     local sunset = hhmm(weather.sunset)
     if sunset then parts[#parts + 1] = t("weather.sunset", { time = sunset }) end
-    weather_detail = string.upper(table.concat(parts, "  ·  "))
+    weather_detail = mesh.locale.upper(table.concat(parts, "  ·  "))
 end)
 
 local function clock(seconds)
@@ -231,7 +232,7 @@ effect(function()
     media_playing = media.playback_state == "playing"
     art_src = media.art_path or ""
     art_present = art_src ~= ""
-    art_caption = string.upper(media.player or "")
+    art_caption = mesh.locale.upper(media.player or "")
     media_kicker = media_playing and t("media.kicker_playing") or t("media.kicker_paused")
     quote_text = media.title or ""
     local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")

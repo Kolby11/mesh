@@ -76,7 +76,7 @@ effect(function()
                 name = app.name or app.id,
                 icon = icon,
                 has_file = string.sub(icon, 1, 1) == "/",
-                letter = string.upper(string.sub(app.name or "?", 1, 1)),
+                letter = mesh.locale.upper(string.sub(app.name or "?", 1, (utf8.offset(app.name or "?", 2) or 2) - 1)),
             },
         }
     end

@@ -82,7 +82,7 @@
   --color-on-tertiary-fixed-variant: #e5dbff;
   --color-on-warning: #ffffff;
   --color-on-warning-container: #2d1a66;
-  --color-outline: #c99bb3;
+  --color-outline: #b07895;
   --color-outline-variant: #f0d4e1;
   --color-primary: #e2558f;
   --color-primary-container: #ffd1e3;
@@ -93,8 +93,8 @@
   --color-secondary-container: #c9f2e2;
   --color-secondary-fixed: #3fae8a;
   --color-secondary-fixed-dim: #3fae8a;
-  --color-selection-background: var(--color-primary);
-  --color-selection-foreground: var(--color-on-primary);
+  --color-selection-background: var(--color-primary-container);
+  --color-selection-foreground: var(--color-on-primary-container);
   --color-shadow: #000000;
   --color-success: #3fae8a;
   --color-success-container: #c9f2e2;

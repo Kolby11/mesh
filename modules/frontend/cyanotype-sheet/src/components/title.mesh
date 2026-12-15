@@ -152,7 +152,7 @@ revisions_count = 0
 revisions_line = ""
 
 local function upper(value)
-    return string.upper(tostring(value or ""))
+    return mesh.locale.upper(tostring(value or ""))
 end
 
 effect(function()

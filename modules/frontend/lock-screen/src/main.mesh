@@ -179,7 +179,7 @@ end
 function initials()
     local letters = {}
     for word in string.gmatch(displayName(), "%S+") do
-        letters[#letters + 1] = string.upper(string.sub(word, 1, 1))
+        letters[#letters + 1] = mesh.locale.upper(string.sub(word, 1, (utf8.offset(word, 2) or 2) - 1))
         if #letters == 2 then break end
     end
     return table.concat(letters)

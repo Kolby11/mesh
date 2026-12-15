@@ -260,7 +260,7 @@ input {
   padding: 10;
   gap: 8;
   border-width: 1;
-  border-color: var(--color-outline-variant);
+  border-color: var(--color-outline);
   border-radius: 9999;
   background: var(--color-surface-container-lowest);
 }

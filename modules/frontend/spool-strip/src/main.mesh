@@ -206,7 +206,7 @@ effect(function()
     end
     if network ~= nil and network.available == true and network.kind ~= "none" then
         parts[#parts + 1] = network.kind == "ethernet" and "LAN"
-            or ("WIFI " .. string.upper((network.ssid or "") ~= "" and network.ssid or "") .. " " .. tostring(network.signal or 0))
+            or ("WIFI " .. mesh.locale.upper((network.ssid or "") ~= "" and network.ssid or "") .. " " .. tostring(network.signal or 0))
     else
         parts[#parts + 1] = "NO SIGNAL"
     end
@@ -224,7 +224,7 @@ local function tick()
     local ok, parts = pcall(os.date, "*t", now)
     date_label = mesh.locale.format_date(now, "full")
     if show_date then
-        timecode = string.upper(os.date("%d·%m", now))
+        timecode = mesh.locale.upper(os.date("%d·%m", now))
         timecode_caption = mesh.locale.upper(mesh.locale.format_weekday(now))
         timecode_label = t("strip.date_label", { date = date_label })
     else

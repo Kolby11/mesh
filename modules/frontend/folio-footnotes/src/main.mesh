@@ -89,7 +89,7 @@ function mark(n)
 end
 
 local function upper(text)
-    return string.upper(text or "")
+    return mesh.locale.upper(text or "")
 end
 
 effect(function()

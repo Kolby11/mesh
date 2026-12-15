@@ -52,7 +52,7 @@ effect(function()
             list[#list + 1] = {
                 id = note.id,
                 urgent = (note.urgency or 1) >= 2,
-                head = stamp .. "  " .. string.upper(note.app_name or "") .. ((note.summary or "") ~= "" and ("  ·  " .. note.summary) or ""),
+                head = stamp .. "  " .. mesh.locale.upper(note.app_name or "") .. ((note.summary or "") ~= "" and ("  ·  " .. note.summary) or ""),
                 body = note.body or "",
             }
             if #list >= 6 then break end

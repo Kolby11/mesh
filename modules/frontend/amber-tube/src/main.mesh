@@ -161,7 +161,7 @@ local function tick()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
         clock = string.format("%02d:%02d", parts.hour, parts.min)
-        date_line = string.upper(mesh.locale.format_date(now, "full")) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yday or 0) })
+        date_line = mesh.locale.upper(mesh.locale.format_date(now, "full")) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yday or 0) })
     end
     clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
     return ok and parts and parts.sec or 0
@@ -251,10 +251,10 @@ effect(function()
     playing = media_ready and media_status() == "playing"
     if media_ready then
         local state = playing and "PLAY >" or media_status() == "paused" and "PAUSE ‖" or "STOP ■"
-        track_line = state .. "  " .. string.upper(media.title or "")
+        track_line = state .. "  " .. mesh.locale.upper(media.title or "")
         local artist = media.artist or ""
         local album = media.album or ""
-        track_sub = string.upper(artist ~= "" and album ~= "" and (artist .. " / " .. album) or artist ~= "" and artist or album)
+        track_sub = mesh.locale.upper(artist ~= "" and album ~= "" and (artist .. " / " .. album) or artist ~= "" and artist or album)
     else
         track_line = t("tube.no_media")
         track_sub = t("tube.no_media_hint")
@@ -287,7 +287,7 @@ effect(function()
                     id = app.id,
                     name = app.name or app.id,
                     label = t("tube.job_label", { name = app.name or app.id }),
-                    line = string.format("%02d %s %s", index, pad(string.upper(app.name or app.id or ""), 22), app.focused and "*RUN" or (windows > 1 and string.format("x%d ", windows) or " RUN")),
+                    line = string.format("%02d %s %s", index, pad(mesh.locale.upper(app.name or app.id or ""), 22), app.focused and "*RUN" or (windows > 1 and string.format("x%d ", windows) or " RUN")),
                 }
                 if index >= 6 then break end
             end
@@ -305,7 +305,7 @@ effect(function()
     if notifications ~= nil and notifications.available == true then
         for _, note in notifications.notifications or {} do
             local stamp = note.time and mesh.locale.format_time(math.floor(note.time)) or "--:--"
-            local source = string.upper(note.app_name or "")
+            local source = mesh.locale.upper(note.app_name or "")
             local summary = note.summary or ""
             list[#list + 1] = {
                 id = note.id,

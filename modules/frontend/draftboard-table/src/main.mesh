@@ -246,10 +246,10 @@ if props.part == "mat" then
         playing = media_ready and media.playback_state == "playing"
         if media_ready then
             local artist = (media.artist or "") ~= "" and media.artist or t("media.unknown_artist")
-            media_lead = string.upper(playing and t("media.lead_playing") or t("media.lead_paused")) .. " · " .. string.upper(artist)
+            media_lead = mesh.locale.upper(playing and t("media.lead_playing") or t("media.lead_paused")) .. " · " .. mesh.locale.upper(artist)
             media_title = media.title
         else
-            media_lead = string.upper(t("media.lead_silent"))
+            media_lead = mesh.locale.upper(t("media.lead_silent"))
             media_title = t("media.silent_title")
         end
         refresh_progress()
@@ -264,7 +264,7 @@ if props.part == "mat" then
                 id = item.id,
                 summary = summary,
                 body = item.body or "",
-                app = string.upper(item.app_name or ""),
+                app = mesh.locale.upper(item.app_name or ""),
             }
         end
         memos = list

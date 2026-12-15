@@ -439,8 +439,7 @@ local function tick()
         hour = string.format("%02d", parts.hour)
         minute = string.format("%02d", parts.min)
         day_label = tostring(parts.day)
-        local okMonth, month = pcall(os.date, "%b", now)
-        month_label = okMonth and string.upper(month) or ""
+        month_label = mesh.locale.upper(mesh.locale.format_month(now, "short"))
         folio_label = t("ledger.folio", { n = tostring(parts.yday) })
         carried_label = t("ledger.carried", { n = tostring(parts.yday + 1) })
     end

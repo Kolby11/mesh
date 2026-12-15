@@ -91,7 +91,11 @@ end)
 task.spawn(function()
     while true do
         task.sleep(1000)
-        tick()
+        -- A failing tick reports and skips one second; uncaught, it would end this loop and freeze the clock.
+        local ok, problem = pcall(tick)
+        if not ok then
+            mesh.log.warn("clock tick failed: " .. tostring(problem))
+        end
     end
 end)
 </script>

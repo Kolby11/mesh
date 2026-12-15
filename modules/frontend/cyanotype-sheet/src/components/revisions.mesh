@@ -59,9 +59,9 @@ effect(function()
         list[#list + 1] = {
             id = item.id,
             letter = string.sub(LETTERS, letter_index, letter_index),
-            summary = string.upper(summary),
+            summary = mesh.locale.upper(summary),
             body = item.body or "",
-            app = string.upper(item.app_name or ""),
+            app = mesh.locale.upper(item.app_name or ""),
         }
     end
     revisions = list

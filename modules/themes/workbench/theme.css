@@ -1,6 +1,6 @@
 /* Workbench: hardboard browns, plywood, masking tape and marker ink, with safety red and tape-measure yellow accents. */
 :root {
-  --color-selection-background: #c9472f;
+  --color-selection-background: #c1442d;
   --color-selection-foreground: #fff4e0;
   --icon-size-sm: 16px;
   --icon-size-md: 20px;
@@ -258,7 +258,7 @@ input {
   padding: 10;
   gap: 8;
   border-width: 1;
-  border-color: #b8955c;
+  border-color: #a98955;
   border-radius: 5;
   background: #fffdf6;
 }

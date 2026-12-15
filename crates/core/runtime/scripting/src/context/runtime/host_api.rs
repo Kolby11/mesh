@@ -345,7 +345,7 @@ impl ScriptContext {
                         name,
                         self.lua()
                             .create_function(move |_lua, text: mlua::String| {
-                                let text = text.to_str()?;
+                                let text = text.to_string_lossy();
                                 let locale =
                                     locale_cell.lock().unwrap().resolver.locale().to_string();
                                 map_case(&locale, &text)

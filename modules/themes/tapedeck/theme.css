@@ -1,6 +1,6 @@
 /* Tapedeck: brushed aluminium faceplates, black engraving, amber meter lamps and walnut, set in a dim listening room. */
 :root {
-  --color-selection-background: #c8561e;
+  --color-selection-background: #ba501c;
   --color-selection-foreground: #fff6ea;
   --icon-size-sm: 16px;
   --icon-size-md: 20px;
@@ -258,7 +258,7 @@ input {
   padding: 10;
   gap: 8;
   border-width: 1;
-  border-color: #8e9298;
+  border-color: #85898f;
   border-radius: 3;
   background: #f3f4f5;
 }

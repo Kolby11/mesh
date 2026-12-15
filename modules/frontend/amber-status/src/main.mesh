@@ -103,7 +103,7 @@ effect(function()
     if window_title == "" then
         window_line = t("status.idle")
     else
-        window_line = "» " .. string.upper(class ~= "" and (class .. ": ") or "") .. window_title
+        window_line = "» " .. mesh.locale.upper(class ~= "" and (class .. ": ") or "") .. window_title
     end
 end)
 
@@ -123,13 +123,13 @@ effect(function()
         net_field = "NET ---- OFF"
         net_label = t("status.offline")
     elseif network.kind == "ethernet" then
-        net_field = "NET ████ " .. string.upper(network.interface_name or "ETH")
+        net_field = "NET ████ " .. mesh.locale.upper(network.interface_name or "ETH")
         net_label = t("status.wired")
     else
         local signal = network.signal or 0
         local bars = signal >= 75 and "▂▄▆█" or signal >= 50 and "▂▄▆_" or signal >= 25 and "▂▄__" or "▂___"
         local ssid = string.gsub(network.ssid or "", "[^%w%-_ ]", "")
-        net_field = "NET " .. bars .. " " .. string.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12))
+        net_field = "NET " .. bars .. " " .. mesh.locale.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12))
         net_label = t("status.wifi", { name = network.ssid or "", signal = tostring(signal) })
     end
 end)

@@ -127,7 +127,7 @@ local function render_matches(heading)
     for index = first, math.min(#matches, first + MAX_MATCHES - 1) do
         local app = matches[index]
         local marker = index == selected and "▶ " or "  "
-        lines[#lines + 1] = line(marker .. pad(string.upper(app.name), 34) .. (app.running and "  [RUN]" or ""), {
+        lines[#lines + 1] = line(marker .. pad(mesh.locale.upper(app.name), 34) .. (app.running and "  [RUN]" or ""), {
             app = app.id,
             selected = index == selected,
             label = t("prompt.launch", { name = app.name }),
@@ -249,7 +249,7 @@ local function run(command)
         if found[1] then
             launch(found[1].id)
         else
-            fail(t("prompt.unknown", { command = string.upper(command) }))
+            fail(t("prompt.unknown", { command = mesh.locale.upper(command) }))
         end
         return
     end
@@ -269,7 +269,7 @@ function onInput(value)
     end
     if verb == "help" or verb == "ws" or verb == "vol" or verb == "mute" or verb == "play" or verb == "pause"
         or verb == "next" or verb == "prev" or verb == "cls" or verb == "clear" or verb == "time" or verb == "setup" then
-        show_lines(t("prompt.command_title"), { t("prompt.command_hint", { command = string.upper(verb) }) }, t("prompt.enter_foot"))
+        show_lines(t("prompt.command_title"), { t("prompt.command_hint", { command = mesh.locale.upper(verb) }) }, t("prompt.enter_foot"))
         return
     end
     local needle = verb == "run" and (string.match(query, "^%s*%S+%s+(.*)$") or "") or query

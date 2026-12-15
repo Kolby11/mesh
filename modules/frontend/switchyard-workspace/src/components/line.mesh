@@ -139,7 +139,7 @@ effect(function()
         list[id] = {
             id = id,
             number = tostring(id),
-            name = string.upper(name),
+            name = mesh.locale.upper(name),
             active = active == id,
             occupied = occupied[id] == true,
             label = t("line.station", { id = tostring(id), name = name }),

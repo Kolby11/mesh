@@ -58,7 +58,7 @@ effect(function()
             id = app.id,
             name = app.name or app.id,
             icon = app.icon or "",
-            letter = string.upper(string.sub(app.name or "?", 1, 1)),
+            letter = mesh.locale.upper(string.sub(app.name or "?", 1, (utf8.offset(app.name or "?", 2) or 2) - 1)),
             running = app.running == true,
         }
     end

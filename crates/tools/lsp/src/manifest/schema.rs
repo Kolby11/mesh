@@ -680,7 +680,15 @@ fn compose_node() -> Node {
                     Kind::Map(Box::new(obj(
                         "A root instance.",
                         vec![
-                            field("module", true, scalar("Module id.", "string")),
+                            field(
+                                "module",
+                                false,
+                                scalar(
+                                    "Module id. Omit it to override a root an `extends` \
+                                     parent already composes.",
+                                    "string",
+                                ),
+                            ),
                             field("entrypoint", false, scalar("Entrypoint id.", "string")),
                             field(
                                 "active",
