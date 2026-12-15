@@ -86,13 +86,7 @@
       },
       "providers": {
         "mesh.device": "@mesh/device-info",
-        "mesh.media": "@mesh/mpris-media",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.network": "@mesh/networkmanager-network",
-        "mesh.power": "@mesh/upower-power",
         "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.apps": "@mesh/hyprland-apps",
         "mesh.wallpapers": "@mesh/wallpaper-directory",
         "mesh.session": "@mesh/systemd-session"
       },

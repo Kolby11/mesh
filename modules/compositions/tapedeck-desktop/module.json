@@ -88,8 +88,6 @@
         "mesh.media": "@mesh/mpris-media",
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.power": "@mesh/upower-power",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
         "mesh.session": "@mesh/systemd-session",

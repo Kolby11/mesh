@@ -82,10 +82,6 @@
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.system": "@mesh/proc-system",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
-        "mesh.display": "@mesh/hyprland-display",
         "mesh.session": "@mesh/systemd-session",
         "mesh.weather": "@mesh/open-meteo-weather"
       },

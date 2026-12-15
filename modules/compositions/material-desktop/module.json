@@ -38,7 +38,6 @@
         "mesh.media": "@mesh/mpris-media",
         "mesh.weather": "@mesh/open-meteo-weather",
         "mesh.network": "@mesh/networkmanager-network",
-        "mesh.apps": "@mesh/hyprland-apps",
         "mesh.recorder": "@mesh/wf-recorder",
         "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.system": "@mesh/proc-system",
