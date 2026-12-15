@@ -249,6 +249,8 @@ mod tests {
             material: None,
             backdrop_filter: VisualFilter::NONE,
             mix_blend_mode: BlendMode::Normal,
+            mask_image: None,
+            scroll_fade: 0.0,
             icon_fill: None,
             icon_weight: None,
             icon_grade: None,

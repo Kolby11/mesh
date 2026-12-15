@@ -718,6 +718,16 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "mask-image",
+        category: "compositing",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-fade",
+        category: "compositing",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "border-style",
         category: "border",
         status: StyleProfileStatus::DiagnosticOnly,
@@ -985,6 +995,12 @@ pub struct ComputedStyle {
     pub filter: VisualFilter,
     pub backdrop_filter: VisualFilter,
     pub mix_blend_mode: BlendMode,
+    /// `mask-image`: an alpha mask over the element's border box, applied to
+    /// the element and its descendants as one group (04 §12.4).
+    pub mask_image: Option<Arc<MaskImage>>,
+    /// `scroll-fade`: the length over which a scroll container fades its
+    /// edges, applied only at edges with content scrolled out of view.
+    pub scroll_fade: f32,
     pub transitions: Arc<[TransitionStyle]>,
     /// The independently authored transition longhand lists used to rebuild
     /// `transitions` while declarations are being applied. Keeping the source
@@ -1169,6 +1185,8 @@ impl ComputedStyle {
         probe.filter = self.filter.clone();
         probe.backdrop_filter = self.backdrop_filter.clone();
         probe.mix_blend_mode = self.mix_blend_mode;
+        probe.mask_image = self.mask_image.clone();
+        probe.scroll_fade = self.scroll_fade;
         probe.transitions = self.transitions.clone();
         probe.transition_longhands = self.transition_longhands.clone();
         probe.animations = self.animations.clone();
@@ -1224,6 +1242,8 @@ impl Default for ComputedStyle {
             filter: VisualFilter::NONE,
             backdrop_filter: VisualFilter::NONE,
             mix_blend_mode: BlendMode::Normal,
+            mask_image: None,
+            scroll_fade: 0.0,
             transitions: Arc::clone(&DEFAULT_TRANSITIONS),
             transition_longhands: None,
             animations: Arc::clone(&DEFAULT_ANIMATIONS),
@@ -2846,6 +2866,107 @@ pub enum BlendMode {
     Normal,
     Multiply,
     Screen,
+}
+
+/// A `mask-image: linear-gradient(...)` value. Stop positions keep their
+/// authored percentage and length parts because a length resolves against
+/// the gradient line, whose size is known only at paint time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskImage {
+    /// CSS angle: `0deg` points up, increasing clockwise.
+    pub angle_degrees: f32,
+    pub stops: Vec<MaskStop>,
+}
+
+/// One mask stop. Only the colour's alpha masks; `position` is
+/// `fraction × line length + px`, or `None` when the stop is unpinned.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskStop {
+    pub color: Color,
+    pub position: Option<MaskStopPosition>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskStopPosition {
+    pub fraction: f32,
+    pub px: f32,
+}
+
+impl MaskImage {
+    /// The stops' alphas and positions as fractions of a gradient line
+    /// `line_length` long, with the CSS stop fix-up applied: an unpinned
+    /// first stop takes 0 and last takes 1, unpinned middles space evenly
+    /// between pinned neighbours, and a position below its predecessor's
+    /// takes the predecessor's. Positions may lie outside `[0, 1]`.
+    pub fn resolved_stops(&self, line_length: f32) -> Vec<(f32, f32)> {
+        let count = self.stops.len();
+        if count == 0 {
+            return Vec::new();
+        }
+        let length = line_length.max(f32::EPSILON);
+        let mut positions: Vec<Option<f32>> = self
+            .stops
+            .iter()
+            .map(|stop| {
+                stop.position
+                    .map(|position| position.fraction + position.px / length)
+            })
+            .collect();
+        positions[0] = Some(positions[0].unwrap_or(0.0));
+        if count > 1 {
+            positions[count - 1] = Some(positions[count - 1].unwrap_or(1.0));
+        }
+        let mut index = 1;
+        while index + 1 < count {
+            if positions[index].is_some() {
+                index += 1;
+                continue;
+            }
+            let start = index - 1;
+            let mut end = index;
+            while positions[end + 1].is_none() {
+                end += 1;
+            }
+            let from = positions[start].unwrap_or(0.0);
+            let to = positions[end + 1].unwrap_or(1.0);
+            let span = (end + 1 - start) as f32;
+            for (offset, position) in positions[index..=end].iter_mut().enumerate() {
+                *position = Some(from + (to - from) * ((offset + 1) as f32 / span));
+            }
+            index = end + 1;
+        }
+        let mut previous = f32::NEG_INFINITY;
+        self.stops
+            .iter()
+            .zip(positions)
+            .map(|(stop, position)| {
+                let position = position.unwrap_or(0.0).max(previous);
+                previous = position;
+                (f32::from(stop.color.a) / 255.0, position)
+            })
+            .collect()
+    }
+
+    pub(crate) fn scale_lengths(&mut self, factor: f32) {
+        for stop in &mut self.stops {
+            if let Some(position) = &mut stop.position {
+                position.px *= factor;
+            }
+        }
+    }
+}
+
+impl std::hash::Hash for MaskImage {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.angle_degrees.to_bits().hash(state);
+        self.stops.len().hash(state);
+        for stop in &self.stops {
+            stop.color.a.hash(state);
+            stop.position
+                .map(|position| (position.fraction.to_bits(), position.px.to_bits()))
+                .hash(state);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

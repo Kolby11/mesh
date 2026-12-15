@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use mesh_core_elements::style::{
-    BackgroundPaint, BlendMode, Color, CornerShapes, Corners, Edges, FontStyle, Overflow,
-    TextAlign, TextDirection, TextOverflow, WhiteSpace,
+    BackgroundPaint, BlendMode, Color, CornerShapes, Corners, Edges, FontStyle, MaskImage,
+    Overflow, TextAlign, TextDirection, TextOverflow, WhiteSpace,
 };
 use mesh_core_elements::{
     AffineClip, AffineTransform, BoxShadow, Outline, TextShadow, VisualFilter,
@@ -614,6 +614,21 @@ pub struct DisplayPaintNode {
 }
 
 impl DisplayPaintNode {
+    /// Whether `mask-image` or an active `scroll-fade` masks this node's
+    /// compositing group. A scroll fade with nothing to scroll masks nothing.
+    pub fn has_mask(&self) -> bool {
+        self.style.mask_image.is_some()
+            || (self.style.scroll_fade > 0.0
+                && (self.scrollbars.max_x > f32::EPSILON || self.scrollbars.max_y > f32::EPSILON))
+    }
+
+    /// Whether this node composites itself and its descendants as one group.
+    pub fn needs_compositing_group(&self) -> bool {
+        self.style.opacity < 1.0
+            || self.style.mix_blend_mode != BlendMode::Normal
+            || self.has_mask()
+    }
+
     /// Whether this node paints through the backend's affine matrix rather
     /// than into its axis-aligned `layout` box. Any transform beyond a pure
     /// translation qualifies, as does a rounded ancestor clip or one that is
@@ -756,6 +771,8 @@ pub struct DisplayPaintStyle {
     pub material: Option<DisplayMaterial>,
     pub backdrop_filter: VisualFilter,
     pub mix_blend_mode: BlendMode,
+    pub mask_image: Option<Arc<MaskImage>>,
+    pub scroll_fade: f32,
     pub icon_fill: Option<f32>,
     pub icon_weight: Option<f32>,
     pub icon_grade: Option<f32>,

@@ -68,6 +68,8 @@ fn state_rule_requires_layout<'a>(
                     | "filter"
                     | "backdrop-filter"
                     | "mix-blend-mode"
+                    | "mask-image"
+                    | "scroll-fade"
                     | "z-index"
                     | "visibility"
                     | "text-align"

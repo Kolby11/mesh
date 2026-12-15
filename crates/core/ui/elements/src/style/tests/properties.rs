@@ -919,3 +919,92 @@ fn line_clamp_and_its_webkit_alias_resolve_to_a_line_limit() {
         assert_eq!(style.text_line_limit(), limit, "{css}");
     }
 }
+
+#[test]
+fn mask_image_parses_linear_gradients_with_length_and_calc_stops() {
+    let mask = parse_mask_image(
+        "linear-gradient(to bottom, transparent, black 24px, black calc(100% - 24px), transparent)",
+    )
+    .expect("valid")
+    .expect("not none");
+    assert_eq!(mask.angle_degrees, 180.0);
+    let positions = mask
+        .stops
+        .iter()
+        .map(|stop| stop.position.map(|p| (p.fraction, p.px)))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        positions,
+        [None, Some((0.0, 24.0)), Some((1.0, -24.0)), None]
+    );
+    let resolved = mask.resolved_stops(240.0);
+    assert_eq!(
+        resolved,
+        [(0.0, 0.0), (1.0, 0.1), (1.0, 0.9), (0.0, 1.0)],
+        "lengths resolve against the gradient line; unpinned ends take 0 and 1"
+    );
+    // A box shorter than both fades clamps the later stop up to the earlier.
+    assert_eq!(mask.resolved_stops(40.0)[2], (1.0, 0.6));
+
+    let mask = parse_mask_image("linear-gradient(90deg, #000 calc(10px + 50%), #0000)")
+        .unwrap()
+        .unwrap();
+    assert_eq!(mask.angle_degrees, 90.0);
+    assert_eq!(mask.resolved_stops(100.0), [(1.0, 0.6), (0.0, 1.0)]);
+
+    // The stylesheet lowering writes adjacent equal stops as one color with
+    // two positions.
+    let lowered = parse_mask_image("linear-gradient(#0000, #000 24px calc(100% - 24px), #0000)")
+        .unwrap()
+        .unwrap();
+    assert_eq!(lowered.resolved_stops(240.0), resolved);
+
+    assert_eq!(parse_mask_image("none"), Some(None));
+    for invalid in [
+        "url(mask.png)",
+        "radial-gradient(black, transparent)",
+        "linear-gradient(black)",
+        "linear-gradient(black 2em, transparent)",
+        "linear-gradient(black calc(100% * 2), transparent)",
+    ] {
+        assert_eq!(parse_mask_image(invalid), None, "{invalid}");
+    }
+}
+
+#[test]
+fn mask_image_and_scroll_fade_resolve_paint_only_and_scale_their_lengths() {
+    let mut theme = mesh_core_theme::default_theme();
+    theme.set_ui_scale(2.0);
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.proof { mask-image: linear-gradient(to bottom, transparent, black 24px, black calc(100% - 24px), transparent); scroll-fade: 16px; }
+        .bad { mask-image: url(mask.png); }</style>",
+    );
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let mask = style.mask_image.as_deref().expect("mask resolves");
+    assert_eq!(mask.stops[1].position.unwrap().px, 48.0);
+    assert_eq!(mask.stops[2].position.unwrap().px, -48.0);
+    assert_eq!(style.scroll_fade, 32.0);
+    let mut unmasked = style.clone();
+    unmasked.mask_image = None;
+    unmasked.scroll_fade = 0.0;
+    assert!(unmasked.same_layout_inputs(&style));
+    let mut again = style.clone();
+    again.rescale_lengths(1.0);
+    assert_eq!(again.mask_image.as_deref().unwrap().stops[1].position.unwrap().px, 24.0);
+    assert_eq!(again.scroll_fade, 16.0);
+    for property in ["mask-image", "scroll-fade"] {
+        assert!(supported_css_properties().contains(&property));
+        assert_eq!(style_profile_status(property), Some(StyleProfileStatus::Implemented));
+    }
+
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "bad");
+    assert!(style.mask_image.is_none());
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.property == "mask-image" && d.message.contains("unsupported mask-image")),
+        "{diagnostics:?}"
+    );
+}

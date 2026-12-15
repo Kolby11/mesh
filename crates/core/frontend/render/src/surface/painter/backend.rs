@@ -608,6 +608,23 @@ pub(crate) struct PainterLayer {
     pub blur_quality: BlurQuality,
     pub material: Option<super::material::PainterMaterial>,
     pub clip_masks: Option<(Arc<[AffineClip]>, f32)>,
+    /// Alpha mask multiplied into the layer's pixels before it composites.
+    pub mask: Option<PainterMask>,
+}
+
+/// A `mask-image` gradient and/or `scroll-fade` edges over one box. Content
+/// outside the box is masked out, as with CSS `mask-clip: border-box`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PainterMask {
+    /// Maps the box's local device pixels into the layer's device space.
+    pub transform: AffineTransform,
+    pub width: f32,
+    pub height: f32,
+    /// Device pixels per logical pixel, for the gradient's length stops.
+    pub scale: f32,
+    pub image: Option<Arc<mesh_core_elements::style::MaskImage>>,
+    /// Fade lengths at the top, right, bottom and left edges, in device pixels.
+    pub fade: [f32; 4],
 }
 
 impl PainterLayer {
@@ -623,6 +640,7 @@ impl PainterLayer {
             blur_quality: BlurQuality::default(),
             material: None,
             clip_masks: None,
+            mask: None,
         }
     }
 
@@ -642,16 +660,20 @@ impl PainterLayer {
             blur_quality,
             material: None,
             clip_masks: None,
+            mask: None,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ActivePainterLayer {
     /// `None` when the backend declined the push; still recorded so the
     /// matching pop stays balanced.
     save_count: Option<usize>,
     device_backdrop_root: Option<Rect>,
+    /// The mask to apply on pop, with the save count just inside the layer,
+    /// whose matrix is the one the layer's content was drawn under.
+    mask: Option<(usize, PainterMask)>,
 }
 
 /// Layers opened by `PushLayer` and not yet closed. Owned by the render engine
@@ -1075,6 +1097,10 @@ impl SkiaPaintBackend {
                     if let Some(layer) = layer_stack.pop()
                         && let Some(save_count) = layer.save_count
                     {
+                        if let Some((inside, mask)) = &layer.mask {
+                            canvas.restore_to_count(*inside);
+                            apply_layer_mask(canvas, mask);
+                        }
                         canvas.restore_to_count(save_count);
                     }
                 }
@@ -1327,6 +1353,7 @@ impl SkiaPaintBackend {
             return ActivePainterLayer {
                 save_count: None,
                 device_backdrop_root: None,
+                mask: None,
             };
         }
 
@@ -1342,6 +1369,7 @@ impl SkiaPaintBackend {
             return ActivePainterLayer {
                 save_count: Some(save_count),
                 device_backdrop_root: None,
+                mask: None,
             };
         }
 
@@ -1413,7 +1441,12 @@ impl SkiaPaintBackend {
         } else {
             canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).paint(&paint))
         };
+        let mask = layer
+            .mask
+            .clone()
+            .map(|mask| (canvas.save_count(), mask));
         ActivePainterLayer {
+            mask,
             save_count: Some(mask_save.unwrap_or(save_count)),
             device_backdrop_root: (!layer.copy_backdrop).then(|| {
                 canvas
@@ -2809,6 +2842,107 @@ fn affine_clip_path(clip: &AffineClip, scale: f32) -> SkiaPath {
     builder.detach()
 }
 
+/// Multiplies the open layer's pixels by the mask's alpha (`DstIn`).
+fn apply_layer_mask(canvas: &Canvas, mask: &PainterMask) {
+    if mask.width <= 0.0 || mask.height <= 0.0 {
+        canvas.clear(skia_safe::Color::TRANSPARENT);
+        return;
+    }
+    let save = canvas.save();
+    canvas.concat(&skia_matrix(mask.transform, 1.0));
+    let rect = Rect::from_wh(mask.width, mask.height);
+    canvas.save();
+    canvas.clip_rect(rect, skia_safe::ClipOp::Difference, true);
+    canvas.clear(skia_safe::Color::TRANSPARENT);
+    canvas.restore();
+    let mut paint = skia_safe::Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_blend_mode(skia_safe::BlendMode::DstIn);
+    if let Some(image) = &mask.image
+        && let Some(shader) = mask_image_shader(image, mask.width, mask.height, mask.scale)
+    {
+        paint.set_shader(shader);
+        canvas.draw_rect(rect, &paint);
+    }
+    let [top, right, bottom, left] = mask.fade;
+    for (start, end, extent, from, to) in [
+        (top, bottom, mask.height, Point::new(0.0, 0.0), Point::new(0.0, mask.height)),
+        (left, right, mask.width, Point::new(0.0, 0.0), Point::new(mask.width, 0.0)),
+    ] {
+        if start <= 0.0 && end <= 0.0 {
+            continue;
+        }
+        let start = (start / extent).clamp(0.0, 0.5);
+        let end = (1.0 - end / extent).clamp(0.5, 1.0);
+        let colors = [
+            Color4f::new(0.0, 0.0, 0.0, if start > 0.0 { 0.0 } else { 1.0 }),
+            Color4f::new(0.0, 0.0, 0.0, 1.0),
+            Color4f::new(0.0, 0.0, 0.0, 1.0),
+            Color4f::new(0.0, 0.0, 0.0, if end < 1.0 { 0.0 } else { 1.0 }),
+        ];
+        let positions = [0.0, start, end, 1.0];
+        paint.set_shader(mask_linear_shader(&colors, &positions, (from, to)));
+        canvas.draw_rect(rect, &paint);
+    }
+    canvas.restore_to_count(save);
+}
+
+fn mask_image_shader(
+    image: &mesh_core_elements::style::MaskImage,
+    width: f32,
+    height: f32,
+    scale: f32,
+) -> Option<skia_safe::Shader> {
+    let theta = image.angle_degrees.to_radians();
+    let (sin, cos) = (theta.sin(), theta.cos());
+    let length = (width * sin).abs() + (height * cos).abs();
+    let direction = (sin, -cos);
+    let (center_x, center_y) = (width / 2.0, height / 2.0);
+    let stops = image.resolved_stops(length / scale.max(f32::EPSILON));
+    if stops.len() < 2 {
+        return None;
+    }
+    let colors = stops
+        .iter()
+        .map(|(alpha, _)| Color4f::new(0.0, 0.0, 0.0, *alpha))
+        .collect::<Vec<_>>();
+    // Skia needs positions in [0, 1]; stops outside the line are re-expressed
+    // by extending the line to cover them.
+    let first = stops.first().map_or(0.0, |(_, p)| *p).min(0.0);
+    let last = stops.last().map_or(1.0, |(_, p)| *p).max(1.0);
+    let span = (last - first).max(f32::EPSILON);
+    let positions = stops
+        .iter()
+        .map(|(_, position)| (position - first) / span)
+        .collect::<Vec<_>>();
+    let start = Point::new(
+        center_x - direction.0 * length / 2.0,
+        center_y - direction.1 * length / 2.0,
+    );
+    let along = Point::new(direction.0 * length, direction.1 * length);
+    Some(mask_linear_shader(
+        &colors,
+        &positions,
+        (
+            Point::new(start.x + along.x * first, start.y + along.y * first),
+            Point::new(start.x + along.x * last, start.y + along.y * last),
+        ),
+    ))
+}
+
+fn mask_linear_shader(
+    colors: &[Color4f],
+    positions: &[f32],
+    points: (Point, Point),
+) -> skia_safe::Shader {
+    let gradient_colors =
+        skia_gradient::Colors::new(colors, Some(positions), TileMode::Clamp, None);
+    let gradient =
+        skia_gradient::Gradient::new(gradient_colors, skia_gradient::Interpolation::default());
+    skia_gradient::shaders::linear_gradient(points, &gradient, None)
+        .unwrap_or_else(|| skia_safe::shaders::color(skia_safe::Color::BLACK))
+}
+
 fn apply_vector_mask(canvas: &Canvas, clip: &AffineClip, scale: f32) {
     match &clip.mask {
         Some(AffineClipMask::Shape(shape)) => {
@@ -2917,6 +3051,7 @@ mod tests {
             layer_stack.push(ActivePainterLayer {
                 save_count: Some(save_count),
                 device_backdrop_root: None,
+                mask: None,
             });
         }
 

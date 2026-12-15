@@ -214,8 +214,7 @@ impl RetainedDisplayList {
             );
             node.ancestor_clips = Arc::clone(&command.node.ancestor_clips);
             node.in_scroll_content = command.node.in_scroll_content;
-            let needs_group = node.style.opacity < 1.0
-                || node.style.mix_blend_mode != mesh_core_elements::style::BlendMode::Normal;
+            let needs_group = node.needs_compositing_group();
             if needs_group
                 != location.positions.iter().any(|position| {
                     self.paint_commands[*position].kind
