@@ -730,5 +730,11 @@
   "pref.page_failed": "Túto stránku sa nepodarilo načítať",
   "advanced.layout": "Úprava rozloženia",
   "advanced.layout.copy": "Usporiadajte komponenty v oblastiach, ktoré sprístupňujú moduly shellu.",
-  "advanced.layout.open": "Otvoriť editor rozloženia"
+  "advanced.layout.open": "Otvoriť editor rozloženia",
+  "pref.dismiss": "Zavrieť",
+  "pref.write_failed": "Zmenu sa nepodarilo uložiť. Nastavenie si ponechá predchádzajúcu hodnotu.",
+  "pref.brightness_failed": "Displej neprijal novú hodnotu jasu.",
+  "pref.brightness_not_applied": "Jas sa nezmenil. Tento displej možno nepovoľuje softvérové ovládanie jasu.",
+  "pref.notifications_unavailable": "Tento shell nezobrazuje upozornenia",
+  "pref.notifications_unavailable.copy": "Jeho rozloženie nemá službu upozornení, takže tieto možnosti tu nemožno zmeniť. Ak ich chcete nastaviť, prepnite na shell s upozorneniami, napríklad Glass."
 }

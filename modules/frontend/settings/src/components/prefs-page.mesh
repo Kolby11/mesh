@@ -17,6 +17,12 @@
             <text class="settings-card-title">{empty_title}</text>
             <text class="settings-card-meta">{empty_copy}</text>
         </column>
+        <row class="pref-notice" role="alert" hidden={write_notice == ""}>
+            <text class="pref-notice-text">{write_notice}</text>
+            <button class="pref-notice-dismiss" aria-label={t('pref.dismiss')} title={t('pref.dismiss')} onclick={onDismissNotice}>
+                <icon name="window-close" size="14" />
+            </button>
+        </row>
         <row class="pref-group battery-summary" hidden={battery_level == ""}>
             <text class="battery-summary-value">{battery_level}</text>
             <column class="pref-copy">
@@ -252,8 +258,35 @@ local function provider_setting(module_id, field, fallback)
     return fallback
 end
 
+write_notice = ""
+local notice_page = nil
+
+-- Core services settle as "applied" and providers as "ok"; every failure
+-- carries `ok = false` or a failure status.
+local FAILED_STATUS = { failed = true, rejected = true, denied = true, error = true, timeout = true, cancelled = true }
+local function failed(succeeded, completion)
+    if not succeeded or type(completion) ~= "table" then return true end
+    if type(completion.result) == "table" and completion.result.ok == false then return true end
+    return FAILED_STATUS[tostring(completion.status)] == true
+end
+
+-- Service writes complete asynchronously; a rejected one would otherwise
+-- leave the control showing its old value with no explanation.
+local function report(call, failure_key)
+    if call == nil or type(call) ~= "table" and type(call) ~= "userdata" then return end
+    task.spawn(function()
+        local succeeded, completion = pcall(function() return call:await() end)
+        if failed(succeeded, completion) then
+            write_notice = t(failure_key or "pref.write_failed")
+        end
+    end)
+end
+
 local function write_provider_setting(module_id, field, value)
-    if settings then settings.set_provider_setting(module_id, field, value) end
+    if settings then
+        write_notice = ""
+        report(settings.set_provider_setting(module_id, field, value))
+    end
 end
 
 local function stored(id)
@@ -455,25 +488,30 @@ PAGES.notifications = {
     { id = "delivery", title = "pref.section.delivery", copy = "pref.section.delivery.copy", rows = {
         sw("dnd", {
             get = function() return usable(notifications) and notifications.dnd == true end,
-            set = function(value) if usable(notifications) then notifications.set_dnd(value) end end,
+            set = function(value) if usable(notifications) then report(notifications.set_dnd(value)) end end,
             disabled = needs(notifications),
         }),
     } },
+    -- Provider settings can only be written while the provider is part of the
+    -- running shell; elsewhere the write is rejected.
     { id = "banners", title = "pref.section.banners", copy = "", rows = {
         stepper("banner_duration_s", 1, 2, 30, {
             fmt = suffix(" s"),
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", 6), 6) end,
             set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", value) end,
+            disabled = needs(notifications),
         }),
         stepper("max_banners", 1, 1, 8, {
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "max_popups", 3), 3) end,
             set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "max_popups", value) end,
+            disabled = needs(notifications),
         }),
     } },
     { id = "centre", title = "pref.section.centre", copy = "", rows = {
         stepper("history", 10, 10, 200, {
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "history", 50), 50) end,
             set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "history", value) end,
+            disabled = needs(notifications),
         }),
     } },
 }
@@ -568,7 +606,18 @@ PAGES.display = {
         stepper("brightness", 10, 5, 100, {
             fmt = suffix("%"),
             get = function() return usable(brightness) and number(brightness.level, 0) or 0 end,
-            set = function(value) if usable(brightness) then brightness.set(value) end end,
+            set = function(value)
+                if not usable(brightness) then return end
+                write_notice = ""
+                report(brightness.set(value), "pref.brightness_failed")
+                -- A provider can accept the call while the device keeps its
+                -- level (a guarded or absent backlight); say so once it settles.
+                task.delay(2500, function()
+                    if usable(brightness) and math.abs(number(brightness.level, value) - value) > 2 then
+                        write_notice = t("pref.brightness_not_applied")
+                    end
+                end)
+            end,
             disabled = needs(brightness),
         }),
         stepper("shell_scale", 25, 75, 200, {
@@ -1513,6 +1562,9 @@ local MISSING = {
     bluetooth = function()
         if not usable(bt) then return "bluetooth.service_unavailable", "bluetooth.install_mesh_backend" end
     end,
+    notifications = function()
+        if not usable(notifications) then return "pref.notifications_unavailable", "pref.notifications_unavailable.copy" end
+    end,
 }
 
 battery_level = ""
@@ -1712,6 +1764,10 @@ effect(function()
         idle and idle.suspend_after_min, idle and idle.lock_on_suspend, field_text, secret_text, detail,
         PAGE_SOURCES[page] and PAGE_SOURCES[page](),
     }
+    if page ~= notice_page then
+        notice_page = page
+        write_notice = ""
+    end
     local ok, failure = pcall(build_view, page)
     if not ok then
         mesh.log.warn("settings page '" .. tostring(page) .. "' failed: " .. tostring(failure))
@@ -1749,6 +1805,10 @@ end
 function onAction(id)
     local def = row_index[id]
     if def and not row_disabled(def) and def.run then def.run() end
+end
+
+function onDismissNotice()
+    write_notice = ""
 end
 
 function onBack()
@@ -1919,6 +1979,31 @@ end
     .pref-title { color: var(--glass-settings-text); font-size: var(--typography-size-sm); font-weight: 600; }
     .pref-title-danger { color: var(--color-error); }
     .pref-title-disabled { opacity: 0.45; }
+    .pref-notice {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 10px 10px 16px;
+        border-radius: var(--glass-radius-card);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--color-error);
+        background: var(--glass-settings-inset);
+    }
+    .pref-notice-text { flex-grow: 1; min-width: 0; height: auto; color: var(--color-error); font-size: var(--typography-size-sm); font-weight: 600; }
+    .pref-notice-dismiss {
+        width: 28px;
+        height: 28px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-full);
+        background: transparent;
+        color: var(--glass-settings-text-muted);
+    }
+    .pref-notice-dismiss:hover { background: var(--glass-control-fill-hover); }
     .pref-hint { color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); line-height: 1.4; }
     .pref-info { color: var(--glass-settings-text-muted); font-size: var(--typography-size-sm); text-align: right; max-width: 60%; }
     .pref-nav-end { align-items: center; gap: 8px; flex-shrink: 0; }

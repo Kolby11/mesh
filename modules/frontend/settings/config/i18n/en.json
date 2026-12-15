@@ -734,5 +734,11 @@
   "advanced.layout.open": "Open layout editor",
   "keybind.close.label": "Close settings",
   "keybind.close.description": "Hide the settings window",
-  "keybind.category": "Settings"
+  "keybind.category": "Settings",
+  "pref.dismiss": "Dismiss",
+  "pref.write_failed": "That change could not be saved. The setting keeps its previous value.",
+  "pref.brightness_failed": "The display did not accept the new brightness.",
+  "pref.brightness_not_applied": "Brightness did not change. This display may not allow software brightness control.",
+  "pref.notifications_unavailable": "This shell does not show notifications",
+  "pref.notifications_unavailable.copy": "Its layout has no notification service, so these options cannot be changed here. Switch to a shell with notifications, such as Glass, to set them."
 }
