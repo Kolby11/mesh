@@ -94,9 +94,14 @@ local switch_token = nil
 -- machine; past this the request is reported as not taken.
 local SWITCH_TIMEOUT_MS = 30000
 
+-- Matches the Settings Shell Layout cards, so a profile reads the same in both.
+local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
 local function label(id)
-    local spaced = string.gsub(id, "[-_]", " ")
-    return string.upper(string.sub(spaced, 1, 1)) .. string.sub(spaced, 2)
+    local words = {}
+    for word in string.gmatch(id, "[^-_%s]+") do
+        words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
+    end
+    return #words > 0 and table.concat(words, " ") or id
 end
 
 local function searchWords(text)
