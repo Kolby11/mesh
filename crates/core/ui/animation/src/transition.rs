@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use mesh_core_elements::{
     BoxShadow, Corners, Dimension, Edges, NodeId, TransitionProperties, TransitionStyle,
     VisualFilter, WidgetNode,
-    style::{Color, ComputedStyle, Visibility},
+    style::{BorderColors, Color, ComputedStyle, Visibility},
 };
 
 use super::easing::{Easing, apply_easing, step_count};
@@ -27,7 +27,7 @@ pub struct AnimatableStyle {
     pub border_width: Edges,
     pub opacity: f32,
     pub background_color: Color,
-    pub border_color: Color,
+    pub border_color: BorderColors,
     pub color: Color,
     pub icon_fill: Option<f32>,
     pub icon_weight: Option<f32>,
@@ -1863,7 +1863,7 @@ mod tests {
             border_width: Edges::zero(),
             opacity: 0.0,
             background_color: Color::TRANSPARENT,
-            border_color: Color::TRANSPARENT,
+            border_color: BorderColors::all(Color::TRANSPARENT),
             color: Color::TRANSPARENT,
             icon_fill: None,
             icon_weight: None,

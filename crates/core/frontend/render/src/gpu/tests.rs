@@ -226,7 +226,7 @@ mod painter_parity {
         let mut card = node(2, "box", rect(10.0, 8.0, 140.0, 56.0), rgb("#2c3a4c"));
         card.computed_style.border_radius = Corners::all(10.0);
         card.computed_style.border_width = Edges::all(1.5);
-        card.computed_style.border_color = rgb("#6d8db0");
+        card.computed_style.border_color = rgb("#6d8db0").into();
         card.computed_style.box_shadow = BoxShadow {
             offset_x: 0.0,
             offset_y: 3.0,
@@ -783,7 +783,7 @@ mod frame_cost {
                 card.computed_style.background_color = color(40, 50, 70, 230);
                 card.computed_style.border_radius = Corners::all(12.0);
                 card.computed_style.border_width = Edges::all(1.0);
-                card.computed_style.border_color = color(120, 150, 190, 255);
+                card.computed_style.border_color = color(120, 150, 190, 255).into();
                 card.computed_style.box_shadow = BoxShadow {
                     offset_x: 0.0,
                     offset_y: 4.0,

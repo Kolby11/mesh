@@ -199,7 +199,7 @@ fn benchmark_style() -> ComputedStyle {
         left: 1.0,
     };
     style.background_color = Color::BLACK;
-    style.border_color = Color::WHITE;
+    style.border_color = Color::WHITE.into();
     style.border_radius = Corners {
         top_left: 6.0,
         top_right: 7.0,

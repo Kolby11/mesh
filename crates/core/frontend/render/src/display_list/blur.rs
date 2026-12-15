@@ -239,15 +239,7 @@ fn node_paints_own_pixels(command: &DisplayPaintCommand) -> bool {
     !matches!(command.node.content, DisplayPaintContent::None)
         || style.background_color.a > 0
         || !matches!(style.background_paint, BackgroundPaint::None)
-        || (style.border_color.a > 0
-            && [
-                style.border_width.top,
-                style.border_width.right,
-                style.border_width.bottom,
-                style.border_width.left,
-            ]
-            .into_iter()
-            .any(|width| width > 0.0))
+        || style.border_color.paints(&style.border_width)
         || !style.box_shadow.is_none()
         || style
             .additional_box_shadows

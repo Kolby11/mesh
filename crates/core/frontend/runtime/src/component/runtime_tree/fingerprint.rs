@@ -211,7 +211,9 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
             }
         }
     }
-    hash_color(style.border_color, hasher);
+    for color in style.border_color.sides() {
+        hash_color(color, hasher);
+    }
     hash_corners(style.border_radius, hasher);
     style.corner_shape.hash(hasher);
     style.opacity.to_bits().hash(hasher);

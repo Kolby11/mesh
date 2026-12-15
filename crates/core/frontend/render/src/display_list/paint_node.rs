@@ -1,7 +1,7 @@
 use mesh_core_elements::Prop;
 use std::sync::Arc;
 
-use mesh_core_elements::style::{BackgroundPaint, BlendMode, Color, Edges};
+use mesh_core_elements::style::{BackgroundPaint, BlendMode, Color};
 use mesh_core_elements::{
     AffineClipStack, AffineTransform, LayoutRect, WidgetNode, paint_node_layout_bounds,
 };
@@ -148,7 +148,7 @@ fn can_fold_fill_opacity(node: &DisplayPaintNode) -> bool {
         && (matches!(style.background_paint, BackgroundPaint::None)
             || (style.background_color.a == 0
                 && matches!(style.background_paint, BackgroundPaint::Image(_))))
-        && (style.border_color.a == 0 || style.border_width == Edges::zero())
+        && !style.border_color.paints(&style.border_width)
         && style.box_shadow.is_none()
         && style.additional_box_shadows.is_empty()
         && style.outline.is_none()
