@@ -173,6 +173,7 @@ impl AnimatableStyle {
         s.background_color = self.background_color;
         s.border_color = self.border_color;
         s.color = self.color;
+        s.resolve_current_color();
         s.icon_fill = self.icon_fill;
         s.icon_weight = self.icon_weight;
         s.icon_grade = self.icon_grade;
@@ -1672,6 +1673,22 @@ mod tests {
         assert!((displayed.transform.translate_x - 100.0).abs() < 1e-3);
         assert!(!animator.step_node(key, &mut node, displayed, long_done));
         assert!(!animator.contains_key(key));
+    }
+
+    #[test]
+    fn a_sampled_color_reaches_the_properties_that_follow_it() {
+        let mut node = WidgetNode::new("box");
+        node.computed_style.color = Color::WHITE;
+        node.computed_style.current_color.border_top = true;
+        node.computed_style.border_color.top = Color::WHITE;
+
+        let sample = AnimatableStyle {
+            color: Color::BLACK,
+            ..AnimatableStyle::from_node(&node)
+        };
+        sample.apply_to_node(&mut node);
+        assert_eq!(node.computed_style.border_color.top, Color::BLACK);
+        assert_eq!(node.computed_style.border_color.left, Color::TRANSPARENT);
     }
 
     #[test]

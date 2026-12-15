@@ -125,6 +125,27 @@ pub(super) fn taffy_length(value: f32) -> taffy_style::LengthPercentage {
     taffy_style::LengthPercentage::length(value)
 }
 
+/// The least border-box height of an `input` with `height: auto`. An input
+/// has no children to size it, so its content box holds at least one line
+/// of its text, at the height the text engine gives a line.
+fn input_line_min_height(node: &WidgetNode) -> Option<f32> {
+    let style = &node.computed_style;
+    if node.tag != "input" || !matches!(style.height, Dimension::Auto) {
+        return None;
+    }
+    let line = style.font_size.max(1.0) * style.line_height.max(1.0);
+    let line_box = line
+        + style.padding.top
+        + style.padding.bottom
+        + style.border_width.top
+        + style.border_width.bottom;
+    match style.min_height {
+        Dimension::Auto => Some(line_box),
+        Dimension::Px(min) => Some(min.max(line_box)),
+        _ => None,
+    }
+}
+
 pub(super) fn taffy_style_for_node(
     node: &WidgetNode,
     report: &mut TaffyLayoutReport,
@@ -176,7 +197,8 @@ pub(super) fn taffy_style_for_node(
         },
         min_size: TaffySize {
             width: taffy_dimension(style.min_width),
-            height: taffy_dimension(style.min_height),
+            height: input_line_min_height(node)
+                .map_or_else(|| taffy_dimension(style.min_height), taffy_style::Dimension::length),
         },
         max_size: TaffySize {
             width: taffy_dimension(style.max_width),

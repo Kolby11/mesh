@@ -999,6 +999,12 @@ pub struct ComputedStyle {
     pub gap: f32,
     pub row_gap: Option<f32>,
     pub column_gap: Option<f32>,
+    /// Gaps authored in `em`. `row_gap`/`column_gap` hold their pixel values
+    /// for the node's current `font_size`.
+    pub gap_em: GapEm,
+    /// Color properties authored as `currentColor`. Their fields hold `color`
+    /// as of the last [`ComputedStyle::resolve_current_color`].
+    pub current_color: CurrentColorUses,
     /// `width / height` the box keeps when only one axis is determined, so a
     /// square control can take its size from the container instead of pinning
     /// both axes. `None` is CSS `aspect-ratio: auto`.
@@ -1051,6 +1057,45 @@ impl ComputedStyle {
         }
     }
 
+    /// Recompute `em` gaps from `font_size`. Anything that replaces the
+    /// font size after the cascade (inheritance, text scaling) calls this.
+    pub fn resolve_em_gaps(&mut self) {
+        if let Some(em) = self.gap_em.row {
+            self.row_gap = Some(em * self.font_size);
+        }
+        if let Some(em) = self.gap_em.column {
+            self.column_gap = Some(em * self.font_size);
+        }
+    }
+
+    /// Copy `color` into every property authored as `currentColor`. Anything
+    /// that replaces `color` after the cascade (inheritance, a transition
+    /// sample) calls this.
+    pub fn resolve_current_color(&mut self) {
+        let uses = self.current_color;
+        if uses == CurrentColorUses::default() {
+            return;
+        }
+        if uses.background {
+            self.background_color = self.color;
+        }
+        if uses.border_top {
+            self.border_color.top = self.color;
+        }
+        if uses.border_right {
+            self.border_color.right = self.color;
+        }
+        if uses.border_bottom {
+            self.border_color.bottom = self.color;
+        }
+        if uses.border_left {
+            self.border_color.left = self.color;
+        }
+        if uses.outline {
+            self.outline.color = self.color;
+        }
+    }
+
     /// Whether `other` feeds layout the same inputs as `self`. Fields that
     /// only change painting, animation setup or inheritance bookkeeping are
     /// ignored; any other field counts, so a newly added field is layout
@@ -1078,6 +1123,7 @@ impl ComputedStyle {
         probe.transition_longhands = self.transition_longhands.clone();
         probe.animations = self.animations.clone();
         probe.color = self.color;
+        probe.current_color = self.current_color;
         probe.z_index = self.z_index;
         probe.visibility = self.visibility;
         probe.tooltip_anchor = self.tooltip_anchor;
@@ -1155,6 +1201,8 @@ impl Default for ComputedStyle {
             gap: 0.0,
             row_gap: None,
             column_gap: None,
+            gap_em: GapEm::default(),
+            current_color: CurrentColorUses::default(),
             aspect_ratio: None,
             flex_grow: 0.0,
             flex_shrink: 1.0,
@@ -1177,6 +1225,24 @@ impl Default for ComputedStyle {
             animated_sample: false,
         }
     }
+}
+
+/// Which color properties follow the node's `color` (`currentColor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CurrentColorUses {
+    pub background: bool,
+    pub border_top: bool,
+    pub border_right: bool,
+    pub border_bottom: bool,
+    pub border_left: bool,
+    pub outline: bool,
+}
+
+/// Gap tracks authored as multiples of the font size (`gap: 0.5em`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GapEm {
+    pub row: Option<f32>,
+    pub column: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

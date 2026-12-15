@@ -7,6 +7,7 @@ impl ComputedStyle {
         self.font_size *= factor;
         self.letter_spacing *= factor;
         self.text_scale = target;
+        self.resolve_em_gaps();
     }
 
     /// Scale absolute lengths into shell logical coordinates, preserving relative values.
@@ -84,5 +85,6 @@ impl ComputedStyle {
             *y *= factor;
         }
         self.ui_scale = target;
+        self.resolve_em_gaps();
     }
 }

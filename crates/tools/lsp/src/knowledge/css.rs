@@ -406,12 +406,12 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "gap",
-        description: "Gap between flex children.",
+        description: "Gap between flex children: one or two lengths (row, column) in px or em of the node's font size.",
         values: &[],
     },
     CssProp {
         name: "column-gap",
-        description: "Horizontal gap between flex children.",
+        description: "Horizontal gap between flex children, in px or em of the node's font size.",
         values: &[],
     },
     CssProp {
