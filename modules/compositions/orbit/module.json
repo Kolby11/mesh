@@ -58,7 +58,8 @@
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.power": "@mesh/upower-power",
         "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.brightness": "@mesh/backlight-brightness"
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.apps": "@mesh/hyprland-apps"
       },
       "resources": {
         "icons": [

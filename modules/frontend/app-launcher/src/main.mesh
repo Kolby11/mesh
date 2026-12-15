@@ -1,12 +1,13 @@
 <props>
 {
     side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "top" },
+    surface = { type = "string", default = "var(--glass-surface-panel)", label = "Panel background image; an opaque gradient for hosts without backdrop blur" },
 }
 </props>
 
 <template>
     <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -12 or props.side == "right" and 12 or 0} offset-y={props.side == "top" and -12 or props.side == "bottom" and 12 or 0} open-on="click" grab="click" aria-label={t("launcher.title")}>
-        <column class="launcher" class:launcher-grid={grid}>
+        <column class="launcher" class:launcher-grid={grid} style:background-image={props.surface}>
             <row class="heading">
                 <text class="title">{t("launcher.title")}</text>
                 <text class="count">{count_label}</text>
