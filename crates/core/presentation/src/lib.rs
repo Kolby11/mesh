@@ -451,6 +451,7 @@ struct TestingBackend {
     text_input_pending: TestingPendingTextInput,
     report_configured_sizes: bool,
     compositor_sizes: HashMap<String, (u32, u32)>,
+    configure_answers: HashMap<String, (u32, u32)>,
     keyboard_focus_requests: Vec<String>,
     session_lock_unsupported: bool,
     session_lock_status: SessionLockStatus,
@@ -670,6 +671,16 @@ impl PresentationEngine {
     pub fn testing_set_compositor_size(&mut self, surface_id: &str, size: (u32, u32)) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.compositor_sizes.insert(surface_id.to_string(), size);
+        }
+    }
+
+    /// Answer every later configure of `surface_id` with `size`, the way a
+    /// compositor sizes a spanning layer surface: unknown until the shell's
+    /// first configure, known as soon as it has been sent.
+    #[doc(hidden)]
+    pub fn testing_answer_configures_with(&mut self, surface_id: &str, size: (u32, u32)) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.configure_answers.insert(surface_id.to_string(), size);
         }
     }
 
@@ -1142,6 +1153,9 @@ impl PresentationEngine {
                     .surface_config_history
                     .push((surface_id.to_string(), cfg.clone()));
                 backend.surface_configs.insert(surface_id.to_string(), cfg);
+                if let Some(size) = backend.configure_answers.get(surface_id).copied() {
+                    backend.compositor_sizes.insert(surface_id.to_string(), size);
+                }
                 Ok(())
             }
         }

@@ -14,3 +14,4 @@ mod glass;
 mod service;
 mod appearance;
 mod live_replay;
+mod surface_size;
