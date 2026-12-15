@@ -37,10 +37,12 @@
                         <column class="settings-navigation" hidden={not (nav_visible("wifi") or nav_visible("bluetooth"))}>
                             <text class="nav-group-heading">{t('nav.group.connectivity')}</text>
                             <tab class="settings-nav-item" selected={active_page == "wifi"} hidden={not nav_visible("wifi")} onactivate={showWifi}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "wifi"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="wifi" size="16" /></box>
                                 <text class="nav-title">{t('nav.wifi')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "bluetooth"} hidden={not nav_visible("bluetooth")} onactivate={showBluetooth}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "bluetooth"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="bluetooth" size="16" /></box>
                                 <text class="nav-title">{t('nav.bluetooth')}</text>
                             </tab>
@@ -48,22 +50,27 @@
                         <column class="settings-navigation" hidden={not (nav_visible("audio") or nav_visible("display") or nav_visible("keyboard") or nav_visible("pointer") or nav_visible("power"))}>
                             <text class="nav-group-heading">{t('nav.group.devices')}</text>
                             <tab class="settings-nav-item" selected={active_page == "audio"} hidden={not nav_visible("audio")} onactivate={showAudio}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "audio"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="audio-volume-high" size="16" /></box>
                                 <text class="nav-title">{t('nav.audio')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "display"} hidden={not nav_visible("display")} onactivate={showDisplay}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "display"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="video-display" size="16" /></box>
                                 <text class="nav-title">{t('nav.display')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "keyboard"} hidden={not nav_visible("keyboard")} onactivate={showKeyboard}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "keyboard"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="input-keyboard" size="16" /></box>
                                 <text class="nav-title">{t('nav.keyboard')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "pointer"} hidden={not nav_visible("pointer")} onactivate={showPointer}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "pointer"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="input-mouse" size="16" /></box>
                                 <text class="nav-title">{t('nav.pointer')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "power"} hidden={not nav_visible("power")} onactivate={showPower}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "power"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="battery-good" size="16" /></box>
                                 <text class="nav-title">{t('nav.power')}</text>
                             </tab>
@@ -71,18 +78,22 @@
                         <column class="settings-navigation" hidden={not (nav_visible("appearance") or nav_visible("notifications") or nav_visible("language") or nav_visible("accessibility"))}>
                             <text class="nav-group-heading">{t('nav.group.personal')}</text>
                             <tab class="settings-nav-item" selected={active_page == "appearance"} hidden={not nav_visible("appearance")} onactivate={showAppearance}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "appearance"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="applications-graphics" size="16" /></box>
                                 <text class="nav-title">{t('nav.appearance')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "notifications"} hidden={not nav_visible("notifications")} onactivate={showNotifications}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "notifications"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="notifications" size="16" /></box>
                                 <text class="nav-title">{t('nav.notifications')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "language"} hidden={not nav_visible("language")} onactivate={showLanguage}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "language"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="preferences-desktop-locale" size="16" /></box>
                                 <text class="nav-title">{t('nav.language')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "accessibility"} hidden={not nav_visible("accessibility")} onactivate={showAccessibility}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "accessibility"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="preferences-desktop-accessibility" size="16" /></box>
                                 <text class="nav-title">{t('nav.accessibility')}</text>
                             </tab>
@@ -90,26 +101,32 @@
                         <column class="settings-navigation" hidden={not (nav_visible("apps") or nav_visible("privacy") or nav_visible("shell") or nav_visible("advanced") or nav_visible("users") or nav_visible("device"))}>
                             <text class="nav-group-heading">{t('nav.group.system')}</text>
                             <tab class="settings-nav-item" selected={active_page == "apps"} hidden={not nav_visible("apps")} onactivate={showApps}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "apps"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="applications-all" size="16" /></box>
                                 <text class="nav-title">{t('nav.apps')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "privacy"} hidden={not nav_visible("privacy")} onactivate={showPrivacy}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "privacy"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="security-high" size="16" /></box>
                                 <text class="nav-title">{t('nav.privacy')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "shell"} hidden={not nav_visible("shell")} onactivate={showShell}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "shell"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="view-grid" size="16" /></box>
                                 <text class="nav-title">{t('nav.shell')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "advanced"} hidden={not nav_visible("advanced")} onactivate={showAdvanced}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "advanced"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="settings" size="16" /></box>
                                 <text class="nav-title">{t('nav.advanced')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "users"} hidden={not nav_visible("users")} onactivate={showUsers}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "users"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="system-users" size="16" /></box>
                                 <text class="nav-title">{t('nav.users')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "device"} hidden={not nav_visible("device")} onactivate={showDevice}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "device"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="computer" size="16" /></box>
                                 <text class="nav-title">{t('nav.device')}</text>
                             </tab>
@@ -523,6 +540,24 @@ end
     .settings-nav-item:selected,
     .settings-nav-item:focus-visible {
         z-index: 1;
+    }
+
+    /* Themes without their own selection tokens fill a selected item exactly
+    like a hovered one, so the pointer resting on another item read as a
+    second selection. The bar marks the selected item alone; it takes the
+    selected text colour, which every theme keeps legible on its fill. */
+    .nav-indicator {
+        position: absolute;
+        left: 3px;
+        top: 9px;
+        bottom: 9px;
+        width: 3px;
+        border-radius: 2px;
+        background: transparent;
+    }
+
+    .nav-indicator-on {
+        background: var(--glass-settings-selected-text);
     }
 
     .nav-title {
