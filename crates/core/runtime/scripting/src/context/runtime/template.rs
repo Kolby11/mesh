@@ -208,6 +208,14 @@ impl ScriptContext {
             {
                 return Ok(ExpressionValue::Shared(array));
             }
+            if value.is_function() {
+                return Err(ScriptError::LuaError(format!(
+                    "`{expression_source}` is a function, and a template value must be data; \
+                     call it here, or pass it to a component through a callback attribute \
+                     named `on` followed by letters only, such as `onpick={{{expression_source}}}`, \
+                     which the child reads as its global `onpick`"
+                )));
+            }
             self.lua()
                 .from_value::<Value>(value)
                 .map_err(lua_err)

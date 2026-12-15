@@ -659,6 +659,13 @@ loop iteration; component state stays live. A handler expression must produce
 a function or `nil` to disable an optional handler. Other values, malformed
 expressions and runtime failures report local errors.
 
+An attribute is a callback when its name is `on` followed by one or more ASCII
+letters (`onpick`, `onChoose`); `pick={fn}`, `on_pick={fn}` and `onpick2={fn}`
+are ordinary value bindings, and a value binding that produces a function is
+an error naming this rule. The child declares the callback as a global of the
+same name (`onpick = nil` for an optional one) and calls it; callbacks are not
+declared in `<props>`, whose values are static data that settings can persist.
+
 Callback attributes on imported components become real function-valued public
 inputs. The child may invoke them directly from Luau or forward them to another
 component. They retain the defining component's environment and host grants;
