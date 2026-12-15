@@ -109,7 +109,7 @@ local notifications = require("mesh.notifications")
 
 clock = "00:00"
 local function tick()
-    clock = mesh.locale.format_time(os.time())
+    clock = os.date("%H:%M")
 end
 tick()
 task.spawn(function()
