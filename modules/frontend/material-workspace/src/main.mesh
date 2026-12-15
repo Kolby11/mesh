@@ -47,22 +47,29 @@
             </column>
         </row>
         <row class="dock-wrap"><row class="dock" role="toolbar" aria-label={t("apps")}>
-            <button onclick={onSettings} aria-label={t("settings")}><icon name="settings" size="26" /></button>
+            <button class="launcher-button" ref="glassLauncher" title={t("launch")} aria-label={t("launch")} aria-haspopup="true">
+                <icon name="applications-all" size="26" />
+            </button>
+            <button onclick={onSettings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="26" /></button>
             {#for app in dock_apps key={app.id}}
                 <button class="app" class:running={app.running} onclick={onActivate(app.id)} title={app.name} aria-label={app.name}><image class="app-image" src={app.icon} alt="" hidden={not app.has_file} /><icon name={app.has_file and "application-x-executable" or app.icon ~= "" and app.icon or "application-x-executable"} size="28" hidden={app.has_file} /></button>
             {/for}
-        </row></row>
+        </row><Launcher side="top" /></row>
     </column>
 </template>
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local Launcher = require("@mesh/app-launcher")
 system = require("mesh.system")
 weather = require("mesh.weather")
 media = require("mesh.media")
 local apps = require("mesh.apps")
 local saved
 local drag
+-- Whether the open widget drawer is what turned editing on, so closing it
+-- with Escape also leaves the edit mode the user never asked for.
+local picker_began_editing = false
 editing = false
 picker = false
 query = ""
@@ -97,9 +104,20 @@ function init(self)
     widgets = type(restored) == "table" and result or defaults()
 end
 function onEdit() editing = not editing if not editing then picker = false drag = nil end end
-function onPicker() picker = not picker if picker then editing = true end end
+function onPicker()
+    picker = not picker
+    if picker then
+        picker_began_editing = not editing
+        editing = true
+    end
+end
 function onEscape()
-    if picker then picker = false elseif editing then onEdit() end
+    if picker then
+        picker = false
+        if picker_began_editing then onEdit() end
+    elseif editing then
+        onEdit()
+    end
 end
 function onSearch(value) query = tostring(value or "") end
 function matches(kind) return string.find(string.lower(t(kind)), string.lower(query), 1, true) ~= nil end
@@ -222,6 +240,7 @@ button { padding: 8px 12px; border-radius: var(--radius-full); background: var(-
 .dock-wrap { width: 100%; justify-content: center; }
 .dock { height: 64px; max-width: 100%; padding: 8px 18px; gap: 12px; align-items: center; border-radius: var(--radius-full); background: var(--color-surface-container-high); overflow-x: auto; }
 .app-image { width: 28px; height: 28px; }
+.launcher-button { background: var(--color-primary-container); color: var(--color-on-primary-container); }
 .app { width: 44px; height: 44px; padding: 8px; border-radius: 16px; }
 .running { background: var(--color-primary-container); color: var(--color-on-primary-container); }
 button:hover { background: var(--color-primary-container); color: var(--color-on-primary-container); }
