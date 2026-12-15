@@ -223,6 +223,79 @@ fn debug_snapshot_exposes_installed_module_graph_contracts() {
 }
 
 #[test]
+fn packages_service_carries_module_details_without_the_debug_overlay() {
+    let _lock = settings_env_lock();
+    let mut shell = Shell::new();
+    shell.discover_modules();
+    assert!(!shell.debug.enabled);
+    shell.sync_packages_service_state().unwrap();
+
+    let state = shell.latest_service_state["mesh.packages"].state.clone();
+    assert!(
+        !shell
+            .latest_service_state
+            .contains_key(mesh_core_debug::DEBUG_INTERFACE),
+        "the package snapshot must not need a debug snapshot"
+    );
+    let modules = state["modules"].as_array().expect("modules array");
+    let module = |id: &str| {
+        modules
+            .iter()
+            .find(|entry| entry["id"] == serde_json::json!(id))
+            .unwrap_or_else(|| panic!("{id} package entry"))
+    };
+    let contains = |value: &serde_json::Value, item: serde_json::Value| {
+        value.as_array().is_some_and(|values| values.contains(&item))
+    };
+
+    let volume = module("@mesh/volume-widget");
+    assert_eq!(volume["kind"], "ui");
+    assert!(contains(&volume["uses"]["interfaces"], "mesh.audio".into()));
+    assert!(contains(&volume["uses"]["keybinds"], "mute".into()));
+    assert!(volume["uses"]["capabilities"].is_array());
+
+    let navigation = module("@mesh/navigation-bar");
+    assert_eq!(
+        navigation["provides"]["settings_schema"]["properties"]["blur_enabled"]["type"],
+        "bool"
+    );
+    assert!(
+        navigation["provides"].get("settings_values").is_none(),
+        "prop values belong to mesh.settings, which republishes on every write"
+    );
+
+    let pipewire = module("@mesh/pipewire-audio");
+    assert_eq!(pipewire["kind"], "backend");
+    assert!(
+        pipewire["provides"]["interfaces"]
+            .as_array()
+            .is_some_and(|provided| provided
+                .iter()
+                .any(|entry| entry["interface"] == "mesh.audio"))
+    );
+    assert!(
+        pipewire["uses"]["native_binaries"]
+            .as_array()
+            .is_some_and(|binaries| binaries.iter().any(|binary| {
+                binary["name"] == "wpctl" && binary["available"].is_boolean()
+            }))
+    );
+
+    shell.latest_service_state.remove("mesh.packages");
+    shell.refresh_packages_service_state().unwrap();
+    assert!(
+        !shell.latest_service_state.contains_key("mesh.packages"),
+        "unchanged inputs do not rebuild the snapshot"
+    );
+    shell.locale.set_locale("sk");
+    shell.refresh_packages_service_state().unwrap();
+    assert!(
+        shell.latest_service_state.contains_key("mesh.packages"),
+        "a locale change re-resolves labels and prop schemas"
+    );
+}
+
+#[test]
 fn debug_snapshot_resolves_module_graph_layout_label_with_active_locale() {
     let graph = graph_from_json(
         r#"{

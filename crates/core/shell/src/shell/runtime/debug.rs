@@ -771,7 +771,9 @@ fn debug_service_payload(
 }
 
 impl Shell {
-    fn module_graph_entries(&mut self) -> Vec<mesh_core_debug::ModuleGraphEntry> {
+    pub(in crate::shell) fn module_graph_entries(
+        &mut self,
+    ) -> Vec<mesh_core_debug::ModuleGraphEntry> {
         let Some(graph) = self.installed_module_graph.as_ref() else {
             return Vec::new();
         };

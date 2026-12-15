@@ -179,35 +179,11 @@ local profile = optional("mesh.power-profile@>=1.0")
 local clock = optional("mesh.time@>=1.0")
 local idle = optional("mesh.idle@>=1.0")
 local packages = optional("mesh.packages")
-local debug_service = optional("mesh.debug")
 
--- The debug service carries the full module graph only while the developer
--- overlay runs. Outside it, the package service still lists every module with
--- its kind and state and the active provider of each interface, which is
--- enough to list modules and provider bindings.
 local function published_graph()
-    local graph = debug_service and debug_service.module_graph
-    if type(graph) == "table" and #graph > 0 then
-        return graph
-    end
-    if type(packages) ~= "table" or type(packages.modules) ~= "table" then
-        return {}
-    end
-    local bindings = {}
-    for interface, provider in pairs(type(packages.providers) == "table" and packages.providers or {}) do
-        bindings[#bindings + 1] = { interface = tostring(interface), provider = tostring(provider) }
-    end
-    table.sort(bindings, function(a, b) return a.interface < b.interface end)
-    local entries = {}
-    for index, module in ipairs(packages.modules) do
-        entries[#entries + 1] = {
-            module_id = module.id,
-            kind = module.kind,
-            enabled = module.enabled,
-            uses = index == 1 and { active_providers = bindings } or {},
-        }
-    end
-    return entries
+    local modules = type(packages) == "table" and packages.modules or nil
+    if type(modules) ~= "table" then return {} end
+    return modules
 end
 local theme = optional("mesh.theme")
 local glass_backdrops = require("@mesh/glass-material/strength")
@@ -832,12 +808,10 @@ PAGES.privacy = {
 
 local function capability_rows()
     local rows = {}
-    local graph = debug_service and type(debug_service.module_graph) == "table" and debug_service.module_graph or {}
-    for _, entry in ipairs(graph) do
-        local uses = entry.uses or {}
-        local caps = uses.capabilities or entry.capabilities or {}
+    for _, entry in ipairs(published_graph()) do
+        local caps = (entry.uses or {}).capabilities or {}
         if type(caps) == "table" and #caps > 0 and #rows < 14 then
-            local id = tostring(entry.module_id or "")
+            local id = tostring(entry.id or "")
             local shown = {}
             for i = 1, math.min(#caps, 3) do shown[#shown + 1] = tostring(caps[i]) end
             local text = table.concat(shown, ", ") .. (#caps > 3 and string.format(" +%d", #caps - 3) or "")

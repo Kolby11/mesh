@@ -167,8 +167,6 @@ local glass_backdrops = require("@mesh/glass-material/strength")
 hidden = false
 
 local theme = require("mesh.theme")
-local debug_ok, debug_service = pcall(require, "mesh.debug")
-if not debug_ok then debug_service = nil end
 local settings_ok, settings_service = pcall(require, "mesh.settings")
 if not settings_ok then settings_service = nil end
 local packages_ok, packages = pcall(require, "mesh.packages")
@@ -379,17 +377,10 @@ local function installed_themes()
         end
     end
 
-    -- The graph can enrich a provider snapshot that has only published its
-    -- active theme so far. Debug is optional in isolated component hosts, so
-    -- read it behind pcall rather than turning Appearance into a hard debug
-    -- dependency.
-    local graph = {}
-    local graph_ok, graph_value = pcall(function()
-        return debug_service and debug_service.module_graph or {}
-    end)
-    if graph_ok and type(graph_value) == "table" then
-        graph = graph_value
-    end
+    -- The package graph can enrich a provider snapshot that has only
+    -- published its active theme so far.
+    local graph = packages and packages.modules
+    if type(graph) ~= "table" then graph = {} end
     for _, entry in ipairs(graph) do
         if entry.enabled ~= false then
             local provided = (entry.provides or {}).themes
