@@ -69,6 +69,8 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
             resource_revision: mesh_core_resources::resource_revision(),
             background_color: node.computed_style.background_color,
             background_paint: node.computed_style.background_paint.clone(),
+            background_size: node.computed_style.background_size,
+            background_repeat: node.computed_style.background_repeat,
             background_image_alpha: 255,
             border_color: node.computed_style.border_color,
             border_width: node.computed_style.border_width,

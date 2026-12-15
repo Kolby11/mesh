@@ -738,6 +738,16 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "background-size",
+        category: "image",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "background-repeat",
+        category: "image",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "linear-gradient",
         category: "gradient",
         status: StyleProfileStatus::Implemented,
@@ -982,6 +992,10 @@ pub struct ComputedStyle {
     pub border_width: Edges,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
+    /// `background-size` of `background_paint`.
+    pub background_size: BackgroundSize,
+    /// `background-repeat` of `background_paint`.
+    pub background_repeat: BackgroundRepeat,
     pub border_color: BorderColors,
     pub border_radius: Corners,
     pub corner_shape: CornerShapes,
@@ -1159,6 +1173,19 @@ impl ComputedStyle {
         if uses.outline {
             self.outline.color = self.color;
         }
+        for_each_bit(uses.box_shadows, |layer| {
+            let shadow = if layer == 0 {
+                Some(&mut self.box_shadow)
+            } else {
+                self.additional_box_shadows.get_mut(layer - 1)
+            };
+            if let Some(shadow) = shadow {
+                shadow.color = color;
+            }
+        });
+        if uses.gradient_stops != 0 {
+            self.background_paint.set_stop_colors(uses.gradient_stops, color);
+        }
     }
 
     /// Whether `other` feeds layout the same inputs as `self`. Fields that
@@ -1172,6 +1199,8 @@ impl ComputedStyle {
         probe.inherited_properties = self.inherited_properties;
         probe.background_color = self.background_color;
         probe.background_paint = self.background_paint.clone();
+        probe.background_size = self.background_size;
+        probe.background_repeat = self.background_repeat;
         probe.border_color = self.border_color;
         probe.border_radius = self.border_radius;
         probe.corner_shape = self.corner_shape;
@@ -1230,6 +1259,8 @@ impl Default for ComputedStyle {
             border_width: Edges::zero(),
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
+            background_size: BackgroundSize::default(),
+            background_repeat: BackgroundRepeat::default(),
             border_color: BorderColors::all(Color::TRANSPARENT),
             border_radius: Corners::zero(),
             corner_shape: CornerShapes::default(),
@@ -1302,12 +1333,29 @@ impl Default for ComputedStyle {
 /// Which color properties follow the node's `color` (`currentColor`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CurrentColorUses {
+    /// `color` itself is `currentColor` or `inherit`: it takes the parent's
+    /// color even when an earlier rule set one.
+    pub color: bool,
     pub background: bool,
     pub border_top: bool,
     pub border_right: bool,
     pub border_bottom: bool,
     pub border_left: bool,
     pub outline: bool,
+    /// Bit `i` set: `box-shadow` layer `i` (0 is `box_shadow`, later layers
+    /// index `additional_box_shadows`). Layers past 64 never follow.
+    pub box_shadows: u64,
+    /// Bit `i` set: gradient stop `i` of `background_paint`. Stops past 64
+    /// never follow.
+    pub gradient_stops: u64,
+}
+
+fn for_each_bit(mask: u64, mut visit: impl FnMut(usize)) {
+    let mut rest = mask;
+    while rest != 0 {
+        visit(rest.trailing_zeros() as usize);
+        rest &= rest - 1;
+    }
 }
 
 /// Gap tracks authored as multiples of the font size (`gap: 0.5em`).
@@ -2202,6 +2250,163 @@ pub enum BackgroundPaint {
     /// `to bottom` forms keep the dedicated variants above so existing
     /// themes keep their render path; everything else lowers here.
     Gradient(StyleGradient),
+}
+
+impl BackgroundPaint {
+    fn stop_colors_mut(&mut self) -> Vec<&mut Color> {
+        match self {
+            Self::None | Self::Image(_) => Vec::new(),
+            Self::LinearGradient(gradient) => vec![&mut gradient.from, &mut gradient.to],
+            Self::MultiStopLinearGradient(colors) => colors.iter_mut().collect(),
+            Self::Gradient(gradient) => gradient.stops.iter_mut().map(|stop| &mut stop.color).collect(),
+        }
+    }
+
+    fn set_stop_colors(&mut self, mask: u64, color: Color) {
+        let mut stops = self.stop_colors_mut();
+        for_each_bit(mask, |index| {
+            if let Some(stop) = stops.get_mut(index) {
+                **stop = color;
+            }
+        });
+    }
+}
+
+/// One axis of `background-size`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum BackgroundLength {
+    #[default]
+    Auto,
+    Px(f32),
+    /// Percent of the background box along the same axis.
+    Percent(f32),
+}
+
+impl BackgroundLength {
+    fn from_css(token: &str) -> Option<Self> {
+        if token == "auto" {
+            return Some(Self::Auto);
+        }
+        let (number, make): (&str, fn(f32) -> Self) = match token.strip_suffix('%') {
+            Some(number) => (number, Self::Percent),
+            None => (token.strip_suffix("px").unwrap_or(token), Self::Px),
+        };
+        let value = number.trim().parse::<f32>().ok()?;
+        (value.is_finite() && value >= 0.0).then(|| make(value))
+    }
+}
+
+/// `background-size`. The initial `auto auto` draws an image at its own
+/// size and a gradient over the whole box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BackgroundSize {
+    Explicit {
+        width: BackgroundLength,
+        height: BackgroundLength,
+    },
+    Cover,
+    Contain,
+}
+
+impl Default for BackgroundSize {
+    fn default() -> Self {
+        Self::Explicit {
+            width: BackgroundLength::Auto,
+            height: BackgroundLength::Auto,
+        }
+    }
+}
+
+impl BackgroundSize {
+    /// `cover | contain | <length-percentage | auto>{1,2}`; one value sets the
+    /// width and leaves the height `auto`. `None` for anything else.
+    pub fn from_css(value: &str) -> Option<Self> {
+        let tokens = value.split_whitespace().collect::<Vec<_>>();
+        match tokens.as_slice() {
+            ["cover"] => Some(Self::Cover),
+            ["contain"] => Some(Self::Contain),
+            [width] => Some(Self::Explicit {
+                width: BackgroundLength::from_css(width)?,
+                height: BackgroundLength::Auto,
+            }),
+            [width, height] => Some(Self::Explicit {
+                width: BackgroundLength::from_css(width)?,
+                height: BackgroundLength::from_css(height)?,
+            }),
+            _ => None,
+        }
+    }
+
+    pub(super) fn scale_lengths(&mut self, factor: f32) {
+        if let Self::Explicit { width, height } = self {
+            for length in [width, height] {
+                if let BackgroundLength::Px(px) = length {
+                    *px *= factor;
+                }
+            }
+        }
+    }
+}
+
+impl std::hash::Hash for BackgroundLength {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Auto => 0_u8.hash(state),
+            Self::Px(value) => (1_u8, value.to_bits()).hash(state),
+            Self::Percent(value) => (2_u8, value.to_bits()).hash(state),
+        }
+    }
+}
+
+impl std::hash::Hash for BackgroundSize {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Explicit { width, height } => (0_u8, width, height).hash(state),
+            Self::Cover => 1_u8.hash(state),
+            Self::Contain => 2_u8.hash(state),
+        }
+    }
+}
+
+/// How `background-repeat` fills one axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BackgroundRepeatMode {
+    #[default]
+    Repeat,
+    NoRepeat,
+    /// Whole tiles only, the leftover space spread between them.
+    Space,
+    /// Tiles stretched or squeezed so a whole number fills the box.
+    Round,
+}
+
+/// `background-repeat` per axis; the initial value repeats on both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct BackgroundRepeat {
+    pub x: BackgroundRepeatMode,
+    pub y: BackgroundRepeatMode,
+}
+
+impl BackgroundRepeat {
+    /// `repeat-x | repeat-y | <mode>{1,2}`. `None` for anything else.
+    pub fn from_css(value: &str) -> Option<Self> {
+        let mode = |token: &str| match token {
+            "repeat" => Some(BackgroundRepeatMode::Repeat),
+            "no-repeat" => Some(BackgroundRepeatMode::NoRepeat),
+            "space" => Some(BackgroundRepeatMode::Space),
+            "round" => Some(BackgroundRepeatMode::Round),
+            _ => None,
+        };
+        let tokens = value.split_whitespace().collect::<Vec<_>>();
+        let (x, y) = match tokens.as_slice() {
+            ["repeat-x"] => (BackgroundRepeatMode::Repeat, BackgroundRepeatMode::NoRepeat),
+            ["repeat-y"] => (BackgroundRepeatMode::NoRepeat, BackgroundRepeatMode::Repeat),
+            [both] => (mode(both)?, mode(both)?),
+            [x, y] => (mode(x)?, mode(y)?),
+            _ => return None,
+        };
+        Some(Self { x, y })
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

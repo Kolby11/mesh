@@ -1,3 +1,4 @@
+mod background_tiling;
 mod filters;
 mod helpers;
 mod mask;

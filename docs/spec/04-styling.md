@@ -1125,10 +1125,42 @@ or percentage coordinates. Still outside this profile: repeating gradients,
 `conic-gradient`, length stop positions, explicit radial radii, and multiple
 background layers.
 
+`background-size` and `background-repeat` lay out the image or gradient as in
+CSS. `background-size` takes `cover`, `contain`, or one or two of a length, a
+percentage of the box, or `auto` (one value sets the width and leaves the
+height `auto`). The initial `auto auto` draws an image at its own size — its
+pixels count as logical pixels — and a gradient over the whole box; one `auto`
+keeps an image's aspect ratio and, for a gradient, takes the box's extent.
+`background-repeat` takes `repeat-x`, `repeat-y`, or one or two of `repeat`
+(the initial value), `no-repeat`, `space` (whole tiles with the leftover
+space shared between them; one tile when fewer than two fit) and `round`
+(tiles resized so a whole number fills the box, keeping the ratio when the
+other size is `auto`). Tiles start at the box's top-left corner: MESH has no
+`background-position`, `background-origin` or `background-clip`, and the
+background box is the border box. Tiles are clipped to the box and its
+rounded corners. The `background` shorthand resets both properties to their
+initial values and does not accept them; set them with the longhands after
+it. Invalid values are ignored. A background whose single tile covers the
+box paints exactly as an untiled one; other tiles are recorded once and
+repeated through a picture shader, so a tile with a fractional device size
+is resampled.
+
+```css
+.dots {
+  background-image: radial-gradient(circle, var(--color-outline) 30%, transparent 35%);
+  background-size: 8px 8px;
+}
+.wallpaper {
+  background-image: url("ribbon.jpg");
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+```
+
 `box-shadow` accepts comma-separated shadows in logical pixels.
 Each shadow has two offsets, optional blur and spread lengths (`px` or unitless),
-and an optional theme-compatible CSS color before or after the lengths.
-The existing omitted-color default is half-alpha black; negative blur
+and an optional theme-compatible CSS color or `currentColor` before or after
+the lengths. As in CSS, an omitted color is `currentColor`; negative blur
 is clamped to zero. `none` clears the entire list. Malformed lists clear the
 shadow value rather than painting a valid prefix. Outer shadows paint behind
 the box. On rectangular and rounded boxes, `inset` shadows paint above the
@@ -1148,6 +1180,19 @@ CPU painting preserves the existing two-stop and single-shadow raster behavior.
 All stops and shadows participate in retained paint signatures; all outer shadow
 extents participate in damage bounds. Rounded gradients preserve exact pixels
 between full and partial repainting.
+
+**Shipped:** `currentColor` is accepted wherever a color is: `color`,
+`background`/`background-color`, gradient stops, the border color properties
+and shorthands, `outline`/`outline-color`, and every `box-shadow` and
+`text-shadow` layer, written directly or through `var()` of a local custom
+property or theme token. Like CSS, it resolves against the `color` of the
+element that *uses* it, not of the element or theme that defines the
+variable, and it keeps following that color through inheritance, restyles
+(such as a parent's `:hover`) and `color` transitions and keyframes. In
+`color` itself it means the inherited color, like `color: inherit`; both
+override an earlier rule's color. A surface root has no parent, so there
+both leave the color unchanged. `currentColor` inside a color
+function such as `color-mix()` is not supported.
 
 **Shipped:** `text-shadow` accepts `none` or comma-separated shadows, each
 two offsets, an optional non-negative blur radius (`px` or unitless) and an

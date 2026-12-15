@@ -106,7 +106,7 @@ pub(super) fn inherit_retained_text_style(
 ) {
     let explicit = style.explicit_properties;
     let mut inherited = StylePropertyMask::default();
-    if !explicit.color {
+    if !explicit.color || style.current_color.color {
         style.color = parent.color;
         inherited.color = true;
     }

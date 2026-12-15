@@ -7,7 +7,7 @@ use crate::display_list::{
     NamedRenderSource, RetainedDisplayList, SelectedDisplayListPaint,
 };
 use mesh_core_elements::AffineTransform;
-use mesh_core_elements::style::{Corners, Edges, Outline};
+use mesh_core_elements::style::{Corners, Edges, GradientGeometry, Outline};
 use smallvec::SmallVec;
 
 use super::*;
@@ -1711,6 +1711,11 @@ fn push_box_commands(
     push_background_paint_command(
         commands,
         &style.background_paint,
+        BackgroundTiling {
+            size: style.background_size,
+            repeat: style.background_repeat,
+            scale,
+        },
         style.background_image_alpha,
         bounds,
         paint_radii,
@@ -1974,6 +1979,11 @@ fn shape_commands(
             push_background_paint_command(
                 commands,
                 &style.background_paint,
+                BackgroundTiling {
+                    size: style.background_size,
+                    repeat: style.background_repeat,
+                    scale,
+                },
                 style.background_image_alpha,
                 bounds,
                 Corners::zero(),
@@ -2102,14 +2112,96 @@ fn push_fill_shape_command(
     }
 }
 
+/// How `background-size` and `background-repeat` lay out a background.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BackgroundTiling {
+    pub(super) size: mesh_core_elements::style::BackgroundSize,
+    pub(super) repeat: mesh_core_elements::style::BackgroundRepeat,
+    /// Device pixels per logical pixel.
+    pub(super) scale: f32,
+}
+
+impl BackgroundTiling {
+    /// Whether one tile covers `rect` whatever the image's own size, so the
+    /// background draws untiled.
+    fn covers(self, rect: ClipRect, intrinsic_matters: bool) -> bool {
+        use mesh_core_elements::style::{BackgroundLength, BackgroundSize};
+        if intrinsic_matters
+            && !matches!(
+                self.size,
+                BackgroundSize::Explicit { width, height }
+                    if width != BackgroundLength::Auto && height != BackgroundLength::Auto
+            )
+        {
+            return false;
+        }
+        super::background_tiling::tile_layout(
+            (rect.width as f32, rect.height as f32),
+            None,
+            self.size,
+            self.repeat,
+            self.scale,
+        )
+        .is_none_or(|layout| layout.covers_box(rect.width as f32, rect.height as f32))
+    }
+}
+
+/// The gradient a legacy evenly spaced `to bottom` variant draws.
+fn vertical_style_gradient(colors: &[Color]) -> mesh_core_elements::style::StyleGradient {
+    let last = colors.len().saturating_sub(1).max(1) as f32;
+    mesh_core_elements::style::StyleGradient {
+        geometry: GradientGeometry::Linear {
+            angle_degrees: 180.0,
+        },
+        stops: colors
+            .iter()
+            .enumerate()
+            .map(|(index, &color)| mesh_core_elements::style::GradientStop {
+                color,
+                position: index as f32 / last,
+            })
+            .collect(),
+    }
+}
+
 pub(super) fn push_background_paint_command(
     commands: &mut Vec<PainterCommand>,
     paint: &BackgroundPaint,
+    tiling: BackgroundTiling,
     image_alpha: u8,
     rect: ClipRect,
     radii: Corners,
     clip: ClipRect,
 ) {
+    let intrinsic_matters = matches!(paint, BackgroundPaint::Image(_));
+    if *paint != BackgroundPaint::None && !tiling.covers(rect, intrinsic_matters) {
+        let source = match paint {
+            BackgroundPaint::None => return,
+            BackgroundPaint::Image(source) => TiledBackgroundSource::Image(PainterImage {
+                source: PainterImageSource::Path(source.path.clone()),
+            }),
+            BackgroundPaint::LinearGradient(gradient) => TiledBackgroundSource::Gradient(
+                vertical_style_gradient(&[gradient.from, gradient.to]),
+            ),
+            BackgroundPaint::MultiStopLinearGradient(colors) => {
+                TiledBackgroundSource::Gradient(vertical_style_gradient(colors))
+            }
+            BackgroundPaint::Gradient(gradient) => TiledBackgroundSource::Gradient(gradient.clone()),
+        };
+        commands.push(PainterCommand::DrawTiledBackground {
+            background: TiledBackground {
+                source,
+                size: tiling.size,
+                repeat: tiling.repeat,
+                scale: tiling.scale,
+                alpha: image_alpha,
+            },
+            rect,
+            radii,
+            clip,
+        });
+        return;
+    }
     match paint {
         BackgroundPaint::None => {}
         BackgroundPaint::Image(source) => {

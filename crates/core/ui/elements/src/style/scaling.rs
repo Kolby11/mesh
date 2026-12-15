@@ -89,6 +89,7 @@ impl ComputedStyle {
         }
         self.outline.width *= factor;
         self.outline.offset *= factor;
+        self.background_size.scale_lengths(factor);
         for filter in [&mut self.filter, &mut self.backdrop_filter] {
             filter.blur_radius *= factor;
             filter.refract_depth *= factor;

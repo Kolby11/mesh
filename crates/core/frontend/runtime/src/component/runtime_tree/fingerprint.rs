@@ -237,6 +237,8 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.font_family.hash(hasher);
     style.font_size.to_bits().hash(hasher);
     style.font_weight.hash(hasher);
+    style.background_size.hash(hasher);
+    style.background_repeat.hash(hasher);
     hash_color(style.color, hasher);
     style.text_align.hash(hasher);
     style.line_height.to_bits().hash(hasher);

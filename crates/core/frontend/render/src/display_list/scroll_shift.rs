@@ -348,6 +348,8 @@ fn beneath_varying_parts(
     if !style.additional_box_shadows.is_empty()
         || !style.outline.is_none()
         || !has_uniform_background(&style.background_paint)
+        || (style.background_paint != BackgroundPaint::None
+            && style.background_size != Default::default())
         || layout.x > viewport.x as f32
         || layout.y > viewport.y as f32
         || layout.x + layout.width < viewport.right() as f32

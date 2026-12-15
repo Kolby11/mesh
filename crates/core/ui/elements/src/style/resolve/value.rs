@@ -2,6 +2,7 @@ use super::StyleResolver;
 use super::cache::*;
 use super::index::*;
 use crate::style::parse::*;
+#[cfg(test)]
 use crate::style::*;
 use mesh_core_component::style::{StyleValue, prop_variable_key};
 use mesh_core_theme::TokenValue;
@@ -542,6 +543,7 @@ impl<'a> StyleResolver<'a> {
         self.resolve_color_with_variables_context(value, variables, &mut context)
     }
 
+    #[cfg(test)]
     pub(super) fn resolve_color_with_variables_context(
         &self,
         value: &StyleValue,
@@ -614,7 +616,7 @@ impl<'a> StyleResolver<'a> {
                     return result;
                 }
                 match self.cached_theme_token_value(name) {
-                    CachedThemeTokenValue::String(value) => Some(ColorValue::Color(value.color)),
+                    CachedThemeTokenValue::String(value) => Some(value.color),
                     CachedThemeTokenValue::Number(_) | CachedThemeTokenValue::Bool(_) => {
                         Some(ColorValue::TRANSPARENT)
                     }

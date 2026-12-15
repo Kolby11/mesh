@@ -18,15 +18,6 @@ struct ContextualStyleResolver<'a, 'b> {
 }
 
 impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
-    fn resolve_color_with_variables(
-        &mut self,
-        value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
-    ) -> Color {
-        self.resolver
-            .resolve_color_with_variables_context(value, variables, self.context)
-    }
-
     fn resolve_color_value_with_variables(
         &mut self,
         value: &StyleValue,
@@ -178,6 +169,10 @@ macro_rules! css_property_table {
                     "color" | "font-family" | "font-size" | "font-weight" | "line-height"
                 )
             {
+                // An earlier rule may have marked `color` explicit.
+                if $property == "color" {
+                    $style.current_color.color = true;
+                }
                 return false;
             }
             match $property {
@@ -813,7 +808,9 @@ fn apply_declaration_with_context(
 ) {
         "background" => {
             resolver.with_resolved_str(value, variables, |resolved| {
-                style.background_paint = parse_background_image(resolved);
+                style.set_background_shorthand_paint(parse_background_image_with_current_color(
+                    resolved,
+                ));
                 style.set_background_color(
                     parse_color_value(resolved).unwrap_or(ColorValue::TRANSPARENT),
                 );
@@ -825,7 +822,15 @@ fn apply_declaration_with_context(
             )
         }
         "color" => {
-            style.color = resolver.resolve_color_with_variables(value, variables);
+            match resolver.resolve_color_value_with_variables(value, variables) {
+                ColorValue::Color(color) => {
+                    style.color = color;
+                    style.current_color.color = false;
+                }
+                // `currentColor` in `color` is the inherited color, which
+                // inheritance writes once the parent is known.
+                ColorValue::Current => style.current_color.color = true,
+            }
             style.resolve_current_color();
         }
         "border" => resolver.with_resolved_str(value, variables, |resolved| {
@@ -1033,9 +1038,12 @@ fn apply_declaration_with_context(
             apply_outline_style(style, resolved)
         }),
         "box-shadow" => {
-            let mut shadows = resolver.with_resolved_str(value, variables, parse_box_shadows);
+            let (mut shadows, current) =
+                resolver.with_resolved_str(value, variables, parse_box_shadows_with_current_color);
             style.box_shadow = if shadows.is_empty() { BoxShadow::NONE } else { shadows.remove(0) };
             style.additional_box_shadows = shadows;
+            style.current_color.box_shadows = current;
+            style.resolve_current_color();
         }
         "text-shadow" => {
             let shadows = resolver.with_resolved_str(value, variables, parse_text_shadows);
@@ -1043,9 +1051,23 @@ fn apply_declaration_with_context(
             style.resolve_current_color();
         }
         "background-image" => {
-            style.background_paint = resolver.with_resolved_str(value, variables, |resolved| {
-                parse_background_image(resolved)
-            });
+            style.set_background_paint(resolver.with_resolved_str(
+                value,
+                variables,
+                parse_background_image_with_current_color,
+            ));
+        }
+        "background-size" => {
+            if let Some(size) = resolver.with_resolved_str(value, variables, BackgroundSize::from_css) {
+                style.background_size = size;
+            }
+        }
+        "background-repeat" => {
+            if let Some(repeat) =
+                resolver.with_resolved_str(value, variables, BackgroundRepeat::from_css)
+            {
+                style.background_repeat = repeat;
+            }
         }
         "filter" => {
             style.filter =

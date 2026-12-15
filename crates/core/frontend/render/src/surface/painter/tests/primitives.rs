@@ -443,6 +443,8 @@ fn compatibility_and_retained_image_paths_emit_same_command_classes() {
     root.computed_style.background_paint = BackgroundPaint::Image(StyleImageSource {
         path: "assets/panel.png".to_string(),
     });
+    root.computed_style.background_size =
+        mesh_core_elements::style::BackgroundSize::from_css("100% 100%").unwrap();
 
     let direct_backend = RecordingPaintBackend::default();
     let direct_recorded = direct_backend.clone();

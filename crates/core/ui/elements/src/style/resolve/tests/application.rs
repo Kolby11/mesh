@@ -211,7 +211,10 @@ fn typed_theme_values_are_shared_across_resolvers_and_detach_after_mutation() {
         panic!("expected string");
     };
     assert_eq!(first_value.as_ptr(), second_value.as_ptr());
-    assert_eq!(second_value.color, Color::from_css("#123456").unwrap());
+    assert_eq!(
+        second_value.color,
+        crate::style::parse::ColorValue::Color(Color::from_css("#123456").unwrap())
+    );
     assert_eq!(
         second.resolve_number_with_variables(
             &StyleValue::Var("--spacing-base".into()),
