@@ -25,9 +25,8 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] `toasts_drop_from_the_top_and_stack_newest_first` and `finalized_component_memo_matches_fresh_styles_semantics_and_pixels` (frontend-runtime) fail intermittently; the toast test asserts a multi-frame drop against wall-clock time.
 - [ ] CSS gaps hit while authoring the 2026-12-13 profile redesigns: descendant selectors, `text-shadow`, `background-repeat`; `currentColor` inside `box-shadow` and gradients, through a theme token, and as `color` itself.
 - [ ] A full-width layer surface with wrapping text is first measured at width 1 and can request a screen-tall size (prose shell: 1920×1650), which a compositor may keep.
-- [ ] An `effect` does not re-run when a table written by another effect changes; the prose shell's notifications sentence never appeared until one effect built the whole paragraph.
+- [ ] Measure effect cost after the 2026-12-15 compound-global read observation (release; `launcher_typing_profile`, `glass_service_delivery_profile`): each effect run now moves every compound global behind `__index` and back.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
-- [ ] Document or lift the rule that function props must be named `on…` (`pick={fn}` fails with "unsupported value type function"), and stop `{#name` inside an attribute expression from parsing as a control-flow tag.
 - [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.
 - [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
 - [ ] Full-screen background/bottom-layer surfaces sometimes never appear after a profile switch, or take over 7 s; a fresh start at scale 1 and 2 under headless sway did not reproduce it.
@@ -144,7 +143,7 @@ October log.
 - [ ] Restyle the Glass profile's layout after the liquid-glass desktop reference: one frosted top bar with system readouts, tray and a quick-icons pill, a top-right control center of pill tiles, and a left column of media, clock, weather and calendar widgets. The frosted material and its tokens have landed; the bar, control center and widget layout have not. [Design](../.planning/todos/pending/2026-12-09-liquid-glass-desktop.md).
 - [ ] **Settings theme switch may not repaint:** reported 2026-10-21 as needing a tab change; not
       reproduced on `1d50170a` (layer and window roles, file and click paths). Capture a repro.
-- [ ] **Effects miss some writes:** a component `effect()` that reads a public field set by its
+- [ ] **Effects miss some writes:** a component `effect()` that reads a public field set by its Re-check after the 2026-12-15 table-read fix; if `notes` and `widgets` now re-run their effects, remove the `@mesh/glass-widgets` workarounds and delete this item.
       parent's markup (a table, as `notes`) ran once with the default and never re-ran, and a root
       handler run through `call_namespaced_handler` wrote `widgets` without re-running the effect that
       reads it; template bindings and input-dispatched handlers were fine. `@mesh/glass-widgets` works
