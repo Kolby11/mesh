@@ -255,10 +255,6 @@
   "appearance.theme.shared": "Theme follows your shared preference",
   "appearance.theme.pin": "Pin to this shell",
   "appearance.theme.unpin": "Use for all shells",
-  "appearance.coverage.tuned": "tuned",
-  "appearance.coverage.defaults": "using defaults",
-  "appearance.coverage.independent": "independent",
-  "appearance.coverage.warnings": "compatibility warnings",
   "appearance.coverage.unavailable": "Coverage unavailable",
   "nav.keyboard": "Keyboard",
   "nav.keyboard.subtitle": "Shortcuts and key hints",
@@ -740,5 +736,7 @@
   "pref.brightness_failed": "The display did not accept the new brightness.",
   "pref.brightness_not_applied": "Brightness did not change. This display may not allow software brightness control.",
   "pref.notifications_unavailable": "This shell does not show notifications",
-  "pref.notifications_unavailable.copy": "Its layout has no notification service, so these options cannot be changed here. Switch to a shell with notifications, such as Glass, to set them."
+  "pref.notifications_unavailable.copy": "Its layout has no notification service, so these options cannot be changed here. Switch to a shell with notifications, such as Glass, to set them.",
+  "appearance.theme.light_dark": "Light and dark",
+  "appearance.coverage.summary": "Styles {tuned} parts of this shell; {defaults} keep their default look."
 }

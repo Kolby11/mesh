@@ -254,10 +254,6 @@
   "appearance.theme.shared": "Téma používa vaše spoločné nastavenie",
   "appearance.theme.pin": "Pripnúť k tomuto prostrediu",
   "appearance.theme.unpin": "Použiť vo všetkých prostrediach",
-  "appearance.coverage.tuned": "prispôsobené",
-  "appearance.coverage.defaults": "s predvoleným vzhľadom",
-  "appearance.coverage.independent": "nezávislé",
-  "appearance.coverage.warnings": "upozornení na kompatibilitu",
   "appearance.coverage.unavailable": "Pokrytie nie je dostupné",
   "nav.keyboard": "Klávesnica",
   "nav.keyboard.subtitle": "Skratky a nápovedy klávesov",
@@ -736,5 +732,7 @@
   "pref.brightness_failed": "Displej neprijal novú hodnotu jasu.",
   "pref.brightness_not_applied": "Jas sa nezmenil. Tento displej možno nepovoľuje softvérové ovládanie jasu.",
   "pref.notifications_unavailable": "Tento shell nezobrazuje upozornenia",
-  "pref.notifications_unavailable.copy": "Jeho rozloženie nemá službu upozornení, takže tieto možnosti tu nemožno zmeniť. Ak ich chcete nastaviť, prepnite na shell s upozorneniami, napríklad Glass."
+  "pref.notifications_unavailable.copy": "Jeho rozloženie nemá službu upozornení, takže tieto možnosti tu nemožno zmeniť. Ak ich chcete nastaviť, prepnite na shell s upozorneniami, napríklad Glass.",
+  "appearance.theme.light_dark": "Svetlý a tmavý",
+  "appearance.coverage.summary": "Upravuje {tuned} častí tohto prostredia; {defaults} si ponecháva predvolený vzhľad."
 }
