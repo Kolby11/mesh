@@ -405,3 +405,155 @@ fn rerunning_filter_releases_its_previous_record_snapshot() {
     assert_eq!(rows.len(), 20);
     assert_eq!(rows[19]["title"].as_str().unwrap().as_ptr(), last);
 }
+
+fn table_effect_context(script: &str) -> ScriptContext {
+    let mut ctx = ScriptContext::new("@test/effect-table-writes", CapabilitySet::default()).unwrap();
+    ctx.load_script(script).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    ctx
+}
+
+fn bump(ctx: &mut ScriptContext) {
+    ctx.call_handler("bump", &[]).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+}
+
+#[test]
+fn effects_rerun_when_another_effect_reassigns_a_table_they_read() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+rows = { "a" }
+effect(function() shown = table.concat(rows, ",") end)
+effect(function()
+    local next_rows = {}
+    for index = 1, source do next_rows[index] = "r" .. index end
+    rows = next_rows
+end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1,r2")));
+}
+
+#[test]
+fn effects_rerun_when_a_later_flush_reassigns_a_table_they_read() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+rows = { "a" }
+effect(function()
+    local next_rows = {}
+    for index = 1, source do next_rows[index] = "r" .. index end
+    rows = next_rows
+end)
+effect(function() shown = table.concat(rows, ",") end)
+function bump() source = source + 1 end
+function replace() rows = { "x", "y" } end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1,r2")));
+    ctx.call_handler("replace", &[]).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(ctx.state().get("shown"), Some(json!("x,y")));
+}
+
+#[test]
+fn effects_rerun_when_a_table_they_read_is_reassigned_inside_a_helper() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+view = { label = "one", inner = { count = 1 } }
+local function describe() return view.label .. ":" .. view.inner.count end
+effect(function() view = { label = "n" .. source, inner = { count = source } } end)
+effect(function() shown = describe() end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("n1:1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("n2:2")));
+}
+
+#[test]
+fn effects_rerun_when_another_effect_edits_a_table_they_read_in_place() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+view = { label = "one", inner = { count = 1 }, list = {} }
+effect(function()
+    shown = view.label .. ":" .. view.inner.count .. ":" .. #view.list
+end)
+effect(function()
+    view.label = "n" .. source
+    view.inner.count = source
+    table.insert(view.list, source)
+end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("n1:1:1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("n2:2:2")));
+}
+
+#[test]
+fn effects_see_a_table_global_first_assigned_by_another_effect() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+effect(function() shown = rows and #rows or -1 end)
+effect(function() rows = table.create(source, "r") end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!(1)));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!(2)));
+}
+
+#[test]
+fn effects_that_rewrite_each_others_tables_stop_after_the_settle_limit() {
+    let mut ctx = ScriptContext::new("@test/effect-table-loop", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+left = { 0 }
+right = { 0 }
+runs = 0
+effect(function() runs = runs + 1; left = { right[1] + 1 } end)
+effect(function() right = { left[1] + 1 } end)
+"#,
+    )
+    .unwrap();
+    let errors = ctx.run_reactive_effects();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].to_string().contains("did not settle"));
+    assert_eq!(ctx.state().get("runs"), Some(json!(8)));
+}
+
+#[test]
+fn an_effect_that_replaces_the_table_it_reads_does_not_rerun_itself() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+log = {}
+local runs = 0
+effect(function()
+    runs = runs + 1
+    local next_log = table.clone(log)
+    table.insert(next_log, source)
+    log = next_log
+    effect_runs = runs
+end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("effect_runs"), Some(json!(1)));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("effect_runs"), Some(json!(2)));
+    assert_eq!(ctx.state().get("log"), Some(json!([1, 2])));
+}
