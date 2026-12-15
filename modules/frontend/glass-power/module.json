@@ -50,7 +50,8 @@
     },
     "contributes": {
       "i18n": [
-        { "id": "en", "locale": "en", "path": "config/i18n/en.json" }
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
       ]
     }
   }

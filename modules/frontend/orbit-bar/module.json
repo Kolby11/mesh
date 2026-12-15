@@ -29,7 +29,10 @@
         "service.power.read"
       ],
       "modules": {
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/volume-widget": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0"
       }
     },
     "entry": "src/main.mesh",

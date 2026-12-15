@@ -880,6 +880,7 @@
         "service.hardware.control",
         "service.hardware.read",
         "service.compositor.control",
+        "service.composition.read",
         "service.compositor.read",
         "service.idle.control",
         "service.idle.read",

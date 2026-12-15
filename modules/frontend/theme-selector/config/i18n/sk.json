@@ -3,9 +3,6 @@
   "theme.shared": "Téma používa vaše spoločné nastavenie",
   "theme.pin": "Pripnúť k tomuto prostrediu",
   "theme.unpin": "Použiť vo všetkých prostrediach",
-  "coverage.tuned": "prispôsobené",
-  "coverage.defaults": "s predvoleným vzhľadom",
-  "coverage.independent": "nezávislé",
-  "coverage.warnings": "upozornení na kompatibilitu",
-  "coverage.unavailable": "Pokrytie nie je dostupné"
+  "theme.current": "Téma: {name}",
+  "coverage.summary": "Vlastné štýly pre tento shell: {tuned} častí. Predvolený vzhľad: {defaults}."
 }

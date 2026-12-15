@@ -3,9 +3,6 @@
   "theme.shared": "Theme follows your shared preference",
   "theme.pin": "Pin to this shell",
   "theme.unpin": "Use for all shells",
-  "coverage.tuned": "tuned",
-  "coverage.defaults": "using defaults",
-  "coverage.independent": "independent",
-  "coverage.warnings": "compatibility warnings",
-  "coverage.unavailable": "Coverage unavailable"
+  "theme.current": "Theme: {name}",
+  "coverage.summary": "Custom styles for this shell: {tuned} parts. Default look: {defaults}."
 }

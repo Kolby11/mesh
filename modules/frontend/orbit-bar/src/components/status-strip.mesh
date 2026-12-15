@@ -1,17 +1,25 @@
 <template>
   <row class="strip">
+    <button class="action" ref="glassLauncher" aria-haspopup="true" title="Applications" aria-label="Applications">
+      <icon name="applications-all" size="18" />
+      <Launcher side="bottom" surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
+    </button>
     <button class="action" onclick={settings} title={network_label} aria-label={network_label .. ". Network settings"}>
       <icon name={network_icon} size="18" />
     </button>
     <row class="indicator" title={battery_label} aria-label={battery_label} hidden={not battery_available}>
       <icon name={battery_icon} size="18" />
     </row>
+    <row class="quick"><VolumeControl /><BrightnessControl /></row>
     <button class="action" onclick={settings} aria-label="Settings" title="Settings"><icon name="settings" size="18" /></button>
-    <ProfileSwitcher />
+    <ProfileSwitcher menu_surface="var(--color-surface-container)" />
   </row>
 </template>
 <script lang="luau">
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local Launcher = require("@mesh/app-launcher")
+local VolumeControl = require("@mesh/volume-widget")
+local BrightnessControl = require("@mesh/brightness-widget")
 local network = require("mesh.network")
 local power = require("mesh.power")
 network_icon = "network-wireless-offline"
@@ -54,5 +62,6 @@ function settings() mesh.shell.show_surface("@mesh/settings") end
 <style>
 .strip { margin-top: 6px; padding: 4px 8px; gap: 8px; height: 40px; align-items: center; border-radius: 999px; background: var(--color-surface); color: var(--color-on-surface); }
 .indicator, .action { width: 32px; height: 32px; padding: 0; align-items: center; justify-content: center; background: transparent; color: var(--color-on-surface); }
+.quick { height: 32px; gap: 8px; align-items: center; }
 .action:hover { background: var(--color-surface-variant); border-radius: 999px; }
 </style>

@@ -200,7 +200,9 @@ local function settle_edit(pending, key, edit, send)
         if pending[key] ~= edit then return end
         pending[key] = nil
         optimistic_revision = optimistic_revision + 1
-        if not succeeded or completion.status ~= "ok"
+        -- Core services settle as "applied", providers as "ok".
+        local status = succeeded and type(completion) == "table" and completion.status or "failed"
+        if (status ~= "ok" and status ~= "applied")
             or (type(completion.result) == "table" and completion.result.ok == false) then
             provider_notice = "advanced.update_failed"
             module_notice = "advanced.update_failed"

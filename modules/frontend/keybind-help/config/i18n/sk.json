@@ -1,0 +1,15 @@
+{
+  "help.title": "Klávesové skratky",
+  "help.close": "Zavrieť",
+  "help.search": "Hľadať skratky",
+  "help.placeholder": "Filtrovať podľa názvu alebo klávesu",
+  "help.here": "Tu",
+  "help.shell": "Shell",
+  "help.press_key": "Stlačte kláves…",
+  "help.empty": "Žiadna skratka nezodpovedá",
+  "help.inactive": "Iba keď je fokus v tomto komponente",
+  "help.auto": "Priradené automaticky",
+  "keybind.close.label": "Zavrieť pomocníka",
+  "keybind.close.description": "Skryť okno klávesových skratiek",
+  "keybind.category": "Pomocník klávesnice"
+}

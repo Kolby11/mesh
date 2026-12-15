@@ -25,7 +25,8 @@
                 onscroll={onThemeScroll}
             />
             <column class="theme-picker-info">
-                <text class="theme-picker-summary">{coverage_label}</text>
+                <text class="theme-picker-name">{current_label}</text>
+                <text class="theme-picker-summary" hidden={coverage_label == ""}>{coverage_label}</text>
                 <text class="theme-picker-summary">{scope_label}</text>
                 <button class="theme-picker-pin" hidden={pin_hidden} onclick={onThemePin}>{pin_label}</button>
             </column>
@@ -39,6 +40,7 @@ local BubbleOptions = require("@mesh/bubble-options")
 local t = import("mesh.i18n", "t")
 
 coverage_label = ""
+current_label = ""
 scope_label = ""
 pin_label = ""
 pin_hidden = true
@@ -138,16 +140,36 @@ local function build_option(option, current)
         core_class = core_class .. " bubble-option-core-active " .. option.core .. "-active"
     end
 
+    local lettered = option.text ~= nil
     return {
         id = option.id,
         core_class = core_class,
-        icon_class = "bubble-option-icon",
+        icon_class = lettered and "bubble-option-icon bubble-option-hidden" or "bubble-option-icon",
         icon = option.icon,
-        text_class = "bubble-option-text bubble-option-hidden",
-        text = "",
-        title = THEME_LABELS[option.id] or option.label or option.id,
+        text_class = lettered and "bubble-option-text" or "bubble-option-text bubble-option-hidden",
+        text = option.text or "",
+        title = option.label or THEME_LABELS[option.id] or option.id,
         active = option.id == current,
     }
+end
+
+-- Service theme ids are module-qualified (`@mesh/nord:nord`); a shipped theme
+-- keeps its tuned swatch whatever module provides it.
+local function short_id(id)
+    return string.match(id, ":([^:]+)$") or id
+end
+
+-- Generic bubbles all look alike, so they carry the theme's initials.
+local function initials(label)
+    local letters = ""
+    for word in string.gmatch(label, "[%w]+") do
+        letters = letters .. string.upper(string.sub(word, 1, 1))
+        if #letters == 2 then break end
+    end
+    if #letters < 2 then
+        letters = string.upper(string.sub(label, 1, 1)) .. string.lower(string.sub(label, 2, 2))
+    end
+    return letters
 end
 
 -- The ring offers the installed themes: shipped ones keep their tuned swatch,
@@ -161,25 +183,28 @@ local function theme_options()
     local present = {}
     for _, entry in installed do
         if type(entry) == "table" and type(entry.id) == "string" then
-            present[entry.id] = entry
+            present[short_id(entry.id)] = entry
         end
     end
     local options = {}
     local known = {}
     for _, option in THEME_OPTIONS do
-        known[option.id] = true
-        if present[option.id] then
-            options[#options + 1] = option
+        local entry = present[option.id]
+        if entry then
+            known[entry.id] = true
+            options[#options + 1] = { id = entry.id, core = option.core, icon = option.icon, label = THEME_LABELS[option.id] }
         end
     end
     for _, entry in installed do
         if type(entry) == "table" and type(entry.id) == "string" and not known[entry.id] then
             known[entry.id] = true
+            local label = tostring(entry.label or short_id(entry.id))
             options[#options + 1] = {
                 id = entry.id,
                 core = "bubble-option-core-generic",
                 icon = "palette",
-                label = tostring(entry.label or entry.id),
+                label = label,
+                text = initials(label),
             }
         end
     end
@@ -275,14 +300,17 @@ effect(function(self)
     end
     was_open = open
     sync_options(current)
-    coverage_label = t('coverage.unavailable')
+    coverage_label = ""
+    current_label = ""
     for _, option in ipairs(theme.themes or {}) do
-        if option.id == current and type(option.coverage) == "table" then
-            local coverage = option.coverage
-            coverage_label = tostring(coverage.tuned or 0) .. " " .. t('coverage.tuned')
-                .. " · " .. tostring(coverage.defaults or 0) .. " " .. t('coverage.defaults')
-                .. " · " .. tostring(coverage.independent or 0) .. " " .. t('coverage.independent')
-                .. " · " .. tostring((coverage.internal_selectors or 0) + (coverage.absent_targets or 0)) .. " " .. t('coverage.warnings')
+        if option.id == current then
+            current_label = t('theme.current', { name = tostring(option.label or short_id(option.id)) })
+            if type(option.coverage) == "table" then
+                coverage_label = t('coverage.summary', {
+                    tuned = tostring(option.coverage.tuned or 0),
+                    defaults = tostring(option.coverage.defaults or 0),
+                })
+            end
         end
     end
     local pinned = theme.scope == "profile"
@@ -336,6 +364,13 @@ end
         width: 100%;
         white-space: normal;
         font-size: var(--typography-size-xs);
+        color: var(--color-on-surface);
+    }
+
+    .theme-picker-name {
+        width: 100%;
+        font-size: var(--typography-size-sm);
+        font-weight: 700;
         color: var(--color-on-surface);
     }
 

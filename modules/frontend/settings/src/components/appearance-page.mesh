@@ -17,7 +17,9 @@
                     <column class="theme-option-copy">
                         <row class="theme-title-row">
                             <text class="theme-title" class:on-selected={row.active}>{row.label}</text>
+                            <icon class="theme-check" name="object-select" size="16" hidden={not row.active} aria-hidden="true" />
                         </row>
+                        <text class="theme-variant" class:on-selected={row.active} hidden={row.variant == ""}>{row.active and (row.variant .. " · " .. t('common.selected')) or row.variant}</text>
                     </column>
                 </button>
             {/for}
@@ -97,10 +99,14 @@
 
         <column class="settings-group" hidden={not has_wallpapers}>
             <text class="settings-section-title">{t('appearance.wallpaper')}</text>
+            <text class="settings-section-copy" hidden={draws_wallpaper}>{t('appearance.wallpaper.not_drawn')}</text>
             <row class="wallpaper-grid">
                 {#for item in wallpaper_rows key={item.path}}
-                    <button class="wallpaper-choice" class:wallpaper-choice-active={item.active} aria-pressed={item.active} aria-label={item.name} title={item.name} onclick={onWallpaper(item.path)}>
-                        <image class="wallpaper-image" src={item.thumbnail} alt="" />
+                    <button class="wallpaper-choice" aria-pressed={item.active} aria-label={item.name} title={item.name} onclick={onWallpaper(item.path)}>
+                        <box class="wallpaper-frame" class:wallpaper-choice-active={item.active}>
+                            <image class="wallpaper-image" src={item.thumbnail} alt="" />
+                        </box>
+                        <text class="wallpaper-name" class:wallpaper-name-active={item.active}>{item.name}</text>
                     </button>
                 {/for}
             </row>
@@ -177,6 +183,34 @@ local function t(key, ...)
     if key == nil or key == "" then return "" end
     return raw_t(key, ...)
 end
+
+local composition_ok, composition = pcall(require, "mesh.composition")
+if not composition_ok then composition = nil end
+
+-- The shipped surfaces that paint `theme.backdrop_image` across the desktop.
+-- A shell without one still uses the choice on its lock screen.
+local WALLPAPER_SURFACES = {
+    ["@mesh/glass-wallpaper"] = true,
+    ["@mesh/glass-wallpapers"] = true,
+    ["@mesh/wallpaper-carousel"] = true,
+    ["@mesh/wallpaper-parallax"] = true,
+}
+draws_wallpaper = true
+effect(function()
+    local roots = composition and composition.roots
+    if type(roots) ~= "table" or #roots == 0 then
+        draws_wallpaper = true
+        return
+    end
+    local found = false
+    for _, root in ipairs(roots) do
+        if type(root) == "table" and root.active ~= false and WALLPAPER_SURFACES[tostring(root.module)] then
+            found = true
+            break
+        end
+    end
+    draws_wallpaper = found
+end)
 
 local wallpapers_ok, wallpapers = pcall(require, "mesh.wallpapers")
 if not wallpapers_ok then wallpapers = nil end
@@ -386,7 +420,13 @@ local function installed_themes()
             local provided = (entry.provides or {}).themes
             if type(provided) == "table" then
                 for _, candidate in ipairs(provided) do
-                    add_theme(candidate)
+                    -- The graph lists a module's theme ids unqualified; the
+                    -- theme service names them `<module>:<id>`.
+                    local id = type(candidate) == "table" and tostring(candidate.id or "") or tostring(candidate)
+                    if id ~= "" and not string.find(id, ":", 1, true) and entry.id ~= nil then
+                        id = tostring(entry.id) .. ":" .. id
+                    end
+                    add_theme({ id = id, label = type(candidate) == "table" and candidate.label or nil })
                 end
             end
         end
@@ -416,6 +456,22 @@ local function sync_shell(option)
     end
 end
 
+-- Several themes share a family name across light and dark designs, so each
+-- card says which modes it offers.
+local function mode_variant(modes)
+    if type(modes) ~= "table" then return "" end
+    local light, dark = false, false
+    for _, mode in ipairs(modes) do
+        local name = type(mode) == "table" and mode.name or mode
+        light = light or name == "light"
+        dark = dark or name == "dark"
+    end
+    if light and dark then return t('appearance.theme.light_dark') end
+    if light then return t('appearance.mode.light') end
+    if dark then return t('appearance.mode.dark') end
+    return ""
+end
+
 local function sync_theme(theme_id)
     theme_value = tostring(theme_id or "material")
     local installed, seen = installed_themes()
@@ -438,14 +494,14 @@ local function sync_theme(theme_id)
         local active = option.id == theme_value
         local canvas = canvas_order(option.id) < 6
         more = more or (not canvas and not active)
-        rows[index] = { id = option.id, label = option.label, palette = preview_palette(option), active = active, canvas = canvas }
+        rows[index] = { id = option.id, label = option.label, variant = mode_variant(option.modes), palette = preview_palette(option), active = active, canvas = canvas }
         if active then
             sync_shell(option)
             if type(option.coverage) == "table" then
-                theme_coverage = tostring(option.coverage.tuned or 0) .. " " .. t('appearance.coverage.tuned')
-                    .. " · " .. tostring(option.coverage.defaults or 0) .. " " .. t('appearance.coverage.defaults')
-                    .. " · " .. tostring(option.coverage.independent or 0) .. " " .. t('appearance.coverage.independent')
-                    .. " · " .. tostring((option.coverage.internal_selectors or 0) + (option.coverage.absent_targets or 0)) .. " " .. t('appearance.coverage.warnings')
+                theme_coverage = t('appearance.coverage.summary', {
+                    tuned = tostring(option.coverage.tuned or 0),
+                    defaults = tostring(option.coverage.defaults or 0),
+                })
             end
             for _, mode in ipairs(type(option.modes) == "table" and option.modes or {}) do
                 local name = type(mode) == "table" and mode.name or mode
@@ -693,9 +749,12 @@ end
     .accent-swatch { width: 20px; height: 20px; padding: 0; flex-shrink: 0; border-radius: var(--radius-full); }
     .accent-swatch-active { border: 2px solid var(--glass-settings-text); }
     .wallpaper-grid { width: 100%; gap: 10px; flex-wrap: wrap; }
-    .wallpaper-choice { min-width: 80px; flex-basis: 14%; flex-grow: 1; height: 74px; padding: 0; overflow: hidden; border-radius: var(--glass-radius-control); }
+    .wallpaper-choice { min-width: 80px; flex-basis: 14%; flex-grow: 1; flex-direction: column; gap: 4px; padding: 0; background: transparent; }
+    .wallpaper-frame { width: 100%; height: 74px; overflow: hidden; border-radius: var(--glass-radius-control); }
     .wallpaper-choice-active { border: 2px solid var(--color-primary); }
     .wallpaper-image { width: 100%; height: 100%; object-fit: cover; }
+    .wallpaper-name { width: 100%; height: auto; font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); text-align: center; text-overflow: ellipsis; text-wrap: none; }
+    .wallpaper-name-active { color: var(--glass-settings-text); font-weight: 700; }
 
     .theme-grid {
         width: 100%;
@@ -734,6 +793,12 @@ end
 
     .theme-option:active {
         background: var(--glass-control-fill-pressed);
+    }
+
+    .theme-option-active,
+    .theme-option-active:hover {
+        border-width: 2px;
+        border-color: var(--color-primary);
     }
 
     .theme-preview {
@@ -807,6 +872,20 @@ end
         color: var(--glass-settings-text);
         font-size: 13px;
         font-weight: 750;
+    }
+
+    .theme-check {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        margin-left: auto;
+        color: var(--glass-settings-selected-text);
+    }
+
+    .theme-variant {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
     }
 
 
@@ -952,7 +1031,8 @@ end
     so text on it takes the theme's selected foreground. */
     .settings-card-title.on-selected,
     .language-check.on-selected,
-    .theme-title.on-selected {
+    .theme-title.on-selected,
+    .theme-variant.on-selected {
         color: var(--glass-settings-selected-text);
     }
 

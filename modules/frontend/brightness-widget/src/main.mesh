@@ -5,15 +5,25 @@
 </props>
 
 <template>
-  <button
-    class="brightness-button" class:brightness-unavailable={not brightness_available}
-    onscroll={onBrightnessScroll}
-    ontwofingerscroll={onBrightnessScroll}
-    title={t('nav.brightness') .. ' ' .. brightness_label}
-    aria-label={t('nav.brightness') .. ' ' .. brightness_label}
-  >
-    <icon class="brightness-icon" name="{brightness_icon}" size="18" />
-  </button>
+  <stack class="brightness-shell" class:brightness-unavailable={not brightness_available}>
+    <button
+      ref="brightnessButton"
+      class="brightness-button"
+      onscroll={onBrightnessScroll}
+      ontwofingerscroll={onBrightnessScroll}
+      aria-haspopup="true"
+      title={t('nav.brightness') .. ' ' .. brightness_label}
+      aria-label={t('nav.brightness') .. ' ' .. brightness_label}
+    >
+      <icon class="brightness-icon" name="{brightness_icon}" size="18" />
+    </button>
+    <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor="bottom" gravity="bottom" open-on="hover" aria-label={t('nav.brightness')}>
+      <column class="brightness-popover">
+        <slider class="brightness-slider" min="1" max="100" value={brightness_level} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
+        <text class="brightness-percent">{brightness_label}</text>
+      </column>
+    </popover>
+  </stack>
 </template>
 
 <script lang="luau">
@@ -26,6 +36,7 @@ brightness_level = 100
 brightness_label = "100%"
 brightness_icon = "display-brightness-high"
 brightness_available = false
+open = false
 
 local function normalized_scroll_sensitivity()
     local amount = tonumber(props and props.scroll_sensitivity)
@@ -58,6 +69,20 @@ effect(function(self)
     end
 end)
 
+local last_sent = nil
+
+function onBrightnessSlide(value)
+    if not brightness_available then
+        return
+    end
+    local level = math.clamp(math.floor((tonumber(value) or brightness_level) + 0.5), 1, 100)
+    update_brightness_copy(level)
+    if last_sent ~= level then
+        last_sent = level
+        brightness.set(level)
+    end
+end
+
 function onBrightnessScroll(event)
     if not brightness_available then
         return
@@ -80,7 +105,14 @@ end
 </script>
 
 <style>
+.brightness-shell {
+    height: 100%;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+}
+
 .brightness-button {
+    width: 100%;
     height: 100%;
     aspect-ratio: 1;
     justify-content: center;
@@ -124,8 +156,42 @@ end
     display: none;
 }
 
+.brightness-popover-shell {
+    width: fit-content;
+    height: fit-content;
+    padding: 0 var(--spacing-sm) var(--spacing-sm) var(--spacing-sm);
+    background: transparent;
+    opacity: 1;
+    transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+}
+
+.brightness-popover-shell.mesh-surface-exiting {
+    opacity: 0;
+}
+
+.brightness-popover {
+    gap: var(--spacing-xs);
+    padding: var(--spacing-sm);
+    align-items: center;
+    border-radius: var(--radius-lg);
+    background-color: var(--color-surface-container);
+    color: var(--color-on-surface);
+}
+
+.brightness-slider {
+    width: 32px;
+    height: 100px;
+}
+
+.brightness-percent {
+    font-size: var(--typography-size-xs);
+    font-weight: 700;
+    color: var(--color-on-surface);
+    text-align: center;
+}
+
 @container (max-width: 720px) {
-    .brightness-button {
+    .brightness-shell {
         display: none;
     }
 }
