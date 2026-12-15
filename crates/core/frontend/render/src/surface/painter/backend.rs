@@ -2843,6 +2843,13 @@ fn affine_clip_path(clip: &AffineClip, scale: f32) -> SkiaPath {
 }
 
 /// Multiplies the open layer's pixels by the mask's alpha (`DstIn`).
+///
+/// Axis-aligned masks (every `scroll-fade`, and `mask-image` at 0, 90, 180 or
+/// 270 degrees) draw as a one-pixel ramp of per-device-row (or column) alphas
+/// sampled at pixel centres. A gradient shader would evaluate in the layer's
+/// coordinates, whose origin follows the damage clip, so a band repainted
+/// alone could round a pixel differently from a full paint; the ramp gives
+/// every repaint, and an in-place scroll shift, the same bytes.
 fn apply_layer_mask(canvas: &Canvas, mask: &PainterMask) {
     if mask.width <= 0.0 || mask.height <= 0.0 {
         canvas.clear(skia_safe::Color::TRANSPARENT);
@@ -2856,35 +2863,122 @@ fn apply_layer_mask(canvas: &Canvas, mask: &PainterMask) {
     canvas.clear(skia_safe::Color::TRANSPARENT);
     canvas.restore();
     let mut paint = skia_safe::Paint::default();
-    paint.set_anti_alias(true);
     paint.set_blend_mode(skia_safe::BlendMode::DstIn);
+    let axis_image = mask.image.as_deref().and_then(|image| {
+        let angle = image.angle_degrees.rem_euclid(360.0);
+        [0.0, 90.0, 180.0, 270.0]
+            .contains(&angle)
+            .then_some((image, angle))
+    });
     if let Some(image) = &mask.image
+        && axis_image.is_none()
         && let Some(shader) = mask_image_shader(image, mask.width, mask.height, mask.scale)
     {
+        let mut paint = paint.clone();
+        paint.set_anti_alias(true);
         paint.set_shader(shader);
         canvas.draw_rect(rect, &paint);
     }
     let [top, right, bottom, left] = mask.fade;
-    for (start, end, extent, from, to) in [
-        (top, bottom, mask.height, Point::new(0.0, 0.0), Point::new(0.0, mask.height)),
-        (left, right, mask.width, Point::new(0.0, 0.0), Point::new(mask.width, 0.0)),
-    ] {
-        if start <= 0.0 && end <= 0.0 {
+    for vertical in [true, false] {
+        let extent = if vertical { mask.height } else { mask.width };
+        let fade = if vertical { (top, bottom) } else { (left, right) };
+        let stops = axis_image.and_then(|(image, angle)| {
+            let along = if vertical {
+                angle == 0.0 || angle == 180.0
+            } else {
+                angle == 90.0 || angle == 270.0
+            };
+            along.then(|| {
+                (
+                    image.resolved_stops(extent / mask.scale.max(f32::EPSILON)),
+                    angle == 0.0 || angle == 270.0,
+                )
+            })
+        });
+        if fade.0 <= 0.0 && fade.1 <= 0.0 && stops.is_none() {
             continue;
         }
-        let start = (start / extent).clamp(0.0, 0.5);
-        let end = (1.0 - end / extent).clamp(0.5, 1.0);
-        let colors = [
-            Color4f::new(0.0, 0.0, 0.0, if start > 0.0 { 0.0 } else { 1.0 }),
-            Color4f::new(0.0, 0.0, 0.0, 1.0),
-            Color4f::new(0.0, 0.0, 0.0, 1.0),
-            Color4f::new(0.0, 0.0, 0.0, if end < 1.0 { 0.0 } else { 1.0 }),
-        ];
-        let positions = [0.0, start, end, 1.0];
-        paint.set_shader(mask_linear_shader(&colors, &positions, (from, to)));
-        canvas.draw_rect(rect, &paint);
+        let Some(ramp) = mask_ramp_image(extent, fade, stops.as_ref(), vertical) else {
+            continue;
+        };
+        crate::prepared_scene::retain_image(&ramp);
+        canvas.draw_image_rect_with_sampling_options(
+            &ramp,
+            None,
+            rect,
+            SamplingOptions::new(skia_safe::FilterMode::Nearest, skia_safe::MipmapMode::None),
+            &paint,
+        );
     }
     canvas.restore_to_count(save);
+}
+
+/// Longest mask ramp, in device pixels; a longer box samples it stretched.
+const MAX_MASK_RAMP: usize = 1 << 14;
+
+/// A one-pixel-wide (`vertical`) or -tall premultiplied black image whose
+/// alpha at each device pixel centre is the edge fade (`(start, end)` device
+/// lengths, each at most half the extent) times the gradient `stops`
+/// (`(alpha, position)` along the line, reversed when the line runs from the
+/// far edge).
+fn mask_ramp_image(
+    extent: f32,
+    fade: (f32, f32),
+    stops: Option<&(Vec<(f32, f32)>, bool)>,
+    vertical: bool,
+) -> Option<skia_safe::Image> {
+    let count = (extent.ceil() as usize).clamp(1, MAX_MASK_RAMP);
+    let step = extent / count as f32;
+    let start = fade.0.clamp(0.0, extent / 2.0);
+    let end = fade.1.clamp(0.0, extent / 2.0);
+    let mut pixels = Vec::with_capacity(count * 4);
+    for index in 0..count {
+        let center = (index as f32 + 0.5) * step;
+        let mut alpha = 1.0f32;
+        if start > 0.0 && center < start {
+            alpha = center / start;
+        }
+        if end > 0.0 && center > extent - end {
+            alpha = alpha.min((extent - center) / end);
+        }
+        if let Some((stops, reversed)) = stops
+            && !stops.is_empty()
+        {
+            let t = center / extent;
+            alpha *= mask_stop_alpha(stops, if *reversed { 1.0 - t } else { t });
+        }
+        let byte = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+        pixels.extend_from_slice(&[0, 0, 0, byte]);
+    }
+    let (width, height) = if vertical { (1, count) } else { (count, 1) };
+    let info = ImageInfo::new(
+        (width as i32, height as i32),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        None,
+    );
+    let row_bytes = width * 4;
+    skia_safe::images::raster_from_data(&info, skia_safe::Data::new_copy(&pixels), row_bytes)
+}
+
+/// The alpha of piecewise-linear `(alpha, position)` stops at `t`, holding
+/// the end alphas beyond the first and last stops.
+fn mask_stop_alpha(stops: &[(f32, f32)], t: f32) -> f32 {
+    let (first, last) = (stops[0], stops[stops.len() - 1]);
+    if t < first.1 {
+        return first.0;
+    }
+    if t >= last.1 {
+        return last.0;
+    }
+    for pair in stops.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        if t >= from.1 && t < to.1 {
+            return from.0 + (to.0 - from.0) * (t - from.1) / (to.1 - from.1);
+        }
+    }
+    last.0
 }
 
 fn mask_image_shader(

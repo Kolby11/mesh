@@ -1360,11 +1360,15 @@ fades an edge only while content is scrolled past it: the fade at each edge
 grows with the scroll distance to that end, up to the given length, so a page
 at rest at the top has a sharp top edge and a faded bottom edge. It applies to
 both scroll axes, multiplies with `mask-image`, and masks nothing while the
-element has nothing to scroll. Either property moves the mask with the
-viewport, so scrolling a masked scroll container repaints its viewport instead
-of shifting retained pixels; a masked element inside scrolled content moves
-with the content. Both are paint-only and do not animate. The CPU and GPU
-painters apply them identically.
+element has nothing to scroll. Either property keeps the mask fixed to the
+viewport while content scrolls beneath it; a masked element inside scrolled
+content moves with the content. Scrolling a masked scroll container still
+shifts its retained pixels in place where the mask is fully opaque and replays
+only the partial bands, provided its mask is a `scroll-fade`, an axis-aligned
+`mask-image` whose opaque part is one span, or both; other masks repaint the
+viewport. Axis-aligned masks sample one alpha per device row or column, so a
+repainted band matches a full paint exactly. Both properties are paint-only
+and do not animate. The CPU and GPU painters apply them identically.
 
 ## 13. Tooltips
 
