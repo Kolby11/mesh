@@ -646,3 +646,36 @@ fn shipped_proxy_event_diagnostics_match_unfiltered_component_parsing() {
         );
     }
 }
+
+#[test]
+fn shipped_modules_have_their_required_capabilities_approved() {
+    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+    let root = RootModuleGraphManifest::from_path(shipped_graph_path()).unwrap();
+    let approved = root.capability_approvals.clone();
+    let policy = mesh_core_capability::CapabilityPolicy::from_approvals(root.capability_approvals);
+    let graph = load_installed_module_graph(shipped_graph_path()).unwrap();
+    let catalog = graph.capability_catalog();
+    let mut failures = Vec::new();
+    for kind in fs::read_dir(workspace_root.join("modules")).unwrap() {
+        for module in fs::read_dir(kind.unwrap().path()).unwrap() {
+            let dir = module.unwrap().path();
+            if !dir.join("module.json").is_file() {
+                continue;
+            }
+            let loaded = load_module_manifest(&dir).unwrap();
+            let manifest = &loaded.manifest;
+            if !approved.contains_key(&manifest.name) {
+                continue;
+            }
+            if let Err(error) = policy.resolve_in(
+                catalog,
+                &manifest.name,
+                &manifest.mesh.capabilities.required,
+                &manifest.mesh.capabilities.optional,
+            ) {
+                failures.push(format!("{}: {error}", manifest.name));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
