@@ -8,7 +8,8 @@
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/app-launcher": ">=0.1.0"
       },
       "optionalInterfaces": {
         "mesh.apps": ">=1.0",
@@ -67,7 +68,7 @@
           },
           "description": {
             "t": "keybind.exit.description",
-            "fallback": "Close the widget drawer, then leave desktop editing"
+            "fallback": "Close the widget drawer and leave the editing it started, or leave desktop editing"
           },
           "category": {
             "t": "keybind.category",

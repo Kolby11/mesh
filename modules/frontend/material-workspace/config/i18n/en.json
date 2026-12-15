@@ -29,6 +29,7 @@
   "close": "Close widget picker",
   "placed": "{count} on desktop",
   "keybind.exit.label": "Leave editing",
-  "keybind.exit.description": "Close the widget drawer, then leave desktop editing",
-  "keybind.category": "Desktop"
+  "keybind.exit.description": "Close the widget drawer and leave the editing it started, or leave desktop editing",
+  "keybind.category": "Desktop",
+  "launch": "Launch an application"
 }

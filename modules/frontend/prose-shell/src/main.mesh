@@ -45,11 +45,11 @@
                     />
                 {/for}
             </row>
-            <row class="prose-tok" hidden={not asking}><Line tokens={ask_tokens} onpick={onLaunch} /></row>
+            <row class="prose-tok prose-ask-results" hidden={not asking}><Line tokens={ask_tokens} onpick={onLaunch} /></row>
             <row class="prose-tok" hidden={asking}>
-                <button class="prose-phrase prose-opener" ref="prose_open" title={t("hint.open")} aria-label={t("hint.open")} onclick={onOpen}>
+                <button class="prose-phrase" ref="prose_open" title={t("hint.open")} aria-label={t("hint.open")} onclick={onOpen}>
                     <text class="prose-phrase-text">{t("open.phrase")}</text>
-                    <box class="prose-underline prose-underline-quiet" />
+                    <box class="prose-underline" />
                 </button>
             </row>
         </row>
@@ -107,6 +107,8 @@ tokens = {}
 asking = false
 query = ""
 ask_tokens = {}
+-- The suggestion Enter opens; 0 before Down picks one from the unfiltered list.
+ask_pick = 0
 
 sun_lines = {}
 cal_title = ""
@@ -646,9 +648,14 @@ end
 
 -- The results read as the end of the sentence: a few apps by name before
 -- anything is typed, then the best matches, the first of which Enter opens.
+local ask_ids = {}
+
 effect(function()
     local typed_any = normalized(query) ~= ""
     local best = typed_any and ranked(query, 6) or by_name(5)
+    local ids = {}
+    for index, entry in best do ids[index] = entry.id end
+    ask_ids = ids
     if #best == 0 then
         ask_tokens = quiet_words("ask:none", t(typed_any and "open.none" or "open.empty"))
         return
@@ -657,7 +664,7 @@ effect(function()
     for index, entry in best do
         local name = "a" .. index
         names[#names + 1] = name
-        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = typed_any and index == 1 }
+        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = index == ask_pick }
     end
     local template = t(typed_any and "open.suggest" or "open.browse")
     local suggestion = string.gsub(template, "%[first%]", function() return list_template(names, t("list.or")) end)
@@ -683,6 +690,7 @@ function onOpen()
     cancel_closing()
     query = ""
     typed = ""
+    ask_pick = 0
     asking = true
     task.delay(40, function()
         if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:focus() end
@@ -698,6 +706,7 @@ local function close_ask()
     asking = false
     query = ""
     typed = ""
+    ask_pick = 0
     ask_generation += 1
     ask_field = { { id = ask_generation } }
 end
@@ -710,21 +719,47 @@ function onAsk(value)
     settle = task.delay(140, function()
         settle = nil
         query = typed
+        ask_pick = normalized(typed) ~= "" and 1 or 0
     end)
+end
+
+-- Down and Up move the pick through the suggestions, wrapping at either end.
+local function step_pick(delta)
+    local count = #ask_ids
+    if count == 0 then return end
+    local at = ask_pick
+    if at == 0 then
+        at = delta > 0 and 1 or count
+    else
+        at = (at - 1 + delta) % count + 1
+    end
+    ask_pick = at
 end
 
 function onAskKey(event)
     if not event then return end
     if event.key == "Escape" then
         close_ask()
+    elseif event.key == "ArrowDown" then
+        step_pick(1)
+    elseif event.key == "ArrowUp" then
+        step_pick(-1)
     elseif event.key == "Enter" then
         if settle then
             settle:cancel()
             settle = nil
             query = typed
+            local best = first_match(typed)
+            if best then onLaunch(best.id) end
+            return
         end
-        local best = first_match(typed)
-        if best then onLaunch(best.id) end
+        local id = ask_ids[ask_pick]
+        if id then
+            onLaunch(id)
+        else
+            local best = first_match(typed)
+            if best then onLaunch(best.id) end
+        end
     end
 end
 
@@ -1222,10 +1257,6 @@ end
         background: var(--color-secondary-container);
     }
 
-    .prose-underline-quiet {
-        background: var(--color-outline-variant);
-    }
-
     .prose-underline-live {
         background: var(--color-primary);
         animation: prose-breathe 2400ms ease-in-out infinite alternate;
@@ -1259,13 +1290,17 @@ end
         color: var(--color-secondary);
     }
 
-    .prose-opener {
-        color: var(--color-on-surface-variant);
-    }
-
     /* One token, so "Launch" never wraps away from its field. */
     .prose-ask-line {
         column-gap: 10px;
+    }
+
+    /* The suggestions always take a line of their own. Sized to their
+    content, a short answer was measured as fitting beside the field but then
+    wrapped when the line filled its row, so the paragraph grew past the
+    bottom margin it had been measured with. */
+    .prose-ask-results {
+        width: 100%;
     }
 
     .prose-ask {
@@ -1319,9 +1354,11 @@ end
         color: var(--color-on-primary-container);
     }
 
+    /* The suggestion Enter opens, moved by Down and Up. */
     .prose-link-on {
         color: var(--color-on-background);
         border-bottom-color: var(--color-on-background);
+        background: var(--color-surface-container-high);
     }
 
     .prose-link-text {

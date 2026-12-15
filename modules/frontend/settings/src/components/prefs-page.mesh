@@ -1919,7 +1919,9 @@ end
     .pref-title { color: var(--glass-settings-text); font-size: var(--typography-size-sm); font-weight: 600; }
     .pref-title-danger { color: var(--color-error); }
     .pref-title-disabled { opacity: 0.45; }
-    .pref-hint { color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); line-height: 1.4; }
+    /* Auto height: themes give text a fixed one-line height, which clipped a
+    hint that wraps beside a stepper. */
+    .pref-hint { height: auto; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); line-height: 1.4; }
     .pref-info { color: var(--glass-settings-text-muted); font-size: var(--typography-size-sm); text-align: right; max-width: 60%; }
     .pref-nav-end { align-items: center; gap: 8px; flex-shrink: 0; }
     .pref-nav-value { color: var(--glass-settings-text-muted); font-size: var(--typography-size-sm); }

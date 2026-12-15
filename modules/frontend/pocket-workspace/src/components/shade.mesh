@@ -407,8 +407,7 @@ end
     .pocket-round:disabled { opacity: 0.45; transform: scale(1); }
     .pocket-round-on { background: var(--pocket-lime); color: var(--pocket-lime-ink); }
     .pocket-round-on:hover { background: var(--pocket-lime); }
-    .pocket-round-accent { background: var(--pocket-sky); color: var(--pocket-night); }
-    .pocket-round-accent:hover { background: var(--pocket-sky); }
+    .pocket-round-accent { color: var(--pocket-sky); }
     .pocket-round-glyph { width: 26px; height: 26px; color: inherit; }
 
     .pocket-round-small {
@@ -432,9 +431,9 @@ end
     .pocket-slider { flex-grow: 1; height: 52px; padding: 0; }
     .pocket-slider::track { height: 52px; border-radius: 26px; background: var(--pocket-card-raised); }
     .pocket-slider::fill { height: 52px; border-radius: 26px; background: var(--pocket-lime); }
-    /* As tall as the fill, so a short fill at a low level stays hidden behind
-    the thumb instead of showing as a lime rim around it. */
-    .pocket-slider::thumb { width: 52px; height: 52px; border-radius: 26px; background: var(--pocket-ink); border: 5px solid var(--pocket-lime); }
+    /* A slim handle inside the fat track, so the lime fill carries the level
+    and the thumb does not read as a pressed round button. */
+    .pocket-slider::thumb { width: 8px; height: 32px; border-radius: 4px; background: var(--pocket-ink); border: 0px solid transparent; }
     .pocket-level-figure { width: 50px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
 
     .pocket-player { flex-direction: row; gap: 6px; align-items: center; padding: 12px; }

@@ -378,7 +378,7 @@ function onPrevious() if media_ready then media.previous() end end
         height: 16px;
         font-size: 11px;
         letter-spacing: 3px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .ps-rule {
@@ -558,20 +558,26 @@ function onPrevious() if media_ready then media.previous() end end
         height: 14px;
         font-size: 11px;
         letter-spacing: 1px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .ps-blip-tag-on { color: var(--crt-phosphor-bright); }
 
+    /* The sweep edge starts at the centre, so the readout sits on its own
+    dark hub disc, painted above the sweep, instead of being struck through. */
     .ps-radar-hub {
         position: absolute;
-        left: 240px;
-        top: 255px;
-        width: 120px;
-        height: 90px;
+        left: 236px;
+        top: 236px;
+        width: 128px;
+        height: 128px;
         gap: 0;
         align-items: center;
         justify-content: center;
+        border-radius: 9999px;
+        border: 1px solid var(--crt-phosphor-dim);
+        background: radial-gradient(circle at 50% 50%, var(--crt-screen-glow) 0%, var(--crt-screen) 80%);
+        box-shadow: 0 0 18px 2px var(--crt-vignette);
     }
 
     .ps-hub-big {
@@ -643,7 +649,7 @@ function onPrevious() if media_ready then media.previous() end end
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 3px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .ps-scope-mode {
