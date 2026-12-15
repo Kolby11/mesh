@@ -5,7 +5,15 @@
             <Tasks />
         </scroll-area>
         <button class="settings" onclick={settings}>{t("settings")}</button>
-        <box class="profile"><Switcher /></box>
+        <box class="profile">
+            <Switcher
+                menu_surface="var(--color-surface-container)"
+                menu_outline="var(--color-primary)"
+                menu_radius="0px"
+                menu_row_radius="0px"
+                menu_row_hover="var(--color-surface-container-highest)"
+            />
+        </box>
     </row>
 </template>
 <script lang="luau">

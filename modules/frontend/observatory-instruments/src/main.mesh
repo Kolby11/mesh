@@ -4,7 +4,7 @@
             <button class="tool" ref="settingsTool" onclick={onSettings} title={t("settings")} aria-label={t("settings")}>
                 <icon class="tool-glyph" name="settings" size="18" />
             </button>
-            <box class="profile-control"><ProfileSwitcher side="bottom" /></box>
+            <box class="profile-control"><ProfileSwitcher side="bottom" menu_surface="var(--color-surface-container)" menu_radius="15px" /></box>
         </row>
         <row class="pair"><LoadTrace /><ChargeRunway /></row>
         <row class="pair"><CalendarProgress /><ForecastRange /></row>
