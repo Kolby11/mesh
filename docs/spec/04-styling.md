@@ -678,7 +678,12 @@ progress fills 30% of its track from the start; move it with keyframes on
 `progress::fill`. A switch thumb glides between its ends with the thumb's
 `margin` (or `all`) transition, as if a margin moved it:
 `switch::thumb { transition: margin 160ms ease; }`. The checked state is the
-host's (`switch:checked::track`). `progress`, `meter`, `checkbox`, `radio` and
+host's (`switch:checked::track`). A slider's fill and thumb glide to a value
+set by a press on the track, a key or a binding write, timed by the
+`::fill`'s width transition, else the thumb's `margin` (or `all`) transition,
+else `--animation-duration-short`. While the pointer drags, they follow it
+exactly, and a drag cuts a running glide short; under reduced motion the value
+lands at once. `progress`, `meter`, `checkbox`, `radio` and
 `switch` are their own element types, so `input` and `text` rules no longer
 match them; select them by their tag.
 

@@ -513,6 +513,7 @@ impl FrontendSurfaceComponent {
 
                         if target.node.tag == "slider" {
                             self.active_slider_id = Some(target.node.id);
+                            self.slider_press_glides = true;
                             self.update_slider_from_resolved_press(
                                 target.node,
                                 target.bounds,
@@ -721,9 +722,14 @@ impl FrontendSurfaceComponent {
                         }
                         collect_parts(slider, &mut self.slider_snap_nodes);
                     }
+                    let before = self.slider_value(tree, &slider_key);
                     self.update_slider_from_position(tree, &slider_key, x, y);
                     let mut requests = Vec::new();
-                    if let Some(value) = self.slider_value(tree, &slider_key) {
+                    let value = self.slider_value(tree, &slider_key);
+                    if value != before {
+                        self.slider_press_glides = false;
+                    }
+                    if let Some(value) = value {
                         if find_event_handler(tree, &slider_key, "change").is_some() {
                             requests.extend(self.call_node_handler(
                                 tree,

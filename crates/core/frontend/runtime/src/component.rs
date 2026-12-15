@@ -882,6 +882,10 @@ pub struct FrontendSurfaceComponent {
     pointer_down_bounds: Option<(f32, f32, f32, f32)>,
     pointer_down_target: Option<input::PressedTargetSnapshot>,
     active_slider_id: Option<NodeId>,
+    /// A press on a slider jumped its value; the next layout change glides
+    /// to it instead of following the pointer. A drag that moves the value
+    /// clears it.
+    slider_press_glides: bool,
     gesture_capture: Option<GestureCapture>,
     touch_targets: HashMap<i32, String>,
     active_touches: HashMap<i32, (f32, f32)>,
@@ -1561,6 +1565,7 @@ impl FrontendSurfaceComponent {
             pointer_down_bounds: None,
             pointer_down_target: None,
             active_slider_id: None,
+            slider_press_glides: false,
             gesture_capture: None,
             touch_targets: HashMap::new(),
             active_touches: HashMap::new(),
