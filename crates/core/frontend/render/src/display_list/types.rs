@@ -741,6 +741,7 @@ pub struct DisplayPaintStyle {
     pub line_height: f32,
     pub text_align: TextAlign,
     pub text_overflow: TextOverflow,
+    pub line_clamp: Option<u32>,
     pub text_direction: TextDirection,
     pub white_space: WhiteSpace,
     pub language: Arc<str>,

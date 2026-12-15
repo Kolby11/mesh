@@ -30,10 +30,11 @@ pub(super) fn compute_fresh_retained_layout(
             if let Err(error) = tree.compute_layout_with_measure(
                 root_id,
                 available_space,
-                |known_dimensions, available_space, _node_id, context, _style| {
+                |known_dimensions, available_space, _node_id, context, style| {
                     measure_taffy_node(
                         known_dimensions,
                         available_space,
+                        style,
                         context.map(|node_id| *node_id),
                         text_nodes,
                         intrinsic_cache,
@@ -130,10 +131,11 @@ pub(super) fn compute_structural_retained_layout(
             if let Err(error) = tree.compute_layout_with_measure(
                 root_id,
                 available_space,
-                |known_dimensions, available_space, _node_id, context, _style| {
+                |known_dimensions, available_space, _node_id, context, style| {
                     measure_taffy_node(
                         known_dimensions,
                         available_space,
+                        style,
                         context.map(|node_id| *node_id),
                         text_nodes,
                         intrinsic_cache,
@@ -307,6 +309,7 @@ pub(super) fn update_text_context(
                 && existing.line_height == node.computed_style.line_height
                 && existing.text_direction == node.computed_style.text_direction
                 && existing.white_space == node.computed_style.white_space
+                && existing.max_lines == node.computed_style.text_line_limit()
                 && existing.language.as_ref()
                     == node
                         .attributes
@@ -334,6 +337,7 @@ pub(super) fn update_text_context(
                     line_height: node.computed_style.line_height,
                     text_direction: node.computed_style.text_direction,
                     white_space: node.computed_style.white_space,
+                    max_lines: node.computed_style.text_line_limit(),
                     language: node
                         .attributes
                         .get(Prop::Lang)

@@ -363,6 +363,7 @@ impl FrontendSurfaceComponent {
 
         let style = &node.computed_style;
         if style.text_overflow == TextOverflow::Ellipsis
+            || style.line_clamp.is_some()
             || style.overflow_x != Overflow::Visible
             || style.overflow_y != Overflow::Visible
         {

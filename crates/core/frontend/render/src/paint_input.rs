@@ -212,6 +212,7 @@ fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaint
     node.computed_style.font_style.hash(&mut hasher);
     node.computed_style.text_align.hash(&mut hasher);
     node.computed_style.text_overflow.hash(&mut hasher);
+    node.computed_style.line_clamp.hash(&mut hasher);
     node.computed_style.white_space.hash(&mut hasher);
     node.computed_style.text_direction.hash(&mut hasher);
     node.computed_style

@@ -115,6 +115,16 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &["clip", "ellipsis"],
     },
     CssProp {
+        name: "line-clamp",
+        description: "Wrap to at most N lines; the last kept line ends in an ellipsis.",
+        values: &["none"],
+    },
+    CssProp {
+        name: "-webkit-line-clamp",
+        description: "Alias of line-clamp.",
+        values: &["none"],
+    },
+    CssProp {
         name: "line-height",
         description: "Line height multiplier or px.",
         values: &[],

@@ -153,6 +153,7 @@ fn text_measure_key_includes_all_shaping_inputs_and_revisions() {
         line_height: 1.4,
         text_direction: TextDirection::Ltr,
         white_space: WhiteSpace::Normal,
+        max_lines: None,
         language: Arc::from(""),
         shaping_features: Arc::from(""),
     };
@@ -171,6 +172,9 @@ fn text_measure_key_includes_all_shaping_inputs_and_revisions() {
     data.white_space = WhiteSpace::Nowrap;
     assert_ne!(base, data.measure_key(Some(120.0), revisions));
     data.white_space = WhiteSpace::Normal;
+    data.max_lines = Some(2);
+    assert_ne!(base, data.measure_key(Some(120.0), revisions));
+    data.max_lines = None;
     data.language = Arc::from("ar");
     assert_ne!(base, data.measure_key(Some(120.0), revisions));
     data.language = Arc::from("");
@@ -2688,4 +2692,146 @@ fn percentage_insets_resolve_against_the_containing_block() {
     assert_eq!(root.children[1].layout.y, 20.0);
     assert_eq!(root.children[1].layout.width, 360.0);
     assert_eq!(root.children[1].layout.height, 160.0);
+}
+
+/// Wraps at character granularity: 8px per character, 16px per line.
+struct WrappingMeasurer;
+
+impl TextMeasurer for WrappingMeasurer {
+    fn measure_text(&self, context: &TextMeasureContext<'_>) -> (f32, f32) {
+        let natural = context.text.chars().count() as f32 * 8.0;
+        match context.max_width {
+            Some(max) if context.white_space != WhiteSpace::Nowrap && natural > max => {
+                let per_line = (max / 8.0).floor().max(1.0);
+                let lines = (context.text.chars().count() as f32 / per_line).ceil();
+                let lines = context
+                    .max_lines
+                    .map_or(lines, |limit| lines.min(limit as f32));
+                (per_line * 8.0, lines * 16.0)
+            }
+            _ => (natural, 16.0),
+        }
+    }
+}
+
+fn wrapping_label(max_width: f32) -> WidgetNode {
+    let mut text = make_node("text", Dimension::Auto, Dimension::Auto);
+    text.computed_style.max_width = Dimension::Px(max_width);
+    // 20 characters: 160px natural, two 80px lines.
+    text.attributes
+        .insert(Prop::Content, "Bluetooth Adapters!!".into());
+    text
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_centered_column_is_two_lines_tall() {
+    let mut slot = make_node("column", Dimension::Px(80.0), Dimension::Auto);
+    slot.computed_style.direction = FlexDirection::Column;
+    slot.computed_style.align_items = AlignItems::Center;
+    slot.children = vec![wrapping_label(80.0)].into();
+    let mut root = make_node("column", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Column;
+    root.computed_style.align_items = AlignItems::Start;
+    root.children = vec![slot].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let label = &root.children[0].children[0];
+    assert_eq!(label.layout.width, 80.0);
+    assert_eq!(label.layout.height, 32.0);
+    assert_eq!(root.children[0].layout.height, 32.0);
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_row_is_two_lines_tall() {
+    let mut root = make_node("row", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Start;
+    root.children = vec![wrapping_label(80.0)].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let label = &root.children[0];
+    assert_eq!(label.layout.width, 80.0);
+    assert_eq!(label.layout.height, 32.0);
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_fit_content_column_is_two_lines_tall() {
+    let mut root = make_node("column", Dimension::Content, Dimension::Content);
+    root.computed_style.direction = FlexDirection::Column;
+    root.computed_style.align_items = AlignItems::Center;
+    root.children = vec![wrapping_label(80.0)].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let label = &root.children[0];
+    assert_eq!(label.layout.width, 80.0);
+    assert_eq!(label.layout.height, 32.0);
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_content_sized_dock_is_two_lines_tall() {
+    let mut slot = make_node("column", Dimension::Px(80.0), Dimension::Auto);
+    slot.computed_style.direction = FlexDirection::Column;
+    slot.computed_style.align_items = AlignItems::Center;
+    slot.computed_style.gap = 8.0;
+    let button = make_node("button", Dimension::Px(62.0), Dimension::Px(62.0));
+    let mut label = wrapping_label(80.0);
+    label.computed_style.overflow_x = crate::style::Overflow::Hidden;
+    label.computed_style.overflow_y = crate::style::Overflow::Hidden;
+    slot.children = vec![button, label].into();
+    let mut dock = make_node("row", Dimension::Auto, Dimension::Auto);
+    dock.computed_style.direction = FlexDirection::Row;
+    dock.children = vec![slot].into();
+    let mut area = make_node("row", Dimension::Auto, Dimension::Auto);
+    area.computed_style.direction = FlexDirection::Row;
+    area.children = vec![dock].into();
+    let mut lock = make_node("column", Dimension::Auto, Dimension::Auto);
+    lock.computed_style.direction = FlexDirection::Column;
+    lock.children = vec![area].into();
+    let mut root = make_node("box", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.children = vec![lock].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let slot = &root.children[0].children[0].children[0].children[0];
+    assert_eq!(slot.children[1].layout.width, 80.0);
+    assert_eq!(slot.children[1].layout.height, 32.0);
+    assert_eq!(slot.layout.height, 62.0 + 8.0 + 32.0);
+}
+
+#[test]
+fn line_clamp_limits_the_measured_height_of_wrapped_text() {
+    let mut root = make_node("row", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Start;
+    let mut label = wrapping_label(80.0);
+    // 40 characters: four 80px lines, clamped to two.
+    label.attributes.insert(
+        Prop::Content,
+        "Bluetooth Adapters and a long tail text.".into(),
+    );
+    label.computed_style.line_clamp = Some(2);
+    root.children = vec![label].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    assert_eq!(root.children[0].layout.width, 80.0);
+    assert_eq!(root.children[0].layout.height, 32.0);
+}
+
+#[test]
+fn ellipsis_without_a_line_clamp_measures_one_line() {
+    let mut root = make_node("row", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Start;
+    let mut label = wrapping_label(80.0);
+    label.computed_style.text_overflow = crate::style::TextOverflow::Ellipsis;
+    root.children = vec![label].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    assert_eq!(root.children[0].layout.width, 80.0);
+    assert_eq!(root.children[0].layout.height, 16.0);
 }

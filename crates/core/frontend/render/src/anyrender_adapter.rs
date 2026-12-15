@@ -235,6 +235,7 @@ mod tests {
             line_height: 16.0,
             text_align: TextAlign::Left,
             text_overflow: TextOverflow::Clip,
+            line_clamp: None,
             text_direction: TextDirection::Ltr,
             white_space: WhiteSpace::Normal,
             language: Arc::from(""),

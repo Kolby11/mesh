@@ -20,6 +20,7 @@ pub(super) struct TextMeasureData {
     pub(super) line_height: f32,
     pub(super) text_direction: crate::TextDirection,
     pub(super) white_space: crate::WhiteSpace,
+    pub(super) max_lines: Option<u32>,
     pub(super) language: Arc<str>,
     pub(super) shaping_features: Arc<str>,
 }
@@ -41,6 +42,7 @@ impl TextMeasureData {
             line_height: node.computed_style.line_height,
             text_direction: node.computed_style.text_direction,
             white_space: node.computed_style.white_space,
+            max_lines: node.computed_style.text_line_limit(),
             language: node
                 .attributes
                 .get(Prop::Lang)
@@ -69,6 +71,7 @@ impl TextMeasureData {
             line_height: self.line_height.to_bits(),
             text_direction: self.text_direction,
             white_space: self.white_space,
+            max_lines: self.max_lines,
             language: self.language.clone(),
             shaping_features: self.shaping_features.clone(),
             max_width: max_width.map(f32::to_bits),
@@ -92,6 +95,7 @@ impl TextMeasureData {
             line_height: self.line_height,
             text_direction: self.text_direction,
             white_space: self.white_space,
+            max_lines: self.max_lines,
             language: &self.language,
             shaping_features: &self.shaping_features,
             max_width,
@@ -387,6 +391,7 @@ pub(super) fn log_taffy_report(report: &TaffyLayoutReport) {
 pub(super) fn measure_taffy_node(
     known_dimensions: TaffySize<Option<f32>>,
     available_space: TaffySize<TaffyAvailableSpace>,
+    style: &taffy_style::Style,
     node_id: Option<NodeId>,
     text_nodes: &HashMap<NodeId, TextMeasureData>,
     intrinsic_cache: &mut IntrinsicLayoutCache,
@@ -408,9 +413,10 @@ pub(super) fn measure_taffy_node(
     let max_width = if text.white_space == crate::WhiteSpace::Nowrap {
         known_dimensions.width
     } else {
-        known_dimensions
-            .width
-            .or_else(|| available_space_to_option(available_space.width))
+        known_dimensions.width.or_else(|| {
+            available_space_to_option(available_space.width)
+                .or_else(|| definite_max_content_width(style))
+        })
     };
     let revisions = measurer.revisions();
     intrinsic_cache.invalidate_text_measurements_if_needed(revisions);
@@ -448,6 +454,27 @@ pub(super) fn measure_taffy_node(
         }
     }
     size
+}
+
+/// Taffy clamps only definite available space by `max-width`. Under a
+/// min- or max-content constraint the text must still wrap at its own
+/// `max-width`, or its height is measured as one line while its width is
+/// clamped, and flex containers size around that one line.
+fn definite_max_content_width(style: &taffy_style::Style) -> Option<f32> {
+    let length = |raw: taffy::CompactLength| {
+        (raw.tag() == taffy::CompactLength::LENGTH_TAG).then(|| raw.value())
+    };
+    let max_width = length(style.max_size.width.into_raw())?;
+    let inset = [
+        style.padding.left.into_raw(),
+        style.padding.right.into_raw(),
+        style.border.left.into_raw(),
+        style.border.right.into_raw(),
+    ]
+    .into_iter()
+    .filter_map(length)
+    .sum::<f32>();
+    Some((max_width - inset).max(0.0))
 }
 
 pub(super) fn available_space_to_option(value: TaffyAvailableSpace) -> Option<f32> {
