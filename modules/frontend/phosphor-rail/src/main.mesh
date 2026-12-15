@@ -137,8 +137,8 @@ local function tick()
     if ok and parts then
         clock = string.format("%02d:%02d", parts.hour, parts.min)
         minute_sweep = tostring(math.max(1, parts.min / 60 * 360))
-        weekday = string.upper(os.date("%a", now))
-        date_short = string.upper(os.date("%d %b", now))
+        weekday = mesh.locale.upper(mesh.locale.format_weekday(now, "short"))
+        date_short = os.date("%d ", now) .. mesh.locale.upper(mesh.locale.format_month(now, "short"))
     end
     clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
     return ok and parts and parts.sec or 0

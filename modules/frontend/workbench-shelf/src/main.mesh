@@ -165,7 +165,7 @@ end)
 local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
-    clock_text = string.upper(os.date("%a %d %b   %H:%M", now))
+    clock_text = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short")) .. "   " .. mesh.locale.format_time(now)
     date_label = mesh.locale.format_date(now, "full")
     clock_label = clock_text
     return ok and parts and parts.sec or 0

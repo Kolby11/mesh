@@ -48,7 +48,7 @@ effect(function()
     local list = {}
     if ready then
         for _, note in notifications.notifications or {} do
-            local stamp = note.time and os.date("%H:%M", math.floor(note.time)) or "--:--"
+            local stamp = note.time and mesh.locale.format_time(math.floor(note.time)) or "--:--"
             list[#list + 1] = {
                 id = note.id,
                 urgent = (note.urgency or 1) >= 2,
