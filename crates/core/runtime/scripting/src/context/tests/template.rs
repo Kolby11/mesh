@@ -685,3 +685,23 @@ fn template_loop_shares_cached_rows_until_the_source_changes() {
     assert_eq!(initial[0]["id"], "original");
     assert_eq!(replacement[0]["id"], "replacement");
 }
+
+#[test]
+fn a_function_valued_template_expression_names_the_callback_attribute_rule() {
+    let mut ctx = ScriptContext::new("@test/function-value", CapabilitySet::default()).unwrap();
+    ctx.compile_and_execute_component(
+        "local function choose() end\nactions = { pick = choose }",
+        &[],
+        &["choose".to_string(), "actions.pick".to_string()],
+    )
+    .unwrap();
+    for source in ["choose", "actions.pick"] {
+        let expression = compile_expression(source).unwrap();
+        let error = ctx
+            .evaluate_compiled_template_expression(&expression, &serde_json::Map::new())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(&format!("`{source}` is a function")), "{error}");
+        assert!(error.contains(&format!("onpick={{{source}}}")), "{error}");
+    }
+}

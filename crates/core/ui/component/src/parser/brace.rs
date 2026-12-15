@@ -153,7 +153,7 @@ pub(super) fn lex(source: &str) -> Result<BraceLex, ParseError> {
         }
         if ch == '{' {
             let close = scan_braced_expression(source, cursor)?;
-            let token = classify(source, cursor, close)?;
+            let token = classify(source, cursor, close, in_tag)?;
             tokens.push(token);
             cursor = close;
         } else if ch == '}' {
@@ -171,7 +171,17 @@ pub(super) fn lex(source: &str) -> Result<BraceLex, ParseError> {
     Ok(BraceLex { tokens })
 }
 
-fn classify(source: &str, start: usize, close: usize) -> Result<BraceToken, ParseError> {
+/// Classify one balanced `{...}`. Control flow exists only between tags: inside
+/// a tag every brace is an attribute expression, so a leading Luau length
+/// operator (`{#items}`) is never a directive there. Between tags `#if` and
+/// `#for` followed by whitespace open a block; any other `#` body is a length
+/// expression when it compiles as one.
+fn classify(
+    source: &str,
+    start: usize,
+    close: usize,
+    in_tag: bool,
+) -> Result<BraceToken, ParseError> {
     let body_start = start + 1;
     let body_end = close - 1;
     let body = trimmed_span(source, body_start, body_end);
@@ -184,17 +194,29 @@ fn classify(source: &str, start: usize, close: usize) -> Result<BraceToken, Pars
     }
 
     let text = &source[body.start..body.end];
-    let kind = if let Some(rest) = text.strip_prefix("#if") {
-        if !rest.chars().next().is_some_and(char::is_whitespace) {
-            return Err(error_at(source, start, "unknown `#` directive"));
+    let directive_body = |keyword: &str| {
+        text.strip_prefix(keyword)
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+    };
+    let expression = || {
+        let expression = trimmed_span(source, body_start, body_end);
+        validate_expression(source, expression, "interpolation")?;
+        Ok(BraceKind::Expression { expression })
+    };
+    let kind = if in_tag {
+        if text.starts_with(':') || text.starts_with('/') {
+            return Err(error_at(
+                source,
+                start,
+                "control-flow directives are not allowed inside a tag",
+            ));
         }
+        expression()?
+    } else if directive_body("#if").is_some() {
         let condition = trimmed_span(source, body.start + 3, body.end);
         validate_expression(source, condition, "if condition")?;
         BraceKind::IfOpen { condition }
-    } else if let Some(rest) = text.strip_prefix("#for") {
-        if !rest.chars().next().is_some_and(char::is_whitespace) {
-            return Err(error_at(source, start, "unknown `#` directive"));
-        }
+    } else if directive_body("#for").is_some() {
         parse_for_header(source, body.start + 4, body.end)?
     } else if let Some(rest) = text.strip_prefix(":else if") {
         if !rest.starts_with(char::is_whitespace) {
@@ -209,16 +231,22 @@ fn classify(source: &str, start: usize, close: usize) -> Result<BraceToken, Pars
         BraceKind::IfClose
     } else if text == "/for" {
         BraceKind::ForClose
-    } else if text.starts_with('#') || text.starts_with(':') || text.starts_with('/') {
+    } else if text.starts_with(':') || text.starts_with('/') {
         return Err(error_at(
             source,
             start,
             "unknown or malformed control-flow directive",
         ));
+    } else if text.starts_with('#') {
+        expression().map_err(|_| {
+            error_at(
+                source,
+                start,
+                "unknown `#` directive; expected `#if`, `#for` or a Luau length expression",
+            )
+        })?
     } else {
-        let expression = trimmed_span(source, body_start, body_end);
-        validate_expression(source, expression, "interpolation")?;
-        BraceKind::Expression { expression }
+        expression()?
     };
 
     Ok(BraceToken {

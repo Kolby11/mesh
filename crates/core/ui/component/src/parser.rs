@@ -3058,4 +3058,107 @@ local Thing = require("@mesh/thing")
         }
         assert_eq!(if_node.else_children.len(), 1);
     }
+
+    fn first_element(source: &str) -> crate::template::ElementNode {
+        let template = parse_component(source).unwrap().template.unwrap();
+        match &template.root[0] {
+            TemplateNode::Element(element) => element.clone(),
+            other => panic!("expected element, got {other:?}"),
+        }
+    }
+
+    fn binding(element: &crate::template::ElementNode, name: &str) -> String {
+        let attribute = element
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == name)
+            .unwrap_or_else(|| panic!("missing attribute {name}"));
+        match &attribute.value {
+            AttributeValue::Binding(expression) => expression.clone(),
+            other => panic!("expected a binding for {name}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_leading_length_operator_in_an_attribute_is_an_expression() {
+        let element = first_element(
+            r#"
+<template>
+  <text title={#items} value={#list > 0 and #list or 0} label="{#items}"
+        count={#if_rows} total={#for_rows + 1}
+        size={#if narrow then short else long}>x</text>
+</template>
+"#,
+        );
+        assert_eq!(binding(&element, "title"), "#items");
+        assert_eq!(binding(&element, "value"), "#list > 0 and #list or 0");
+        assert_eq!(binding(&element, "label"), "#items");
+        assert_eq!(binding(&element, "count"), "#if_rows");
+        assert_eq!(binding(&element, "total"), "#for_rows + 1");
+        assert_eq!(binding(&element, "size"), "#if narrow then short else long");
+    }
+
+    #[test]
+    fn a_leading_length_operator_between_tags_is_an_interpolation() {
+        let element = first_element(
+            r#"
+<template>
+  <box>
+    <text>{#items}</text>
+    <text>{#iffy + #fortune}</text>
+    {#if #items > 0}
+      <text title={#items}>some</text>
+    {/if}
+    {#for item in items}
+      <text>{#item.name}</text>
+    {/for}
+  </box>
+</template>
+"#,
+        );
+        let text_expression = |node: &TemplateNode| match node {
+            TemplateNode::Element(text) => match &text.children[0] {
+                TemplateNode::Expr(expr) => expr.expression.clone(),
+                other => panic!("expected interpolation, got {other:?}"),
+            },
+            other => panic!("expected element, got {other:?}"),
+        };
+        assert_eq!(text_expression(&element.children[0]), "#items");
+        assert_eq!(text_expression(&element.children[1]), "#iffy + #fortune");
+        let TemplateNode::If(branch) = &element.children[2] else {
+            panic!("expected an if block, got {:?}", element.children[2]);
+        };
+        assert_eq!(branch.condition, "#items > 0");
+        let TemplateNode::Element(inner) = &branch.then_children[0] else {
+            panic!("expected element inside the if block");
+        };
+        assert_eq!(binding(inner, "title"), "#items");
+        let TemplateNode::For(repeat) = &element.children[3] else {
+            panic!("expected a for block, got {:?}", element.children[3]);
+        };
+        assert_eq!(text_expression(&repeat.children[0]), "#item.name");
+    }
+
+    #[test]
+    fn malformed_hash_bodies_and_directives_inside_tags_are_rejected() {
+        for (source, expected) in [
+            ("<template><text>{#each rows}</text></template>", "unknown `#` directive"),
+            ("<template><text>{#if}</text></template>", "unknown `#` directive"),
+            (
+                "<template><text title={/if}>x</text></template>",
+                "not allowed inside a tag",
+            ),
+            (
+                "<template><text title={:else}>x</text></template>",
+                "not allowed inside a tag",
+            ),
+            (
+                "<template><text title={#if shown}>x</text></template>",
+                "malformed Luau interpolation",
+            ),
+        ] {
+            let error = parse_component(source).unwrap_err().to_string();
+            assert!(error.contains(expected), "{source}: {error}");
+        }
+    }
 }

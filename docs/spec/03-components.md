@@ -103,9 +103,11 @@ A service update whose changed fields no evaluated expression reads settles
 effects at delivery; when they write nothing a template reads, no frame is
 scheduled.
 The script body runs once as setup. Templates and lexical helpers derive
-presentation; `effect(fn)` runs reactive side effects with tracked public scalar
-and service-field reads, conservative compound-input invalidation, per-callback
-budgets, and bounded settling. Host requests and published events produced by
+presentation; `effect(fn)` runs reactive side effects with tracked reads of
+public globals (scalar and table) and service fields, conservative prop and
+settings invalidation, per-callback budgets, and bounded settling. A table
+global an effect reads by name re-runs it on replacement or in-place change;
+one it holds only through an earlier alias re-runs it on in-place change. Host requests and published events produced by
 paint-time effects are queued at that paint boundary with the component's
 origin; the shell schedules immediate work instead of waiting for another input
 handler. A returned cleanup runs before replacement and on reload or unmount; the returned handle supports idempotent `cancel()`.
@@ -127,6 +129,10 @@ reload or unmount, use normal execution budgets and local diagnostics, and
 admit at most 4096 live bindings per component. Stable function references and
 equivalent deferred calls reuse their leases. Reassigning a referenced function
 invalidates its template binding even when JSON state did not change.
+A callback attribute is one named `on` followed by ASCII letters only; every
+other attribute is a value binding, and a value binding that evaluates to a
+function is rejected with a diagnostic naming that rule. `<props>` has no
+function type: its declarations are static, persistable data.
 Backend and interface props remain targets (§2); this function transport is
 for component callbacks.
 

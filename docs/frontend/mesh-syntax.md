@@ -377,6 +377,12 @@ removed, so each row keeps its identity and state.
 {/if}
 ```
 
+Blocks open only between tags, and only as `{#if` or `{#for` followed by
+whitespace. Any other brace starting with `#` is the Luau length operator:
+`<text>{#devices}</text>`, and inside a tag every brace is an attribute
+expression, so `title={#devices}` and `value={#list > 0 and #list or 0}` need
+no parentheses.
+
 #### Long lists are windowed
 
 A `{#for}` over many items inside a scrolling container builds only the items
@@ -652,6 +658,13 @@ appended. Method calls preserve `self`. Inline closures capture the rendered
 loop iteration; component state stays live. A handler expression must produce
 a function or `nil` to disable an optional handler. Other values, malformed
 expressions and runtime failures report local errors.
+
+An attribute is a callback when its name is `on` followed by one or more ASCII
+letters (`onpick`, `onChoose`); `pick={fn}`, `on_pick={fn}` and `onpick2={fn}`
+are ordinary value bindings, and a value binding that produces a function is
+an error naming this rule. The child declares the callback as a global of the
+same name (`onpick = nil` for an optional one) and calls it; callbacks are not
+declared in `<props>`, whose values are static data that settings can persist.
 
 Callback attributes on imported components become real function-valued public
 inputs. The child may invoke them directly from Luau or forward them to another
@@ -1064,8 +1077,24 @@ and lexical helpers for derived presentation; `render(self)` is no longer
 scheduled and produces a migration diagnostic.
 
 Use `effect(fn)` for reactive side effects. Effects run after setup and when
-observed public scalar inputs or service fields change. Compound public values,
-props, and settings use conservative invalidation. When a parent or a settings
+an input they observed changes: a global they read by name, a service field,
+`props`, `settings`, or a storage key. A table global counts as changed when it
+is replaced or edited in place (a field, a nested field, an appended item),
+whether a handler, a task or another effect wrote it; an effect's own writes do
+not re-run it. Three things are not observed:
+
+- `local` variables. State that another effect or the template must react to
+  is a global.
+- A replaced table that the effect reaches only through an alias taken
+  earlier (`local rows_alias = rows` at setup). The alias still points at the
+  old table; in-place edits to it do re-run the effect. Read the global by
+  name inside the effect.
+- Values that are not data. Tables are compared by their content as data, so
+  a change to a function or userdata field alone is not seen.
+
+Two effects that keep rewriting each other's inputs stop with a "did not
+settle within eight rounds" error. Props and settings use conservative
+invalidation. When a parent or a settings
 change publishes new props, effects rerun before the component's template is
 built, so values they derive render in the same frame. Return a cleanup function to
 release resources before the next run and on reload or unmount. The returned
