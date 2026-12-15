@@ -1161,12 +1161,8 @@ end
         color: var(--color-on-background);
     }
 
-    /* The surface is measured once before the compositor has configured its
-    width; the floor keeps that first pass from wrapping every word onto a
-    line of its own and requesting a screen-tall surface. */
     .prose {
         width: 100%;
-        min-width: 1180px;
         max-width: prop(measure);
         flex-wrap: wrap;
         align-items: flex-start;
