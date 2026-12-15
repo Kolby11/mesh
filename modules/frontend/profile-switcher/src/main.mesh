@@ -44,10 +44,16 @@ function toggle()
     if menu then menu.toggle() end
 end
 
+-- Matches the Settings Shell Layout cards and the profile menu.
+local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
+
 effect(function()
     local active = packages.active_profile or ""
-    local name = string.gsub(active, "[-_]", " ")
-    name = string.upper(string.sub(name, 1, 1)) .. string.sub(name, 2)
+    local words = {}
+    for word in string.gmatch(active, "[^-_%s]+") do
+        words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
+    end
+    local name = table.concat(words, " ")
     title_label = name == "" and t("shell") or t("active", {name = name})
     accessible_label = name == "" and t("switch") or t("switch-current", {name = name})
 end)
