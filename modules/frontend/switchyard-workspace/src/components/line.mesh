@@ -68,7 +68,15 @@
             <box class="yard-tool-face"><icon class="yard-tool-glyph" name="video-display" size="18" /></box>
             <text class="yard-signal-label yard-signal-label-live">{t("line.desk")}</text>
         </button>
-        <ProfileMenu side="bottom" />
+        <ProfileMenu
+            side="bottom"
+            surface="var(--color-surface)"
+            outline="var(--color-primary)"
+            radius="0px"
+            row_radius="0px"
+            accent="var(--color-primary)"
+            on_accent="var(--color-on-primary)"
+        />
         <button class="yard-tool" onclick={openSettings} title={t("line.settings_hint")} aria-label={t("line.settings_hint")}>
             <box class="yard-tool-face"><icon class="yard-tool-glyph" name="settings" size="18" /></box>
             <text class="yard-signal-label yard-signal-label-live">{t("line.settings")}</text>

@@ -107,7 +107,12 @@
                     <text class="tb-label">{t("tb.issue")}</text>
                     <row class="tb-profile-row">
                         <text class="tb-value">{t("tb.issue_value")}</text>
-                        <ProfileSwitcher trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                        <ProfileSwitcher
+                            trigger_color="var(--color-on-surface)"
+                            trigger_hover="var(--color-surface-container-high)"
+                            menu_surface="var(--color-surface)"
+                            menu_outline="var(--color-on-surface)"
+                        />
                     </row>
                 </column>
             </row>

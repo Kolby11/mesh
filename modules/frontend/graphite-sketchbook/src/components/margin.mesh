@@ -68,7 +68,17 @@
         </column>
 
         <box class="gm-switcher">
-            <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+            <ProfileSwitcher
+                side="right"
+                trigger_color="var(--color-on-surface)"
+                trigger_hover="var(--color-surface-container-high)"
+                menu_surface="var(--color-surface)"
+                menu_outline="var(--color-on-surface)"
+                menu_radius="0px"
+                menu_row_radius="0px"
+                menu_accent="var(--color-on-surface)"
+                menu_on_accent="var(--color-surface)"
+            />
         </box>
     </column>
 </template>
