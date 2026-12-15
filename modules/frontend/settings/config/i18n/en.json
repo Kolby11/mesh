@@ -738,5 +738,7 @@
   "pref.notifications_unavailable": "This shell does not show notifications",
   "pref.notifications_unavailable.copy": "Its layout has no notification service, so these options cannot be changed here. Switch to a shell with notifications, such as Glass, to set them.",
   "appearance.theme.light_dark": "Light and dark",
-  "appearance.coverage.summary": "Styles {tuned} parts of this shell; {defaults} keep their default look."
+  "appearance.coverage.summary": "Custom styles for this shell: {tuned} parts. Default look: {defaults}.",
+  "pref.profile_theme_yours": "Uses your theme",
+  "appearance.wallpaper.not_drawn": "This shell does not draw a desktop wallpaper. Your choice is shown on the lock screen and in shells that have one, such as Glass."
 }

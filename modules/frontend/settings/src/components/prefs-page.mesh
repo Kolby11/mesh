@@ -415,16 +415,17 @@ end
 -- `mesh.packages` publishes only profile ids, so a card is coloured by the
 -- theme designed for that shell: the theme of the same short name, else one
 -- whose `recommends.composition` names it (`@mesh/glass`,
--- `@mesh/paper-desktop`). The active profile uses the live theme. Service
--- fields are converted on every read, so the theme list is indexed once.
+-- `@mesh/paper-desktop`). The active card uses the same lookup rather than
+-- the live theme, so a card describes its shell, not the user's current
+-- choice. Service fields are converted on every read, so the theme list is
+-- indexed once.
 local function profile_theme_index()
     local themes = theme and theme.themes
-    local index = { by_id = {}, by_name = {}, by_composition = {} }
+    local index = { by_name = {}, by_composition = {} }
     if type(themes) ~= "table" then return index end
     for _, candidate in ipairs(themes) do
         if type(candidate) == "table" and candidate.id ~= nil then
             local id = tostring(candidate.id)
-            index.by_id[id] = candidate
             index.by_name[theme_short_name(id)] = index.by_name[theme_short_name(id)] or candidate
             local recommends = type(candidate.recommends) == "table" and candidate.recommends or {}
             local composition = string.match(tostring(recommends.composition or ""), "^@[%w%-_]+/([%w%-_]+)$")
@@ -434,20 +435,18 @@ local function profile_theme_index()
             end
         end
     end
-    index.current = tostring(theme.current or theme.theme_id or "")
     return index
 end
 
-local function profile_preview(index, profile_id, is_active)
-    local source = (is_active and index.by_id[index.current or ""])
-        or index.by_name[profile_id] or index.by_composition[profile_id]
+local function profile_preview(index, profile_id)
+    local source = index.by_name[profile_id] or index.by_composition[profile_id]
     local palette = source and type(source.palette) == "table" and source.palette or {}
     local preview = {}
     for key, fallback in pairs(NEUTRAL_PREVIEW) do
         local value = palette[key]
         preview[key] = (type(value) == "string" and value ~= "" and value ~= "transparent" and value ~= "currentcolor") and value or fallback
     end
-    return preview, source and tostring(source.label or theme_short_name(source.id)) or ""
+    return preview, source and tostring(source.label or theme_short_name(source.id)) or t("pref.profile_theme_yours")
 end
 
 local function action(id, action_label, run, extra)
@@ -1696,7 +1695,7 @@ local function build_view(page)
             }
             if def.profile_id then
                 profile_themes = profile_themes or profile_theme_index()
-                row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id, def.disabled == true)
+                row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id)
                 if string.lower(row.theme_text) == string.lower(def.label_text or "") then row.theme_text = "" end
             end
             if def.kind == "stepper" then

@@ -4,5 +4,5 @@
   "theme.pin": "Pripnúť k tomuto prostrediu",
   "theme.unpin": "Použiť vo všetkých prostrediach",
   "theme.current": "Téma: {name}",
-  "coverage.summary": "Upravuje {tuned} častí tohto prostredia; {defaults} si ponecháva predvolený vzhľad."
+  "coverage.summary": "Vlastné štýly pre tento shell: {tuned} častí. Predvolený vzhľad: {defaults}."
 }

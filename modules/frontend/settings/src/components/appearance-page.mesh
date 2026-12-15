@@ -99,6 +99,7 @@
 
         <column class="settings-group" hidden={not has_wallpapers}>
             <text class="settings-section-title">{t('appearance.wallpaper')}</text>
+            <text class="settings-section-copy" hidden={draws_wallpaper}>{t('appearance.wallpaper.not_drawn')}</text>
             <row class="wallpaper-grid">
                 {#for item in wallpaper_rows key={item.path}}
                     <button class="wallpaper-choice" aria-pressed={item.active} aria-label={item.name} title={item.name} onclick={onWallpaper(item.path)}>
@@ -182,6 +183,34 @@ local function t(key, ...)
     if key == nil or key == "" then return "" end
     return raw_t(key, ...)
 end
+
+local composition_ok, composition = pcall(require, "mesh.composition")
+if not composition_ok then composition = nil end
+
+-- The shipped surfaces that paint `theme.backdrop_image` across the desktop.
+-- A shell without one still uses the choice on its lock screen.
+local WALLPAPER_SURFACES = {
+    ["@mesh/glass-wallpaper"] = true,
+    ["@mesh/glass-wallpapers"] = true,
+    ["@mesh/wallpaper-carousel"] = true,
+    ["@mesh/wallpaper-parallax"] = true,
+}
+draws_wallpaper = true
+effect(function()
+    local roots = composition and composition.roots
+    if type(roots) ~= "table" or #roots == 0 then
+        draws_wallpaper = true
+        return
+    end
+    local found = false
+    for _, root in ipairs(roots) do
+        if type(root) == "table" and root.active ~= false and WALLPAPER_SURFACES[tostring(root.module)] then
+            found = true
+            break
+        end
+    end
+    draws_wallpaper = found
+end)
 
 local wallpapers_ok, wallpapers = pcall(require, "mesh.wallpapers")
 if not wallpapers_ok then wallpapers = nil end

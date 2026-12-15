@@ -734,5 +734,7 @@
   "pref.notifications_unavailable": "Tento shell nezobrazuje upozornenia",
   "pref.notifications_unavailable.copy": "Jeho rozloženie nemá službu upozornení, takže tieto možnosti tu nemožno zmeniť. Ak ich chcete nastaviť, prepnite na shell s upozorneniami, napríklad Glass.",
   "appearance.theme.light_dark": "Svetlý a tmavý",
-  "appearance.coverage.summary": "Upravuje {tuned} častí tohto prostredia; {defaults} si ponecháva predvolený vzhľad."
+  "appearance.coverage.summary": "Vlastné štýly pre tento shell: {tuned} častí. Predvolený vzhľad: {defaults}.",
+  "pref.profile_theme_yours": "Používa vašu tému",
+  "appearance.wallpaper.not_drawn": "Tento shell nekreslí tapetu pracovnej plochy. Váš výber sa zobrazí na uzamknutej obrazovke a v shelloch, ktoré ju majú, napríklad Glass."
 }
