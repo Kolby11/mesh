@@ -1,6 +1,15 @@
 <props>
 {
     side = { type = "enum", options = { "bottom", "top", "right" }, default = "bottom" },
+    surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Menu background" },
+    outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
+    radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
+    ink = { type = "color", default = "var(--color-on-surface)", label = "Row text" },
+    muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Secondary text" },
+    row_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Row hover background" },
+    row_radius = { type = "size", default = "var(--radius-md)", label = "Row corner radius" },
+    accent = { type = "color", default = "var(--color-primary)", label = "Active row background" },
+    on_accent = { type = "color", default = "var(--color-on-primary)", label = "Active row text" },
 }
 </props>
 
@@ -16,7 +25,18 @@
         offset-y={props.side == "bottom" and 8 or props.side == "top" and -8 or 0}
         open-on="click"
     >
-        <column class="menu">
+        <column
+            class="menu"
+            style:--menu-surface={props.surface}
+            style:--menu-outline={props.outline}
+            style:--menu-radius={props.radius}
+            style:--menu-ink={props.ink}
+            style:--menu-muted-ink={props.muted_ink}
+            style:--menu-row-hover={props.row_hover}
+            style:--menu-row-radius={props.row_radius}
+            style:--menu-accent={props.accent}
+            style:--menu-on-accent={props.on_accent}
+        >
             <row class="menu-heading">
                 <text class="menu-title">{t("title")}</text>
                 {#if searchable and query ~= ""}
@@ -250,9 +270,9 @@ end
         min-width: 200px;
         gap: 4px;
         padding: 10px;
-        border-radius: var(--radius-lg);
-        border: 1px solid var(--color-outline-variant);
-        background: var(--effect-backdrop-blur-popup-background);
+        border-radius: var(--menu-radius);
+        border: 1px solid var(--menu-outline);
+        background: var(--menu-surface);
         backdrop-filter: blur(var(--effect-backdrop-blur-popup-radius));
         box-shadow: var(--shadow-umbra-lg);
         animation: menu-in 220 cubic-bezier(0.05, 0.7, 0.1, 1) both;
@@ -260,7 +280,7 @@ end
 
     .results, .filter, .rows { width: 100%; }
     .rows { gap: 4px; }
-    .empty { color: var(--color-on-surface-variant); }
+    .empty { color: var(--menu-muted-ink); }
     .status {
         width: 100%;
         max-width: 240px;
@@ -268,7 +288,7 @@ end
         padding: 4px 8px;
         white-space: normal;
         font-size: var(--typography-size-sm);
-        color: var(--color-on-surface-variant);
+        color: var(--menu-muted-ink);
     }
     .status-error {
         border-radius: var(--radius-md);
@@ -286,10 +306,10 @@ end
         border-radius: var(--radius-full);
         background: transparent;
         font-size: var(--typography-size-xs);
-        color: var(--color-primary);
+        color: var(--menu-accent);
     }
 
-    .clear:hover { background: var(--color-surface-container-high); }
+    .clear:hover { background: var(--menu-row-hover); }
 
     .menu-title {
         flex-shrink: 0;
@@ -297,7 +317,7 @@ end
         padding-inline: 8px;
         font-size: var(--typography-size-xs);
         font-weight: 600;
-        color: var(--color-on-surface-variant);
+        color: var(--menu-muted-ink);
     }
 
     .row {
@@ -306,12 +326,12 @@ end
         padding: 0 10px;
         justify-content: space-between;
         align-items: center;
-        border-radius: var(--radius-md);
+        border-radius: var(--menu-row-radius);
         border-width: 1px;
         border-style: solid;
         border-color: transparent;
         background: transparent;
-        color: var(--color-on-surface);
+        color: var(--menu-ink);
         transform: scale(1);
         transition-property: transform, background-color, border-color, color;
         transition-duration: var(--animation-duration-short);
@@ -321,7 +341,7 @@ end
     /* Rows span the popover, so hover fills rather than scales (a scaled row
     would clip at the menu edge); focus and press match every other control. */
     .row:hover {
-        background: var(--color-surface-container-high);
+        background: var(--menu-row-hover);
     }
 
     .row:active {
@@ -331,8 +351,8 @@ end
 
     .row-active,
     .row-active:hover {
-        background: var(--color-primary);
-        color: var(--color-on-primary);
+        background: var(--menu-accent);
+        color: var(--menu-on-accent);
     }
 
     .row-pending {

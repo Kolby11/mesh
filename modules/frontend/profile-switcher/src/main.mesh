@@ -4,6 +4,15 @@
     trigger_color = { type = "color", default = "var(--color-on-surface)", label = "Trigger foreground" },
     trigger_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Trigger hover background" },
     label = { type = "string", default = "", label = "Text shown beside the trigger icon" },
+    menu_surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Menu background" },
+    menu_outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
+    menu_radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
+    menu_ink = { type = "color", default = "var(--color-on-surface)", label = "Row text" },
+    menu_muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Secondary text" },
+    menu_row_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Row hover background" },
+    menu_row_radius = { type = "size", default = "var(--radius-md)", label = "Row corner radius" },
+    menu_accent = { type = "color", default = "var(--color-primary)", label = "Active row background" },
+    menu_on_accent = { type = "color", default = "var(--color-on-primary)", label = "Active row text" },
 }
 </props>
 
@@ -20,7 +29,7 @@
             <icon class="trigger-glyph" name="view-dual" size="18" />
             {#if props.label ~= ""}<text class="trigger-label">{props.label}</text>{/if}
         </button>
-        <ProfileMenu bind:this={menu} side={props.side} />
+        <ProfileMenu bind:this={menu} side={props.side} surface={props.menu_surface} outline={props.menu_outline} radius={props.menu_radius} ink={props.menu_ink} muted_ink={props.menu_muted_ink} row_hover={props.menu_row_hover} row_radius={props.menu_row_radius} accent={props.menu_accent} on_accent={props.menu_on_accent} />
     </stack>
 </template>
 

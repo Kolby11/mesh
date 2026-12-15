@@ -33,7 +33,20 @@
                     </column>
                     <column class="deck-small-key-col">
                         <box class="deck-switcher-slot">
-                            <ProfileSwitcher side="top" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+                            <ProfileSwitcher
+                                side="top"
+                                trigger_color="var(--color-on-surface)"
+                                trigger_hover="transparent"
+                                menu_surface="#d2d5d8"
+                                menu_outline="#1d1e20"
+                                menu_radius="4px"
+                                menu_ink="#1d1e20"
+                                menu_muted_ink="#55585d"
+                                menu_row_hover="#c4c7cb"
+                                menu_row_radius="3px"
+                                menu_accent="#1d1e20"
+                                menu_on_accent="#ffb347"
+                            />
                         </box>
                         <text class="deck-key-caption">{t("deck.source")}</text>
                     </column>
