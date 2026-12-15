@@ -496,6 +496,9 @@ pub struct WidgetCompositionMetadata {
     pub promoted_window: bool,
     /// Generated component-error content; the shell constrains its layout.
     pub error_placeholder: bool,
+    /// Synthetic node that holds one embedded component instance. Layout
+    /// treats a sole authored root below it as the parent's flex item.
+    pub component_wrapper: bool,
 }
 
 /// A node produced by evaluating a template against script state.
@@ -915,6 +918,16 @@ impl WidgetNode {
 
     pub fn is_promoted_window(&self) -> bool {
         self.composition.promoted_window
+    }
+
+    /// Mark this node as the synthetic wrapper of an embedded component
+    /// instance. See [`WidgetCompositionMetadata::component_wrapper`].
+    pub fn mark_component_wrapper(&mut self) {
+        self.composition.component_wrapper = true;
+    }
+
+    pub fn is_component_wrapper(&self) -> bool {
+        self.composition.component_wrapper
     }
 
     pub fn set_mesh_key(&mut self, key: impl Into<String>) {

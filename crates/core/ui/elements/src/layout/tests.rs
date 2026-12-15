@@ -2339,6 +2339,7 @@ fn write_back_rounding_matches_taffy_rounding() {
         &mut rounded,
         &mut node_map,
         &mut text_nodes,
+        &mut HashMap::new(),
         &mut TaffyLayoutReport::default(),
     )
     .unwrap();
@@ -2834,4 +2835,253 @@ fn ellipsis_without_a_line_clamp_measures_one_line() {
 
     assert_eq!(root.children[0].layout.width, 80.0);
     assert_eq!(root.children[0].layout.height, 16.0);
+}
+
+/// A row holding two embedded components: a local one (a default `box`
+/// wrapper) and an imported one (a `surface` wrapper styled as the compiler
+/// styles embedded roots). Each root is a 100px-high column with a 30px leaf.
+fn component_row(grow: f32) -> WidgetNode {
+    fn component(key: &str, wrapper_tag: &str, grow: f32) -> WidgetNode {
+        let mut wrapper = keyed_node(key, wrapper_tag, Dimension::Auto, Dimension::Auto);
+        if wrapper_tag == "surface" {
+            wrapper.computed_style.direction = FlexDirection::Column;
+            wrapper.computed_style.align_self = AlignSelf::Stretch;
+            wrapper.computed_style.justify_content = JustifyContent::Center;
+        }
+        wrapper.mark_component_wrapper();
+        let mut root = keyed_node(
+            &format!("{key}/root"),
+            "column",
+            Dimension::Auto,
+            Dimension::Px(100.0),
+        );
+        root.computed_style.direction = FlexDirection::Column;
+        root.computed_style.flex_grow = grow;
+        root.children = vec![keyed_node(
+            &format!("{key}/root/leaf"),
+            "box",
+            Dimension::Px(30.0),
+            Dimension::Px(20.0),
+        )]
+        .into();
+        wrapper.children = vec![root].into();
+        wrapper
+    }
+
+    let mut row = keyed_node("row", "row", Dimension::Px(500.0), Dimension::Px(200.0));
+    row.computed_style.direction = FlexDirection::Row;
+    row.children = vec![
+        component("row/local", "box", grow),
+        component("row/import", "surface", grow),
+    ]
+    .into();
+    row
+}
+
+#[test]
+fn component_root_flex_grow_splits_the_parent_row() {
+    let mut row = component_row(1.0);
+    LayoutEngine::compute(&mut row, 500.0, 200.0);
+
+    for wrapper in row.children.iter() {
+        let root = &wrapper.children[0];
+        assert_eq!(
+            (wrapper.layout.width, wrapper.layout.height),
+            (250.0, 100.0)
+        );
+        assert_eq!(
+            (
+                root.layout.x,
+                root.layout.y,
+                root.layout.width,
+                root.layout.height
+            ),
+            (wrapper.layout.x, wrapper.layout.y, 250.0, 100.0)
+        );
+    }
+    assert_eq!(row.children[1].layout.x, 250.0);
+}
+
+#[test]
+fn component_root_without_item_properties_keeps_its_content_size() {
+    let mut row = component_row(0.0);
+    LayoutEngine::compute(&mut row, 500.0, 200.0);
+
+    for wrapper in row.children.iter() {
+        assert_eq!(wrapper.layout.width, 30.0);
+        assert_eq!(wrapper.children[0].layout.width, 30.0);
+        assert_eq!(wrapper.children[0].layout.height, 100.0);
+    }
+}
+
+#[test]
+fn component_root_percent_size_and_margin_resolve_against_the_parent() {
+    let mut column = keyed_node(
+        "column",
+        "column",
+        Dimension::Px(400.0),
+        Dimension::Px(300.0),
+    );
+    column.computed_style.direction = FlexDirection::Column;
+    column.computed_style.align_items = AlignItems::Start;
+    let mut wrapper = keyed_node("column/wrapper", "box", Dimension::Auto, Dimension::Auto);
+    wrapper.mark_component_wrapper();
+    let mut root = keyed_node(
+        "column/wrapper/root",
+        "box",
+        Dimension::Percent(50.0),
+        Dimension::Percent(100.0),
+    );
+    root.computed_style.margin = Edges {
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+        left: 10.0,
+    };
+    wrapper.children = vec![root].into();
+    column.children = vec![wrapper].into();
+
+    LayoutEngine::compute(&mut column, 400.0, 300.0);
+
+    let wrapper = &column.children[0];
+    let root = &wrapper.children[0];
+    assert_eq!(
+        (
+            wrapper.layout.x,
+            wrapper.layout.width,
+            wrapper.layout.height
+        ),
+        (10.0, 200.0, 300.0)
+    );
+    assert_eq!(
+        (root.layout.x, root.layout.width, root.layout.height),
+        (10.0, 200.0, 300.0)
+    );
+}
+
+#[test]
+fn nested_component_roots_hoist_through_every_wrapper() {
+    let mut row = keyed_node("row", "row", Dimension::Px(300.0), Dimension::Px(50.0));
+    row.computed_style.direction = FlexDirection::Row;
+    let mut outer = keyed_node("row/outer", "box", Dimension::Auto, Dimension::Auto);
+    outer.mark_component_wrapper();
+    let mut inner = keyed_node("row/outer/inner", "box", Dimension::Auto, Dimension::Auto);
+    inner.mark_component_wrapper();
+    let mut root = keyed_node(
+        "row/outer/inner/root",
+        "box",
+        Dimension::Auto,
+        Dimension::Auto,
+    );
+    root.computed_style.flex_grow = 1.0;
+    inner.children = vec![root].into();
+    outer.children = vec![inner].into();
+    row.children = vec![
+        outer,
+        keyed_node(
+            "row/fixed",
+            "box",
+            Dimension::Px(100.0),
+            Dimension::Px(10.0),
+        ),
+    ]
+    .into();
+
+    LayoutEngine::compute(&mut row, 300.0, 50.0);
+
+    let outer = &row.children[0];
+    assert_eq!(outer.layout.width, 200.0);
+    assert_eq!(outer.children[0].children[0].layout.width, 200.0);
+    assert_eq!(row.children[1].layout.x, 200.0);
+}
+
+#[test]
+fn component_wrapper_with_several_roots_keeps_its_own_style() {
+    let mut row = keyed_node("row", "row", Dimension::Px(300.0), Dimension::Px(50.0));
+    row.computed_style.direction = FlexDirection::Row;
+    let mut wrapper = keyed_node("row/wrapper", "box", Dimension::Auto, Dimension::Auto);
+    wrapper.mark_component_wrapper();
+    let mut first = keyed_node(
+        "row/wrapper/a",
+        "box",
+        Dimension::Px(20.0),
+        Dimension::Px(10.0),
+    );
+    first.computed_style.flex_grow = 1.0;
+    wrapper.children = vec![
+        first,
+        keyed_node(
+            "row/wrapper/b",
+            "box",
+            Dimension::Px(20.0),
+            Dimension::Px(10.0),
+        ),
+    ]
+    .into();
+    row.children = vec![wrapper].into();
+
+    LayoutEngine::compute(&mut row, 300.0, 50.0);
+
+    assert_eq!(row.children[0].layout.width, 40.0);
+}
+
+#[test]
+fn retained_layout_rehoists_a_component_root_changed_alone() {
+    for snapshots in [true, false] {
+        let mut retained = component_row(0.0);
+        let mut state = PerSurfaceLayoutState::default();
+        let mut cache = IntrinsicLayoutCache::default();
+        LayoutEngine::compute_incremental(
+            &mut retained,
+            &mut state,
+            500.0,
+            200.0,
+            false,
+            false,
+            &mut cache,
+            None,
+        );
+        assert_eq!(retained.children[0].layout.width, 30.0);
+
+        let mut changed = Vec::new();
+        for wrapper in retained.children.iter_mut() {
+            let root = &mut wrapper.children[0];
+            root.computed_style.flex_grow = 1.0;
+            changed.push(root.clone());
+        }
+        let ids = changed.iter().map(|node| node.id).collect::<HashSet<_>>();
+        if snapshots {
+            LayoutEngine::compute_incremental_with_dirty_node_snapshots(
+                &mut retained,
+                &mut state,
+                500.0,
+                200.0,
+                true,
+                false,
+                Some(&changed),
+                &mut cache,
+                None,
+            );
+        } else {
+            LayoutEngine::compute_incremental_with_dirty_nodes(
+                &mut retained,
+                &mut state,
+                500.0,
+                200.0,
+                true,
+                false,
+                Some(&ids),
+                &mut cache,
+                None,
+            );
+        }
+        let mut fresh = retained.clone();
+        LayoutEngine::compute(&mut fresh, 500.0, 200.0);
+
+        assert_eq!(
+            retained.children[0].layout.width, 250.0,
+            "snapshots: {snapshots}"
+        );
+        assert_layout_maps_eq(&keyed_layouts(&retained), &keyed_layouts(&fresh));
+    }
 }

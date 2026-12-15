@@ -15,12 +15,14 @@ pub(super) fn compute_fresh_retained_layout(
     state.node_map.clear();
     state.stable_node_ids.clear();
     state.text_nodes.clear();
+    state.component_wrappers.clear();
 
     match build_taffy_tree(
         root,
         &mut state.tree,
         &mut state.node_map,
         &mut state.text_nodes,
+        &mut state.component_wrappers,
         &mut report,
     ) {
         Ok(root_id) => {
@@ -93,7 +95,8 @@ pub(super) fn compute_structural_retained_layout(
         .map(|(_, taffy_id)| *taffy_id)
         .collect::<HashSet<_>>();
 
-    match reconcile_retained_taffy_node(root, state, &mut report) {
+    state.component_wrappers.clear();
+    match reconcile_retained_taffy_node(root, false, state, &mut report) {
         Ok(root_id) => {
             let stale_roots = obsolete_taffy_ids
                 .iter()
@@ -173,11 +176,13 @@ pub(super) fn compute_structural_retained_layout(
 
 pub(super) fn reconcile_retained_taffy_node(
     node: &WidgetNode,
+    in_component_wrapper: bool,
     state: &mut PerSurfaceLayoutState,
     report: &mut TaffyLayoutReport,
 ) -> Result<TaffyNodeId, taffy::TaffyError> {
     crate::frame_work::visit(crate::frame_work::Pass::LayoutBuild);
-    let style = taffy_style_for_node(node, report);
+    let style = taffy_style_for_node(node, in_component_wrapper, report);
+    let proxies = proxies_component_root(node);
     let retained = node.has_mesh_key() && state.stable_node_ids.contains(&node.id);
     let taffy_id = if retained {
         if let Some(existing) = state.node_map.get(&node.id).copied() {
@@ -198,11 +203,14 @@ pub(super) fn reconcile_retained_taffy_node(
 
     update_text_context(node, &mut state.tree, taffy_id, &mut state.text_nodes)?;
     state.node_map.insert(node.id, taffy_id);
+    if proxies {
+        remember_component_wrapper(node, taffy_id, state);
+    }
 
     let child_ids = node
         .children
         .iter()
-        .map(|child| reconcile_retained_taffy_node(child, state, report))
+        .map(|child| reconcile_retained_taffy_node(child, proxies, state, report))
         .collect::<Result<Vec<_>, _>>()?;
     if state.tree.children(taffy_id)? != child_ids {
         state.tree.set_children(taffy_id, &child_ids)?;
@@ -212,16 +220,23 @@ pub(super) fn reconcile_retained_taffy_node(
 
 pub(super) fn update_retained_node_styles(
     node: &WidgetNode,
+    in_component_wrapper: bool,
     state: &mut PerSurfaceLayoutState,
     mark_dirty: bool,
     dirty_node_ids: Option<&HashSet<NodeId>>,
     report: &mut TaffyLayoutReport,
 ) -> Result<(), taffy::TaffyError> {
     crate::frame_work::visit(crate::frame_work::Pass::LayoutSync);
+    let proxies = proxies_component_root(node);
     if let Some(taffy_id) = retained_taffy_id(node, state) {
-        let node_dirty = dirty_node_ids.is_none_or(|ids| ids.contains(&node.id));
+        let node_dirty = dirty_node_ids.is_none_or(|ids| {
+            ids.contains(&node.id) || (proxies && component_root_dirty(&node.children[0], ids))
+        });
         if node_dirty {
-            let style = taffy_style_for_node(node, report);
+            if proxies {
+                remember_component_wrapper(node, taffy_id, state);
+            }
+            let style = taffy_style_for_node(node, in_component_wrapper, report);
             if let Err(error) = state.tree.set_style(taffy_id, style) {
                 tracing::warn!(
                     target: "mesh::layout",
@@ -243,7 +258,60 @@ pub(super) fn update_retained_node_styles(
     }
 
     for child in &node.children {
-        update_retained_node_styles(child, state, mark_dirty, dirty_node_ids, report)?;
+        update_retained_node_styles(child, proxies, state, mark_dirty, dirty_node_ids, report)?;
+    }
+    Ok(())
+}
+
+/// Whether `root`'s item style, which its wrapper hoists, may have changed.
+fn component_root_dirty(root: &WidgetNode, ids: &HashSet<NodeId>) -> bool {
+    ids.contains(&root.id)
+        || (proxies_component_root(root) && component_root_dirty(&root.children[0], ids))
+}
+
+fn remember_component_wrapper(
+    node: &WidgetNode,
+    taffy_id: TaffyNodeId,
+    state: &mut PerSurfaceLayoutState,
+) {
+    state.component_wrappers.insert(
+        taffy_id,
+        own_taffy_style(node, &mut TaffyLayoutReport::default()),
+    );
+}
+
+fn has_component_wrapper_parent(state: &PerSurfaceLayoutState, taffy_id: TaffyNodeId) -> bool {
+    state
+        .tree
+        .parent(taffy_id)
+        .is_some_and(|parent| state.component_wrappers.contains_key(&parent))
+}
+
+/// Re-hoist the wrappers above a component root whose item style changed,
+/// from their remembered own styles; the snapshots carry no ancestors.
+fn rehoist_component_wrappers(
+    state: &mut PerSurfaceLayoutState,
+    mut child: TaffyNodeId,
+    mut item: taffy_style::Style,
+    mark_dirty: bool,
+) -> Result<(), taffy::TaffyError> {
+    while let Some(wrapper) = state.tree.parent(child)
+        && let Some(own) = state.component_wrappers.get(&wrapper)
+    {
+        let mut wrapper_item = own.clone();
+        hoist_component_root(&mut wrapper_item, &item);
+        let mut style = wrapper_item.clone();
+        if has_component_wrapper_parent(state, wrapper) {
+            fill_component_wrapper(&mut style);
+        }
+        if state.tree.style(wrapper)? != &style {
+            state.tree.set_style(wrapper, style)?;
+            if mark_dirty {
+                state.tree.mark_dirty(wrapper)?;
+            }
+        }
+        item = wrapper_item;
+        child = wrapper;
     }
     Ok(())
 }
@@ -265,7 +333,14 @@ pub(super) fn update_retained_node_snapshots(
         let Some(taffy_id) = retained_taffy_id(node, state) else {
             continue;
         };
-        let style = taffy_style_for_node(node, report);
+        if proxies_component_root(node) {
+            remember_component_wrapper(node, taffy_id, state);
+        }
+        let item = item_taffy_style(node, report);
+        let mut style = item.clone();
+        if has_component_wrapper_parent(state, taffy_id) {
+            fill_component_wrapper(&mut style);
+        }
         if let Err(error) = state.tree.set_style(taffy_id, style) {
             tracing::warn!(
                 target: "mesh::layout",
@@ -283,6 +358,7 @@ pub(super) fn update_retained_node_snapshots(
             return Err(error);
         }
         update_text_context(node, &mut state.tree, taffy_id, &mut state.text_nodes)?;
+        rehoist_component_wrappers(state, taffy_id, item, mark_dirty)?;
     }
     Ok(())
 }
@@ -379,7 +455,8 @@ pub(super) fn preserve_text_patch_geometry(
             return false;
         };
         let mut report = TaffyLayoutReport::default();
-        if state.tree.style(id).ok() != Some(&taffy_style_for_node(node, &mut report)) {
+        let in_wrapper = has_component_wrapper_parent(state, id);
+        if state.tree.style(id).ok() != Some(&taffy_style_for_node(node, in_wrapper, &mut report)) {
             return false;
         }
         // Only text leaves are measured, so an element whose Taffy style is
