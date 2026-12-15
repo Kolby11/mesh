@@ -7,8 +7,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 ## Now
 - **Live replay:** check search and visibility flags if the zero-sized Settings tab recurs on battery.
 
-- **Agent lanes (started 2026-12-14 night, each in its own worktree under `.claude/worktrees/`, sharing `target/` as `CARGO_TARGET_DIR`; merged to main as they report):** proxy-reserved contract names and the `mesh.media` `state` rename; per-side border colors; CSS gaps (em gaps, `currentColor`, input auto height, `background-repeat`, `text-shadow`); `mesh.locale` weekday/month names and their module readers; effect re-runs on table writes plus function props and `{#` in attributes; module polish (Halo scrim, Pocket dock labels, Workbench peg rack, Settings page fade). Lanes do not edit the backlog or log; the merge does.
-- **Glass bar battery clipping:** fixed 2026-12-14 (imported modules' styles no longer reach other modules' nodes); not yet seen with a real battery on live Hyprland.
+- **Agent lanes (2026-12-14/15), all merged:** Glass bar style scoping, module polish, proxy-reserved contract names (`mesh.media` 2.0 `playback_state`, session-lock `phase`), `mesh.locale` weekday/month/case formatters, per-side border colors, CSS `em` gaps/`currentColor`/input auto height, effects following reassigned table globals, `{#x}` in attributes. None checked on live Hyprland; see the 2026-12-15 log entries. Agent worktrees must build in their own `target/` (a shared `CARGO_TARGET_DIR` mixed sources across trees).
 
 Parallel lanes share one working tree; each owns its files and leaves the others' alone.
 
