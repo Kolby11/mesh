@@ -1877,7 +1877,6 @@ fn centered_text_origin_y_with_font_style(
     scale: f32,
     y: i32,
 ) -> u32 {
-    let inner_height = ((layout_height - padding.vertical()) * scale).max(0.0);
     let (_, measured_height) = renderer.measure_styled_with_font_style(
         text,
         font_family,
@@ -1888,8 +1887,7 @@ fn centered_text_origin_y_with_font_style(
         max_width,
     );
     let text_height = measured_height.max((font_size).max(8.0));
-    let centered_offset = ((inner_height - text_height) / 2.0).max(0.0);
-    (y + (padding.top * scale + centered_offset).round() as i32).max(0) as u32
+    (y + line_box_top(layout_height, padding, text_height, scale).round() as i32).max(0) as u32
 }
 
 fn centered_text_origin_y_with_text_style(
@@ -1902,11 +1900,25 @@ fn centered_text_origin_y_with_text_style(
     scale: f32,
     y: i32,
 ) -> u32 {
-    let inner_height = ((layout_height - padding.vertical()) * scale).max(0.0);
     let (_, measured_height) = renderer.measure_text_style(text, style, max_width);
     let text_height = measured_height.max((style.font_size).max(8.0));
-    let centered_offset = ((inner_height - text_height) / 2.0).max(0.0);
-    (y + (padding.top * scale + centered_offset).round() as i32).max(0) as u32
+    (y + line_box_top(layout_height, padding, text_height, scale).round() as i32).max(0) as u32
+}
+
+/// Where text `text_height` device pixels tall starts below the top of a box
+/// `layout_height` tall: centred in the content box. Glyphs are clipped to the
+/// box, so text taller than the content box moves up into the top padding
+/// until its descenders fit inside the box, instead of overflowing it as CSS
+/// would.
+fn line_box_top(layout_height: f32, padding: Edges, text_height: f32, scale: f32) -> f32 {
+    let inner_height = ((layout_height - padding.vertical()) * scale).max(0.0);
+    let content_top = padding.top * scale;
+    let room = inner_height - text_height;
+    if room >= 0.0 {
+        content_top + room / 2.0
+    } else {
+        content_top.min(layout_height * scale - text_height).max(0.0)
+    }
 }
 
 #[cfg(test)]
@@ -2165,6 +2177,16 @@ mod tests {
             clamp_lines_with_ellipsis(&renderer, "alpha", style, max_width, 2),
             None
         );
+    }
+
+    #[test]
+    fn line_box_top_centres_in_the_content_box_and_overflows_into_the_padding() {
+        let padding = Edges { top: 4.0, bottom: 4.0, left: 0.0, right: 0.0 };
+        assert_eq!(line_box_top(40.0, padding, 16.0, 1.0), 12.0);
+        assert_eq!(line_box_top(20.0, padding, 12.0, 1.0), 4.0);
+        assert_eq!(line_box_top(20.0, padding, 18.0, 1.0), 2.0);
+        assert_eq!(line_box_top(20.0, padding, 36.0, 2.0), 4.0);
+        assert_eq!(line_box_top(20.0, padding, 30.0, 1.0), 0.0);
     }
 
     #[test]
