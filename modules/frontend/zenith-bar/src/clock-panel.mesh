@@ -1,0 +1,389 @@
+<template>
+    <popover class="shell" open={open} anchor-ref="zenithClock" anchor="bottom-right" gravity="top-right" offset-x={6} offset-y={25}
+        open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("clock.panel")}>
+        <column class="drawer">
+            <box class="fillet">
+                <box class="fillet-cut fillet-cut-top" />
+            </box>
+            <column class="panel">
+                <row class="heading">
+                    <column class="date-copy">
+                        <text class="weekday">{weekday_label}</text>
+                        <text class="date">{date_label}</text>
+                    </column>
+                    <row class="weather" hidden={not weather_ready} title={weather_place} aria-label={weather_summary}>
+                        <icon class="weather-glyph" name={weather_glyph} size="22" aria-hidden="true" />
+                        <text class="weather-temp">{weather_temp}</text>
+                    </row>
+                </row>
+
+                <column class="calendar" aria-label={month_label}>
+                    <row class="month">
+                        <button class="nav" onclick={onPrevious} title={t("clock.previous")} aria-label={t("clock.previous")}>
+                            <icon class="nav-glyph" name="go-previous" size="18" />
+                        </button>
+                        <button class="month-label" onclick={onToday} title={t("clock.today")} aria-label={month_offset == 0 and month_label or t("clock.back_to_today", { month = month_label })}>
+                            <text class="month-text">{month_label}</text>
+                        </button>
+                        <button class="nav" onclick={onNext} title={t("clock.next")} aria-label={t("clock.next")}>
+                            <icon class="nav-glyph" name="go-next" size="18" />
+                        </button>
+                    </row>
+                    <row class="week">
+                        {#for name in weekdays key={name.key}}
+                            <text class="cell cell-head">{name.label}</text>
+                        {/for}
+                    </row>
+                    {#for week in weeks key={week.key}}
+                        <row class="week">
+                            {#for day in week.days key={day.key}}
+                                <text class="cell" class:cell-outside={day.outside} class:cell-today={day.today}>{day.label}</text>
+                            {/for}
+                        </row>
+                    {/for}
+                </column>
+
+                <button class="dashboard" onclick={onDashboard} aria-label={t("clock.dashboard")}>
+                    <icon class="dashboard-glyph" name="view-dashboard" size="18" />
+                    <text class="dashboard-label">{t("clock.dashboard")}</text>
+                </button>
+            </column>
+            <box class="fillet">
+                <box class="fillet-cut fillet-cut-bottom" />
+            </box>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather_ok, weather = pcall(require, "mesh.weather")
+if not weather_ok then weather = nil end
+
+local DASHBOARD = "@mesh/zenith-dashboard"
+
+open = false
+month_offset = 0
+now = os.time()
+weekday_label = ""
+date_label = ""
+month_label = ""
+weekdays = {}
+weeks = {}
+weather_ready = false
+weather_glyph = "weather-few-clouds"
+weather_temp = ""
+weather_place = ""
+weather_summary = ""
+
+local DAYS = { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", "day.su" }
+
+effect(function()
+    local names = {}
+    for index, key in DAYS do
+        names[index] = { key = index, label = t(key) }
+    end
+    weekdays = names
+end)
+
+-- CLDR names are lower-case in many locales; the panel sets them as headings.
+local function heading(name)
+    local rest = utf8.offset(name, 2) or #name + 1
+    return mesh.locale.upper(string.sub(name, 1, rest - 1)) .. string.sub(name, rest)
+end
+
+-- Noon keeps day arithmetic clear of daylight-saving shifts.
+local function noon(year, month, day)
+    return os.time({ year = year, month = month, day = day, hour = 12 })
+end
+
+effect(function()
+    local today = os.date("*t", now)
+    weekday_label = heading(mesh.locale.format_weekday(now, "long"))
+    date_label = mesh.locale.format_date(now, "month_day_long")
+
+    local total = today.year * 12 + today.month - 1 + month_offset
+    local year, month = total // 12, total % 12 + 1
+    local first_noon = noon(year, month, 1)
+    local name = heading(mesh.locale.format_month(first_noon, "long"))
+    month_label = year == today.year and name or name .. " " .. tostring(year)
+
+    local first = os.date("*t", first_noon)
+    local start = first_noon - ((first.wday + 5) % 7) * 86400
+    local list = {}
+    for week = 1, 6 do
+        local days = {}
+        for column = 1, 7 do
+            local day = os.date("*t", start + ((week - 1) * 7 + column - 1) * 86400)
+            days[column] = {
+                key = column,
+                label = tostring(day.day),
+                outside = day.month ~= month,
+                today = day.year == today.year and day.month == today.month and day.day == today.day,
+            }
+        end
+        if week < 6 or not days[1].outside then
+            list[#list + 1] = { key = week, days = days }
+        end
+    end
+    weeks = list
+end)
+
+local CONDITIONS = {
+    ["clear"] = "weather-clear",
+    ["partly-cloudy"] = "weather-few-clouds",
+    ["cloudy"] = "weather-overcast",
+    ["fog"] = "weather-fog",
+    ["drizzle"] = "weather-showers-scattered",
+    ["rain"] = "weather-showers",
+    ["snow"] = "weather-snow",
+    ["storm"] = "weather-storm",
+}
+
+effect(function()
+    weather_ready = weather ~= nil and weather.available == true
+    if not weather_ready then return end
+    local condition = weather.condition or "clear"
+    weather_glyph = condition == "clear" and weather.is_day == false and "weather-clear-night"
+        or CONDITIONS[condition] or "weather-few-clouds"
+    weather_temp = string.format("%d°%s", math.floor((weather.temperature or 0) + 0.5), weather.unit or "C")
+    weather_place = weather.location or ""
+    weather_summary = weather_place ~= "" and t("clock.weather", { temp = weather_temp, place = weather_place }) or weather_temp
+end)
+
+function onOpenChange(event)
+    if event.open then
+        now = os.time()
+        month_offset = 0
+    end
+end
+
+function onPrevious() month_offset -= 1 end
+function onNext() month_offset += 1 end
+function onToday() month_offset = 0 end
+
+function onDashboard()
+    open = false
+    pcall(mesh.shell.show_surface, DASHBOARD)
+end
+</script>
+
+<style>
+    /* The panel grows out of the bar beside the clock like the session
+    drawer: square against the bar, rounded toward the desktop, with concave
+    fillets joining the bar above and below. */
+    .shell {
+        width: fit;
+        height: fit;
+        overflow: hidden;
+        background: transparent;
+    }
+
+    .drawer {
+        gap: 0;
+        align-items: flex-start;
+        background: transparent;
+    }
+
+    .panel {
+        width: 292px;
+        padding: 16px 18px 14px 16px;
+        gap: 12px;
+        border-radius: 0 25px 25px 0;
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .fillet {
+        position: relative;
+        width: 25px;
+        height: 25px;
+        overflow: hidden;
+        background: transparent;
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .fillet-cut {
+        position: absolute;
+        left: 0px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        outline: 30px solid var(--color-surface);
+        outline-offset: 0px;
+        background: transparent;
+    }
+
+    .fillet-cut-top { top: -25px; }
+    .fillet-cut-bottom { top: 0px; }
+
+    .panel.mesh-surface-entering,
+    .fillet.mesh-surface-entering {
+        transform: translateX(-340px);
+    }
+
+    .panel.mesh-surface-exiting,
+    .fillet.mesh-surface-exiting {
+        transform: translateX(-340px);
+        transition-duration: var(--animation-duration-medium);
+    }
+
+    .heading {
+        width: 100%;
+        padding: 2px 4px 0;
+        gap: 10px;
+        align-items: center;
+    }
+
+    .date-copy {
+        flex-grow: 1;
+        min-width: 0;
+        gap: 0;
+    }
+
+    .weekday {
+        height: 20px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--color-primary);
+    }
+
+    .date {
+        height: 30px;
+        font-size: 22px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        color: var(--color-on-surface);
+    }
+
+    .weather {
+        height: 36px;
+        padding: 0 12px 0 8px;
+        gap: 6px;
+        flex-shrink: 0;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--color-surface-container);
+    }
+
+    .weather-glyph { width: 22px; height: 22px; color: var(--color-tertiary); }
+
+    .weather-temp {
+        height: 20px;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--color-on-surface);
+    }
+
+    .calendar {
+        width: 100%;
+        padding: 10px 12px 12px;
+        gap: 2px;
+        align-items: center;
+        border-radius: 17px;
+        background: var(--color-surface-container);
+    }
+
+    .month {
+        width: 100%;
+        height: 32px;
+        margin-bottom: 4px;
+        gap: 4px;
+        align-items: center;
+    }
+
+    .nav {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .nav:hover { background: var(--color-surface-container-high); }
+    .nav:active { transform: scale(var(--animation-scale-press)); }
+    .nav-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .month-label {
+        flex-grow: 1;
+        height: 30px;
+        padding: 0 8px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-primary);
+    }
+
+    .month-label:hover { background: var(--color-surface-container-high); }
+
+    .month-text {
+        height: 20px;
+        font-size: 14px;
+        font-weight: 500;
+        color: inherit;
+    }
+
+    .week { gap: 2px; }
+
+    .cell {
+        width: 32px;
+        height: 28px;
+        font-size: 12px;
+        line-height: 2.3;
+        text-align: center;
+        border-radius: 9999px;
+        color: var(--color-on-surface);
+    }
+
+    .cell-head {
+        font-weight: 600;
+        color: var(--color-on-surface-variant);
+    }
+
+    .cell-outside { color: var(--color-outline); }
+
+    .cell-today {
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+        font-weight: 600;
+    }
+
+    .dashboard {
+        width: 100%;
+        height: 38px;
+        padding: 0 14px;
+        gap: 8px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: var(--color-secondary-container);
+        color: var(--color-on-secondary-container);
+        transform: scale(1);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .dashboard:hover,
+    .dashboard:focus-visible {
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+    }
+
+    .dashboard:active { transform: scale(var(--animation-scale-press)); }
+    .dashboard-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .dashboard-label {
+        height: 20px;
+        font-size: 14px;
+        font-weight: 500;
+        color: inherit;
+    }
+</style>

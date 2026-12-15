@@ -992,7 +992,8 @@
         "service.wm.control",
         "service.network.read",
         "service.power.read",
-        "service.bluetooth.read"
+        "service.bluetooth.read",
+        "service.weather.read"
       ],
       "@mesh/zenith-dashboard": [
         "shell.surface",

@@ -31,10 +31,11 @@
 
         <box class="spacer" />
 
-        <button class="clock" onclick={onDashboard} title={date_label} aria-label={t("bar.clock", { time = hour .. ":" .. minute })}>
+        <button class="clock" ref="zenithClock" title={date_label} aria-label={t("bar.clock", { time = hour .. ":" .. minute })} aria-haspopup="true">
             <text class="clock-hour">{hour}</text>
             <text class="clock-minute">{minute}</text>
         </button>
+        <ClockPanel />
 
         <column class="status">
             <icon class="status-glyph" name={network_glyph} size="18" title={network_label} aria-label={network_label} />
@@ -59,6 +60,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local ClockPanel = require("./clock-panel.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
@@ -66,7 +68,6 @@ local power = require("mesh.power")
 local bluetooth_ok, bluetooth = pcall(require, "mesh.bluetooth")
 if not bluetooth_ok then bluetooth = nil end
 
-local DASHBOARD = "@mesh/zenith-dashboard"
 local SESSION = "@mesh/zenith-session"
 
 workspaces = {}
@@ -174,10 +175,6 @@ function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end
 end
 
-function onDashboard()
-    pcall(mesh.shell.toggle_surface, DASHBOARD)
-end
-
 function onSettings()
     pcall(mesh.shell.toggle_surface, "@mesh/settings")
 end
@@ -222,7 +219,8 @@ end
     .logo:hover,
     .settings:hover,
     .power:hover,
-    .clock:hover {
+    .clock:hover,
+    .clock:expanded {
         background: var(--color-surface-container-high);
         transform: scale(var(--animation-scale-hover));
     }
