@@ -464,6 +464,16 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "line-clamp",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "-webkit-line-clamp",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "direction",
         category: "font",
         status: StyleProfileStatus::Implemented,
@@ -984,6 +994,9 @@ pub struct ComputedStyle {
     pub font_style: FontStyle,
     pub letter_spacing: f32,
     pub text_overflow: TextOverflow,
+    /// `line-clamp` / `-webkit-line-clamp`: wrapped text shows at most this
+    /// many lines and ends the last one in an ellipsis. `None` is `none`.
+    pub line_clamp: Option<u32>,
     pub white_space: WhiteSpace,
     pub text_direction: TextDirection,
     pub display: Display,
@@ -1048,6 +1061,13 @@ pub struct ComputedStyle {
 }
 
 impl ComputedStyle {
+    /// The most lines a text node lays out: its `line-clamp`, or one line
+    /// for `text-overflow: ellipsis` without a clamp.
+    pub fn text_line_limit(&self) -> Option<u32> {
+        self.line_clamp
+            .or((self.text_overflow == TextOverflow::Ellipsis).then_some(1))
+    }
+
     /// Space this container's layout puts between consecutive children along
     /// its flex direction.
     pub fn main_axis_gap(&self) -> f32 {
@@ -1188,6 +1208,7 @@ impl Default for ComputedStyle {
             font_style: FontStyle::Normal,
             letter_spacing: 0.0,
             text_overflow: TextOverflow::Clip,
+            line_clamp: None,
             white_space: WhiteSpace::Normal,
             text_direction: TextDirection::Ltr,
             display: Display::Flex,

@@ -764,3 +764,24 @@ fn color_prop_holding_a_var_reference_resolves_through_the_theme() {
         }
     }
 }
+
+#[test]
+fn line_clamp_and_its_webkit_alias_resolve_to_a_line_limit() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    for (css, clamp, limit) in [
+        ("line-clamp: 2", Some(2), Some(2)),
+        ("-webkit-line-clamp: 3", Some(3), Some(3)),
+        ("--lines: 2; line-clamp: var(--lines)", Some(2), Some(2)),
+        ("line-clamp: none", None, None),
+        ("line-clamp: 0", None, None),
+        ("text-overflow: ellipsis", None, Some(1)),
+        ("text-overflow: ellipsis; line-clamp: 2", Some(2), Some(2)),
+    ] {
+        let rules = parse_fixture_style(&format!("<style>.proof {{ {css}; }}</style>"));
+        let (style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+        assert!(diagnostics.is_empty(), "{css}: {diagnostics:?}");
+        assert_eq!(style.line_clamp, clamp, "{css}");
+        assert_eq!(style.text_line_limit(), limit, "{css}");
+    }
+}

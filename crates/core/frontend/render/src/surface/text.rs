@@ -156,6 +156,7 @@ impl<'a> TextPaintStyle<'a> {
             line_height: self.line_height,
             text_direction: self.text_direction,
             white_space: self.white_space,
+            max_lines: None,
             language: self.language,
             shaping_features: self.shaping_features,
             max_width,
@@ -860,7 +861,8 @@ impl TextRenderer {
         let mut measured_height = 0.0f32;
         {
             let cosmic = cosmic.borrow_with(&mut engine.font_system);
-            for run in cosmic.layout_runs() {
+            let max_lines = context.max_lines.map_or(usize::MAX, |lines| lines as usize);
+            for run in cosmic.layout_runs().take(max_lines) {
                 measured_width = measured_width.max(run.line_w);
                 measured_height = measured_height.max(run.line_top + run.line_height);
             }
@@ -996,6 +998,56 @@ impl TextRenderer {
         output.push_str(&text[..split]);
         output.push_str(ELLIPSIS);
         Some(output)
+    }
+
+    /// Byte offsets in `text` at which each visual line starts when the text
+    /// wraps at `max_width`. `None` when any line runs right to left, whose
+    /// glyph order does not give the line start.
+    pub(crate) fn wrapped_line_starts_with_text_style(
+        &self,
+        text: &str,
+        style: TextPaintStyle<'_>,
+        max_width: f32,
+    ) -> Option<Vec<usize>> {
+        let context = style.context(text, Some(max_width));
+        let mut engine = self.engine.borrow_mut();
+        engine.ensure_font_system();
+        let (_, metrics, width, _) = text_config(
+            &engine.font_system,
+            context.font_family,
+            context.font_size,
+            context.font_weight,
+            context.font_style,
+            context.line_height,
+            context.letter_spacing,
+            context.max_width,
+            TextAlign::Left,
+        );
+        let params = TextLayoutParams::from_context(
+            &context,
+            TextAlign::Left,
+            engine.resource_revision,
+            engine.measurer_revision,
+        );
+        let mut cosmic = engine.take_layout(&params, metrics, width, Align::Left);
+        let paragraph_starts: Vec<usize> = cosmic_text::LineIter::new(text)
+            .map(|(range, _)| range.start)
+            .collect();
+        let starts = {
+            let cosmic = cosmic.borrow_with(&mut engine.font_system);
+            cosmic
+                .layout_runs()
+                .map(|run| {
+                    if run.rtl {
+                        return None;
+                    }
+                    let paragraph = *paragraph_starts.get(run.line_i)?;
+                    Some(paragraph + run.glyphs.first().map_or(0, |glyph| glyph.start))
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        engine.store_layout(&params, cosmic);
+        starts
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1837,6 +1889,19 @@ impl SharedTextMeasurer {
         })
     }
 
+    pub(crate) fn wrapped_line_starts_with_text_style(
+        &self,
+        text: &str,
+        style: TextPaintStyle<'_>,
+        max_width: f32,
+    ) -> Option<Vec<usize>> {
+        RENDERER.with(|renderer| {
+            renderer
+                .borrow()
+                .wrapped_line_starts_with_text_style(text, style, max_width)
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn render_clipped(
         &self,
@@ -2354,6 +2419,41 @@ mod tests {
             tags,
             [(b"tnum".to_vec(), 1), (b"liga".to_vec(), 0), (b"ss01".to_vec(), 2)]
         );
+    }
+
+    #[test]
+    fn max_lines_limits_the_measured_height_of_wrapped_text() {
+        let renderer = TextRenderer::new();
+        let text = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+        let mut context = TextMeasureContext::new(text, "Inter", 14.0, 400, 1.4, Some(80.0));
+        let (_, full_height) = renderer.measure_text_context(&context);
+        context.max_lines = Some(2);
+        let (width, height) = renderer.measure_text_context(&context);
+        let line = 14.0 * 1.4;
+        assert!(full_height > 2.5 * line);
+        assert!((height - 2.0 * line).abs() < 1.0, "height {height}");
+        assert!(width <= 80.0);
+    }
+
+    #[test]
+    fn wrapped_line_starts_are_byte_offsets_across_paragraphs() {
+        let renderer = TextRenderer::new();
+        let style = TextPaintStyle {
+            font_family: "Inter",
+            font_size: 14.0,
+            font_weight: 400,
+            font_style: FontStyle::Normal,
+            letter_spacing: 0.0,
+            line_height: 1.4,
+            text_direction: TextDirection::Ltr,
+            white_space: WhiteSpace::Normal,
+            language: "",
+            shaping_features: "",
+        };
+        let starts = renderer
+            .wrapped_line_starts_with_text_style("ab\ncd", style, 400.0)
+            .expect("left-to-right text reports its line starts");
+        assert_eq!(starts, vec![0, 3]);
     }
 
     #[test]

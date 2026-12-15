@@ -54,6 +54,9 @@ pub struct TextMeasureContext<'a> {
     pub line_height: f32,
     pub text_direction: TextDirection,
     pub white_space: WhiteSpace,
+    /// The most wrapped lines the measured size may hold; `None` is
+    /// unlimited. Lines past the limit add neither width nor height.
+    pub max_lines: Option<u32>,
     /// Optional language tag used by the shaping backend. An empty value
     /// means that the backend's current locale applies.
     pub language: &'a str,
@@ -85,6 +88,7 @@ impl<'a> TextMeasureContext<'a> {
             line_height,
             text_direction: TextDirection::Ltr,
             white_space: WhiteSpace::Normal,
+            max_lines: None,
             language: "",
             shaping_features: "",
             max_width,
@@ -212,6 +216,7 @@ struct TextMeasureKey {
     line_height: u32,
     text_direction: TextDirection,
     white_space: WhiteSpace,
+    max_lines: Option<u32>,
     language: Arc<str>,
     shaping_features: Arc<str>,
     max_width: Option<u32>,
@@ -392,10 +397,11 @@ impl LayoutEngine {
                 if let Err(error) = tree.compute_layout_with_measure(
                     root_id,
                     available_space,
-                    |known_dimensions, available_space, _node_id, context, _style| {
+                    |known_dimensions, available_space, _node_id, context, style| {
                         measure_taffy_node(
                             known_dimensions,
                             available_space,
+                            style,
                             context.map(|node_id| *node_id),
                             &text_nodes,
                             intrinsic_cache,
@@ -745,10 +751,11 @@ impl LayoutEngine {
             if let Err(error) = tree.compute_layout_with_measure(
                 root_id,
                 available_space,
-                |known_dimensions, available_space, _node_id, context, _style| {
+                |known_dimensions, available_space, _node_id, context, style| {
                     measure_taffy_node(
                         known_dimensions,
                         available_space,
+                        style,
                         context.map(|node_id| *node_id),
                         text_nodes,
                         intrinsic_cache,

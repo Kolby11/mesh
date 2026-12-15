@@ -334,6 +334,17 @@ pub(super) trait TextRenderCache {
             max_width,
         )
     }
+
+    /// Byte offsets of each visual line's start when `text` wraps at
+    /// `max_width`; `None` when the backend cannot report them.
+    fn wrapped_line_starts_with_text_style(
+        &self,
+        _text: &str,
+        _style: TextPaintStyle<'_>,
+        _max_width: f32,
+    ) -> Option<Vec<usize>> {
+        None
+    }
 }
 
 impl TextRenderCache for TextRenderer {
@@ -658,6 +669,15 @@ impl TextRenderCache for TextRenderer {
         max_width: f32,
     ) -> Option<String> {
         TextRenderer::truncate_with_ellipsis_shaped_with_text_style(self, text, style, max_width)
+    }
+
+    fn wrapped_line_starts_with_text_style(
+        &self,
+        text: &str,
+        style: TextPaintStyle<'_>,
+        max_width: f32,
+    ) -> Option<Vec<usize>> {
+        TextRenderer::wrapped_line_starts_with_text_style(self, text, style, max_width)
     }
 }
 
@@ -986,6 +1006,15 @@ impl TextRenderCache for SharedTextMeasurer {
             self, text, style, max_width,
         )
     }
+
+    fn wrapped_line_starts_with_text_style(
+        &self,
+        text: &str,
+        style: TextPaintStyle<'_>,
+        max_width: f32,
+    ) -> Option<Vec<usize>> {
+        SharedTextMeasurer::wrapped_line_starts_with_text_style(self, text, style, max_width)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1172,23 +1201,33 @@ impl FrontendRenderEngine {
             return;
         }
 
+        let inner_height = ((node.paint_height() - style.padding.vertical()) * scale).max(0.0);
         let display_text: std::borrow::Cow<'_, str> =
-            if style.text_overflow == TextOverflow::Ellipsis && inner_width > 0.0 {
-                let (text_width, _) = self
-                    .text_renderer
-                    .measure_text_style(&text.text, text_style, None);
-                if text_width > inner_width {
-                    std::borrow::Cow::Owned(truncate_with_ellipsis_with_text_style(
-                        &self.text_renderer,
-                        &text.text,
-                        text_style,
-                        inner_width,
-                    ))
-                } else {
-                    std::borrow::Cow::Borrowed(text.text.as_ref())
+            match painted_line_limit(style, text_style, inner_height) {
+                Some(1) if inner_width > 0.0 => {
+                    let (text_width, _) = self
+                        .text_renderer
+                        .measure_text_style(&text.text, text_style, None);
+                    if text_width > inner_width {
+                        std::borrow::Cow::Owned(truncate_with_ellipsis_with_text_style(
+                            &self.text_renderer,
+                            &text.text,
+                            text_style,
+                            inner_width,
+                        ))
+                    } else {
+                        std::borrow::Cow::Borrowed(text.text.as_ref())
+                    }
                 }
-            } else {
-                std::borrow::Cow::Borrowed(text.text.as_ref())
+                Some(lines) if inner_width > 0.0 => clamp_lines_with_ellipsis(
+                    &self.text_renderer,
+                    &text.text,
+                    text_style,
+                    inner_width,
+                    lines,
+                )
+                .map_or(std::borrow::Cow::Borrowed(text.text.as_ref()), std::borrow::Cow::Owned),
+                _ => std::borrow::Cow::Borrowed(text.text.as_ref()),
             };
 
         let render_max_width = Some(inner_width);
@@ -1809,6 +1848,59 @@ pub(super) fn truncate_with_ellipsis(
     )
 }
 
+/// The most lines a text node paints, the last ending in an ellipsis when
+/// more text follows: its `line-clamp` (at most the lines its content box
+/// holds), or one line for `text-overflow: ellipsis` or unwrapped text.
+fn painted_line_limit(
+    style: &DisplayPaintStyle,
+    text_style: TextPaintStyle<'_>,
+    inner_height: f32,
+) -> Option<usize> {
+    let ellipsis = style.text_overflow == TextOverflow::Ellipsis;
+    let Some(clamp) = style.line_clamp else {
+        return ellipsis.then_some(1);
+    };
+    if style.white_space == WhiteSpace::Nowrap {
+        return Some(1);
+    }
+    // Matches the line box the text engine lays out.
+    let line = (text_style.font_size * text_style.line_height.max(1.0)).max(1.0);
+    let fitting = ((inner_height + 0.5) / line).floor().max(1.0) as usize;
+    Some((clamp as usize).min(fitting))
+}
+
+/// `text` cut to its first `max_lines` lines at `max_width`, the last line
+/// holding as much of the remaining paragraph as fits before an ellipsis.
+/// `None` when the text already fits or its line starts are unknown.
+fn clamp_lines_with_ellipsis(
+    renderer: &impl TextRenderCache,
+    text: &str,
+    style: TextPaintStyle<'_>,
+    max_width: f32,
+    max_lines: usize,
+) -> Option<String> {
+    let starts = renderer.wrapped_line_starts_with_text_style(text, style, max_width)?;
+    if starts.len() <= max_lines {
+        return None;
+    }
+    let last = starts[max_lines - 1];
+    let paragraph_end = text[last..]
+        .find(['\r', '\n'])
+        .map_or(text.len(), |offset| last + offset);
+    let tail = truncate_with_ellipsis_with_text_style(
+        renderer,
+        text[last..paragraph_end].trim_end(),
+        style,
+        max_width,
+    );
+    // The kept lines end at a hard break so they wrap exactly as before.
+    let head = text[..last].trim_end();
+    if head.is_empty() {
+        return Some(tail);
+    }
+    Some(format!("{head}\n{tail}"))
+}
+
 fn truncate_with_ellipsis_with_text_style(
     renderer: &impl TextRenderCache,
     text: &str,
@@ -1907,6 +1999,7 @@ fn selection_geometry_for_display(
     let style = &node.style;
     if display_text.is_empty()
         || style.text_overflow == TextOverflow::Ellipsis
+        || style.line_clamp.is_some()
         || style.overflow_x != Overflow::Visible
         || style.overflow_y != Overflow::Visible
     {
@@ -1943,6 +2036,46 @@ fn selection_geometry_for_display(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain_style() -> TextPaintStyle<'static> {
+        TextPaintStyle {
+            font_family: "Inter",
+            font_size: 14.0,
+            font_weight: 400,
+            font_style: FontStyle::Normal,
+            letter_spacing: 0.0,
+            line_height: 1.4,
+            text_direction: TextDirection::Ltr,
+            white_space: WhiteSpace::Normal,
+            language: "",
+            shaping_features: "",
+        }
+    }
+
+    #[test]
+    fn a_line_clamp_ends_its_last_kept_line_in_an_ellipsis() {
+        let renderer = TextRenderer::new();
+        let style = plain_style();
+        let text = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+        let (width, _) = renderer.measure_text_style("alpha beta gamma", style, None);
+        let max_width = width.ceil() + 2.0;
+        let (_, full_height) = renderer.measure_text_style(text, style, Some(max_width));
+        let line = 14.0 * 1.4;
+        assert!(full_height > 2.5 * line, "fixture must wrap past two lines");
+
+        let clamped = clamp_lines_with_ellipsis(&renderer, text, style, max_width, 2)
+            .expect("text longer than two lines is clamped");
+
+        assert!(clamped.starts_with("alpha beta"), "{clamped:?}");
+        assert!(clamped.ends_with('…'), "{clamped:?}");
+        assert_eq!(clamped.matches('\n').count(), 1, "{clamped:?}");
+        let (_, height) = renderer.measure_text_style(&clamped, style, Some(max_width));
+        assert!(height < 2.5 * line, "clamped text paints two lines: {clamped:?}");
+        assert_eq!(
+            clamp_lines_with_ellipsis(&renderer, "alpha", style, max_width, 2),
+            None
+        );
+    }
 
     #[test]
     fn centered_text_origin_offsets_short_text_inside_tall_box() {

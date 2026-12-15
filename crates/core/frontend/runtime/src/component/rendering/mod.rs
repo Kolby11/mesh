@@ -70,7 +70,6 @@ fn state_rule_requires_layout<'a>(
                     | "z-index"
                     | "visibility"
                     | "text-align"
-                    | "text-overflow"
                     | "icon-fill"
                     | "icon-weight"
                     | "icon-grade"

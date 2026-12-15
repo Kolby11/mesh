@@ -866,6 +866,11 @@ fn apply_declaration_with_context(
                 _ => TextOverflow::Clip,
             });
         }
+        "line-clamp" | "-webkit-line-clamp" => {
+            style.line_clamp = resolver.with_resolved_str(value, variables, |resolved| {
+                resolved.trim().parse::<u32>().ok().filter(|lines| *lines > 0)
+            });
+        }
         "white-space" => {
             style.white_space = resolver.with_resolved_str(value, variables, |resolved| match resolved {
                 "nowrap" => WhiteSpace::Nowrap,
