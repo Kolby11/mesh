@@ -149,21 +149,23 @@ end
     .view-glyph { width: 16px; height: 16px; color: var(--glass-text-strong); }
     .view:hover, .view:focus-visible { background-color: var(--glass-hover); }
     .launcher-grid { width: 560px; }
-    /* Room inside the scroll viewport for a focused row's or cell's hover scale
-    and focus outline, which the viewport would otherwise clip at its edges. */
-    .result-body { width: 100%; padding: 6px; }
+    .result-body { width: 100%; }
     .app-grid { width: 100%; flex-wrap: wrap; gap: 6px; }
     .cell { flex-direction: column; width: 95px; height: 104px; padding: 10px 4px 6px; gap: 6px; align-items: center; border-radius: var(--glass-radius-card); background: transparent; transform: scale(1); transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate); }
     .cell:hover, .cell:focus-visible { background: var(--glass-hover); transform: scale(var(--animation-scale-hover)); }
     .cell:active { transform: scale(var(--animation-scale-press)); }
     .cell-art { width: 44px; height: 44px; flex-shrink: 0; }
-    .cell-name { width: 87px; height: 16px; font-size: 11px; text-align: center; color: var(--glass-text-heading); text-overflow: ellipsis; }
+    .cell-name { width: 87px; height: 18px; font-size: 11px; text-align: center; color: var(--glass-text-heading); text-overflow: ellipsis; }
     .cell-dot { width: 5px; height: 5px; border-radius: 999px; background: transparent; }
     .cell-dot-on { background: var(--glass-indicator); }
     .title { height: 28px; flex-shrink: 0; text-wrap: none; font-size: 20px; font-weight: 600; color: var(--glass-text-heading); }
     .count { height: 22px; flex-shrink: 0; font-size: 12px; color: var(--glass-text-muted); }
     .search { width: 100%; height: 44px; padding: 12px; border-radius: var(--glass-radius-control); border: 1px solid var(--glass-rim-inset); background: var(--glass-fill-inset); color: var(--glass-text); }
-    .results { width: 100%; height: 320px; overflow-y: auto; }
+    /* Three grid rows or five list rows plus the padding, so the viewport
+    never ends partway through a label. The padding is on the viewport, not
+    its content: scrolling a focused row or cell into view keeps clear of it,
+    leaving room for the hover scale and focus outline at either edge. */
+    .results { width: 100%; height: 336px; padding: 6px; overflow-y: auto; }
     .app-list { width: 100%; gap: 6px; }
     .app { width: 100%; height: 60px; padding: 10px 12px; gap: 12px; align-items: center; border-radius: var(--glass-radius-control); background: transparent; }
     .app:hover, .app:focus-visible { background: var(--glass-hover); }

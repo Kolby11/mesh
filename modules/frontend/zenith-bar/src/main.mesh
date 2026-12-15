@@ -232,6 +232,16 @@ end
         transform: scale(var(--animation-scale-press));
     }
 
+    /* The bar is 52 px wide and flush to the screen edge; a ring hugging the
+    button keeps clear of that edge instead of grazing it. */
+    .logo:focus-visible,
+    .settings:focus-visible,
+    .power:focus-visible,
+    .clock:focus-visible,
+    .ws:focus-visible {
+        outline-offset: 0px;
+    }
+
     .logo-glyph { width: 24px; height: 24px; color: inherit; }
     .settings-glyph { width: 20px; height: 20px; color: inherit; }
     .power-glyph { width: 20px; height: 20px; color: inherit; }
