@@ -96,7 +96,7 @@
                     {#for app in contents key={app.id}}
                         <button class="folio-entry" onclick={onLaunch(app.id)} title={t("contents.open", { name = app.name })} aria-label={t("contents.open", { name = app.name })}>
                             <text class="folio-entry-name">{app.name}</text>
-                            <text class="folio-entry-leader" aria-hidden="true">. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .</text>
+                            <text class="folio-entry-leader" aria-hidden="true">. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .</text>
                             <text class="folio-entry-page">{app.page}</text>
                         </button>
                     {/for}
