@@ -221,6 +221,60 @@ end
 }
 
 #[test]
+fn weekday_and_month_names_follow_a_locale_switch_inside_effects() {
+    let caps = CapabilitySet::from_ids(["locale.read"]);
+    let mut ctx = ScriptContext::new("@mesh/locale-names-test", caps).unwrap();
+    let english = LocaleEngine::new("en");
+    ctx.set_i18n_translator(&english.module_translator("@mesh/locale-names-test"));
+    ctx.load_script(
+        r#"
+local locale = require("mesh.locale")
+-- Noon UTC is the same calendar day in every zone from UTC-12 to +11.
+local noon = 43200
+effect(function()
+    weekday = locale.format_weekday(noon)
+    weekday_short = locale.format_weekday(noon, "short")
+    month = locale.format_month(noon)
+    month_short = mesh.locale.format_month(noon, "short")
+    badge = locale.upper(weekday_short .. " " .. month_short)
+    lowered = mesh.locale.lower("ŠTVRTOK")
+end)
+function bad_weekday() return locale.format_weekday(noon, "narrow") end
+function bad_month() return locale.format_month("yesterday") end
+"#,
+    )
+    .unwrap();
+
+    let read = |ctx: &ScriptContext| {
+        [
+            "weekday",
+            "weekday_short",
+            "month",
+            "month_short",
+            "badge",
+            "lowered",
+        ]
+        .map(|name| ctx.state.get(name).unwrap_or_default())
+    };
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(
+        read(&ctx),
+        ["Thursday", "Thu", "January", "Jan", "THU JAN", "štvrtok"].map(serde_json::Value::from)
+    );
+
+    let slovak = LocaleEngine::with_fallback_locale("sk-SK", "en");
+    ctx.set_i18n_translator(&slovak.module_translator("@mesh/locale-names-test"));
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(
+        read(&ctx),
+        ["štvrtok", "št", "január", "jan", "ŠT JAN", "štvrtok"].map(serde_json::Value::from)
+    );
+
+    assert!(ctx.call_handler("bad_weekday", &[]).is_err());
+    assert!(ctx.call_handler("bad_month", &[]).is_err());
+}
+
+#[test]
 fn locale_current_reads_the_host_owned_translation_snapshot() {
     let caps = CapabilitySet::from_ids(["locale.read"]);
     let mut ctx = ScriptContext::new("@mesh/locale-test", caps).unwrap();

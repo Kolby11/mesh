@@ -228,7 +228,7 @@ effect(function()
         quote_attribution = t("media.quiet_sign")
         return
     end
-    media_playing = media.state == "playing"
+    media_playing = media.playback_state == "playing"
     art_src = media.art_path or ""
     art_present = art_src ~= ""
     art_caption = string.upper(media.player or "")

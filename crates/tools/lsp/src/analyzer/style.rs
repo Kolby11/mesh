@@ -107,7 +107,14 @@ fn complete_values(property: &str) -> Vec<CompletionItem> {
     // Color keywords for color properties
     if matches!(
         property,
-        "color" | "background" | "background-color" | "border-color"
+        "color"
+            | "background"
+            | "background-color"
+            | "border-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
     ) {
         for color in &["transparent", "black", "white", "currentColor"] {
             items.push(CompletionItem {

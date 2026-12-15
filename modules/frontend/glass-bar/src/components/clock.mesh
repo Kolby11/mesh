@@ -77,8 +77,8 @@ local function tick()
     minutes = date("%M", now)
     seconds = date("%S", now)
     day = date("%d", now)
-    weekday = string.upper(date("%a", now))
-    month = string.upper(date("%b", now))
+    weekday = mesh.locale.upper(mesh.locale.format_weekday(now, "short"))
+    month = mesh.locale.upper(mesh.locale.format_month(now, "short"))
     local time = mesh.locale.format_time(now)
     full_label = mesh.locale.format_date(now, "full") .. " " .. time
     compact_label = mesh.locale.format_date(now, "short") .. "  " .. time

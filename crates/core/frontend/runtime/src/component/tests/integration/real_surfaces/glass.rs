@@ -422,7 +422,7 @@ fn glass_music_island_opens_from_the_bar_and_seeks_the_current_track() {
     update(
         &mut component,
         "mesh.media",
-        serde_json::json!({"available":true,"state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200}),
+        serde_json::json!({"available":true,"playback_state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200}),
     );
     paint(&mut component, 1280, 100);
     assert!(component.child_surface_requests().is_empty());
@@ -2008,7 +2008,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
         .unwrap()
         .as_secs();
     let mut payload = serde_json::json!({
-        "available":true,"state":"playing","player":"test","title":"First","artist":"Artist",
+        "available":true,"playback_state":"playing","player":"test","title":"First","artist":"Artist",
         "album":"Album","art_path":"","position":42,"length":215,"updated_at":now,
     });
     update(&mut component, "mesh.media", payload.clone());
@@ -2047,7 +2047,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
         progressed >= 43.0,
         "timer must advance playback: {progressed}"
     );
-    payload["state"] = serde_json::json!("paused");
+    payload["playback_state"] = serde_json::json!("paused");
     payload["position"] = serde_json::json!(73);
     update(&mut component, "mesh.media", payload.clone());
     paint(&mut component, 1920, 1000);
@@ -2085,7 +2085,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
     let tree = component.last_tree.as_ref().unwrap();
     assert!(first_node_by_class(tree, "track-previous-b").is_some());
     payload["title"] = serde_json::json!("External next");
-    payload["state"] = serde_json::json!("playing");
+    payload["playback_state"] = serde_json::json!("playing");
     update(&mut component, "mesh.media", payload);
     paint(&mut component, 1920, 1000);
     assert!(first_node_by_class(component.last_tree.as_ref().unwrap(), "track-next-a").is_some());
@@ -2126,7 +2126,7 @@ fn desktop_widgets_resize_during_playback_without_forced_rebuilds() {
         "glass-widgets",
         &format!("@mesh/glass-widgets#live-resize-{}", std::process::id()),
     );
-    let mut media = serde_json::json!({"available":true,"state":"playing","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
+    let mut media = serde_json::json!({"available":true,"playback_state":"playing","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
     paint(&mut component, 1920, 1000);
     press(&mut component, "editToggle", 1920, 1000);
@@ -2229,7 +2229,7 @@ fn desktop_track_changes_resolve_and_run_component_keyframes() {
         "glass-widgets",
         &format!("@mesh/glass-widgets#motion-{}", std::process::id()),
     );
-    let mut media = serde_json::json!({"available":true,"state":"playing","player":"test","title":"First","artist":"Artist","position":10,"length":200,"updated_at":0});
+    let mut media = serde_json::json!({"available":true,"playback_state":"playing","player":"test","title":"First","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
     paint(&mut component, 1920, 1000);
     media["title"] = serde_json::json!("Second");
@@ -2279,7 +2279,7 @@ fn desktop_seek_drag_keeps_preview_until_release_and_acknowledgement() {
     );
     Arc::make_mut(&mut component.settings)
         .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-    let mut media = serde_json::json!({"available":true,"state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
+    let mut media = serde_json::json!({"available":true,"playback_state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
     paint(&mut component, 1920, 1000);
     let tree = component.last_tree.as_ref().unwrap();
@@ -2375,7 +2375,7 @@ fn desktop_seek_then_track_switch_resets_slider_and_elapsed_time() {
         );
         Arc::make_mut(&mut component.settings)
             .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-        let mut media = serde_json::json!({"available":true,"state":"paused","player":"test","title":"First","artist":"Artist","album":"Album","position":0,"length":200,"updated_at":0});
+        let mut media = serde_json::json!({"available":true,"playback_state":"paused","player":"test","title":"First","artist":"Artist","album":"Album","position":0,"length":200,"updated_at":0});
         update(&mut component, "mesh.media", media.clone());
         paint(&mut component, 1920, 1000);
         let tree = component.last_tree.as_ref().unwrap();

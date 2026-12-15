@@ -156,7 +156,7 @@ effect(function()
         return
     end
     local artist = media.artist or ""
-    local playing = media.state.state == "playing"
+    local playing = media.playback_state == "playing"
     local mark = playing and "♪  " or "‖  "
     rim_text = mark .. media.title .. (artist ~= "" and ("  ·  " .. artist) or "")
 end)
@@ -221,7 +221,7 @@ local function tick()
     if ok and parts then
         clock = string.format("%02d:%02d", parts.hour, parts.min)
     end
-    date_text = string.lower(os.date("%A · %d %B", now))
+    date_text = mesh.locale.lower(mesh.locale.format_weekday(now) .. " · " .. mesh.locale.format_date(now, "month_day_long"))
     time_label = t("moon.time", { time = clock, date = mesh.locale.format_date(now, "full") })
     return ok and parts and parts.sec or 0
 end

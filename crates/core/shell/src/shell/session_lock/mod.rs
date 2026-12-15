@@ -445,7 +445,7 @@ impl SessionLockAuthority {
         serde_json::json!({
             "available": availability.is_ok(),
             "unavailable_reason": availability.err(),
-            "state": self.phase.as_str(),
+            "phase": self.phase.as_str(),
             "failures": self.failures,
             "retry_after_ms": u64::try_from(self.retry_after(now).as_millis()).unwrap_or(u64::MAX),
             "last_error": self.last_error.map(LockError::as_str),

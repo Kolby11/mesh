@@ -195,7 +195,7 @@ local function refresh_progress()
         return
     end
     local position = media.position or 0
-    if media.state.state == "playing" and (media.updated_at or 0) > 0 then
+    if media.playback_state == "playing" and (media.updated_at or 0) > 0 then
         position += math.max(0, os.time() - media.updated_at)
     end
     position = math.clamp(position, 0, length)
@@ -243,7 +243,7 @@ end
 if props.part == "mat" then
     effect(function()
         media_ready = media.available == true and (media.title or "") ~= ""
-        playing = media_ready and media.state.state == "playing"
+        playing = media_ready and media.playback_state == "playing"
         if media_ready then
             local artist = (media.artist or "") ~= "" and media.artist or t("media.unknown_artist")
             media_lead = string.upper(playing and t("media.lead_playing") or t("media.lead_paused")) .. " · " .. string.upper(artist)

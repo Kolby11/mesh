@@ -2,7 +2,7 @@ use super::*;
 
 fn media_payload() -> serde_json::Value {
     serde_json::json!({
-        "available": true, "state": "playing", "player": "test", "title": "Cherry Blossom",
+        "available": true, "playback_state": "playing", "player": "test", "title": "Cherry Blossom",
         "artist": "Empire Of The Sun", "position": 93, "length": 208, "updated_at": 0
     })
 }

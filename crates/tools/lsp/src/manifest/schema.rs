@@ -1441,7 +1441,9 @@ fn contract_node() -> Node {
                 false,
                 node(
                     "Public state fields every provider must emit, keyed by name; read \
-                     through the service proxy as plain field access.",
+                     through the service proxy as plain field access. `state`, `events`, \
+                     `supports` and names starting with `__mesh_` are reserved by the \
+                     proxy and cannot name a state field, method or event.",
                     "object<string, type | object>",
                     Kind::Map(Box::new(state_field)),
                 ),

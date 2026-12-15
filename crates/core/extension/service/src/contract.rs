@@ -166,6 +166,7 @@ impl CompiledContract {
             });
         }
         validate_symbol_names(&contract)?;
+        validate_reserved_names(&contract)?;
         validate_unique_symbols(&contract)?;
         validate_coalescing_keys(&contract)?;
         validate_features(&contract)?;
@@ -1319,6 +1320,38 @@ pub const SUPPORTS_MEMBER: &str = "supports";
 /// Proxy members that hold a service's state fields and event channels.
 pub const PROXY_NAMESPACE_MEMBERS: [&str; 2] = ["state", "events"];
 
+/// Prefix of the members the service proxy keeps for its own bookkeeping.
+const PROXY_PRIVATE_PREFIX: &str = "__mesh_";
+
+/// State fields, methods and events all resolve through one `service.member`
+/// lookup, where the proxy's own members win; a declaration with one of
+/// those names would be unreachable or would hide the proxy member.
+fn validate_reserved_names(contract: &InterfaceContract) -> Result<(), ContractError> {
+    let members = contract
+        .state_fields
+        .iter()
+        .map(|field| ("state field", field.name.as_str()))
+        .chain(contract.methods.iter().map(|method| ("method", method.name.as_str())))
+        .chain(contract.events.iter().map(|event| ("event", event.name.as_str())));
+    for (kind, name) in members {
+        if name == SUPPORTS_MEMBER
+            || PROXY_NAMESPACE_MEMBERS.contains(&name)
+            || name.starts_with(PROXY_PRIVATE_PREFIX)
+        {
+            let [state, events] = PROXY_NAMESPACE_MEMBERS;
+            return Err(ContractError::InvalidDeclaration {
+                interface: contract.interface.clone(),
+                message: format!(
+                    "{kind} '{name}' uses a name reserved by the service proxy; \
+                     '{state}', '{events}', '{SUPPORTS_MEMBER}' and names starting with \
+                     '{PROXY_PRIVATE_PREFIX}' cannot name a state field, method or event"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Feature names are lowercase words joined by `-`, such as `per-app-volume`.
 fn valid_feature_name(name: &str) -> bool {
     !name.is_empty()
@@ -1335,31 +1368,6 @@ fn validate_features(contract: &InterfaceContract) -> Result<(), ContractError> 
         interface: contract.interface.clone(),
         message,
     };
-    let reserved = contract
-        .state_fields
-        .iter()
-        .map(|field| field.name.as_str())
-        .chain(contract.methods.iter().map(|method| method.name.as_str()))
-        .chain(contract.events.iter().map(|event| event.name.as_str()))
-        .any(|name| name == SUPPORTS_MEMBER);
-    if reserved {
-        return Err(invalid(format!(
-            "'{SUPPORTS_MEMBER}' is reserved for feature checks and cannot name a member"
-        )));
-    }
-    // A state field with one of these names stays reachable through the
-    // proxy's `state` table; a method or event would be shadowed entirely.
-    if let Some(name) = contract
-        .methods
-        .iter()
-        .map(|method| method.name.as_str())
-        .chain(contract.events.iter().map(|event| event.name.as_str()))
-        .find(|name| PROXY_NAMESPACE_MEMBERS.contains(name))
-    {
-        return Err(invalid(format!(
-            "'{name}' is the service proxy's own namespace and cannot name a method or event"
-        )));
-    }
     let mut owners = HashMap::<&str, &str>::new();
     for (name, feature) in &contract.capabilities.features {
         if !valid_feature_name(name) {
@@ -2565,18 +2573,42 @@ mod tests {
         .contains("belongs to both"));
         assert!(reject(serde_json::json!({ "Per App": { "members": ["boost"] } }), "float?")
             .contains("lowercase words"));
-        let reserved = serde_json::json!({ "methods": { "supports": "()" } });
-        assert!(parse_compiled_contract("mesh.audio", "1.0", &reserved).is_err());
-        for reserved in [
-            serde_json::json!({ "methods": { "state": "()" } }),
-            serde_json::json!({ "methods": { "events": "()" } }),
-            serde_json::json!({ "events": { "state": {} } }),
+    }
+
+    #[test]
+    fn rejects_members_named_after_proxy_members() {
+        for (kind, name, contract) in [
+            ("state field", "state", serde_json::json!({ "state": { "state": "string" } })),
+            ("state field", "events", serde_json::json!({ "state": { "events": "object[]" } })),
+            ("state field", "supports", serde_json::json!({ "state": { "supports": "boolean" } })),
+            (
+                "state field",
+                "__mesh_snapshot",
+                serde_json::json!({ "state": { "__mesh_snapshot": "object" } }),
+            ),
+            ("method", "state", serde_json::json!({ "methods": { "state": "()" } })),
+            ("method", "events", serde_json::json!({ "methods": { "events": "()" } })),
+            ("method", "supports", serde_json::json!({ "methods": { "supports": "()" } })),
+            ("event", "state", serde_json::json!({ "events": { "state": {} } })),
+            ("event", "events", serde_json::json!({ "events": { "events": {} } })),
+            ("event", "supports", serde_json::json!({ "events": { "supports": {} } })),
         ] {
-            let error = parse_compiled_contract("mesh.audio", "1.0", &reserved).unwrap_err();
-            assert!(error.to_string().contains("proxy's own namespace"), "{error}");
+            let error = parse_compiled_contract("mesh.media", "1.0", &contract)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(&format!("{kind} '{name}'")), "{error}");
+            assert!(
+                error.contains("'state', 'events', 'supports' and names starting with '__mesh_'"),
+                "{error}"
+            );
         }
-        let field = serde_json::json!({ "state": { "state": "string" } });
-        assert!(parse_compiled_contract("mesh.media", "1.0", &field).is_ok());
+
+        let nearby = serde_json::json!({
+            "state": { "playback_state": "string", "state_count": "int" },
+            "methods": { "list_events": "()" },
+            "events": { "StateChanged": {} }
+        });
+        assert!(parse_compiled_contract("mesh.media", "1.0", &nearby).is_ok());
     }
 
     #[test]

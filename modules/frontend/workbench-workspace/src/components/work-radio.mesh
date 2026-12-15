@@ -68,7 +68,7 @@ needle_left = "26px"
 
 effect(function()
     present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = present and media.state.state == "playing"
+    playing = present and media.playback_state == "playing"
     title = present and media.title or t("radio.static")
     artist = present and ((media.artist or "") ~= "" and media.artist or (media.player or "")) or t("radio.no_station")
     local length = present and (tonumber(media.length) or 0) or 0

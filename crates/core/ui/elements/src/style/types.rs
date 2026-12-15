@@ -134,6 +134,26 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "border-top-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-right-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-bottom-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-left-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "border-width",
         category: "border",
         status: StyleProfileStatus::Implemented,
@@ -933,7 +953,7 @@ pub struct ComputedStyle {
     pub border_width: Edges,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
-    pub border_color: Color,
+    pub border_color: BorderColors,
     pub border_radius: Corners,
     pub corner_shape: CornerShapes,
     pub opacity: f32,
@@ -1110,7 +1130,7 @@ impl Default for ComputedStyle {
             border_width: Edges::zero(),
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
-            border_color: Color::TRANSPARENT,
+            border_color: BorderColors::all(Color::TRANSPARENT),
             border_radius: Corners::zero(),
             corner_shape: CornerShapes::default(),
             opacity: 1.0,
@@ -1223,6 +1243,65 @@ impl Edges {
 
     pub fn vertical(&self) -> f32 {
         self.top + self.bottom
+    }
+}
+
+/// The color of each border side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BorderColors {
+    pub top: Color,
+    pub right: Color,
+    pub bottom: Color,
+    pub left: Color,
+}
+
+impl BorderColors {
+    pub const fn all(color: Color) -> Self {
+        Self {
+            top: color,
+            right: color,
+            bottom: color,
+            left: color,
+        }
+    }
+
+    /// Sides in `top`, `right`, `bottom`, `left` order.
+    pub fn sides(self) -> [Color; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
+
+    /// Whether any side with a positive width in `widths` has a visible
+    /// color.
+    pub fn paints(self, widths: &Edges) -> bool {
+        self.sized_sides(widths).any(|color| color.a > 0)
+    }
+
+    /// Whether every side that paints is fully opaque.
+    pub fn is_opaque(self, widths: &Edges) -> bool {
+        self.sized_sides(widths)
+            .all(|color| color.a == 0 || color.a == 255)
+    }
+
+    /// The one visible color shared by every side with a positive width, or
+    /// `None` when those sides differ or nothing paints.
+    pub fn uniform(self, widths: &Edges) -> Option<Color> {
+        let mut sized = self.sized_sides(widths);
+        let first = sized.next().filter(|color| color.a > 0)?;
+        sized.all(|color| color == first).then_some(first)
+    }
+
+    fn sized_sides(self, widths: &Edges) -> impl Iterator<Item = Color> {
+        self.sides()
+            .into_iter()
+            .zip([widths.top, widths.right, widths.bottom, widths.left])
+            .filter(|(_, width)| *width > 0.0)
+            .map(|(color, _)| color)
+    }
+}
+
+impl From<Color> for BorderColors {
+    fn from(color: Color) -> Self {
+        Self::all(color)
     }
 }
 

@@ -8,7 +8,8 @@
 
 use crate::Prop;
 use crate::style::{
-    AlignItems, AlignSelf, Color, ComputedStyle, Corners, Dimension, Edges, FlexDirection,
+    AlignItems, AlignSelf, BorderColors, Color, ComputedStyle, Corners, Dimension, Edges,
+    FlexDirection,
     JustifyContent, Position, TransitionProperties, TransitionStyle,
 };
 use crate::tree::{NodeState, WidgetNode};
@@ -243,7 +244,7 @@ pub(crate) fn initial_part_style(
             style.height = Dimension::Px(18.0);
             style.border_radius = Corners::all(radius);
             style.border_width = Edges::all(2.0);
-            style.border_color = host.color;
+            style.border_color = BorderColors::all(host.color);
             // The mark is drawn in the indicator's `color`.
             style.color = host.color;
             if checked && part == ControlPart::CheckboxIndicator {

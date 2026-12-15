@@ -22,13 +22,13 @@ effect(function()
  title = available and media.title or "Nothing playing"
  artist = available and (media.artist or "") or ""
  art = available and (media.art_path or "") or ""
- playing = available and media.state.state == "playing"
+ playing = available and media.playback_state == "playing"
 end)
 local function updateClock()
  local now = os.date("*t")
  clock_time = string.format("%02d:%02d", now.hour, now.min)
- clock_day = string.upper(os.date("%A"))
- clock_date = string.upper(os.date("%d %B"))
+ clock_day = mesh.locale.upper(mesh.locale.format_weekday(os.time()))
+ clock_date = mesh.locale.upper(mesh.locale.format_date(os.time(), "month_day_long"))
 end
 updateClock()
 task.spawn(function() while true do task.sleep((60 - os.time() % 60) * 1000) updateClock() end end)

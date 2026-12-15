@@ -3,7 +3,7 @@
 
 use fixed_decimal::Decimal;
 use icu_datetime::FixedCalendarDateTimeFormatter;
-use icu_datetime::fieldsets::{MD, T, YMD, YMDE};
+use icu_datetime::fieldsets::{E, M, MD, T, YMD, YMDE};
 use icu_decimal::DecimalFormatter;
 use icu_locale_core::Locale as IcuLocale;
 use icu_plurals::{PluralCategory, PluralRules};
@@ -1065,6 +1065,11 @@ thread_local! {
     static LONG_DATES: FormatterCache<DateFormatter<YMD>> = const { std::cell::RefCell::new(Vec::new()) };
     static FULL_DATES: FormatterCache<DateFormatter<YMDE>> = const { std::cell::RefCell::new(Vec::new()) };
     static MONTH_DAY_DATES: FormatterCache<DateFormatter<MD>> = const { std::cell::RefCell::new(Vec::new()) };
+    static LONG_MONTH_DAY_DATES: FormatterCache<DateFormatter<MD>> = const { std::cell::RefCell::new(Vec::new()) };
+    static LONG_WEEKDAYS: FormatterCache<DateFormatter<E>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SHORT_WEEKDAYS: FormatterCache<DateFormatter<E>> = const { std::cell::RefCell::new(Vec::new()) };
+    static LONG_MONTHS: FormatterCache<DateFormatter<M>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SHORT_MONTHS: FormatterCache<DateFormatter<M>> = const { std::cell::RefCell::new(Vec::new()) };
     static SHORT_TIMES: FormatterCache<TimeFormatter> = const { std::cell::RefCell::new(Vec::new()) };
     static MEDIUM_TIMES: FormatterCache<TimeFormatter> = const { std::cell::RefCell::new(Vec::new()) };
     static PLURAL_RULES: FormatterCache<PluralRules> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1210,9 +1215,10 @@ fn formatter_data_error(error: impl fmt::Display) -> LocaleFormatError {
 /// patterns for `locale`.
 ///
 /// Styles: `short` (`10/10/26`), `medium` (`Oct 10, 2026`), `long`
-/// (`October 10, 2026`), `full` (`Saturday, October 10, 2026`) and
-/// `month_day` (`Oct 10`). The examples are `en`; every locale gets its own
-/// order, separators and month forms (Slovak `10. októbra 2026`).
+/// (`October 10, 2026`), `full` (`Saturday, October 10, 2026`), `month_day`
+/// (`Oct 10`) and `month_day_long` (`October 10`). The examples are `en`;
+/// every locale gets its own order, separators and month forms (Slovak
+/// `10. októbra 2026`).
 pub fn format_date(
     locale: &str,
     timestamp_seconds: i64,
@@ -1221,52 +1227,154 @@ pub fn format_date(
     format_date_at(locale, WallClock::local(timestamp_seconds)?, style)
 }
 
+/// Format `$date` with this thread's cached Gregorian formatter for `$fields`.
+macro_rules! render_date {
+    ($cache:ident, $locale_key:expr, $prefs:expr, $date:expr, $fields:expr) => {
+        with_cached_formatter(
+            &$cache,
+            $locale_key,
+            |_| {
+                Some(
+                    FixedCalendarDateTimeFormatter::<icu_calendar::Gregorian, _>::try_new(
+                        $prefs, $fields,
+                    )
+                    .map_err(formatter_data_error),
+                )
+            },
+            |formatter| {
+                formatter
+                    .as_ref()
+                    .map(|formatter| formatter.format(&$date).to_string())
+                    .map_err(Clone::clone)
+            },
+        )
+        .expect("date formatter cache stores every build result")
+    };
+}
+
+fn gregorian_date(
+    clock: WallClock,
+) -> Result<icu_datetime::input::Date<icu_calendar::Gregorian>, LocaleFormatError> {
+    icu_datetime::input::Date::try_new_gregorian(clock.year, clock.month, clock.day)
+        .map_err(|_| LocaleFormatError::DateOutOfRange)
+}
+
 /// [`format_date`] for an already-resolved wall clock.
 pub fn format_date_at(
     locale: &str,
     clock: WallClock,
     style: &str,
 ) -> Result<String, LocaleFormatError> {
-    use icu_datetime::input::Date;
-
     let locale_key = locale.trim();
     let locale = normalized_icu_locale(locale)?;
-    let date = Date::try_new_gregorian(clock.year, clock.month, clock.day)
-        .map_err(|_| LocaleFormatError::DateOutOfRange)?;
+    let date = gregorian_date(clock)?;
     let prefs: icu_datetime::DateTimeFormatterPreferences = (&locale).into();
-    macro_rules! render {
-        ($cache:ident, $fields:expr) => {
-            with_cached_formatter(
-                &$cache,
-                locale_key,
-                |_| {
-                    Some(
-                        FixedCalendarDateTimeFormatter::<icu_calendar::Gregorian, _>::try_new(
-                            prefs, $fields,
-                        )
-                        .map_err(formatter_data_error),
-                    )
-                },
-                |formatter| {
-                    formatter
-                        .as_ref()
-                        .map(|formatter| formatter.format(&date).to_string())
-                        .map_err(Clone::clone)
-                },
-            )
-            .expect("date formatter cache stores every build result")
-        };
-    }
     match style {
-        "short" => render!(SHORT_DATES, YMD::short()),
-        "medium" => render!(MEDIUM_DATES, YMD::medium()),
-        "long" => render!(LONG_DATES, YMD::long()),
-        "full" => render!(FULL_DATES, YMDE::long()),
-        "month_day" => render!(MONTH_DAY_DATES, MD::medium()),
+        "short" => render_date!(SHORT_DATES, locale_key, prefs, date, YMD::short()),
+        "medium" => render_date!(MEDIUM_DATES, locale_key, prefs, date, YMD::medium()),
+        "long" => render_date!(LONG_DATES, locale_key, prefs, date, YMD::long()),
+        "full" => render_date!(FULL_DATES, locale_key, prefs, date, YMDE::long()),
+        "month_day" => render_date!(MONTH_DAY_DATES, locale_key, prefs, date, MD::medium()),
+        "month_day_long" => {
+            render_date!(LONG_MONTH_DAY_DATES, locale_key, prefs, date, MD::long())
+        }
         _ => Err(LocaleFormatError::InvalidDateStyle {
             style: style.to_string(),
         }),
     }
+}
+
+/// Name the weekday of a Unix timestamp in the host's local zone.
+///
+/// Styles: `long` (`Saturday`) and `short` (`Sat`). The name comes from CLDR
+/// in the locale's own casing (Slovak `sobota`, `so`); callers that want a
+/// different case transform the result.
+pub fn format_weekday(
+    locale: &str,
+    timestamp_seconds: i64,
+    style: &str,
+) -> Result<String, LocaleFormatError> {
+    format_weekday_at(locale, WallClock::local(timestamp_seconds)?, style)
+}
+
+/// [`format_weekday`] for an already-resolved wall clock.
+pub fn format_weekday_at(
+    locale: &str,
+    clock: WallClock,
+    style: &str,
+) -> Result<String, LocaleFormatError> {
+    let locale_key = locale.trim();
+    let locale = normalized_icu_locale(locale)?;
+    let date = gregorian_date(clock)?;
+    let prefs: icu_datetime::DateTimeFormatterPreferences = (&locale).into();
+    match style {
+        "long" => render_date!(LONG_WEEKDAYS, locale_key, prefs, date, E::long()),
+        "short" => render_date!(SHORT_WEEKDAYS, locale_key, prefs, date, E::medium()),
+        _ => Err(LocaleFormatError::InvalidDateStyle {
+            style: style.to_string(),
+        }),
+    }
+}
+
+/// Name the month of a Unix timestamp in the host's local zone.
+///
+/// Styles: `long` (`October`) and `short` (`Oct`). The name is CLDR's
+/// stand-alone form in the locale's own casing: Slovak `október` and `okt`,
+/// not the genitive `októbra` that [`format_date`] writes after a day number.
+pub fn format_month(
+    locale: &str,
+    timestamp_seconds: i64,
+    style: &str,
+) -> Result<String, LocaleFormatError> {
+    format_month_at(locale, WallClock::local(timestamp_seconds)?, style)
+}
+
+/// [`format_month`] for an already-resolved wall clock.
+pub fn format_month_at(
+    locale: &str,
+    clock: WallClock,
+    style: &str,
+) -> Result<String, LocaleFormatError> {
+    let locale_key = locale.trim();
+    let locale = normalized_icu_locale(locale)?;
+    let date = gregorian_date(clock)?;
+    let prefs: icu_datetime::DateTimeFormatterPreferences = (&locale).into();
+    match style {
+        "long" => render_date!(LONG_MONTHS, locale_key, prefs, date, M::long()),
+        "short" => render_date!(SHORT_MONTHS, locale_key, prefs, date, M::medium()),
+        _ => Err(LocaleFormatError::InvalidDateStyle {
+            style: style.to_string(),
+        }),
+    }
+}
+
+/// Upper-case `text` with Unicode case mapping, which byte-wise script
+/// functions such as Luau's `string.upper` do not apply (`máj` stays `MáJ`).
+///
+/// Turkish and Azerbaijani map `i` to dotted `İ`; no other language-specific
+/// tailoring is applied.
+pub fn to_uppercase(locale: &str, text: &str) -> Result<String, LocaleFormatError> {
+    if has_dotted_capital_i(locale)? {
+        Ok(text.replace('i', "İ").to_uppercase())
+    } else {
+        Ok(text.to_uppercase())
+    }
+}
+
+/// Lower-case `text` with Unicode case mapping. Turkish and Azerbaijani map
+/// `I` to dotless `ı` and `İ` to `i`; no other language-specific tailoring is
+/// applied.
+pub fn to_lowercase(locale: &str, text: &str) -> Result<String, LocaleFormatError> {
+    if has_dotted_capital_i(locale)? {
+        Ok(text.replace('İ', "i").replace('I', "ı").to_lowercase())
+    } else {
+        Ok(text.to_lowercase())
+    }
+}
+
+fn has_dotted_capital_i(locale: &str) -> Result<bool, LocaleFormatError> {
+    let language = normalized_icu_locale(locale)?.id.language;
+    Ok(matches!(language.as_str(), "tr" | "az"))
 }
 
 /// Format the time of day of a Unix timestamp in the host's local zone,
@@ -2383,6 +2491,7 @@ mod tests {
             "long" => render!(YMD::long()),
             "full" => render!(YMDE::long()),
             "month_day" => render!(MD::medium()),
+            "month_day_long" => render!(MD::long()),
             _ => Err(LocaleFormatError::InvalidDateStyle {
                 style: style.into(),
             }),
@@ -2454,7 +2563,15 @@ mod tests {
             "bad_locale",
             " bad_locale ",
         ] {
-            for style in ["short", "medium", "long", "full", "month_day", "invalid"] {
+            for style in [
+                "short",
+                "medium",
+                "long",
+                "full",
+                "month_day",
+                "month_day_long",
+                "invalid",
+            ] {
                 for clock in clocks {
                     assert_eq!(
                         format_date_at(locale, clock, style),
@@ -2878,6 +2995,14 @@ mod tests {
         assert_eq!(format_date_at("sk", clock, "month_day").unwrap(), "10. 10.");
         assert_eq!(format_date_at("de", clock, "month_day").unwrap(), "10.10.");
         assert_eq!(
+            format_date_at("en", clock, "month_day_long").unwrap(),
+            "October 10"
+        );
+        assert_eq!(
+            format_date_at("sk", clock, "month_day_long").unwrap(),
+            "10. októbra"
+        );
+        assert_eq!(
             format_date_at("en", clock, "full").unwrap(),
             "Saturday, October 10, 2026"
         );
@@ -2907,6 +3032,102 @@ mod tests {
         assert_eq!(format_percent("en", "55").unwrap(), "55%");
         assert_eq!(format_percent("sk", "55").unwrap(), "55\u{a0}%");
         assert_eq!(format_percent("tr", "55").unwrap(), "%55");
+    }
+
+    #[test]
+    fn weekday_and_month_names_follow_each_locale() {
+        let clock = WallClock {
+            year: 2026,
+            month: 10,
+            day: 10,
+            hour: 21,
+            minute: 5,
+            second: 9,
+        };
+        let monday = WallClock {
+            year: 2026,
+            month: 12,
+            day: 14,
+            ..clock
+        };
+        let names = |locale: &str, clock: WallClock| {
+            ["long", "short"].map(|style| {
+                (
+                    format_weekday_at(locale, clock, style).unwrap(),
+                    format_month_at(locale, clock, style).unwrap(),
+                )
+            })
+        };
+        let pair = |weekday: &str, month: &str| (weekday.to_owned(), month.to_owned());
+        assert_eq!(
+            names("en", clock),
+            [pair("Saturday", "October"), pair("Sat", "Oct")]
+        );
+        assert_eq!(
+            names("en-GB", monday),
+            [pair("Monday", "December"), pair("Mon", "Dec")]
+        );
+        // Slovak names are lower-case, and the month is the stand-alone
+        // nominative rather than the genitive a full date uses.
+        assert_eq!(
+            names("sk", clock),
+            [pair("sobota", "október"), pair("so", "okt")]
+        );
+        assert_eq!(
+            names("sk-SK", monday),
+            [pair("pondelok", "december"), pair("po", "dec")]
+        );
+        assert_eq!(
+            names("cs", clock),
+            [pair("sobota", "říjen"), pair("so", "říj")]
+        );
+        assert_eq!(
+            names("de", clock),
+            [pair("Samstag", "Oktober"), pair("Sa", "Okt")]
+        );
+        for style in ["narrow", "full", ""] {
+            assert!(matches!(
+                format_weekday_at("en", clock, style),
+                Err(LocaleFormatError::InvalidDateStyle { .. })
+            ));
+            assert!(matches!(
+                format_month_at("en", clock, style),
+                Err(LocaleFormatError::InvalidDateStyle { .. })
+            ));
+        }
+        assert!(matches!(
+            format_weekday_at("not a locale", clock, "long"),
+            Err(LocaleFormatError::InvalidLocale { .. })
+        ));
+    }
+
+    #[test]
+    fn case_mapping_covers_non_ascii_names_and_turkic_i() {
+        let may = WallClock {
+            year: 2026,
+            month: 5,
+            day: 14,
+            hour: 12,
+            minute: 0,
+            second: 0,
+        };
+        let short = format!(
+            "{} {}",
+            format_weekday_at("sk", may, "short").unwrap(),
+            format_month_at("sk", may, "short").unwrap()
+        );
+        assert_eq!(short, "št máj");
+        assert_eq!(to_uppercase("sk", &short).unwrap(), "ŠT MÁJ");
+        assert_eq!(to_lowercase("sk", "ŠTVRTOK").unwrap(), "štvrtok");
+        assert_eq!(to_uppercase("en", "Thu May").unwrap(), "THU MAY");
+        assert_eq!(to_uppercase("de", "straße").unwrap(), "STRASSE");
+        assert_eq!(to_uppercase("tr", "nisan").unwrap(), "NİSAN");
+        assert_eq!(to_lowercase("tr-TR", "IŞIK İL").unwrap(), "ışık il");
+        assert_eq!(to_uppercase("en", "nisan").unwrap(), "NISAN");
+        assert!(matches!(
+            to_uppercase("not a locale", "x"),
+            Err(LocaleFormatError::InvalidLocale { .. })
+        ));
     }
 
     #[test]

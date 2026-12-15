@@ -180,7 +180,7 @@ end)
 
 effect(function()
     media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_present and media.state.state == "playing"
+    playing = media_present and media.playback_state == "playing"
     if media_present then
         showing_label = playing and t("strip.now_showing") or t("strip.intermission")
         track_title = media.title
@@ -225,7 +225,7 @@ local function tick()
     date_label = mesh.locale.format_date(now, "full")
     if show_date then
         timecode = string.upper(os.date("%d·%m", now))
-        timecode_caption = string.upper(os.date("%A", now))
+        timecode_caption = mesh.locale.upper(mesh.locale.format_weekday(now))
         timecode_label = t("strip.date_label", { date = date_label })
     else
         timecode = os.date("%H:%M", now)

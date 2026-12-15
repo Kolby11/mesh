@@ -26,7 +26,27 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "border-color",
-        description: "Border color.",
+        description: "Border color: one to four colors in top, right, bottom, left order.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-top-color",
+        description: "Top border color.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-right-color",
+        description: "Right border color.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-bottom-color",
+        description: "Bottom border color.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-left-color",
+        description: "Left border color.",
         values: &["transparent", "var()"],
     },
     CssProp {
@@ -36,22 +56,22 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "border-top",
-        description: "Top border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Top border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
         name: "border-right",
-        description: "Right border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Right border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
         name: "border-bottom",
-        description: "Bottom border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Bottom border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
         name: "border-left",
-        description: "Left border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Left border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {

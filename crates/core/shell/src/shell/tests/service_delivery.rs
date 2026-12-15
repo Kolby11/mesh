@@ -1079,7 +1079,7 @@ fn reopened_dashboard_shows_the_track_that_changed_while_hidden() {
                 "album": "",
                 "art_path": "",
                 "player": "test",
-                "state": "playing",
+                "playback_state": "playing",
                 "position": 0.0,
                 "length": 200.0,
                 "updated_at": 0.0,

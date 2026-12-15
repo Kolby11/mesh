@@ -20,7 +20,7 @@ media_open = false
 
 effect(function()
     media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
+    playing = media_ready and media.playback_state == "playing"
     track_title = media_ready and media.title or t("media.silent")
     track_artist = media_ready and (media.artist or "") or t("media.silent_hint")
 end)

@@ -132,7 +132,7 @@ fn border_shorthand_sets_width_and_color() {
     );
 
     assert_eq!(style.border_width, Edges::all(2.0));
-    assert_eq!(style.border_color, Color::WHITE);
+    assert_eq!(style.border_color, BorderColors::all(Color::WHITE));
 }
 
 #[test]
@@ -171,7 +171,15 @@ fn border_side_shorthands_set_only_their_side() {
             left: 0.0
         }
     );
-    assert_eq!(underline.border_color, Color::from_css("#ff0000").unwrap());
+    let red = Color::from_css("#ff0000").unwrap();
+    assert_eq!(
+        underline.border_color,
+        BorderColors {
+            bottom: red,
+            ..BorderColors::all(Color::TRANSPARENT)
+        }
+    );
+    assert_eq!(underline.border_color.uniform(&underline.border_width), Some(red));
 
     let rail = resolve("rail");
     assert_eq!(
@@ -185,31 +193,85 @@ fn border_side_shorthands_set_only_their_side() {
         "a later `none` clears only its own side"
     );
 
-    let clash = &rules[2];
-    let mut style = ComputedStyle::default();
-    let diagnostics = resolver.apply_declarations_with_diagnostics(
-        &mut style,
-        &clash.declarations,
-        Some(".clash"),
-    );
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.property == "border-bottom"
-                && diagnostic.message.contains("per-side border colors")),
-        "{diagnostics:?}"
-    );
-    let underline_rule = &rules[0];
+    let clash = resolve("clash");
+    assert_eq!(clash.border_color.top, red);
+    assert_eq!(clash.border_color.bottom, Color::from_css("#0000ff").unwrap());
+    assert_eq!(clash.border_color.uniform(&clash.border_width), None);
     let mut style = ComputedStyle::default();
     assert!(
         resolver
             .apply_declarations_with_diagnostics(
                 &mut style,
-                &underline_rule.declarations,
-                Some(".underline"),
+                &rules[2].declarations,
+                Some(".clash"),
             )
             .is_empty()
     );
+}
+
+#[test]
+fn border_colors_resolve_per_side() {
+    use mesh_core_component::parser::parse_component;
+
+    let source = r#"
+<template><box /></template>
+<style>
+.one { border-color: #010101; }
+.two { border-color: #010101 #020202; }
+.three { border-color: #010101 #020202 #030303; }
+.four { border-color: #010101 rgb(2, 2, 2) #030303 #040404; }
+.longhand { --edge: #040404; border: 1px solid #010101; border-right-color: #020202; border-left-color: var(--edge); }
+.reset { border-top-color: #020202; border-color: #010101; }
+.shorthand-reset { border-bottom: 2px solid #020202; border: 1px solid #010101; }
+.hidden-side { border: 1px solid #010101; border-top: 0px solid #020202; }
+</style>
+"#;
+    let rules = parse_component(source).unwrap().style.unwrap().rules;
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let resolve = |class: &str| {
+        resolver.resolve_node_style(
+            &rules,
+            "box",
+            &[class.to_owned()],
+            None,
+            StyleContext::default(),
+            NodeState::default(),
+        )
+    };
+    let gray = |value: u8| Color {
+        r: value,
+        g: value,
+        b: value,
+        a: 255,
+    };
+    let colors = |top, right, bottom, left| BorderColors {
+        top: gray(top),
+        right: gray(right),
+        bottom: gray(bottom),
+        left: gray(left),
+    };
+
+    assert_eq!(resolve("one").border_color, colors(1, 1, 1, 1));
+    assert_eq!(resolve("two").border_color, colors(1, 2, 1, 2));
+    assert_eq!(resolve("three").border_color, colors(1, 2, 3, 2));
+    assert_eq!(resolve("four").border_color, colors(1, 2, 3, 4));
+    assert_eq!(resolve("longhand").border_color, colors(1, 2, 1, 4));
+    assert_eq!(resolve("reset").border_color, colors(1, 1, 1, 1));
+
+    let shorthand_reset = resolve("shorthand-reset");
+    assert_eq!(shorthand_reset.border_color, colors(1, 1, 1, 1));
+    assert_eq!(shorthand_reset.border_width, Edges::all(1.0));
+
+    let hidden_side = resolve("hidden-side");
+    assert_eq!(hidden_side.border_color, colors(2, 1, 1, 1));
+    assert_eq!(
+        hidden_side.border_color.uniform(&hidden_side.border_width),
+        Some(gray(1)),
+        "a zero-width side does not make the border non-uniform"
+    );
+    assert!(BorderColors::all(Color::TRANSPARENT).uniform(&Edges::all(1.0)).is_none());
+    assert!(!colors(1, 2, 3, 4).paints(&Edges::zero()));
 }
 
 #[test]

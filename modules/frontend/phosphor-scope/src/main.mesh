@@ -228,11 +228,8 @@ time_label = ""
 trigger_left = "0%"
 wave_points = "0,50 100,50"
 
--- The proxy's `state` member is the whole state table, which shadows the
--- media contract's own `state` field; read that field from the table.
 local function media_status()
-    local snapshot = media.state
-    return type(snapshot) == "table" and snapshot.state or snapshot
+    return media.playback_state
 end
 
 local function clockface(seconds)

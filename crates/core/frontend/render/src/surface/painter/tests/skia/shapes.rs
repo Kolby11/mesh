@@ -861,7 +861,7 @@ fn skia_border_square_border_matches_existing_pixels() {
         Color::TRANSPARENT,
     );
     root.computed_style.border_width = Edges::all(2.0);
-    root.computed_style.border_color = Color::from_hex("#ff0000").unwrap();
+    root.computed_style.border_color = Color::from_hex("#ff0000").unwrap().into();
 
     let mut buffer = PixelBuffer::new(24, 24);
     FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
@@ -884,7 +884,7 @@ fn skia_border_rounded_border_keeps_corners_clear() {
         Color::TRANSPARENT,
     );
     root.computed_style.border_width = Edges::all(2.0);
-    root.computed_style.border_color = border;
+    root.computed_style.border_color = border.into();
     root.computed_style.border_radius.top_left = 8.0;
 
     let mut buffer = PixelBuffer::new(24, 24);
@@ -922,7 +922,7 @@ fn skia_border_lowering_uses_all_edges_and_corner_radii() {
         left: 4.0,
     };
     root.computed_style.border_radius = corners;
-    root.computed_style.border_color = border;
+    root.computed_style.border_color = border.into();
 
     let mut buffer = PixelBuffer::new(32, 24);
     FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
@@ -943,6 +943,158 @@ fn skia_border_lowering_uses_all_edges_and_corner_radii() {
             Color::TRANSPARENT,
             "corner radius was not lowered at ({x}, {y})"
         );
+    }
+}
+
+fn side_colored_box(width: f32, height: f32) -> (WidgetNode, [Color; 4]) {
+    let sides = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"].map(|hex| Color::from_hex(hex).unwrap());
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        },
+        Color::TRANSPARENT,
+    );
+    root.computed_style.border_width = Edges::all(4.0);
+    root.computed_style.border_color = mesh_core_elements::style::BorderColors {
+        top: sides[0],
+        right: sides[1],
+        bottom: sides[2],
+        left: sides[3],
+    };
+    (root, sides)
+}
+
+#[test]
+fn skia_border_paints_each_side_in_its_own_color() {
+    let (root, [top, right, bottom, left]) = side_colored_box(40.0, 30.0);
+
+    let mut buffer = PixelBuffer::new(40, 30);
+    FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
+
+    assert_eq!(pixel(&buffer, 20, 1), top);
+    assert_eq!(pixel(&buffer, 38, 15), right);
+    assert_eq!(pixel(&buffer, 20, 28), bottom);
+    assert_eq!(pixel(&buffer, 1, 15), left);
+    assert_eq!(pixel(&buffer, 20, 15), Color::TRANSPARENT);
+    for (x, y, color, corner) in [
+        (3, 1, top, "top-left"),
+        (1, 3, left, "top-left"),
+        (36, 1, top, "top-right"),
+        (38, 3, right, "top-right"),
+        (38, 26, right, "bottom-right"),
+        (36, 28, bottom, "bottom-right"),
+        (3, 28, bottom, "bottom-left"),
+        (1, 26, left, "bottom-left"),
+    ] {
+        assert_eq!(pixel(&buffer, x, y), color, "{corner} mitre at ({x}, {y})");
+    }
+}
+
+#[test]
+fn skia_border_splits_rounded_corners_between_side_colors() {
+    let (mut root, [top, right, bottom, left]) = side_colored_box(40.0, 40.0);
+    root.computed_style.border_radius = Corners::all(12.0);
+
+    let mut buffer = PixelBuffer::new(40, 40);
+    FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
+
+    assert_eq!(pixel(&buffer, 20, 1), top);
+    assert_eq!(pixel(&buffer, 38, 20), right);
+    assert_eq!(pixel(&buffer, 20, 38), bottom);
+    assert_eq!(pixel(&buffer, 1, 20), left);
+    assert_eq!(pixel(&buffer, 0, 0), Color::TRANSPARENT);
+    assert_eq!(pixel(&buffer, 12, 12), Color::TRANSPARENT);
+    for (x, y, color) in [
+        (7, 3, top),
+        (3, 7, left),
+        (32, 3, top),
+        (36, 7, right),
+        (36, 32, right),
+        (32, 36, bottom),
+        (7, 36, bottom),
+        (3, 32, left),
+    ] {
+        assert_eq!(pixel(&buffer, x, y), color, "corner arc at ({x}, {y})");
+    }
+}
+
+#[test]
+fn skia_border_skips_zero_width_and_transparent_sides() {
+    let (mut root, [top, _, bottom, _]) = side_colored_box(40.0, 30.0);
+    root.computed_style.border_width.left = 0.0;
+    root.computed_style.border_color.right = Color::TRANSPARENT;
+
+    let mut buffer = PixelBuffer::new(40, 30);
+    FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
+
+    assert_eq!(pixel(&buffer, 20, 1), top);
+    assert_eq!(pixel(&buffer, 20, 28), bottom);
+    assert_eq!(pixel(&buffer, 0, 15), Color::TRANSPARENT, "zero-width left side");
+    assert_eq!(pixel(&buffer, 38, 15), Color::TRANSPARENT, "transparent right side");
+    assert_eq!(pixel(&buffer, 0, 3), top, "top fills the corner of a missing side");
+    assert_eq!(pixel(&buffer, 0, 26), bottom);
+}
+
+#[test]
+fn skia_border_with_one_color_matches_the_single_ring_draw() {
+    let color = Color {
+        a: 170,
+        ..Color::from_hex("#3366cc").unwrap()
+    };
+    let layout = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 48.0,
+        height: 36.0,
+    };
+    let widths = Edges {
+        top: 1.5,
+        right: 3.0,
+        bottom: 2.25,
+        left: 1.0,
+    };
+    let radii = Corners {
+        top_left: 14.0,
+        top_right: 6.5,
+        bottom_right: 0.0,
+        bottom_left: 9.25,
+    };
+    let mut root = node("box", layout, Color::TRANSPARENT);
+    root.computed_style.border_width = widths;
+    root.computed_style.border_radius = radii;
+    root.computed_style.border_color = mesh_core_elements::style::BorderColors {
+        top: color,
+        right: color,
+        bottom: color,
+        left: color,
+    };
+    let mut painted = PixelBuffer::new(48, 36);
+    FrontendRenderEngine::new().render_tree(&root, &mut painted, 1.0);
+
+    let mut expected = PixelBuffer::new(48, 36);
+    let mut diagnostics = Vec::new();
+    SkiaPaintBackend.execute_commands(
+        &mut expected,
+        &[PainterCommand::DrawBorder {
+            rect: full_clip(48, 36),
+            radii,
+            widths,
+            paint: PainterPaint::fill(color),
+            clip: full_clip(48, 36),
+        }],
+        &mut diagnostics,
+    );
+
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert!(pixel(&expected, 24, 0).a > 0);
+    for y in 0..36 {
+        for x in 0..48 {
+            assert_eq!(pixel(&painted, x, y), pixel(&expected, x, y), "({x}, {y})");
+        }
     }
 }
 

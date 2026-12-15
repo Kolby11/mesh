@@ -166,7 +166,7 @@ date_label = ""
 
 local function tick()
     local now = os.time()
-    clock = os.date("%H:%M", now)
+    clock = mesh.locale.format_time(now)
     short_date = mesh.locale.format_date(now, "month_day")
     date_label = mesh.locale.format_date(now, "full")
 end
@@ -202,7 +202,7 @@ end)
 
 effect(function()
     media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
+    playing = media_ready and media.playback_state == "playing"
     media_title = media_ready and t("media.now", { title = media.title }) or t("media.silent")
 end)
 

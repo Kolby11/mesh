@@ -9,8 +9,8 @@ use super::*;
 use crate::host_api::{HostApiManifest, InterfaceProxy};
 use crate::operation::OperationRegistry;
 use mesh_core_locale::{
-    format_date, format_duration, format_number_value, format_percent, format_time,
-    normalize_locale_tag,
+    format_date, format_duration, format_month, format_number_value, format_percent, format_time,
+    format_weekday, normalize_locale_tag, to_lowercase, to_uppercase,
 };
 use mlua::{Error as LuaError, LuaSerdeExt, Table, Value as LuaValue, Variadic};
 use serde_json::Value;
@@ -307,6 +307,54 @@ impl ScriptContext {
                         .map_err(lua_err)?,
                 )
                 .map_err(lua_err)?;
+
+            type NameFormatter =
+                fn(&str, i64, &str) -> Result<String, mesh_core_locale::LocaleFormatError>;
+            let name_formatters: [(&str, NameFormatter); 2] = [
+                ("format_weekday", format_weekday),
+                ("format_month", format_month),
+            ];
+            for (name, format_name) in name_formatters {
+                let locale_cell = Arc::clone(&self.locale_cell);
+                mesh_locale
+                    .set(
+                        name,
+                        self.lua()
+                            .create_function(
+                                move |_lua, (timestamp, style): (LuaValue, Option<String>)| {
+                                    let timestamp = lua_timestamp(timestamp)?;
+                                    let style = style.unwrap_or_else(|| "long".into());
+                                    let locale =
+                                        locale_cell.lock().unwrap().resolver.locale().to_string();
+                                    format_name(&locale, timestamp, &style)
+                                        .map_err(|error| LuaError::external(error.to_string()))
+                                },
+                            )
+                            .map_err(lua_err)?,
+                    )
+                    .map_err(lua_err)?;
+            }
+
+            type CaseMapper = fn(&str, &str) -> Result<String, mesh_core_locale::LocaleFormatError>;
+            let case_mappers: [(&str, CaseMapper); 2] =
+                [("upper", to_uppercase), ("lower", to_lowercase)];
+            for (name, map_case) in case_mappers {
+                let locale_cell = Arc::clone(&self.locale_cell);
+                mesh_locale
+                    .set(
+                        name,
+                        self.lua()
+                            .create_function(move |_lua, text: mlua::String| {
+                                let text = text.to_str()?;
+                                let locale =
+                                    locale_cell.lock().unwrap().resolver.locale().to_string();
+                                map_case(&locale, &text)
+                                    .map_err(|error| LuaError::external(error.to_string()))
+                            })
+                            .map_err(lua_err)?,
+                    )
+                    .map_err(lua_err)?;
+            }
 
             let locale_cell_for_percent = Arc::clone(&self.locale_cell);
             mesh_locale

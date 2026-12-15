@@ -162,7 +162,7 @@ effect(function()
         media_playing = false
         return
     end
-    media_playing = media.state == "playing"
+    media_playing = media.playback_state == "playing"
     media_title = media.title or ""
     media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
 end)
