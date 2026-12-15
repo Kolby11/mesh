@@ -1849,8 +1849,28 @@ end
         border-radius: var(--glass-radius-card);
         background: var(--glass-settings-inset);
         box-shadow: var(--glass-shadow-group);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+                    border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
-    .profile-choice-active { border-color: var(--color-primary); }
+    .profile-choice:hover {
+        background-image: linear-gradient(to bottom, var(--glass-control-fill-hover), var(--glass-control-fill-hover));
+        border-color: var(--glass-control-rim-hover);
+    }
+    /* The platform outline draws the ring; the fill and rim match hover so a
+    keyboard-focused card reads like a pointed-at one. */
+    .profile-choice:focus-visible {
+        background-image: linear-gradient(to bottom, var(--glass-control-fill-hover), var(--glass-control-fill-hover));
+        border-color: var(--glass-control-rim-focus);
+    }
+    .profile-choice:active {
+        background-image: linear-gradient(to bottom, var(--glass-control-fill-pressed), var(--glass-control-fill-pressed));
+    }
+    /* The active profile's card is disabled; it keeps its own look under the pointer. */
+    .profile-choice-active,
+    .profile-choice-active:hover {
+        background-image: none;
+        border-color: var(--color-primary);
+    }
     .profile-preview {
         position: relative;
         width: 100%;
