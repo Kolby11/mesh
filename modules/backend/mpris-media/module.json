@@ -37,14 +37,14 @@
         }
       ],
       "modules": {
-        "@mesh/media-interface": "^1.0.0"
+        "@mesh/media-interface": "^2.0.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.media",
-        "version": "1.0",
+        "version": "2.0",
         "provider": "mpris",
         "label": "MPRIS (playerctl)",
         "priority": 100

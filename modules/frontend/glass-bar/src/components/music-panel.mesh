@@ -56,7 +56,7 @@ end
 local function position_now()
     local position = media.position or 0
     local sampled_at = tonumber(media.updated_at) or 0
-    if media.state.state == "playing" and sampled_at > 0 then
+    if media.playback_state == "playing" and sampled_at > 0 then
         position += math.max(0, os.time() - sampled_at)
     end
     local length = media.length or 0
@@ -86,7 +86,7 @@ end
 local function render()
     has_track = media.available == true and (media.title or "") ~= ""
     if not has_track then open = false end
-    playing = has_track and media.state.state == "playing"
+    playing = has_track and media.playback_state == "playing"
     full_title = media.title or ""
     artist = media.artist or ""
     album = media.album or ""

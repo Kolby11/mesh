@@ -115,7 +115,7 @@ end)
 
 effect(function()
     media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
+    playing = media_ready and media.playback_state == "playing"
     title_cells = cells(media_ready and media.title or t("board.no_service"), TITLE_CELLS)
     via_label = media_ready and t("board.via", { artist = (media.artist or "") ~= "" and media.artist or t("board.unknown") }) or t("board.idle_hint")
     media_status = not media_ready and t("board.cancelled") or playing and t("board.departing") or t("board.held")

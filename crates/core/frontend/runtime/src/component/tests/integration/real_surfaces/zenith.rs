@@ -172,7 +172,7 @@ fn feed(surface: &mut FrontendSurfaceComponent) {
         ),
         (
             "mesh.media",
-            json!({"available":true,"state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218,"updated_at":now}),
+            json!({"available":true,"playback_state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218,"updated_at":now}),
         ),
         (
             "mesh.notifications",

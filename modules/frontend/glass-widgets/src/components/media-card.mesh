@@ -78,7 +78,7 @@ end
 local function position_now()
     local value = media.position or 0
     local sampled_at = tonumber(media.updated_at) or 0
-    if media.state.state == "playing" and sampled_at > 0 then
+    if media.playback_state == "playing" and sampled_at > 0 then
         value += math.max(0, os.time() - sampled_at)
     end
     local total = media.length or 0
@@ -130,7 +130,7 @@ effect(function()
         direction = "next"
     end
     has_track = media.available == true and (media.title or "") ~= ""
-    playing = has_track and media.state.state == "playing"
+    playing = has_track and media.playback_state == "playing"
     title = has_track and media.title or t("media.idle")
     artist = has_track and (media.artist or "") or ""
     album = media.album or ""

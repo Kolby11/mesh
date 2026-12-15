@@ -180,7 +180,7 @@ end)
 
 effect(function()
     media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_present and media.state.state == "playing"
+    playing = media_present and media.playback_state == "playing"
     if media_present then
         showing_label = playing and t("strip.now_showing") or t("strip.intermission")
         track_title = media.title
