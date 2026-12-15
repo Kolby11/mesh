@@ -241,7 +241,11 @@ defaults:
   (`glass.rim.hover` ≡ `--glass-rim-hover`).
 - References inside a module token resolve in its module scope before checking
   root tokens. An explicitly qualified dotted name uses the longest installed
-  module ID that prefixes it.
+  module ID that prefixes it. In CSS the qualified name is a CSS-escaped
+  custom property (`var(--\@mesh\/weather\.weather\.color\.sunny)`); the
+  runtime writes this form for prop values that cross a module boundary
+  ([03 §3.1](03-components.md#31-three-projections)), and it resolves to that
+  module's token in any subtree.
 - **Shipped:** a module token's namespace may not be a contract group
   (`color.rim` is rejected), so it can never shadow a contract role.
 - **Shipped:** each declared token's default must resolve through contract
