@@ -817,7 +817,7 @@ impl ShellComponent for FrontendSurfaceComponent {
 
     fn next_tick_deadline(&self) -> Option<std::time::Instant> {
         if !self.pending_surface_states.borrow().is_empty() {
-            return Some(std::time::Instant::now());
+            return Some(mesh_core_scripting::clock::now());
         }
 
         if let Some(deadline) = [
@@ -852,7 +852,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             && let Some(appeared) = self.tooltip_appeared_at
         {
             const TOOLTIP_FADE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
-            let now = std::time::Instant::now();
+            let now = mesh_core_scripting::clock::now();
             let fade_until = appeared + self.tooltip_fade_duration();
             return Some((now + TOOLTIP_FADE_FRAME_INTERVAL).min(fade_until));
         }
@@ -861,7 +861,7 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn tick(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
-        let now = std::time::Instant::now();
+        let now = mesh_core_scripting::clock::now();
         self.wake_due_animation_hold(now);
         let mut requests = self.run_due_script_tasks(now)?;
 
@@ -901,7 +901,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         if let Some(start) = self.hover_start {
             if start.elapsed() >= tooltip_delay && !self.tooltip_visible {
                 self.tooltip_visible = true;
-                self.tooltip_appeared_at = Some(std::time::Instant::now());
+                self.tooltip_appeared_at = Some(mesh_core_scripting::clock::now());
                 if !self.dirty && !self.style_only_dirty {
                     self.invalidate_paint();
                 }
@@ -955,7 +955,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.dirty
             || self.style_only_dirty
             || ((!self.transitions.is_empty() || self.has_active_keyframe_animation)
-                && !self.animation_held(std::time::Instant::now()))
+                && !self.animation_held(mesh_core_scripting::clock::now()))
             || !self.scroll_animations.is_empty()
             || !self.scroll_inertia.is_empty()
             || !self.layout_animator.is_idle()
@@ -1289,7 +1289,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         } else {
             self.refresh_tooltip_settings();
         }
-        self.refresh_motion_policy(Instant::now());
+        self.refresh_motion_policy(mesh_core_scripting::clock::now());
         let settings_state = resolve_frontend_module_settings_with_props(
             &self.settings_namespace,
             self.settings.namespace(&self.settings_namespace),
@@ -2453,7 +2453,7 @@ impl FrontendSurfaceComponent {
         // changed anything a template reads.
         let paint_ran_effects = self.reactive_effects_pending;
         self.run_pending_effects();
-        self.wake_due_animation_hold(std::time::Instant::now());
+        self.wake_due_animation_hold(mesh_core_scripting::clock::now());
         let animation_only_frame = std::mem::take(&mut self.animation_only_dirty);
         if self.surface_entering && !self.popup_promoted {
             // A top-level surface reopens straight into its resting styles.

@@ -3161,6 +3161,9 @@ fn patched_frame_layout_visits_scale_with_the_patch() {
         out.push((node.mesh_key().unwrap_or_default().to_string(), node.layout));
         node.children.iter().for_each(|child| layouts(child, out));
     }
+    // The height change animates the painted boxes; both surfaces must paint
+    // at the same frame time for their pixels to match.
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(320, 100);
     let mut per_size = Vec::new();

@@ -821,11 +821,11 @@ impl FrontendSurfaceComponent {
                     // tooltip owner and descendants that inherit that tooltip.
                     if same_tooltip_owner {
                         if self.hover_start.is_none() {
-                            self.hover_start = Some(std::time::Instant::now());
+                            self.hover_start = Some(mesh_core_scripting::clock::now());
                             self.tooltip_visible = false;
                         }
                     } else {
-                        self.hover_start = next_tooltip.map(|_| std::time::Instant::now());
+                        self.hover_start = next_tooltip.map(|_| mesh_core_scripting::clock::now());
                         self.tooltip_visible = false;
                         self.tooltip_appeared_at = None;
                     }
@@ -929,7 +929,7 @@ impl FrontendSurfaceComponent {
                 // the existing continuous-scroll behavior.
                 if let Some(scroll_hit) = find_scrollable_at_with_limits(tree, x, y) {
                     self.claim_scroll_owner(scroll_hit.node_id);
-                    let now = Instant::now();
+                    let now = mesh_core_scripting::clock::now();
                     self.scroll_animations.remove(&scroll_hit.node_id);
                     let published = self
                         .scroll_offsets

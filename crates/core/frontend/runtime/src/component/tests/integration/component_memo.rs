@@ -1340,6 +1340,9 @@ box { transition: none; }
             assert_projection(a, b);
         }
     }
+    // `transition: none` does not stop layout animation, which samples the
+    // frame time; both surfaces must paint at the same time to match.
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut memo = memo_surface(SOURCE, &[("Child", CHILD)]);
     let mut fresh = memo_surface(SOURCE, &[("Child", CHILD)]);
     for _ in 0..3 {

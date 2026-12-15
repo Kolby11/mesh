@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Lets tests hold a thread's clock and advance it explicitly.
+manual-clock = []
+
 [dependencies]
 rquickjs = { version = "0.12", features = ["parallel"] }
 swc_ts_fast_strip = "61"

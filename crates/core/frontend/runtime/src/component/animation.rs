@@ -347,7 +347,7 @@ impl FrontendSurfaceComponent {
         {
             self.animation_nodes_visited = 0;
         }
-        let now = Instant::now();
+        let now = mesh_core_scripting::clock::now();
         let mut live_keys = std::mem::take(&mut self.animation_live_keys_scratch);
         live_keys.clear();
         let mut live_keyframe_keys = std::mem::take(&mut self.animation_live_keyframe_keys_scratch);

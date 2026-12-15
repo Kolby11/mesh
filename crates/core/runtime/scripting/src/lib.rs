@@ -1,4 +1,5 @@
 pub mod backend;
+pub mod clock;
 /// Luau scripting bridge for MESH.
 ///
 /// This crate embeds Luau and injects host APIs for frontend component scripts

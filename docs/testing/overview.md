@@ -59,6 +59,12 @@ nix develop -c cargo test --release --workspace -- --ignored --nocapture
   paths.
 - For renderer or interaction changes, include behavior assertions rather than
   relying only on snapshots or timing.
+- A test that samples an animation or a script task across frames, or compares
+  two surfaces that may be animating, holds the thread's clock with
+  `mesh_core_scripting::clock::ManualClock` (enabled by `test-support`) and
+  advances it per frame instead of sleeping. Frame times, transitions,
+  keyframes, layout animations and `task.delay`/`task.sleep` deadlines all
+  read that clock.
 
 ## Scrolling contract checks
 

@@ -1,0 +1,76 @@
+//! The time frontend task deadlines and the component frames that drive
+//! transitions, keyframes and layout animations count from.
+//!
+//! It is wall time. With the `manual-clock` feature a test can hold its
+//! thread's clock with a [`ManualClock`] and advance it explicitly, so a
+//! multi-frame animation is sampled at exact times however slowly the test
+//! runs.
+
+use std::time::Instant;
+
+#[cfg(feature = "manual-clock")]
+thread_local! {
+    static HELD: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// The current time on this thread.
+pub fn now() -> Instant {
+    #[cfg(feature = "manual-clock")]
+    if let Some(now) = HELD.get() {
+        return now;
+    }
+    Instant::now()
+}
+
+/// Holds this thread's [`now`] until dropped; it moves only by
+/// [`ManualClock::advance`]. Task deadlines set while it is held count from
+/// the held time.
+#[cfg(feature = "manual-clock")]
+#[derive(Debug)]
+pub struct ManualClock {
+    _thread_bound: std::marker::PhantomData<*const ()>,
+}
+
+#[cfg(feature = "manual-clock")]
+impl ManualClock {
+    /// Hold this thread's clock at the current wall time.
+    ///
+    /// # Panics
+    /// If the clock is already held on this thread.
+    pub fn hold() -> Self {
+        assert!(HELD.get().is_none(), "this thread's clock is already held");
+        HELD.set(Some(Instant::now()));
+        Self {
+            _thread_bound: std::marker::PhantomData,
+        }
+    }
+
+    pub fn advance(&self, by: std::time::Duration) {
+        HELD.set(Some(now() + by));
+    }
+}
+
+#[cfg(feature = "manual-clock")]
+impl Drop for ManualClock {
+    fn drop(&mut self) {
+        HELD.set(None);
+    }
+}
+
+#[cfg(all(test, feature = "manual-clock"))]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_held_clock_moves_only_when_advanced() {
+        let clock = ManualClock::hold();
+        let held = now();
+        std::thread::sleep(Duration::from_millis(2));
+        assert_eq!(now(), held);
+        clock.advance(Duration::from_millis(16));
+        assert_eq!(now(), held + Duration::from_millis(16));
+        drop(clock);
+        assert!(now() >= held);
+    }
+}

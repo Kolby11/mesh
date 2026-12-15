@@ -109,7 +109,7 @@ impl TaskQueue {
 
     /// Make the task awaiting `call_id`, if any, due now.
     pub(crate) fn wake(&mut self, call_id: u64) {
-        self.wake_at(call_id, Instant::now());
+        self.wake_at(call_id, crate::clock::now());
     }
 
     pub(crate) fn wake_at(&mut self, call_id: u64, deadline: Instant) {
@@ -264,7 +264,7 @@ pub(crate) fn drive(
     let wait = delay_ms(values.next().unwrap_or(LuaValue::Nil), "task.sleep")?;
     let key = lua.create_registry_value(thread)?;
     let mut queue = queue.lock().unwrap();
-    let deadline = Instant::now() + wait;
+    let deadline = crate::clock::now() + wait;
     match id {
         Some(id) => {
             queue.reinsert(id, deadline, TaskBody::Resume(key));
@@ -404,7 +404,7 @@ pub(crate) fn create_task_library(
             let id = queue
                 .lock()
                 .unwrap()
-                .insert(Instant::now() + wait, TaskBody::Call(key))?;
+                .insert(crate::clock::now() + wait, TaskBody::Call(key))?;
             task_handle(lua, &queue, id)
         })?,
     )?;
