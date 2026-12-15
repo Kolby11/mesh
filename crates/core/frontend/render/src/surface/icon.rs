@@ -390,13 +390,15 @@ fn resolve_icon_for_render(module_id: &str, name: &str, size: u32) -> Option<Ico
     let result_key = key.clone();
     let cancellation_key = key.clone();
     let cancellation_sender = result_sender.clone();
-    let job_module_id = module_id.to_string();
+    // Bound now: a profile hand-off can clear this module's registry pin
+    // before the worker runs.
+    let lookup = mesh_core_icon::ModuleIconLookup::new(module_id);
     let job_name = name.to_string();
     let scheduled = broker.submit(
         ICON_RESOLUTION_WORK_BYTES,
         move |context: ResourceBrokerContext| {
             let resolution = context.is_current().then(|| {
-                mesh_core_icon::resolve_icon_for_module_on_worker(&job_module_id, &job_name, size)
+                lookup.resolve_on_worker(&job_name, size)
             });
             let cancelled = !context.is_current() || resolution.is_none();
             let reservation = context.into_reservation();
