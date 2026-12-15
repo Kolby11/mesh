@@ -979,6 +979,9 @@ pub struct ComputedStyle {
     pub gap: f32,
     pub row_gap: Option<f32>,
     pub column_gap: Option<f32>,
+    /// Gaps authored in `em`. `row_gap`/`column_gap` hold their pixel values
+    /// for the node's current `font_size`.
+    pub gap_em: GapEm,
     /// `width / height` the box keeps when only one axis is determined, so a
     /// square control can take its size from the container instead of pinning
     /// both axes. `None` is CSS `aspect-ratio: auto`.
@@ -1028,6 +1031,17 @@ impl ComputedStyle {
         match self.direction {
             FlexDirection::Column => self.row_gap.unwrap_or(self.gap),
             FlexDirection::Row => self.column_gap.unwrap_or(self.gap),
+        }
+    }
+
+    /// Recompute `em` gaps from `font_size`. Anything that replaces the
+    /// font size after the cascade (inheritance, text scaling) calls this.
+    pub fn resolve_em_gaps(&mut self) {
+        if let Some(em) = self.gap_em.row {
+            self.row_gap = Some(em * self.font_size);
+        }
+        if let Some(em) = self.gap_em.column {
+            self.column_gap = Some(em * self.font_size);
         }
     }
 
@@ -1135,6 +1149,7 @@ impl Default for ComputedStyle {
             gap: 0.0,
             row_gap: None,
             column_gap: None,
+            gap_em: GapEm::default(),
             aspect_ratio: None,
             flex_grow: 0.0,
             flex_shrink: 1.0,
@@ -1157,6 +1172,13 @@ impl Default for ComputedStyle {
             animated_sample: false,
         }
     }
+}
+
+/// Gap tracks authored as multiples of the font size (`gap: 0.5em`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GapEm {
+    pub row: Option<f32>,
+    pub column: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

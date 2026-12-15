@@ -953,15 +953,13 @@ fn apply_declaration_with_context(
         }
         "gap" => {
             let (row, column) = resolver.with_resolved_str(value, variables, parse_gap_shorthand);
-            style.gap = row;
-            style.row_gap = None;
-            style.column_gap = (row != column).then_some(column);
+            style.set_gap(row, column);
         }
         "column-gap" | "gap-x" => {
-            style.column_gap = Some(resolver.resolve_number_with_variables(value, variables))
+            style.set_column_gap(resolver.with_resolved_str(value, variables, parse_gap_length))
         }
         "row-gap" => {
-            style.row_gap = Some(resolver.resolve_number_with_variables(value, variables))
+            style.set_row_gap(resolver.with_resolved_str(value, variables, parse_gap_length))
         }
         "border-radius" => {
             style.border_radius = resolver

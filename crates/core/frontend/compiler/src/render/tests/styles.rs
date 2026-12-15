@@ -680,3 +680,28 @@ fn bare_text_nodes_keep_their_explicit_selector_styles() {
     );
     assert_eq!(text.computed_style.font_size, 12.0);
 }
+
+#[test]
+fn em_gap_resolves_against_the_font_size_inherited_at_build() {
+    let component = mesh_core_component::parse_component(
+        r#"
+<template><column><row>Label</row></column></template>
+<style>column { font-size: 20px; } row { column-gap: 0.5em; }</style>"#,
+    )
+    .unwrap();
+    let rules = &component.style.as_ref().unwrap().rules;
+    let tree = build_widget_tree_from_component(
+        &component,
+        &test_manifest(),
+        &mesh_core_theme::default_theme(),
+        200.0,
+        80.0,
+        None,
+        "root",
+        None,
+        rules,
+    );
+    let row = find_tag(&tree, "row").unwrap();
+    assert_eq!(row.computed_style.font_size, 20.0);
+    assert_eq!(row.computed_style.column_gap, Some(10.0));
+}

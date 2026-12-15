@@ -515,6 +515,74 @@ fn row_and_column_gaps_resolve_independently_and_shorthand_resets_them() {
 }
 
 #[test]
+fn em_gaps_resolve_against_the_final_font_size() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    for (css, expected) in [
+        ("font-size: 20px; gap: 0.5em", (Some(10.0), Some(10.0))),
+        ("gap: 0.5em; font-size: 20px", (Some(10.0), Some(10.0))),
+        ("font-size: 20px; gap: 1em 4px", (Some(20.0), Some(4.0))),
+        ("font-size: 20px; gap: 4px 1em", (None, Some(20.0))),
+        ("font-size: 10px; column-gap: 1.5em", (None, Some(15.0))),
+        ("font-size: 10px; row-gap: 2em", (Some(20.0), None)),
+        (
+            "font-size: 10px; --space: 0.5em; column-gap: var(--space)",
+            (None, Some(5.0)),
+        ),
+        ("font-size: 10px; column-gap: 2em; column-gap: 3px", (None, Some(3.0))),
+        ("font-size: 10px; gap: 2em; gap: 3px", (None, None)),
+    ] {
+        let rules = parse_fixture_style(&format!("<style>.proof {{ {css}; }}</style>"));
+        let (style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+        assert!(diagnostics.is_empty(), "{css}: {diagnostics:?}");
+        assert_eq!((style.row_gap, style.column_gap), expected, "{css}");
+    }
+}
+
+#[test]
+fn em_gaps_follow_shell_and_text_scale_through_the_font_size() {
+    let mut theme = mesh_core_theme::default_theme();
+    theme.set_ui_scale(1.5);
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style("<style>.proof { font-size: 20px; gap: 0.5em; }</style>");
+    let (style, _) = resolve_class(&resolver, &rules, "proof");
+    assert_eq!(style.font_size, 30.0);
+    assert_eq!((style.row_gap, style.column_gap), (Some(15.0), Some(15.0)));
+    let mut rescaled = style.clone();
+    rescaled.rescale_text(2.0);
+    assert_eq!(rescaled.column_gap, Some(rescaled.font_size * 0.5));
+}
+
+#[test]
+fn em_gaps_use_the_inherited_font_size_and_follow_its_changes() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.parent { font-size: 20px; } .parent:hover { font-size: 30px; } .child { column-gap: 0.5em; }</style>",
+    );
+    let mut root = crate::tree::WidgetNode::new("row");
+    root.id = 1;
+    root.attributes.insert(crate::Prop::Class, "parent".into());
+    let mut child = crate::tree::WidgetNode::new("row");
+    child.id = 2;
+    child.attributes.insert(crate::Prop::Class, "child".into());
+    root.children.push(child);
+
+    resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+    assert_eq!(root.children[0].computed_style.font_size, 20.0);
+    assert_eq!(root.children[0].computed_style.column_gap, Some(10.0));
+
+    root.state.set(NodeState::HOVERED, true);
+    resolver.restyle_subtree_for_ids(
+        &mut root,
+        &rules,
+        StyleContext::default(),
+        &std::collections::HashSet::from([1]),
+    );
+    assert_eq!(root.children[0].computed_style.column_gap, Some(15.0));
+}
+
+#[test]
 fn shell_scale_scales_absolute_lengths_and_keeps_percentages() {
     let mut theme = mesh_core_theme::default_theme();
     theme.set_ui_scale(1.5);
