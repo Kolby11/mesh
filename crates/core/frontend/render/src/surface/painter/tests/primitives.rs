@@ -826,3 +826,33 @@ fn input_selection_and_caret_parts_control_paint_and_retained_invalidation() {
     list.update(&root, 120, 32, false, true);
     assert!(!list.damage_rects().is_empty(), "cursor and selection-only changes invalidate retained input paint");
 }
+
+/// Rows holding ink when "gjpqy Hg" is painted into a text box `height` tall
+/// at y=10 with `padding` above and below.
+fn text_ink_rows(height: f32, padding: f32) -> (u32, u32) {
+    let mut root = node(
+        "box",
+        LayoutRect { x: 0.0, y: 0.0, width: 120.0, height: 60.0 },
+        Color::TRANSPARENT,
+    );
+    let mut text = text_node("gjpqy Hg", 0.0, 10.0, 120.0, height, Color::WHITE);
+    text.computed_style.padding = Edges { top: padding, bottom: padding, left: 0.0, right: 0.0 };
+    root.children = vec![text].into();
+    let mut buffer = PixelBuffer::new(120, 60);
+    FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
+    let rows: Vec<u32> =
+        (0..60).filter(|&y| (0..120).any(|x| pixel(&buffer, x, y).a > 40)).collect();
+    (*rows.first().unwrap(), *rows.last().unwrap())
+}
+
+#[test]
+fn padded_text_shorter_than_its_line_keeps_its_descenders() {
+    let (top, bottom) = text_ink_rows(40.0, 0.0);
+    let ink = bottom - top;
+    // A 20px box with 4px padding leaves 12px for a 19.6px line.
+    for padding in [2.0, 4.0, 8.0] {
+        let (top, bottom) = text_ink_rows(20.0, padding);
+        assert_eq!(bottom - top, ink, "padding {padding}: the glyphs are not clipped");
+        assert!(top >= 10 && bottom < 30, "padding {padding}: ink {top}..={bottom} stays in the box");
+    }
+}

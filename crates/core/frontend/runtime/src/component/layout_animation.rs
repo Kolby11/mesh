@@ -74,10 +74,11 @@ impl FrontendSurfaceComponent {
         // A resized surface follows its new size, as a drag does the pointer.
         let surface_resized = std::mem::take(&mut self.surface_resized);
         if !changes.is_empty() {
+            let press_glides = std::mem::take(&mut self.slider_press_glides);
             if surface_resized || snap_reason(self, style_geometry_sampled) {
                 self.layout_animator
                     .snap(changes.iter().map(|change| change.id));
-            } else if self.direct_manipulation_active() {
+            } else if self.direct_manipulation_active() && !press_glides {
                 self.follow_direct_manipulation(tree, theme, changes, now);
             } else {
                 let (animated, snapped) = self.partition_layout_changes(changes);
@@ -159,9 +160,7 @@ impl FrontendSurfaceComponent {
                     ..change
                 });
             } else if part && self.layout_animator.contains(change.id) {
-                let (from, to) = (center(change.before), center(change.after));
-                self.layout_animator
-                    .translate(change.id, to.0 - from.0, to.1 - from.1);
+                self.layout_animator.recentre(change.id, center(change.after));
             } else {
                 self.layout_animator.snap([change.id]);
             }
@@ -215,6 +214,8 @@ impl FrontendSurfaceComponent {
 
     /// One timing for the whole change: the box-geometry `transition` entry
     /// of the topmost changed node, or the theme's medium standard motion.
+    /// A slider's value glide falls back to its lead's entry (the thumb's
+    /// `margin` glide) and then to the theme's short motion.
     fn layout_timing(&self, tree: &WidgetNode, theme: &Theme, changes: &[LayoutChange]) -> LayoutTiming {
         let depth = |id: NodeId| {
             self.last_frame_snapshot
@@ -222,33 +223,62 @@ impl FrontendSurfaceComponent {
                 .and_then(|snapshot| snapshot.node_path(id))
                 .map_or(usize::MAX, <[usize]>::len)
         };
-        let topmost = changes.iter().map(|change| change.id).min_by_key(|&id| depth(id));
+        let topmost = changes
+            .iter()
+            .map(|change| change.id)
+            .min_by_key(|&id| depth(id))
+            .and_then(|id| tree.find(id));
         let geometry = TransitionProperties::box_geometry();
-        let authored = topmost
-            .and_then(|id| tree.find(id))
-            .and_then(|node| {
-                node.computed_style
-                    .transitions
-                    .iter()
-                    .rev()
-                    .find(|entry| !entry.properties.intersection(geometry).is_empty())
-                    .copied()
-            });
+        let geometry_entry = |node: &WidgetNode| {
+            node.computed_style
+                .transitions
+                .iter()
+                .rev()
+                .find(|entry| !entry.properties.intersection(geometry).is_empty())
+                .copied()
+        };
+        let slider = topmost.is_some_and(|node| is_slider_part(node.control_part()));
+        let authored = topmost.and_then(geometry_entry).or_else(|| {
+            slider
+                .then(|| {
+                    changes
+                        .iter()
+                        .filter_map(|change| tree.find(change.id))
+                        .filter(|node| node.control_part() == Some(ControlPart::SliderLead))
+                        .find_map(geometry_entry)
+                })
+                .flatten()
+        });
         match authored {
             Some(entry) => LayoutTiming {
                 duration: Duration::from_millis(u64::from(entry.duration_ms)),
                 delay: Duration::from_millis(u64::from(entry.delay_ms)),
                 easing: entry.easing.into(),
             },
-            None => theme_layout_timing(theme),
+            None if slider => theme_layout_timing(theme, "var(--animation-duration-short)"),
+            None => theme_layout_timing(theme, "var(--animation-duration-medium)"),
         }
     }
 }
 
-/// `--animation-duration-medium` with `--animation-curves-bezier-standard`.
-fn theme_layout_timing(theme: &Theme) -> LayoutTiming {
+fn is_slider_part(part: Option<ControlPart>) -> bool {
+    matches!(
+        part,
+        Some(
+            ControlPart::SliderTrack
+                | ControlPart::SliderFill
+                | ControlPart::SliderThumb
+                | ControlPart::SliderRail
+                | ControlPart::SliderLead
+                | ControlPart::SliderAnchor
+        )
+    )
+}
+
+/// The theme's `duration` token with `--animation-curves-bezier-standard`.
+fn theme_layout_timing(theme: &Theme, duration: &str) -> LayoutTiming {
     let duration = theme
-        .resolve_token_references("var(--animation-duration-medium)")
+        .resolve_token_references(duration)
         .ok()
         .and_then(|value| parse_duration(&value))
         .unwrap_or(FALLBACK_DURATION);

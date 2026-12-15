@@ -987,15 +987,15 @@ impl FrontendSurfaceComponent {
             "toggle" => self.key_hints.sticky = !self.key_hints.sticky,
             "hold" => {
                 self.key_hints.held = true;
-                self.key_hints.down_at = Some(std::time::Instant::now());
+                self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
             }
             _ if self.key_hints.sticky => {
                 self.key_hints.sticky = false;
-                self.key_hints.down_at = Some(std::time::Instant::now());
+                self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
             }
             _ => {
                 self.key_hints.held = true;
-                self.key_hints.down_at = Some(std::time::Instant::now());
+                self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
             }
         }
         self.mark_key_hints_changed();

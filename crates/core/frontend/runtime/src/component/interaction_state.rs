@@ -62,7 +62,7 @@ impl FrontendSurfaceComponent {
         self.interaction_frame.prepare_for_paint(
             self.frame_revision.saturating_add(1),
             mesh_core_interaction::InteractionStateSnapshot::from_state(&self.interaction_state),
-            Instant::now(),
+            mesh_core_scripting::clock::now(),
         );
     }
 
@@ -641,7 +641,7 @@ impl FrontendSurfaceComponent {
                 ScrollAnimation {
                     start: current,
                     target,
-                    start_time: std::time::Instant::now(),
+                    start_time: mesh_core_scripting::clock::now(),
                     duration,
                 },
             );

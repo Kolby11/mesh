@@ -191,20 +191,6 @@ pub(crate) fn initial_part_style(
     geometry: ControlGeometry,
 ) -> ComputedStyle {
     let mut style = ComputedStyle::default();
-    if matches!(part, ControlPart::SliderFill | ControlPart::SliderLead) {
-        style.transitions = [TransitionStyle {
-            duration_ms: 150,
-            properties: TransitionProperties { width: true, ..TransitionProperties::none() },
-            ..TransitionStyle::default()
-        }].into();
-    }
-    if part == ControlPart::SliderThumb {
-        style.transitions = [TransitionStyle {
-            duration_ms: 150,
-            properties: TransitionProperties { margin: true, ..TransitionProperties::none() },
-            ..TransitionStyle::default()
-        }].into();
-    }
     let checked = geometry.checked;
     match part {
         ControlPart::SliderTrack => {
@@ -282,8 +268,8 @@ pub(crate) fn initial_part_style(
     style
 }
 
-/// The glide of a switch's spacers: each of the thumb's transitions that
-/// covers `margin` (or `all`) applies to their widths.
+/// The glide of a switch's spacers and a slider's lead: each of the thumb's
+/// transitions that covers `margin` (or `all`) applies to their widths.
 pub(crate) fn glide_transitions(thumb: &[TransitionStyle]) -> std::sync::Arc<[TransitionStyle]> {
     thumb
         .iter()

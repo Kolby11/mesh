@@ -866,7 +866,7 @@ impl FrontendSurfaceComponent {
         }
         // Advance smooth-scroll animations before annotation reads scroll_offsets,
         // so the eased offset lands in this frame's `_mesh_scroll_*` attributes.
-        let now = std::time::Instant::now();
+        let now = mesh_core_scripting::clock::now();
         self.refresh_motion_policy(now);
         self.advance_scroll_animations(now);
         self.advance_scroll_inertia(now);

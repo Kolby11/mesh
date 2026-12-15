@@ -157,14 +157,14 @@ impl LayoutAnimator {
         }
     }
 
-    /// Move an animation's start and end by the same offset, keeping its
-    /// timing: a node whose final position follows the pointer keeps resizing
-    /// in place instead of lagging behind it.
-    pub fn translate(&mut self, id: NodeId, dx: f32, dy: f32) {
+    /// Centre an animation's start and end on `centre`, keeping their sizes
+    /// and its timing: a node whose final position follows the pointer keeps
+    /// resizing in place and stops gliding, so it never lags behind it.
+    pub fn recentre(&mut self, id: NodeId, (cx, cy): (f32, f32)) {
         if let Some(track) = self.tracks.get_mut(&id) {
             for rect in [&mut track.from, &mut track.to] {
-                rect.x += dx;
-                rect.y += dy;
+                rect.x = cx - rect.width / 2.0;
+                rect.y = cy - rect.height / 2.0;
             }
         }
     }

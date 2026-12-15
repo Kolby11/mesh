@@ -513,6 +513,7 @@ impl FrontendSurfaceComponent {
 
                         if target.node.tag == "slider" {
                             self.active_slider_id = Some(target.node.id);
+                            self.slider_press_glides = true;
                             self.update_slider_from_resolved_press(
                                 target.node,
                                 target.bounds,
@@ -721,9 +722,14 @@ impl FrontendSurfaceComponent {
                         }
                         collect_parts(slider, &mut self.slider_snap_nodes);
                     }
+                    let before = self.slider_value(tree, &slider_key);
                     self.update_slider_from_position(tree, &slider_key, x, y);
                     let mut requests = Vec::new();
-                    if let Some(value) = self.slider_value(tree, &slider_key) {
+                    let value = self.slider_value(tree, &slider_key);
+                    if value != before {
+                        self.slider_press_glides = false;
+                    }
+                    if let Some(value) = value {
                         if find_event_handler(tree, &slider_key, "change").is_some() {
                             requests.extend(self.call_node_handler(
                                 tree,
@@ -815,11 +821,11 @@ impl FrontendSurfaceComponent {
                     // tooltip owner and descendants that inherit that tooltip.
                     if same_tooltip_owner {
                         if self.hover_start.is_none() {
-                            self.hover_start = Some(std::time::Instant::now());
+                            self.hover_start = Some(mesh_core_scripting::clock::now());
                             self.tooltip_visible = false;
                         }
                     } else {
-                        self.hover_start = next_tooltip.map(|_| std::time::Instant::now());
+                        self.hover_start = next_tooltip.map(|_| mesh_core_scripting::clock::now());
                         self.tooltip_visible = false;
                         self.tooltip_appeared_at = None;
                     }
@@ -923,7 +929,7 @@ impl FrontendSurfaceComponent {
                 // the existing continuous-scroll behavior.
                 if let Some(scroll_hit) = find_scrollable_at_with_limits(tree, x, y) {
                     self.claim_scroll_owner(scroll_hit.node_id);
-                    let now = Instant::now();
+                    let now = mesh_core_scripting::clock::now();
                     self.scroll_animations.remove(&scroll_hit.node_id);
                     let published = self
                         .scroll_offsets

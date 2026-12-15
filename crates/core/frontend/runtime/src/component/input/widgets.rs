@@ -1291,7 +1291,7 @@ impl FrontendSurfaceComponent {
         Some(GestureTargetCapture {
             node_key: hit.key.to_string(),
             fingers,
-            started_at: Instant::now(),
+            started_at: mesh_core_scripting::clock::now(),
             pointer: (x, y),
         })
     }
@@ -1350,7 +1350,7 @@ impl FrontendSurfaceComponent {
             id,
             TouchGestureCapture {
                 node_key,
-                started_at: Instant::now(),
+                started_at: mesh_core_scripting::clock::now(),
                 origin: (x, y),
                 point: (x, y),
                 eligible: single_touch,
@@ -1436,7 +1436,7 @@ impl FrontendSurfaceComponent {
                 } else {
                     self.last_tap = Some(TapRecord {
                         node_key: touch.node_key,
-                        at: Instant::now(),
+                        at: mesh_core_scripting::clock::now(),
                         point,
                     });
                 }

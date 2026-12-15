@@ -399,7 +399,7 @@ impl FrontendSurfaceComponent {
         previous_path: &[String],
         previous_pos: (f32, f32),
     ) -> Result<Vec<CoreRequest>, ComponentError> {
-        let now = Instant::now();
+        let now = mesh_core_scripting::clock::now();
         let mut opens = Vec::new();
         for (key, disclosure) in &mut self.disclosures.entries {
             if disclosure.open_on != PopoverOpenOn::Hover {
@@ -541,7 +541,7 @@ impl FrontendSurfaceComponent {
                 && disclosure.open
                 && !disclosure.pointer_inside
             {
-                disclosure.close_at = Some(Instant::now() + HOVER_INTENT_CLOSE_DELAY);
+                disclosure.close_at = Some(mesh_core_scripting::clock::now() + HOVER_INTENT_CLOSE_DELAY);
             }
         }
     }
