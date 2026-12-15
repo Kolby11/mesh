@@ -1544,6 +1544,42 @@ fn first_stand_in_paint_queries_output_without_measuring_it_as_content() {
 }
 
 #[test]
+fn first_stand_in_paint_wraps_a_spanning_bar_at_the_output_width() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.prose { width: 100%; margin: 0 10px; }
+text { font-size: 14px; height: auto; }
+</style>
+<template>
+    <column class="prose">
+        <text>One two three four five six seven eight nine ten eleven twelve thirteen fourteen</text>
+    </column>
+</template>
+"#,
+    );
+    component.set_initial_style_container_size((1920, 1080));
+    let mut buffer = PixelBuffer::new(1, 1);
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::padded((0, 0), (1, 1)),
+            &mut buffer,
+            1.0,
+        )
+        .unwrap();
+
+    let (_, measured_height) = component.measured_size.unwrap();
+    assert!(
+        measured_height < 40,
+        "one line of text measured {measured_height}px tall"
+    );
+    let prose = node_by_mesh_key(component.last_tree.as_ref().unwrap(), "root/0");
+    assert_eq!(prose.layout.width, 1900.0);
+    assert_eq!(component.requested_layout_size().0, 0, "the bar still spans");
+}
+
+#[test]
 fn compositor_resize_updates_container_queries_with_pending_interaction() {
     let mut component = test_frontend_component(
         r#"

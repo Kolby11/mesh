@@ -307,7 +307,10 @@ Surface **sizing is CSS**: the laid-out box of the component root
 `min-*`/`max-*` clamp), measured by `measure_content_size()`. A top or bottom
 root whose width is `auto` or `100%` requests the protocol's spanning width;
 a fit or fixed width is requested as measured, and the compositor centres it
-along that edge. A docked left or right root (positive exclusive zone) whose
+along that edge. Before the compositor has configured a spanning root's width,
+it is laid out at the surface's last width, else its output's width, less its
+horizontal margins, so the height it requests holds its text wrapped at that
+width. A docked left or right root (positive exclusive zone) whose
 height is `auto` or `100%` spans the output height and lays out into the
 configured height; a fit or fixed height is requested as measured. Top-anchored desktop surfaces on the `bottom` layer with a
 measured height reserve buffer space down to the lowest visible effect across

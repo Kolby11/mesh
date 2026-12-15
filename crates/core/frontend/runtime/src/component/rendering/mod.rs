@@ -371,6 +371,38 @@ impl FrontendSurfaceComponent {
         )
     }
 
+    /// The width a layer root spanning its top/bottom edge will be configured
+    /// to, for a paint before the compositor has sized that axis: the last
+    /// width the surface had, else the output's, less the root's horizontal
+    /// margins. Laying the root out at the 1px stand-in instead wraps its
+    /// text one word per line and requests a screen-tall surface.
+    fn unmeasured_spanning_width(&self, tree: &WidgetNode) -> Option<f32> {
+        if self.popup_promoted
+            || self.surface_layout.role != mesh_core_wayland::SurfaceRole::Layer
+            || !matches!(
+                self.surface_layout.edge,
+                mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom
+            )
+        {
+            return None;
+        }
+        let root = tree.children.first()?;
+        let spans = match root.computed_style.width {
+            mesh_core_elements::Dimension::Auto => true,
+            mesh_core_elements::Dimension::Percent(percent) => percent >= 100.0,
+            _ => false,
+        };
+        if !spans {
+            return None;
+        }
+        let output_width = self
+            .last_definite_root_size
+            .0
+            .or(self.initial_style_container_size.map(|size| size.0))?;
+        let margins = root.computed_style.margin.left + root.computed_style.margin.right;
+        Some((output_width as f32 - margins).max(1.0))
+    }
+
     pub(super) fn render_layout(&self, surface: &mut dyn ShellSurface) {
         // Promoted popovers are positioned entirely by their `xdg_positioner`;
         // the layer-surface anchor/margin/size pokes below do not apply and the
@@ -1264,7 +1296,10 @@ impl FrontendSurfaceComponent {
             // layout is exactly what `measure_content_size` then reports as
             // the surface's content size.
             tree.computed_style.width = if self.unmeasured_root_axes.0 {
-                mesh_core_elements::Dimension::Auto
+                self.unmeasured_spanning_width(tree)
+                    .map_or(mesh_core_elements::Dimension::Auto, |width| {
+                        mesh_core_elements::Dimension::Px(width)
+                    })
             } else {
                 mesh_core_elements::Dimension::Px(width as f32)
             };
