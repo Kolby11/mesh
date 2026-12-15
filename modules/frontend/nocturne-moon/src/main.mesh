@@ -156,7 +156,7 @@ effect(function()
         return
     end
     local artist = media.artist or ""
-    local playing = media.state.state == "playing"
+    local playing = media.playback_state == "playing"
     local mark = playing and "♪  " or "‖  "
     rim_text = mark .. media.title .. (artist ~= "" and ("  ·  " .. artist) or "")
 end)

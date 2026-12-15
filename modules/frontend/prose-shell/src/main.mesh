@@ -280,9 +280,7 @@ end
 
 local function media_state()
     if not media then return nil end
-    local state = media.state
-    if type(state) == "table" then state = state.state end
-    return state
+    return media.playback_state
 end
 
 -- UPower reports an empty level, not unavailability, on machines without a

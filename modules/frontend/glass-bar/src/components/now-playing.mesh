@@ -26,7 +26,7 @@ art = ""
 effect(function()
     local text = media.title or ""
     has_track = media.available == true and text ~= ""
-    playing = has_track and media.state.state == "playing"
+    playing = has_track and media.playback_state == "playing"
     title = text
     if (utf8.len(text) or #text) > 26 then
         title = string.sub(text, 1, (utf8.offset(text, 26) or 26) - 1) .. "…"

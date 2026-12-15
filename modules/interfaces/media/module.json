@@ -1,13 +1,13 @@
 {
   "name": "@mesh/media-interface",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Standard now-playing media contract (MPRIS-shaped), independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.media",
-      "version": "1.0",
+      "version": "2.0",
       "domain": "media",
       "relationship": "base",
       "contract": {
@@ -16,7 +16,7 @@
             "type": "boolean",
             "description": "Whether a media player is reachable"
           },
-          "state": {
+          "playback_state": {
             "type": "string",
             "description": "\"playing\", \"paused\" or \"stopped\""
           },

@@ -150,7 +150,7 @@ fn a_crashed_lock_ui_keeps_the_session_locked() {
     authority.set_ui_failed(true);
     assert_eq!(authority.phase(), LockPhase::Locked);
     let state = authority.state_payload(true, Instant::now());
-    assert_eq!(state["state"], "locked");
+    assert_eq!(state["phase"], "locked");
     assert_eq!(state["fallback"], true);
 
     // The core fallback still authenticates.

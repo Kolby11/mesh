@@ -202,7 +202,7 @@ end)
 
 effect(function()
     media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
+    playing = media_ready and media.playback_state == "playing"
     media_title = media_ready and t("media.now", { title = media.title }) or t("media.silent")
 end)
 

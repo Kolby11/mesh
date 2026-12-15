@@ -36,7 +36,7 @@ function elapsed(): number {
     // Date.now() drops sub-millisecond fractions. Subtract on the same
     // millisecond grid or a one-second tick can appear just short of a second.
     const sampledMs = Math.floor(media.updated_at * 1000);
-    const running = media.state === "playing" ? (Date.now() - sampledMs) / 1000 : 0;
+    const running = media.playback_state === "playing" ? (Date.now() - sampledMs) / 1000 : 0;
     const position = media.position + Math.max(0, running);
     return media.length > 0 ? Math.min(media.length, position) : position;
 }
@@ -44,7 +44,7 @@ function elapsed(): number {
 function snapshot(): Model {
     const title = media.artist ? `${media.title} — ${media.artist}` : media.title;
     const time = media.length > 0 ? `${clock(elapsed())} / ${clock(media.length)}` : clock(elapsed());
-    return { available: media.available && media.title !== "", playing: media.state === "playing", title, time };
+    return { available: media.available && media.title !== "", playing: media.playback_state === "playing", title, time };
 }
 
 let model = snapshot();
@@ -52,7 +52,7 @@ let ticker = 0;
 
 // Tick once a second only while something plays.
 function follow(): void {
-    const playing = media.state === "playing";
+    const playing = media.playback_state === "playing";
     if (playing && ticker === 0) {
         ticker = mesh.every(1000, () => { model = snapshot(); });
     } else if (!playing && ticker !== 0) {

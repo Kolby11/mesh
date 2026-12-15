@@ -10,7 +10,7 @@ local media = require("mesh.media")
 effect(function()
     ready = media.available and (media.title or "") ~= ""
     title = ready and media.title or t("silent")
-    playing = ready and media.state.state == "playing"
+    playing = ready and media.playback_state == "playing"
 end)
 function toggle() if ready then media.play_pause() end end
 function skip() if ready then media.next() end end

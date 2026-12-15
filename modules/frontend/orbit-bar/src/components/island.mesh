@@ -22,7 +22,7 @@ effect(function()
  title = available and media.title or "Nothing playing"
  artist = available and (media.artist or "") or ""
  art = available and (media.art_path or "") or ""
- playing = available and media.state.state == "playing"
+ playing = available and media.playback_state == "playing"
 end)
 local function updateClock()
  local now = os.date("*t")

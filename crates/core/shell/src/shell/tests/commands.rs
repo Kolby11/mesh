@@ -980,7 +980,7 @@ fn media_seek_does_not_mask_live_position_or_track_changes() {
     register_test_provider(&shell.interfaces, "mesh.media", "@mesh/mpris-media");
     let (slot, mut rx) = backend_runtime_slot(&runtime, "mesh.media", "@mesh/mpris-media");
     shell.replace_backend_runtime("mesh.media".into(), slot);
-    let mut state = serde_json::json!({"available":true,"state":"playing","player":"test",
+    let mut state = serde_json::json!({"available":true,"playback_state":"playing","player":"test",
         "title":"First","artist":"Artist","album":"Album","art_path":"",
         "position":42.0,"length":200.0,"updated_at":100.0});
     shell

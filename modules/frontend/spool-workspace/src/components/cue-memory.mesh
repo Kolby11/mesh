@@ -42,7 +42,7 @@ function mark()
     if not can_mark then return end
     local seconds = media.position or 0
     local stamp = media.updated_at or 0
-    if media.state.state == "playing" and stamp > 0 then
+    if media.playback_state == "playing" and stamp > 0 then
         seconds += math.max(0, os.time() - stamp)
     end
     marker = math.clamp(seconds, 0, media.length)

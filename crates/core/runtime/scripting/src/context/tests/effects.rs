@@ -255,7 +255,7 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
         let mut catalog = mesh_core_service::InterfaceCatalog::default();
         catalog.register_contract(contract.clone());
         ctx.set_interface_catalog(catalog);
-        let mut media = json!({"available":true,"state":"playing","player":"test",
+        let mut media = json!({"available":true,"playback_state":"playing","player":"test",
             "title":"Track","artist":"Artist","album":"Album","position":42,
             "length":200,"updated_at":0});
         ctx.apply_service_payload("media", &media);
@@ -270,7 +270,7 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
             ctx.call_handler("onSeek", &[json!(100)]).unwrap();
             ctx.call_handler("onSeekRelease", &[json!(100)]).unwrap();
         }
-        media["state"] = json!("paused");
+        media["playback_state"] = json!("paused");
         media["position"] = json!(7);
         ctx.apply_service_payload("media", &media);
         assert!(ctx.run_reactive_effects().is_empty());

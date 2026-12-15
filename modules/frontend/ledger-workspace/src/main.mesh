@@ -403,7 +403,7 @@ end
 effect(function()
     media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
     if not media_present then return end
-    media_playing = media.state == "playing"
+    media_playing = media.playback_state == "playing"
     media_title = media.title or ""
     media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
     media_elapsed = clock(media.position)

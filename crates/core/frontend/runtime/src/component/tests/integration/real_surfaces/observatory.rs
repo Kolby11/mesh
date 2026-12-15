@@ -883,7 +883,7 @@ fn showcase_feed(surface: &mut FrontendSurfaceComponent) {
         ("mesh.power", json!({"available":true,"level":72,"charging":false,"energy_full_watt_hours":50.0})),
         ("mesh.system", json!({"available":true,"cpu":34,"memory_used":6442450944_u64,"memory_total":17179869184_u64,"uptime":9330})),
         ("mesh.weather", json!({"available":true,"location":"Bratislava","temperature":19,"feels_like":18,"unit":"C","condition":"clear","is_day":true})),
-        ("mesh.media", json!({"available":true,"state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218})),
+        ("mesh.media", json!({"available":true,"playback_state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218})),
         ("mesh.audio", json!({"available":true,"percent":64,"muted":false})),
     ] {
         update(surface, service, payload);

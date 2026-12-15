@@ -109,7 +109,7 @@ end)
 
 effect(function()
     media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
+    playing = media_ready and media.playback_state == "playing"
     track = media_ready and ((media.artist or "") ~= "" and media.title .. " · " .. media.artist or media.title) or ""
 end)
 </script>

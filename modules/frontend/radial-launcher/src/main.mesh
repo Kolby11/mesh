@@ -165,7 +165,7 @@ end)
 
 effect(function()
     media_ready = media.available == true
-    playing = media_ready and media.state.state == "playing"
+    playing = media_ready and media.playback_state == "playing"
 end)
 
 local function updateClock()
