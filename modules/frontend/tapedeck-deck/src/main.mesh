@@ -37,15 +37,15 @@
                                 side="top"
                                 trigger_color="var(--color-on-surface)"
                                 trigger_hover="transparent"
-                                menu_surface="#d2d5d8"
-                                menu_outline="#1d1e20"
+                                menu_surface="var(--deck-metal)"
+                                menu_outline="var(--deck-ink)"
                                 menu_radius="4px"
-                                menu_ink="#1d1e20"
-                                menu_muted_ink="#55585d"
-                                menu_row_hover="#c4c7cb"
+                                menu_ink="var(--deck-ink)"
+                                menu_muted_ink="var(--deck-ink-soft)"
+                                menu_row_hover="var(--deck-key-pressed)"
                                 menu_row_radius="3px"
-                                menu_accent="#1d1e20"
-                                menu_on_accent="#ffb347"
+                                menu_accent="var(--deck-ink)"
+                                menu_on_accent="var(--deck-lamp-amber)"
                             />
                         </box>
                         <text class="deck-key-caption">{t("deck.source")}</text>
