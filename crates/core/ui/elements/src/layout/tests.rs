@@ -351,6 +351,48 @@ fn simple_row_layout() {
 }
 
 #[test]
+fn an_input_with_auto_height_holds_one_line_of_its_text() {
+    let mut root = make_node("column", Dimension::Px(200.0), Dimension::Auto);
+    root.computed_style.direction = FlexDirection::Column;
+    root.computed_style.align_items = AlignItems::Start;
+
+    let input = |height, min_height| {
+        let mut node = make_node("input", Dimension::Px(100.0), height);
+        node.computed_style.min_height = min_height;
+        node.computed_style.font_size = 10.0;
+        node.computed_style.line_height = 1.5;
+        node.computed_style.padding = Edges::all(4.0);
+        node.computed_style.border_width = Edges::all(1.0);
+        node
+    };
+    let auto = input(Dimension::Auto, Dimension::Auto);
+    let taller = input(Dimension::Auto, Dimension::Px(40.0));
+    let fixed = input(Dimension::Px(12.0), Dimension::Auto);
+    root.children = vec![auto, taller, fixed].into();
+
+    LayoutEngine::compute(&mut root, 200.0, 300.0);
+
+    assert_eq!(root.children[0].layout.height, 25.0);
+    assert_eq!(root.children[1].layout.height, 40.0);
+    assert_eq!(root.children[2].layout.height, 12.0);
+    assert_eq!(root.layout.height, 77.0);
+}
+
+#[test]
+fn an_auto_height_input_still_stretches_across_its_row() {
+    let mut root = make_node("row", Dimension::Px(200.0), Dimension::Px(60.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Stretch;
+    let mut input = make_node("input", Dimension::Px(100.0), Dimension::Auto);
+    input.computed_style.font_size = 10.0;
+    root.children = vec![input].into();
+
+    LayoutEngine::compute(&mut root, 200.0, 60.0);
+
+    assert_eq!(root.children[0].layout.height, 60.0);
+}
+
+#[test]
 fn column_with_gap() {
     let mut root = make_node("column", Dimension::Px(200.0), Dimension::Px(300.0));
     root.computed_style.direction = FlexDirection::Column;
