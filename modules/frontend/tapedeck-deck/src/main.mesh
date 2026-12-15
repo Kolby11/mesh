@@ -114,7 +114,7 @@
                             <box class="deck-eject-bar" />
                         </column>
                         <text class="deck-tkey-caption" aria-hidden="true">{t("deck.eject_caption")}</text>
-                        <Launcher side="top" />
+                        <Launcher side="top" gap={144} />
                     </button>
                 </row>
             </column>

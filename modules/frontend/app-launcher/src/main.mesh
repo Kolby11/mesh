@@ -1,11 +1,14 @@
 <props>
 {
     side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "top" },
+    -- Distance from the trigger to the panel, along `side`; a trigger set into
+    -- a larger panel can push the launcher clear of that panel.
+    gap = { type = "number", default = 12, min = 0, max = 400, step = 1 },
 }
 </props>
 
 <template>
-    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -12 or props.side == "right" and 12 or 0} offset-y={props.side == "top" and -12 or props.side == "bottom" and 12 or 0} open-on="click" grab="click" aria-label={t("launcher.title")}>
+    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.side == "right" and props.gap or 0} offset-y={props.side == "top" and -props.gap or props.side == "bottom" and props.gap or 0} open-on="click" grab="click" aria-label={t("launcher.title")}>
         <column class="launcher" class:launcher-grid={grid}>
             <row class="heading">
                 <text class="title">{t("launcher.title")}</text>
