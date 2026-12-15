@@ -1,10 +1,68 @@
 use super::*;
 
-pub(super) fn parse_gap_shorthand(value: &str) -> (f32, f32) {
+/// One gap track: an absolute length, or a multiple of the node's font size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum GapLength {
+    Px(f32),
+    Em(f32),
+}
+
+impl GapLength {
+    fn px(self) -> Option<f32> {
+        match self {
+            Self::Px(value) => Some(value),
+            Self::Em(_) => None,
+        }
+    }
+
+    fn em(self) -> Option<f32> {
+        match self {
+            Self::Px(_) => None,
+            Self::Em(value) => Some(value),
+        }
+    }
+}
+
+pub(super) fn parse_gap_length(value: &str) -> GapLength {
+    let value = value.trim();
+    match value.strip_suffix("em") {
+        Some(number) if !number.ends_with('r') => {
+            GapLength::Em(number.trim_end().parse().unwrap_or(0.0))
+        }
+        _ => GapLength::Px(parse_px(value)),
+    }
+}
+
+pub(super) fn parse_gap_shorthand(value: &str) -> (GapLength, GapLength) {
     let mut values = value.split_whitespace();
-    let row = values.next().map(parse_px).unwrap_or(0.0);
-    let column = values.next().map(parse_px).unwrap_or(row);
+    let row = values.next().map(parse_gap_length).unwrap_or(GapLength::Px(0.0));
+    let column = values.next().map(parse_gap_length).unwrap_or(row);
     (row, column)
+}
+
+impl ComputedStyle {
+    pub(super) fn set_gap(&mut self, row: GapLength, column: GapLength) {
+        self.gap = row.px().unwrap_or(0.0);
+        self.row_gap = None;
+        self.column_gap = column.px().filter(|column| *column != self.gap);
+        self.gap_em = GapEm {
+            row: row.em(),
+            column: column.em(),
+        };
+        self.resolve_em_gaps();
+    }
+
+    pub(super) fn set_row_gap(&mut self, value: GapLength) {
+        self.row_gap = value.px();
+        self.gap_em.row = value.em();
+        self.resolve_em_gaps();
+    }
+
+    pub(super) fn set_column_gap(&mut self, value: GapLength) {
+        self.column_gap = value.px();
+        self.gap_em.column = value.em();
+        self.resolve_em_gaps();
+    }
 }
 
 pub(super) fn parse_edges_shorthand(value: &str) -> Edges {
@@ -166,10 +224,108 @@ pub(super) fn parse_corners_shorthand(value: &str) -> Corners {
     }
 }
 
+/// A color property's value: a concrete color, or the node's own `color`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum ColorValue {
+    Current,
+    Color(Color),
+}
+
+impl ColorValue {
+    pub(super) const TRANSPARENT: Self = Self::Color(Color::TRANSPARENT);
+}
+
+pub(super) fn parse_color_value(value: &str) -> Option<ColorValue> {
+    if value.trim().eq_ignore_ascii_case("currentcolor") {
+        Some(ColorValue::Current)
+    } else {
+        Color::from_css(value).map(ColorValue::Color)
+    }
+}
+
+impl ComputedStyle {
+    fn set_color_value(&mut self, value: ColorValue, select: fn(&mut Self) -> (&mut Color, &mut bool)) {
+        let current = self.color;
+        let (color, follows) = select(self);
+        match value {
+            ColorValue::Current => {
+                *color = current;
+                *follows = true;
+            }
+            ColorValue::Color(value) => {
+                *color = value;
+                *follows = false;
+            }
+        }
+    }
+
+    pub(super) fn set_background_color(&mut self, value: ColorValue) {
+        self.set_color_value(value, |style| {
+            (&mut style.background_color, &mut style.current_color.background)
+        });
+    }
+
+    pub(super) fn set_outline_color(&mut self, value: ColorValue) {
+        self.set_color_value(value, |style| {
+            (&mut style.outline.color, &mut style.current_color.outline)
+        });
+    }
+
+    pub(super) fn set_border_side_color(&mut self, side: BorderSide, value: ColorValue) {
+        self.set_color_value(
+            value,
+            match side {
+                BorderSide::Top => |style| {
+                    (&mut style.border_color.top, &mut style.current_color.border_top)
+                },
+                BorderSide::Right => |style| {
+                    (&mut style.border_color.right, &mut style.current_color.border_right)
+                },
+                BorderSide::Bottom => |style| {
+                    (&mut style.border_color.bottom, &mut style.current_color.border_bottom)
+                },
+                BorderSide::Left => |style| {
+                    (&mut style.border_color.left, &mut style.current_color.border_left)
+                },
+            },
+        );
+    }
+
+    /// Sides in `top`, `right`, `bottom`, `left` order.
+    pub(super) fn set_border_colors(&mut self, sides: [ColorValue; 4]) {
+        for (side, value) in BorderSide::ALL.into_iter().zip(sides) {
+            self.set_border_side_color(side, value);
+        }
+    }
+}
+
+/// `outline-color`: the whole value as a color, else the first color token.
+pub(super) fn parse_outline_color(value: &str) -> ColorValue {
+    parse_color_value(value)
+        .or_else(|| shorthand_tokens(value).find_map(parse_color_value))
+        .unwrap_or(ColorValue::TRANSPARENT)
+}
+
+#[cfg(test)]
 pub(super) fn parse_border_color_shorthand(value: &str) -> Color {
     Color::from_css(value)
         .or_else(|| shorthand_tokens(value).find_map(Color::from_css))
         .unwrap_or(Color::TRANSPARENT)
+}
+
+/// `border-color: <color>{1,4}` in the CSS `top right bottom left` order.
+/// Tokens that are not colors are skipped; with no color every side is
+/// transparent.
+pub(super) fn parse_border_colors(value: &str) -> [ColorValue; 4] {
+    if let Some(color) = parse_color_value(value) {
+        return [color; 4];
+    }
+    let mut colors = shorthand_tokens(value).filter_map(parse_color_value);
+    let top = colors.next().unwrap_or(ColorValue::TRANSPARENT);
+    let right = colors.next().unwrap_or(top);
+    let bottom = colors.next().unwrap_or(top);
+    let left = colors.next().unwrap_or(right);
+    [top, right, bottom, left]
 }
 
 /// Whitespace-separated shorthand components, keeping functional notation
@@ -198,19 +354,40 @@ fn shorthand_tokens(value: &str) -> impl Iterator<Item = &str> {
     tokens.into_iter()
 }
 
+fn is_drawn_line_style(token: &str) -> bool {
+    matches!(
+        token,
+        "solid" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset"
+    )
+}
+
+/// The color a border shorthand sets. A shorthand that draws a line without
+/// naming a color resets it to the initial `currentColor`, which is also how
+/// the stylesheet parser serializes `1px solid currentColor`.
+fn omitted_color_default(color: Option<ColorValue>, drawn: bool) -> Option<ColorValue> {
+    color.or(drawn.then_some(ColorValue::Current))
+}
+
 pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
     if value.trim() == "none" {
         style.border_width = Edges::zero();
-        style.border_color = Color::TRANSPARENT;
+        style.set_border_colors([ColorValue::TRANSPARENT; 4]);
         return;
     }
 
+    let mut color = None;
+    let mut drawn = false;
     for token in shorthand_tokens(value) {
         if token.ends_with("px") || token.parse::<f32>().is_ok() {
             style.border_width = Edges::all(parse_px(token));
-        } else if let Some(color) = Color::from_css(token) {
-            style.border_color = color;
+        } else if let Some(parsed) = parse_color_value(token) {
+            color = Some(parsed);
+        } else {
+            drawn |= is_drawn_line_style(token);
         }
+    }
+    if let Some(color) = omitted_color_default(color, drawn) {
+        style.set_border_colors([color; 4]);
     }
 }
 
@@ -239,8 +416,8 @@ pub(super) fn parse_inset_shorthand(value: &str) -> [(Option<f32>, Option<f32>);
     [top, right, bottom, left]
 }
 
-/// A side of the border box addressed by `border-top`, `border-right`,
-/// `border-bottom` or `border-left`.
+/// A side of the border box addressed by `border-<side>` or
+/// `border-<side>-color`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BorderSide {
     Top,
@@ -250,12 +427,24 @@ pub(super) enum BorderSide {
 }
 
 impl BorderSide {
+    const ALL: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
+
     pub(super) fn from_shorthand(property: &str) -> Option<Self> {
         match property {
             "border-top" => Some(Self::Top),
             "border-right" => Some(Self::Right),
             "border-bottom" => Some(Self::Bottom),
             "border-left" => Some(Self::Left),
+            _ => None,
+        }
+    }
+
+    pub(super) fn from_color_property(property: &str) -> Option<Self> {
+        match property {
+            "border-top-color" => Some(Self::Top),
+            "border-right-color" => Some(Self::Right),
+            "border-bottom-color" => Some(Self::Bottom),
+            "border-left-color" => Some(Self::Left),
             _ => None,
         }
     }
@@ -269,41 +458,28 @@ impl BorderSide {
         }
     }
 
-    /// Whether any other side of `edges` has a visible width.
-    pub(super) fn others_have_width(self, edges: &Edges) -> bool {
-        [
-            (Self::Top, edges.top),
-            (Self::Right, edges.right),
-            (Self::Bottom, edges.bottom),
-            (Self::Left, edges.left),
-        ]
-        .into_iter()
-        .any(|(side, width)| side != self && width > 0.0)
-    }
-}
-
-/// The color token of a `border`/`border-<side>` value, if it names one.
-pub(super) fn border_shorthand_color(value: &str) -> Option<Color> {
-    shorthand_tokens(value)
-        .filter(|token| !(token.ends_with("px") || token.parse::<f32>().is_ok()))
-        .find_map(Color::from_css)
 }
 
 /// `border-<side>: [<width>] [<style>] [<color>]`. Only that side's width
-/// changes. The painter draws one border color, so a color token applies to
-/// every side; resolution diagnoses a side color that conflicts with another
-/// visible side.
+/// and color change.
 pub(super) fn apply_border_side_shorthand(style: &mut ComputedStyle, side: BorderSide, value: &str) {
     if matches!(value.trim(), "none" | "hidden") {
         *side.width_mut(&mut style.border_width) = 0.0;
         return;
     }
+    let mut color = None;
+    let mut drawn = false;
     for token in shorthand_tokens(value) {
         if token.ends_with("px") || token.parse::<f32>().is_ok() {
             *side.width_mut(&mut style.border_width) = parse_px(token);
-        } else if let Some(color) = Color::from_css(token) {
-            style.border_color = color;
+        } else if let Some(parsed) = parse_color_value(token) {
+            color = Some(parsed);
+        } else {
+            drawn |= is_drawn_line_style(token);
         }
+    }
+    if let Some(color) = omitted_color_default(color, drawn) {
+        style.set_border_side_color(side, color);
     }
 }
 
@@ -311,14 +487,14 @@ pub(super) fn apply_border_side_shorthand(style: &mut ComputedStyle, side: Borde
 /// `hidden` remove the ring; every other style draws it solid.
 pub(super) fn apply_outline_shorthand(style: &mut ComputedStyle, value: &str) {
     style.outline.width = 3.0;
-    style.outline.color = style.color;
+    style.set_outline_color(ColorValue::Current);
     for token in shorthand_tokens(value) {
         if token == "none" || token == "hidden" {
             style.outline.width = 0.0;
         } else if token.ends_with("px") || token.parse::<f32>().is_ok() {
             style.outline.width = parse_px(token).max(0.0);
-        } else if let Some(color) = Color::from_css(token) {
-            style.outline.color = color;
+        } else if let Some(color) = parse_color_value(token) {
+            style.set_outline_color(color);
         }
     }
 }
@@ -1462,7 +1638,7 @@ mod tests {
 
         apply_border_shorthand(&mut style, "2px solid rgba(255, 0, 0, 0.5)");
         assert_eq!(style.border_width, Edges::all(2.0));
-        assert_eq!((style.border_color.r, style.border_color.a), (255, 128));
+        assert_eq!((style.border_color.top.r, style.border_color.top.a), (255, 128));
 
         assert_eq!(
             parse_border_color_shorthand("color-mix(in srgb, #ffffff 50%, transparent)").a,

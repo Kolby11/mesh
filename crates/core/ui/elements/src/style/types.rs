@@ -134,6 +134,26 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "border-top-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-right-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-bottom-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-left-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "border-width",
         category: "border",
         status: StyleProfileStatus::Implemented,
@@ -933,7 +953,7 @@ pub struct ComputedStyle {
     pub border_width: Edges,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
-    pub border_color: Color,
+    pub border_color: BorderColors,
     pub border_radius: Corners,
     pub corner_shape: CornerShapes,
     pub opacity: f32,
@@ -979,6 +999,12 @@ pub struct ComputedStyle {
     pub gap: f32,
     pub row_gap: Option<f32>,
     pub column_gap: Option<f32>,
+    /// Gaps authored in `em`. `row_gap`/`column_gap` hold their pixel values
+    /// for the node's current `font_size`.
+    pub gap_em: GapEm,
+    /// Color properties authored as `currentColor`. Their fields hold `color`
+    /// as of the last [`ComputedStyle::resolve_current_color`].
+    pub current_color: CurrentColorUses,
     /// `width / height` the box keeps when only one axis is determined, so a
     /// square control can take its size from the container instead of pinning
     /// both axes. `None` is CSS `aspect-ratio: auto`.
@@ -1031,6 +1057,45 @@ impl ComputedStyle {
         }
     }
 
+    /// Recompute `em` gaps from `font_size`. Anything that replaces the
+    /// font size after the cascade (inheritance, text scaling) calls this.
+    pub fn resolve_em_gaps(&mut self) {
+        if let Some(em) = self.gap_em.row {
+            self.row_gap = Some(em * self.font_size);
+        }
+        if let Some(em) = self.gap_em.column {
+            self.column_gap = Some(em * self.font_size);
+        }
+    }
+
+    /// Copy `color` into every property authored as `currentColor`. Anything
+    /// that replaces `color` after the cascade (inheritance, a transition
+    /// sample) calls this.
+    pub fn resolve_current_color(&mut self) {
+        let uses = self.current_color;
+        if uses == CurrentColorUses::default() {
+            return;
+        }
+        if uses.background {
+            self.background_color = self.color;
+        }
+        if uses.border_top {
+            self.border_color.top = self.color;
+        }
+        if uses.border_right {
+            self.border_color.right = self.color;
+        }
+        if uses.border_bottom {
+            self.border_color.bottom = self.color;
+        }
+        if uses.border_left {
+            self.border_color.left = self.color;
+        }
+        if uses.outline {
+            self.outline.color = self.color;
+        }
+    }
+
     /// Whether `other` feeds layout the same inputs as `self`. Fields that
     /// only change painting, animation setup or inheritance bookkeeping are
     /// ignored; any other field counts, so a newly added field is layout
@@ -1058,6 +1123,7 @@ impl ComputedStyle {
         probe.transition_longhands = self.transition_longhands.clone();
         probe.animations = self.animations.clone();
         probe.color = self.color;
+        probe.current_color = self.current_color;
         probe.z_index = self.z_index;
         probe.visibility = self.visibility;
         probe.tooltip_anchor = self.tooltip_anchor;
@@ -1096,7 +1162,7 @@ impl Default for ComputedStyle {
             border_width: Edges::zero(),
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
-            border_color: Color::TRANSPARENT,
+            border_color: BorderColors::all(Color::TRANSPARENT),
             border_radius: Corners::zero(),
             corner_shape: CornerShapes::default(),
             opacity: 1.0,
@@ -1135,6 +1201,8 @@ impl Default for ComputedStyle {
             gap: 0.0,
             row_gap: None,
             column_gap: None,
+            gap_em: GapEm::default(),
+            current_color: CurrentColorUses::default(),
             aspect_ratio: None,
             flex_grow: 0.0,
             flex_shrink: 1.0,
@@ -1157,6 +1225,24 @@ impl Default for ComputedStyle {
             animated_sample: false,
         }
     }
+}
+
+/// Which color properties follow the node's `color` (`currentColor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CurrentColorUses {
+    pub background: bool,
+    pub border_top: bool,
+    pub border_right: bool,
+    pub border_bottom: bool,
+    pub border_left: bool,
+    pub outline: bool,
+}
+
+/// Gap tracks authored as multiples of the font size (`gap: 0.5em`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GapEm {
+    pub row: Option<f32>,
+    pub column: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1201,6 +1287,65 @@ impl Edges {
 
     pub fn vertical(&self) -> f32 {
         self.top + self.bottom
+    }
+}
+
+/// The color of each border side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BorderColors {
+    pub top: Color,
+    pub right: Color,
+    pub bottom: Color,
+    pub left: Color,
+}
+
+impl BorderColors {
+    pub const fn all(color: Color) -> Self {
+        Self {
+            top: color,
+            right: color,
+            bottom: color,
+            left: color,
+        }
+    }
+
+    /// Sides in `top`, `right`, `bottom`, `left` order.
+    pub fn sides(self) -> [Color; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
+
+    /// Whether any side with a positive width in `widths` has a visible
+    /// color.
+    pub fn paints(self, widths: &Edges) -> bool {
+        self.sized_sides(widths).any(|color| color.a > 0)
+    }
+
+    /// Whether every side that paints is fully opaque.
+    pub fn is_opaque(self, widths: &Edges) -> bool {
+        self.sized_sides(widths)
+            .all(|color| color.a == 0 || color.a == 255)
+    }
+
+    /// The one visible color shared by every side with a positive width, or
+    /// `None` when those sides differ or nothing paints.
+    pub fn uniform(self, widths: &Edges) -> Option<Color> {
+        let mut sized = self.sized_sides(widths);
+        let first = sized.next().filter(|color| color.a > 0)?;
+        sized.all(|color| color == first).then_some(first)
+    }
+
+    fn sized_sides(self, widths: &Edges) -> impl Iterator<Item = Color> {
+        self.sides()
+            .into_iter()
+            .zip([widths.top, widths.right, widths.bottom, widths.left])
+            .filter(|(_, width)| *width > 0.0)
+            .map(|(color, _)| color)
+    }
+}
+
+impl From<Color> for BorderColors {
+    fn from(color: Color) -> Self {
+        Self::all(color)
     }
 }
 

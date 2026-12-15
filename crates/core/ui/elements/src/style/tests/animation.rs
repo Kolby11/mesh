@@ -598,7 +598,7 @@ mix-blend-mode: multiply;
     assert_eq!(style.margin.bottom, 4.0);
     assert_eq!(style.margin.left, 8.0);
     assert_eq!(style.border_width, Edges::all(1.0));
-    assert_eq!(style.border_color.a, 255);
+    assert_eq!(style.border_color.top.a, 255);
     assert_eq!(style.direction, FlexDirection::Column);
     assert_eq!(style.gap, 6.0);
     assert_eq!(style.position, Position::Relative);

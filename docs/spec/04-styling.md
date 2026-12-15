@@ -1172,9 +1172,18 @@ when a small damage rectangle crosses an arc.
 Glass refraction and rim lighting follow the fitted per-corner radii, including
 round arcs that extend past the pane’s centerline.
 
+Each border side has its own color: `border-color` takes one to four colors
+in `top right bottom left` order, `border-<side>-color` sets one side, and a
+`border-<side>` shorthand sets only its side's width and color. Sides with
+different colors meet along the mitre line from the outer corner through the
+padding-box corner; a rounded corner is split along the same line. A side
+with zero width or a transparent color draws nothing. Border color
+transitions and keyframes interpolate each side separately.
+
 A scooped corner clips the element's own painting: background, gradient,
 border and `backdrop-filter`. The border follows the scoop's inward arc, with
-the mean width of the two edges that meet there. A refracting wallpaper pane
+the mean width of the two edges that meet there and the color of the wider
+one. A refracting wallpaper pane
 bends its source along the inward arc, and a compositor-backed pane lights
 the same arc. With `overflow: hidden`,
 descendants are clipped to the scooped shape, and pointer hit testing through

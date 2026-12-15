@@ -513,7 +513,11 @@ same keyed objects; there is no list form:
 Every declared name (state field, method, argument, event, payload field,
 type and type field) must be a Luau identifier that is not a keyword, because
 consumers read members as `service.name` and tooling generates declarations
-from them. An optional argument (`T?`) may be omitted only when no required
+from them. A state field, method or event cannot be named `state`, `events`
+or `supports`, or start with `__mesh_`: the service proxy owns those members
+(`service.state` is the whole state table, `service.events` the event
+channels, `service:supports(feature)` the feature check), so such a
+declaration is rejected when the contract compiles. An optional argument (`T?`) may be omitted only when no required
 argument follows it. Adding a trailing optional argument is additive; removing
 any argument, optional or not, is breaking. Adding a required field to a named
 type that a method argument reaches, directly or through other named types, is
@@ -554,11 +558,8 @@ contract-less binding.
   named features, `"features": { "per-app-volume": { "description": "…",
   "members": ["apps", "set_app_volume", "AppsChanged"] } }`. Names are
   lowercase words joined by `-`; members are declared state fields (which must
-  have optional types), methods or events, each in at most one feature;
-  `supports` is reserved for every member, and `state` and `events` (the proxy's
-  own namespaces) for methods and events; a state field so named stays readable
-  as `svc.state.state`. A provider lists what it supplies in
-  `implements[].features`; an undeclared name is the graph diagnostic
+  have optional types), methods or events, each in at most one feature. A
+  provider lists what it supplies in `implements[].features`; an undeclared name is the graph diagnostic
   `unknown_provider_feature`. A missing feature never makes a provider
   ineligible. Consumers call `svc:supports(name)`, which is false without a
   provider. A method of an unsupported feature returns `{ ok = false, error }`
@@ -1246,7 +1247,7 @@ default for a malformed argument.
 #### Session lock
 
 **Status: shipped.** `mesh.session-lock` is the core session-lock authority.
-Its state is `available`, `unavailable_reason`, `state` (`unlocked`,
+Its state is `available`, `unavailable_reason`, `phase` (`unlocked`,
 `locking`, `locked`, `authenticating`), `failures`, `retry_after_ms`,
 `last_error` (`wrong_password`, `backoff`, `authentication_error`,
 `compositor_ended`, `unavailable`), `caps_lock`, `fallback` and `user`

@@ -1024,7 +1024,10 @@ fn style_rule_index_matches_full_scan_for_selector_mix() {
 
     assert_eq!(style.color, Color::from_hex("#111111").unwrap());
     assert_eq!(style.background_color, Color::from_hex("#222222").unwrap());
-    assert_eq!(style.border_color, Color::from_hex("#333333").unwrap());
+    assert_eq!(
+        style.border_color,
+        BorderColors::all(Color::from_hex("#333333").unwrap())
+    );
     assert_eq!(style.opacity, 0.5);
 }
 

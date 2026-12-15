@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use mesh_core_elements::{
     BoxShadow, Corners, Dimension, Edges, NodeId, TransitionProperties, TransitionStyle,
     VisualFilter, WidgetNode,
-    style::{Color, ComputedStyle, Visibility},
+    style::{BorderColors, Color, ComputedStyle, Visibility},
 };
 
 use super::easing::{Easing, apply_easing, step_count};
@@ -27,7 +27,7 @@ pub struct AnimatableStyle {
     pub border_width: Edges,
     pub opacity: f32,
     pub background_color: Color,
-    pub border_color: Color,
+    pub border_color: BorderColors,
     pub color: Color,
     pub icon_fill: Option<f32>,
     pub icon_weight: Option<f32>,
@@ -173,6 +173,7 @@ impl AnimatableStyle {
         s.background_color = self.background_color;
         s.border_color = self.border_color;
         s.color = self.color;
+        s.resolve_current_color();
         s.icon_fill = self.icon_fill;
         s.icon_weight = self.icon_weight;
         s.icon_grade = self.icon_grade;
@@ -1675,6 +1676,22 @@ mod tests {
     }
 
     #[test]
+    fn a_sampled_color_reaches_the_properties_that_follow_it() {
+        let mut node = WidgetNode::new("box");
+        node.computed_style.color = Color::WHITE;
+        node.computed_style.current_color.border_top = true;
+        node.computed_style.border_color.top = Color::WHITE;
+
+        let sample = AnimatableStyle {
+            color: Color::BLACK,
+            ..AnimatableStyle::from_node(&node)
+        };
+        sample.apply_to_node(&mut node);
+        assert_eq!(node.computed_style.border_color.top, Color::BLACK);
+        assert_eq!(node.computed_style.border_color.left, Color::TRANSPARENT);
+    }
+
+    #[test]
     fn a_later_entry_wins_a_property_an_earlier_one_also_names() {
         let colour = mesh_core_elements::TransitionProperties {
             color: true,
@@ -1863,7 +1880,7 @@ mod tests {
             border_width: Edges::zero(),
             opacity: 0.0,
             background_color: Color::TRANSPARENT,
-            border_color: Color::TRANSPARENT,
+            border_color: BorderColors::all(Color::TRANSPARENT),
             color: Color::TRANSPARENT,
             icon_fill: None,
             icon_weight: None,

@@ -5455,7 +5455,7 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
     "#).exec().unwrap();
     let initial = ctx.call_init().unwrap().unwrap();
     assert_eq!(initial["title"], "First");
-    assert_eq!(initial["state"], "playing");
+    assert_eq!(initial["playback_state"], "playing");
     assert_eq!(initial["position"], 42.0);
     assert_eq!(initial["art_path"], "");
     assert_eq!(
@@ -5480,13 +5480,13 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
         "Paused\tplayer.instance2\t200000000\t9000000\thttps://example.test/latest.png\tArtist\tAlbum\tLatest".into(),
     ]).unwrap().unwrap();
     assert_eq!(latest["title"], "Latest");
-    assert_eq!(latest["state"], "paused");
+    assert_eq!(latest["playback_state"], "paused");
     assert_eq!(latest["position"], 9.0);
     let run = ctx.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_millis(10));
     assert!(run.errors.is_empty(), "{:?}", run.errors);
     let art = run.state.unwrap();
     assert_eq!(art["title"], "Latest");
-    assert_eq!(art["state"], "paused");
+    assert_eq!(art["playback_state"], "paused");
     assert_eq!(art["art_path"], "/cache/latest.png");
     assert_eq!(
         ctx.ensure_lua()
@@ -5503,7 +5503,7 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
         .run_stream_batch("playerctl", &["Playing".into()])
         .unwrap()
         .unwrap();
-    assert_eq!(resumed["state"], "playing");
+    assert_eq!(resumed["playback_state"], "playing");
     let args = ctx.ensure_lua().unwrap().globals().get::<Table>("last_args").unwrap();
     assert_eq!(args.get::<String>(1).unwrap(), "--player");
     assert_eq!(args.get::<String>(2).unwrap(), "player.instance2");

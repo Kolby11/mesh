@@ -150,7 +150,7 @@ end)
 
 effect(function()
     media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_present and media.state.state == "playing"
+    playing = media_present and media.playback_state == "playing"
     track_title = media_present and media.title or ""
     track_artist = media_present and (media.artist or "") or ""
 end)

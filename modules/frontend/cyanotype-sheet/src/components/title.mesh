@@ -264,7 +264,7 @@ local function refresh_progress()
         return
     end
     local position = media.position or 0
-    if media.state.state == "playing" and (media.updated_at or 0) > 0 then
+    if media.playback_state == "playing" and (media.updated_at or 0) > 0 then
         position += math.max(0, os.time() - media.updated_at)
     end
     position = math.clamp(position, 0, length)
@@ -274,7 +274,7 @@ end
 
 effect(function()
     media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
+    playing = media_ready and media.playback_state == "playing"
     if media_ready then
         local artist = (media.artist or "") ~= "" and (" — " .. upper(media.artist)) or ""
         media_line = t("media.line", { title = upper(media.title) }) .. artist

@@ -143,6 +143,8 @@ pub(super) fn inherit_retained_text_style(
         inherited.text_direction = true;
     }
     style.inherited_properties = inherited;
+    style.resolve_em_gaps();
+    style.resolve_current_color();
 }
 
 pub(super) fn selector_index_key(selector: &Selector) -> Option<SelectorIndexKey<'_>> {

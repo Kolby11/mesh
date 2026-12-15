@@ -5,7 +5,10 @@
 //! `Corners`, `Edges`) and for composite property bundles (an animatable
 //! style snapshot).
 
-use mesh_core_elements::{Corners, Edges, Transform2D, style::Color};
+use mesh_core_elements::{
+    Corners, Edges, Transform2D,
+    style::{BorderColors, Color},
+};
 
 pub trait Interpolate {
     /// Linearly interpolate between `self` and `other` by `progress` in `[0, 1]`.
@@ -26,6 +29,17 @@ impl Interpolate for Color {
             g: f32::lerp(self.g as f32, other.g as f32, progress).round() as u8,
             b: f32::lerp(self.b as f32, other.b as f32, progress).round() as u8,
             a: f32::lerp(self.a as f32, other.a as f32, progress).round() as u8,
+        }
+    }
+}
+
+impl Interpolate for BorderColors {
+    fn lerp(self, other: Self, progress: f32) -> Self {
+        BorderColors {
+            top: self.top.lerp(other.top, progress),
+            right: self.right.lerp(other.right, progress),
+            bottom: self.bottom.lerp(other.bottom, progress),
+            left: self.left.lerp(other.left, progress),
         }
     }
 }

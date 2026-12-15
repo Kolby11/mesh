@@ -145,7 +145,7 @@ effect(function()
         return
     end
     local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-    local key = media.state == "playing" and "listening.playing" or "listening.paused"
+    local key = media.playback_state == "playing" and "listening.playing" or "listening.paused"
     listening_label = t(key, { title = media.title, artist = artist })
 end)
 

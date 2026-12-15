@@ -170,13 +170,37 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
     MeshApiEntry {
         path: "locale.format_date",
         signature: "mesh.locale.format_date(timestamp: number|string, style?: string) -> string",
-        description: "Format a Unix timestamp as a date in the local time zone with the active locale's CLDR patterns. Styles: short, medium, long, full, month_day (requires the locale.read capability).",
+        description: "Format a Unix timestamp as a date in the local time zone with the active locale's CLDR patterns. Styles: short, medium, long, full, month_day, month_day_long (requires the locale.read capability).",
         backend_only: false,
     },
     MeshApiEntry {
         path: "locale.format_time",
         signature: "mesh.locale.format_time(timestamp: number|string, style?: string) -> string",
         description: "Format the local time of day of a Unix timestamp with the active locale's hour cycle. Styles: short, medium (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.format_weekday",
+        signature: "mesh.locale.format_weekday(timestamp: number|string, style?: string) -> string",
+        description: "Name the local weekday of a Unix timestamp in the active locale, in that locale's own casing. Styles: long (default), short (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.format_month",
+        signature: "mesh.locale.format_month(timestamp: number|string, style?: string) -> string",
+        description: "Name the local month of a Unix timestamp in the active locale's stand-alone form and casing. Styles: long (default), short (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.upper",
+        signature: "mesh.locale.upper(text: string) -> string",
+        description: "Upper-case text with Unicode case mapping for the active locale; string.upper only maps ASCII (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.lower",
+        signature: "mesh.locale.lower(text: string) -> string",
+        description: "Lower-case text with Unicode case mapping for the active locale; string.lower only maps ASCII (requires the locale.read capability).",
         backend_only: false,
     },
     MeshApiEntry {

@@ -26,6 +26,15 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
             .resolve_color_with_variables_context(value, variables, self.context)
     }
 
+    fn resolve_color_value_with_variables(
+        &mut self,
+        value: &StyleValue,
+        variables: &HashMap<String, StyleValue>,
+    ) -> ColorValue {
+        self.resolver
+            .resolve_color_value_with_variables_context(value, variables, self.context)
+    }
+
     fn resolve_number_with_variables(
         &mut self,
         value: &StyleValue,
@@ -488,12 +497,6 @@ impl<'a> StyleResolver<'a> {
                         return;
                     }
                 }
-                if diagnostics.is_some()
-                    && let Some(message) =
-                        self.border_side_color_conflict(style, name, &decl.value, variables)
-                {
-                    push_indexed_style_diagnostic(&mut diagnostics, name.clone(), message);
-                }
                 let applied = apply_declaration_with_context(
                     style,
                     name,
@@ -694,15 +697,6 @@ impl<'a> StyleResolver<'a> {
                 return;
             }
         }
-        if let Some(message) =
-            self.border_side_color_conflict(style, &decl.property, &decl.value, variables)
-        {
-            diagnostics.push(StyleDiagnostic {
-                property: decl.property.clone(),
-                selector: selector.clone(),
-                message,
-            });
-        }
         let applied = apply_declaration_with_context(
             style,
             &decl.property,
@@ -720,35 +714,6 @@ impl<'a> StyleResolver<'a> {
             selector.as_deref(),
             &mut context,
         );
-    }
-}
-
-impl StyleResolver<'_> {
-    /// The painter draws one border color. A `border-<side>` color that
-    /// differs from the color already painting another visible side would
-    /// recolor that side too, so it is reported instead of silently applied.
-    fn border_side_color_conflict(
-        &self,
-        style: &ComputedStyle,
-        property: &str,
-        value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
-    ) -> Option<String> {
-        let side = BorderSide::from_shorthand(property)?;
-        if style.border_color.a == 0 || !side.others_have_width(&style.border_width) {
-            return None;
-        }
-        let color = self.with_resolved_str_context(
-            value,
-            variables,
-            &mut ResolutionContext::default(),
-            border_shorthand_color,
-        )?;
-        (color != style.border_color).then(|| {
-            format!(
-                "per-side border colors are not supported; the '{property}' color replaces the color of every side"
-            )
-        })
     }
 }
 
@@ -838,13 +803,20 @@ fn apply_declaration_with_context(
         "background" => {
             resolver.with_resolved_str(value, variables, |resolved| {
                 style.background_paint = parse_background_image(resolved);
-                style.background_color = Color::from_css(resolved).unwrap_or(Color::TRANSPARENT);
+                style.set_background_color(
+                    parse_color_value(resolved).unwrap_or(ColorValue::TRANSPARENT),
+                );
             });
         }
         "background-color" => {
-            style.background_color = resolver.resolve_color_with_variables(value, variables)
+            style.set_background_color(
+                resolver.resolve_color_value_with_variables(value, variables),
+            )
         }
-        "color" => style.color = resolver.resolve_color_with_variables(value, variables),
+        "color" => {
+            style.color = resolver.resolve_color_with_variables(value, variables);
+            style.resolve_current_color();
+        }
         "border" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_border_shorthand(style, resolved)
         }),
@@ -856,9 +828,16 @@ fn apply_declaration_with_context(
             }
         }
         "border-color" => {
-            style.border_color = resolver.with_resolved_str(value, variables, |resolved| {
-                parse_border_color_shorthand(resolved)
-            })
+            style.set_border_colors(resolver.with_resolved_str(value, variables, parse_border_colors))
+        }
+        "border-top-color" | "border-right-color" | "border-bottom-color"
+        | "border-left-color" => {
+            if let Some(side) = BorderSide::from_color_property(property) {
+                style.set_border_side_color(
+                    side,
+                    resolver.resolve_color_value_with_variables(value, variables),
+                );
+            }
         }
         "font" => apply_font_shorthand(
             style,
@@ -953,15 +932,13 @@ fn apply_declaration_with_context(
         }
         "gap" => {
             let (row, column) = resolver.with_resolved_str(value, variables, parse_gap_shorthand);
-            style.gap = row;
-            style.row_gap = None;
-            style.column_gap = (row != column).then_some(column);
+            style.set_gap(row, column);
         }
         "column-gap" | "gap-x" => {
-            style.column_gap = Some(resolver.resolve_number_with_variables(value, variables))
+            style.set_column_gap(resolver.with_resolved_str(value, variables, parse_gap_length))
         }
         "row-gap" => {
-            style.row_gap = Some(resolver.resolve_number_with_variables(value, variables))
+            style.set_row_gap(resolver.with_resolved_str(value, variables, parse_gap_length))
         }
         "border-radius" => {
             style.border_radius = resolver
@@ -1034,9 +1011,7 @@ fn apply_declaration_with_context(
             style.outline.offset = resolver.resolve_number_with_variables(value, variables)
         }
         "outline-color" => {
-            style.outline.color = resolver.with_resolved_str(value, variables, |resolved| {
-                parse_border_color_shorthand(resolved)
-            })
+            style.set_outline_color(resolver.with_resolved_str(value, variables, parse_outline_color))
         }
         "outline-style" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_outline_style(style, resolved)

@@ -20,7 +20,7 @@ fn shape_node(
         height: 100.0,
     };
     node.computed_style.background_color = fill;
-    node.computed_style.border_color = stroke;
+    node.computed_style.border_color = stroke.into();
     node.computed_style.border_width.top = stroke_width;
     node
 }

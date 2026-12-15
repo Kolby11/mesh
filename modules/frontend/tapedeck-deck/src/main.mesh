@@ -287,7 +287,7 @@ end)
 
 effect(function()
     media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_present and media.state.state == "playing"
+    playing = media_present and media.playback_state == "playing"
     if media_present then
         track_title = media.title
         track_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
@@ -385,7 +385,7 @@ local function render_counter()
     end
     counter_digits = digits
     date_label = mesh.locale.format_date(now, "full")
-    lcd_text = string.upper(os.date(show_date and "%H:%M" or "%a %d %b", now))
+    lcd_text = show_date and mesh.locale.format_time(now) or mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short"))
     counter_label = show_date and t("deck.counter_date", { date = date_label })
         or t("deck.counter_time", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
     return parts.sec

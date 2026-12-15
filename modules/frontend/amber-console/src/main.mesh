@@ -219,7 +219,7 @@ local function run(command)
         console_open = false
     elseif verb == "time" or verb == "date" then
         local now = os.time()
-        show_lines(t("prompt.time_title"), { string.upper(mesh.locale.format_date(now, "full")) .. "  " .. os.date("%H:%M:%S", now) })
+        show_lines(t("prompt.time_title"), { mesh.locale.upper(mesh.locale.format_date(now, "full")) .. "  " .. mesh.locale.format_time(now, "medium") })
     elseif verb == "setup" then
         pcall(mesh.shell.toggle_surface, SETTINGS)
         console_open = false

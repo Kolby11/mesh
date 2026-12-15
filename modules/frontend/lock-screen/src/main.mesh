@@ -134,11 +134,11 @@ effect(function()
 end)
 
 effect(function()
-    if lock.state == "locked" and refs.field.present then refs.field:focus() end
+    if lock.phase == "locked" and refs.field.present then refs.field:focus() end
 end)
 
 function busy()
-    return lock.state == "authenticating"
+    return lock.phase == "authenticating"
 end
 
 function hasError()
@@ -215,7 +215,7 @@ function hasMedia()
 end
 
 function mediaPlaying()
-    return media.state == "playing"
+    return media.playback_state == "playing"
 end
 
 function mediaTitle()

@@ -413,7 +413,10 @@ impl ActiveKeyframeAnimation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mesh_core_elements::{BoxShadow, Corners, Edges, Transform2D, VisualFilter, style::Color};
+    use mesh_core_elements::{
+        BoxShadow, Corners, Edges, Transform2D, VisualFilter,
+        style::{BorderColors, Color},
+    };
 
     fn style(opacity: f32, translate_x: f32) -> AnimatableStyle {
         AnimatableStyle {
@@ -424,7 +427,7 @@ mod tests {
             border_width: Edges::zero(),
             opacity,
             background_color: Color::TRANSPARENT,
-            border_color: Color::TRANSPARENT,
+            border_color: BorderColors::all(Color::TRANSPARENT),
             color: Color::WHITE,
             icon_fill: None,
             icon_weight: None,

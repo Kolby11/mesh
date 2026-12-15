@@ -363,7 +363,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
         &[
             ("available", "boolean"),
             ("unavailable_reason", "string?"),
-            ("state", "string"),
+            ("phase", "string"),
             ("failures", "int"),
             ("retry_after_ms", "int"),
             ("last_error", "string?"),

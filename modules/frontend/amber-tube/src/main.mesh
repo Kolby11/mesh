@@ -218,11 +218,8 @@ track_sub = ""
 track_bar = ""
 local progress_task = nil
 
--- The proxy's `state` member is the whole state table, which shadows the
--- media contract's own `state` field; read that field from the table.
 local function media_status()
-    local snapshot = media.state
-    return type(snapshot) == "table" and snapshot.state or snapshot
+    return media.playback_state
 end
 
 local function media_position()
@@ -307,7 +304,7 @@ effect(function()
     local list = {}
     if notifications ~= nil and notifications.available == true then
         for _, note in notifications.notifications or {} do
-            local stamp = note.time and os.date("%H:%M", math.floor(note.time)) or "--:--"
+            local stamp = note.time and mesh.locale.format_time(math.floor(note.time)) or "--:--"
             local source = string.upper(note.app_name or "")
             local summary = note.summary or ""
             list[#list + 1] = {

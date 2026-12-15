@@ -18,7 +18,7 @@ end
 local POSITION_TOLERANCE = 1.5
 
 local EMPTY = {
-    available = false, state = "stopped", player = "", title = "", artist = "",
+    available = false, playback_state = "stopped", player = "", title = "", artist = "",
     album = "", art_path = "", position = 0, length = 0, updated_at = 0,
 }
 
@@ -75,7 +75,7 @@ local function parse(line)
     local title = table.concat(fields, "\t", 8)
     return {
         available = true,
-        state = status,
+        playback_state = status,
         player = fields[2] or "",
         length = micros(fields[3]),
         position = micros(fields[4]),
@@ -99,11 +99,11 @@ end
 -- with that extrapolation keeps the previous pair, so an uneventful poll
 -- leaves the state identical and publishes nothing.
 local function keep_extrapolated_position(next_state)
-    for _, key in { "available", "state", "player", "title", "artist", "album", "length" } do
+    for _, key in { "available", "playback_state", "player", "title", "artist", "album", "length" } do
         if next_state[key] ~= state[key] then return end
     end
     local expected = state.position
-    if state.state == "playing" then
+    if state.playback_state == "playing" then
         expected += next_state.updated_at - state.updated_at
     end
     if math.abs(next_state.position - expected) <= POSITION_TOLERANCE then
@@ -115,7 +115,7 @@ end
 local function commit(self, next_state, url)
     local track_changed = next_state.title ~= state.title or next_state.artist ~= state.artist
     keep_extrapolated_position(next_state)
-    set_poll(next_state.state == "playing" and POSITION_POLL_MS or idle_poll_ms())
+    set_poll(next_state.playback_state == "playing" and POSITION_POLL_MS or idle_poll_ms())
     url = url or ""
     local file = url:match("^file://(.+)$")
     next_state.art_path = file and url_decode(file) or (url == art_url and art_path or "")

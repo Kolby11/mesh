@@ -106,7 +106,7 @@ fn compatibility_and_retained_box_paths_emit_same_command_classes() {
         Color::from_hex("#336699").unwrap(),
     );
     root.computed_style.border_width = Edges::all(2.0);
-    root.computed_style.border_color = Color::from_hex("#ff00ff").unwrap();
+    root.computed_style.border_color = Color::from_hex("#ff00ff").unwrap().into();
 
     let direct_backend = RecordingPaintBackend::default();
     let direct_recorded = direct_backend.clone();
@@ -162,7 +162,7 @@ fn painter_primitive_box_background_and_border_emit_rect_classes() {
         Color::from_hex("#114477").unwrap(),
     );
     root.computed_style.border_width = Edges::all(2.0);
-    root.computed_style.border_color = Color::from_hex("#eecc44").unwrap();
+    root.computed_style.border_color = Color::from_hex("#eecc44").unwrap().into();
 
     let backend = RecordingPaintBackend::default();
     let recorded = backend.clone();

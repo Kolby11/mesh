@@ -69,7 +69,7 @@ fn lock_state(overrides: serde_json::Value) -> serde_json::Value {
     let mut state = serde_json::json!({
         "available": true,
         "unavailable_reason": null,
-        "state": "locked",
+        "phase": "locked",
         "failures": 0,
         "retry_after_ms": 0,
         "last_error": null,

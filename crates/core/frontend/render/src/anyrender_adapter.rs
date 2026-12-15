@@ -82,8 +82,11 @@ fn encode_border(scene: &mut Scene, command: &DisplayPaintCommand) -> usize {
             command.node.style.border_radius.bottom_left as f64,
         ),
     );
-    let color = to_peniko_color(command.node.style.border_color);
-    if widths.windows(2).all(|pair| pair[0] == pair[1]) {
+    let colors = command.node.style.border_color;
+    if widths.windows(2).all(|pair| pair[0] == pair[1])
+        && let Some(color) = colors.uniform(bw)
+    {
+        let color = to_peniko_color(color);
         scene.stroke(
             &Stroke::new(widths[0] as f64),
             Affine::IDENTITY,
@@ -109,7 +112,8 @@ fn encode_border(scene: &mut Scene, command: &DisplayPaintCommand) -> usize {
             rect.y1 - widths[2].max(0.0),
         ),
     ];
-    for edge in edge_rects {
+    for (edge, color) in edge_rects.into_iter().zip(colors.sides()) {
+        let color = to_peniko_color(color);
         scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &edge);
     }
     scene.pop_layer();
@@ -215,7 +219,7 @@ mod tests {
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
             background_image_alpha: 255,
-            border_color: Color::TRANSPARENT,
+            border_color: mesh_core_elements::style::BorderColors::all(Color::TRANSPARENT),
             border_width: Edges::zero(),
             border_radius: mesh_core_elements::style::Corners::zero(),
             corner_shape: mesh_core_elements::style::CornerShapes::default(),
@@ -301,7 +305,7 @@ mod tests {
     fn anyrender_encodes_border_command() {
         let mut c = cmd(DisplayPaintContent::None, DisplayPaintCommandKind::Node);
         let node = Arc::make_mut(&mut c.node);
-        node.style.border_color = Color::BLACK;
+        node.style.border_color = mesh_core_elements::style::BorderColors::all(Color::BLACK);
         node.style.border_width = Edges {
             top: 2.0,
             right: 2.0,

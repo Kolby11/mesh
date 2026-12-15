@@ -173,7 +173,7 @@ fn batch_signature_uses_only_slot_material() {
 
     background.computed_style.color = Color::from_hex("#ff00ff").unwrap();
     background.computed_style.font_size = 48.0;
-    background.computed_style.border_color = Color::from_hex("#00ffff").unwrap();
+    background.computed_style.border_color = Color::from_hex("#00ffff").unwrap().into();
     assert_eq!(
         batch_signature(&background, DisplayPrimitiveSlot::Background),
         original_background

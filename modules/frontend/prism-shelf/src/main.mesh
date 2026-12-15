@@ -34,11 +34,11 @@ local system = require("mesh.system")
 local network = require("mesh.network")
 local audio = require("mesh.audio")
 
-clock = os.date("%H:%M")
+clock = mesh.locale.format_time(os.time())
 task.spawn(function()
     while true do
         task.sleep((60 - os.time() % 60) * 1000)
-        clock = os.date("%H:%M")
+        clock = mesh.locale.format_time(os.time())
     end
 end)
 

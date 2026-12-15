@@ -121,7 +121,7 @@ maps to the element's full layout box. Each axis scales independently.
 `nonzero` uses their winding direction. `path-fill="none"` draws a stroke only.
 
 Filled shapes clip their background color, gradient, or image to the geometry.
-`border-color` and the top `border-width` style the stroke. CSS `outline`
+The top side's `border-color` and `border-width` style the stroke. CSS `outline`
 follows the contour, including focus outlines. The shape's box still controls
 layout. Add `tabindex`, `role`, `aria-label`, and `onclick` to make a
 shape keyboard-activatable. Invalid or oversized path data yields empty
