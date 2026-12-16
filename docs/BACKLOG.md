@@ -202,6 +202,10 @@ October log.
 - [ ] **Glass vibrancy:** wallpaper-sampling lenses use a fixed saturation lift and highlight compression.
       Add `saturate()` and `brightness()` to `backdrop-filter`, covering the live-filter and raster lens paths too.
 
+## Script failure containment
+
+One failing template expression (Switchyard's clock digits, 2026-12-16) unmounted the whole `line` surface, removing its Settings and shell-switch buttons; contain the failure to the expression's own node and add a doctor/headless check that every shipped profile mounts with no template expression failures.
+
 ## Adaptive component ecosystem
 
 One widget in any shell and any design language: context keys, layered layout preferences (dock side), patterns, skins and content templates, language/palette axes, fit report and composition lint, anchored overlays, morph forms.
