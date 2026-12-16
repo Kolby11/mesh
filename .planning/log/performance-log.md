@@ -12739,3 +12739,43 @@ shader compile and dmabuf ~9, module discovery and graph 8.3. RssFile: libLLVM
 57.6 MiB (Pss 8.2), mesh-shell text 37.8 MiB private, libgallium 14.7. Idle
 Glass ~8% CPU in headless sway, 22% of samples in polling helper processes
 (`pgrep`, `wpctl`, `hyprctl`). Shell lib 518, render lib 511, frontend 118+3.
+
+## 2026-12-16 — Shared parsed components, lazily grown glyph pages, boxed module manifests
+
+area: frontend compiler, render text/image pages, module graph. The component
+parse memo, the compiler's own parse cache and the compiled catalog each held a
+full copy of every parsed component, plus one per import alias. The memo now
+hands out `Arc<ComponentFile>` (`parse_component_shared`), compiled modules keep
+that allocation, and the compiler's duplicate cache is removed; a style with
+`url(` still gets its own absolutized copy. Glyph and image pages allocated all
+1024 rows from their first cell (a 4 MiB color page at Desk for icons); they now
+start at 64 rows and double. The installed graph's nodes and the shell's module
+instances hold their manifests behind `Arc`, so their tables no longer reserve
+several KiB per bucket.
+
+Profiling build, `tools/headless-shell` 1920×1080, GPU, Glass → Desk → Glass →
+Desk, 20 s after wait-idle, 5 sessions per build alternating builds, base main
+67e6020d, frame budget raised locally in all builds. RssAnon / VmRSS MiB:
+
+| Step | before | parse sharing + pages | + boxed manifests |
+| --- | --- | --- | --- |
+| Glass settled | 170.4–172.2 / 291.0–292.6 | 162.7–166.8 / 283.2–287.4 | 162.3–168.0 / 282.7–288.7 |
+| Desk | 155.2–160.0 / 276.4–281.3 | 142.0–147.6 / 263.2–268.8 | 140.8–146.7 / 262.0–267.9 |
+| Glass again | 201.6–207.1 / 323.7–329.2 | 187.5–189.4 / 309.7–311.5 | 183.4–190.0 / 305.6–312.2 |
+| Desk after round trip | 174.2–178.9 / 295.4–300.0 | 156.5–159.0 / 277.8–280.1 | 157.0–160.1 / 278.2–281.4 |
+
+gperftools live heap (one session per build; Desk start / Glass / Desk after
+trip): 60.34 / 152.40 / 77.20 → 53.42 / 144.17 / 68.80 → 51.72 / 142.51 / 68.05
+MB. Catalog compile 7.46 / 11.84 / 10.76 → 4.14 / 6.79 / 6.59; glyph pages
+5.25 / 5.41 / 5.35 → 0.33 / 0.71 / 0.43; graph module table 1.02 → 0.07, shell
+module-instance table 0.59 → <0.07. The boxed manifests are inside RSS noise.
+
+Evaluated, not changed: backend Luau VMs (17 at Desk). Luau's per-VM size-class
+pages hold ~15 MB and loaded chunks ~6.3 MB; shared bytecode would not reduce
+the per-VM function objects, backends run on separate threads so they cannot
+share a VM, and GC pacing is already tuned. mlua 0.11.6 installs its default
+`require` in every VM (1.15 MB total); removing it needs an mlua change.
+
+Tests: component 135, frontend 119, module 394, render 512, shell lib 518, lsp
+and cli pass; frontend-runtime 867 / 18 failing, all baseline plus the
+intermittent observatory showcase test, which also fails on main.
