@@ -103,7 +103,7 @@ impl ModuleHealthRecord {
 /// A live module instance tracked by the core.
 #[derive(Debug, Clone)]
 pub struct ModuleInstance {
-    pub manifest: Manifest,
+    pub manifest: std::sync::Arc<Manifest>,
     pub path: PathBuf,
     pub manifest_path: PathBuf,
     pub manifest_source: ManifestSource,
@@ -128,7 +128,7 @@ impl ModuleInstance {
         manifest_source: ManifestSource,
     ) -> Self {
         Self {
-            manifest,
+            manifest: std::sync::Arc::new(manifest),
             path,
             manifest_path,
             manifest_source,

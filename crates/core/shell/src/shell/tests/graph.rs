@@ -917,9 +917,11 @@ fn one_module_with_unresolvable_capabilities_does_not_withhold_grants_from_the_r
         ],
     );
     let (_good_dir, mut good) = module_instance("@test/good", None);
-    good.manifest.capabilities.optional = vec!["net.http".into()];
+    let good_manifest = std::sync::Arc::make_mut(&mut good.manifest);
+    good_manifest.capabilities.optional = vec!["net.http".into()];
     let (_bad_dir, mut bad) = module_instance("@test/bad", None);
-    bad.manifest.capabilities.required = vec!["service.nonexistent.read".into()];
+    let bad_manifest = std::sync::Arc::make_mut(&mut bad.manifest);
+    bad_manifest.capabilities.required = vec!["service.nonexistent.read".into()];
     let modules = HashMap::from([
         ("@test/good".to_string(), good),
         ("@test/bad".to_string(), bad),

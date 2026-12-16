@@ -1569,7 +1569,7 @@ impl Shell {
         let manifests = graph
             .modules()
             .into_iter()
-            .map(|module| &module.manifest)
+            .map(|module| &*module.manifest)
             .collect::<Vec<_>>();
         let profile =
             mesh_core_module::package::resolve_composition(&profile_delta, manifests)?.to_profile();

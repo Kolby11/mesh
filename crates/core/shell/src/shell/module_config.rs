@@ -271,7 +271,7 @@ pub(super) fn write_composed_module_enabled(
                 .set_background_service_enabled(
                     module_id,
                     enabled,
-                    graph.modules().into_iter().map(|node| &node.manifest),
+                    graph.modules().into_iter().map(|node| &*node.manifest),
                 )
                 .map_err(|error| ModuleConfigWriteError::InvalidSelection(error.to_string()))?;
         }

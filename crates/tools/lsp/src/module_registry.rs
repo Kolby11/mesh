@@ -103,7 +103,7 @@ impl ModuleRegistry {
         let mut registry = Self::empty();
 
         for module in snapshot.modules() {
-            let manifest = module.manifest.clone().into_runtime_manifest();
+            let manifest = (*module.manifest).clone().into_runtime_manifest();
             let module_id = module.id.clone();
             let module_dir = module
                 .manifest_path

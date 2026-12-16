@@ -996,7 +996,8 @@ fn backend_lifecycle_rejects_escaping_backend_entrypoint_before_read() {
         ],
     );
     let (_dir, mut module) = module_instance("@mesh/backend", None);
-    module.manifest.entrypoints.main = Some("../outside.luau".into());
+    let manifest = std::sync::Arc::make_mut(&mut module.manifest);
+    manifest.entrypoints.main = Some("../outside.luau".into());
     let modules = HashMap::from([("@mesh/backend".to_string(), module)]);
 
     let (candidates, statuses) = backend_launch_candidates_from_graph(
@@ -1047,7 +1048,8 @@ fn backend_lifecycle_rejects_symlinked_backend_entrypoint_before_read() {
         module.path.join("escape.luau"),
     )
     .unwrap();
-    module.manifest.entrypoints.main = Some("escape.luau".into());
+    let manifest = std::sync::Arc::make_mut(&mut module.manifest);
+    manifest.entrypoints.main = Some("escape.luau".into());
     let modules = HashMap::from([("@mesh/backend".to_string(), module)]);
 
     let (candidates, statuses) = backend_launch_candidates_from_graph(

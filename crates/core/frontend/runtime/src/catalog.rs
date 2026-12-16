@@ -2170,7 +2170,7 @@ local Settings = require("@mesh/settings")
                 std::fs::write(path, source).unwrap();
             }
         }
-        let mut manifest = navigation.manifest;
+        let mut manifest = (*navigation.manifest).clone();
         if manifest.entrypoints.main.as_deref() == Some(entry_path) {
             // Keep the module root compilable while its contribution fails.
             std::fs::write(
