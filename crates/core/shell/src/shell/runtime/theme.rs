@@ -571,6 +571,7 @@ impl Shell {
         }
 
         self.reconcile_icon_shell_default();
+        self.finish_backdrop_load();
         super::apply_backdrop_settings(&self.settings.render.backdrop);
         if wallpaper_changed {
             self.schedule_heap_reclaim();
@@ -990,7 +991,8 @@ impl Shell {
             .iter()
             .any(|theme| theme.id == id && !theme.hidden)
             || self
-                .resource_explanation_snapshot()
+                .resource_explanation
+                .base()
                 .icons
                 .available
                 .iter()
@@ -1280,20 +1282,29 @@ impl Shell {
                     })]
                 })
         };
+        // Each theme's coverage parses its stylesheets; do them side by side.
+        let coverages = {
+            use rayon::prelude::*;
+            let graph = self.installed_module_graph.as_ref();
+            self.theme
+                .available_themes()
+                .par_iter()
+                .filter_map(|theme| {
+                    let coverage = graph?.theme_coverage(&theme.id)?;
+                    Some((theme.id.clone(), coverage))
+                })
+                .collect::<std::collections::HashMap<_, _>>()
+        };
         let theme_entry = |theme: &mesh_core_theme::Theme| {
-            let coverage = self
-                .installed_module_graph
-                .as_ref()
-                .and_then(|graph| graph.theme_coverage(&theme.id))
-                .map(|coverage| {
-                    serde_json::json!({
-                        "tuned": coverage.tuned.len(),
-                        "defaults": coverage.defaults.len(),
-                        "independent": coverage.independent.len(),
-                        "internal_selectors": coverage.internal_selectors.len(),
-                        "absent_targets": coverage.absent_targets.len(),
-                    })
-                });
+            let coverage = coverages.get(&theme.id).map(|coverage| {
+                serde_json::json!({
+                    "tuned": coverage.tuned.len(),
+                    "defaults": coverage.defaults.len(),
+                    "independent": coverage.independent.len(),
+                    "internal_selectors": coverage.internal_selectors.len(),
+                    "absent_targets": coverage.absent_targets.len(),
+                })
+            });
             serde_json::json!({
                 "id": theme.id,
                 "label": theme.name,

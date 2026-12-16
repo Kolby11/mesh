@@ -298,6 +298,11 @@ impl ShellComponent for FrontendSurfaceComponent {
         Some(self.surface_layout.visible_on_start)
     }
 
+    fn take_deferred_mount_check(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+        let check = self.take_deferred_declared_icon_check()?;
+        Some(Box::new(move || check.run()))
+    }
+
     fn mount(&mut self, ctx: ComponentContext) -> Result<Vec<CoreRequest>, ComponentError> {
         if !self.runtimes.lock().unwrap().is_empty() {
             self.unmount_runtimes()?;

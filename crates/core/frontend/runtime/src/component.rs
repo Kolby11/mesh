@@ -39,6 +39,37 @@ mod template_patch;
 mod tooltip;
 mod virtual_list;
 
+/// A module's declared icon requirements, checked against the registry
+/// captured when the check was taken. Missing icons are recorded on the
+/// module instance's diagnostics.
+pub struct DeclaredIconCheck {
+    lookup: mesh_core_icon::ModuleIconLookup,
+    required: Vec<String>,
+    optional: Vec<String>,
+    diagnostics: Diagnostics,
+}
+
+impl DeclaredIconCheck {
+    pub fn run(self) {
+        for semantic_name in &self.required {
+            if let mesh_core_icon::IconResolution::Missing { tried, .. } =
+                self.lookup.resolve_on_worker(semantic_name, 24)
+            {
+                self.diagnostics
+                    .record_missing_icon(semantic_name.clone(), tried);
+            }
+        }
+        for semantic_name in &self.optional {
+            if let mesh_core_icon::IconResolution::Missing { tried, .. } =
+                self.lookup.resolve_on_worker(semantic_name, 24)
+            {
+                self.diagnostics
+                    .record_optional_missing_icon(semantic_name.clone(), tried);
+            }
+        }
+    }
+}
+
 pub(crate) use catalog::{
     FrontendCatalog, FrontendCatalogHandle, SharedCompiledFrontendModule,
 };
@@ -2036,12 +2067,25 @@ impl FrontendSurfaceComponent {
         self
     }
 
-    /// Run the declared-icon check skipped at mount, against the registry
-    /// committed with this candidate.
-    pub fn record_deferred_declared_icon_diagnostics(&mut self) {
-        if std::mem::take(&mut self.defer_declared_icon_diagnostics) {
-            self.record_declared_missing_icon_diagnostics();
+    /// The declared-icon check skipped at mount, bound to the registry this
+    /// module resolves against now. Host icon lookups can take hundreds of
+    /// milliseconds, so callers run it off the shell thread.
+    pub fn take_deferred_declared_icon_check(&mut self) -> Option<DeclaredIconCheck> {
+        if !std::mem::take(&mut self.defer_declared_icon_diagnostics) {
+            return None;
         }
+        let requirements = &self.compiled.manifest.icon_requirements;
+        if requirements.required.is_empty() && requirements.optional.is_empty() {
+            return None;
+        }
+        Some(DeclaredIconCheck {
+            lookup: mesh_core_icon::ModuleIconLookup::new(
+                self.compiled.manifest.package.id.as_str(),
+            ),
+            required: requirements.required.clone(),
+            optional: requirements.optional.clone(),
+            diagnostics: self.diagnostics.clone()?,
+        })
     }
 
     #[cfg(test)]

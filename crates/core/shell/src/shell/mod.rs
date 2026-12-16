@@ -95,6 +95,7 @@ mod ipc;
 mod module_config;
 mod package;
 mod profile;
+mod resource_explanation;
 #[cfg(test)]
 mod replay_hooks;
 mod runtime;
@@ -104,6 +105,7 @@ mod signals;
 mod sounds;
 mod surface_geometry;
 mod surface_layout;
+mod timeline;
 mod types;
 
 #[cfg(test)]
@@ -268,6 +270,16 @@ fn blur_quality_from_settings(
     mesh_core_render::BlurQuality {
         passes: settings.passes.clamp(1, mesh_core_render::MAX_BLUR_PASSES),
         max_radius: settings.max_radius.max(0.0),
+    }
+}
+
+impl Shell {
+    pub(in crate::shell) fn finish_backdrop_load(&mut self) {
+        if let Some(load) = self.backdrop_load.take()
+            && load.join().is_err()
+        {
+            tracing::warn!("backdrop image load panicked; refraction disabled");
+        }
     }
 }
 
@@ -672,7 +684,7 @@ pub struct Shell {
     /// the shell keeps its prepared runtime mirrors alongside it.
     installed_module_graph: Option<InstalledModuleGraph>,
     resource_snapshot: Arc<discovery::ResourceSnapshot>,
-    resource_explanation: Arc<mesh_core_resources::ResourceExplanationSnapshot>,
+    resource_explanation: resource_explanation::ResourceExplanation,
     pub font_registry: mesh_core_resources::FontRegistry,
     font_renderer_revision: u64,
     resource_preparation: mesh_core_resources::ResourcePreparationCoordinator,
@@ -752,6 +764,16 @@ pub struct Shell {
     /// preparation was in flight; started once that settles.
     queued_profile_switch: Option<profile::QueuedProfileSwitch>,
     profile_handoff: Option<profile::ProfileHandoff>,
+    startup_timeline: Option<timeline::PhaseTimeline>,
+    /// The graph loaded while resolving the startup profile, kept for the
+    /// first discovery.
+    startup_graph: Option<InstalledModuleGraph>,
+    /// The startup wallpaper decode, joined before anything paints or
+    /// replaces the backdrop.
+    backdrop_load: Option<std::thread::JoinHandle<()>>,
+    /// Diagnostic checks skipped at mount, waiting for the first frames.
+    pending_mount_checks: Vec<Box<dyn FnOnce() + Send>>,
+    switch_timeline: Option<timeline::PhaseTimeline>,
     pending_graph_reconciliation: bool,
     /// The off-thread read of the on-disk graph a reconcile is waiting for.
     pending_graph_load: Option<profile::PendingGraphLoad>,

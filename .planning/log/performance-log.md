@@ -1584,6 +1584,7 @@ section noted.
 
 | Date | Experiment | Section | Result |
 | --- | --- | --- | --- |
+| 2026-12-16 | Run deferred declared-icon checks on a thread spawned at mount | startup | Headless glass, profiling build, interleaved: exec → all visible painted 1188–1232 ms vs 1040–1114 ms when the checks start after the first paint; the cold XDG lookups compete with the first frames' resource jobs. See "Declared-icon checks … leave startup and switch paths" |
 | 2026-12-14 | Full Luau collection of the shared frontend realm during idle reclaim | memory | Headless Desk → Glass → Desk ×2, profiling build, two sessions: the realm held only 3.2–8.7 MB and two collections freed 0.02–1.2 MB in 2–7 ms; RssAnon after two trips 180.0–184.0 MiB vs 172.2–173.6 without. Round-trip retention is not Luau garbage |
 | 2026-12-13 | mimalloc as the Rust global allocator (default and with immediate purge) | memory | Headless Glass, release: glibc 287/409/351 MB (settled/after debug overlay/after switches), mimalloc 499/624/598, purge-tuned 302/423/391 |
 | 2026-12-13 | Replace glibc malloc with jemalloc or mimalloc (`LD_PRELOAD`) to return free heap | memory | Headless Glass, release, settled/after debug-overlay cycle/after four switches: glibc 228/341/302 MB, jemalloc 274/383/338 MB; mimalloc crashed at start when preloaded |
@@ -12838,3 +12839,122 @@ Before, 39 of Glass's 48 helper launches per minute were `hyprland-display`
 remain. In Hyprland the idle spawns were already event-driven except that
 `pgrep` (now 2/min instead of 6) and the 60 s hyprsunset read; the rest is
 backlogged.
+
+## 2026-12-16 — Startup and profile-switch phase timeline
+
+The shell now logs `mesh_timeline` lines: startup phases measured from process
+start (read from `/proc/self/stat`, held until `run` so CLI queries log
+nothing), each surface's first paint, "all N visible surfaces painted" and
+"hidden surfaces prewarmed"; a profile switch logs candidate graph, resources,
+catalog, mounts, candidate backends, commit, incoming paint and retirement.
+
+Baseline (HEAD `0105e97d` plus the timeline only). Profiling build with
+`CARGO_PROFILE_PROFILING_LTO=false CARGO_PROFILE_PROFILING_CODEGEN_UNITS=16`,
+`tools/headless-shell` on sway headless, one 1920×1080 output, cold
+`restart <profile>`; the machine was shared with another lane's compiles, so
+ranges are wide. Exec → all visible surfaces painted, 5 runs each: glass
+1447–1925 ms, desk 3315–3736 ms, material 3040–3440 ms.
+
+Glass phases (typical run): `Shell::new` ~300 ms (authoring snapshot load for
+the profile 100–150, wallpaper decode 82–90), discovery ~150 (the same graph
+loaded again), theme 36, resolve ~135 (resource explanation snapshot), frontend
+load ~100, mount 280–415 (Settings alone 206, of which 115 declared-icon
+diagnostics), theme service sync 173–218 (`theme_coverage` parsing all 40
+themes' CSS, 567 KB), first paint 145–200. Desk and material add ~1.5 s in
+resolve (the resource explanation resolves every declared icon through cold
+XDG theme lookups on the shell thread) and ~1.2 s in mount (declared-icon
+diagnostics, same lookups).
+
+Switches, 5 rounds: glass→desk committed 2893–5467 ms, previous retired
+3340–6166 ms; desk→glass committed 1191–9369 ms (one outlier waited 8.2 s for
+candidate backends), retired 1701–10235 ms. Desk resources prepared 1.65 s
+(1.1 s resource explanation icon lookups); desk commit ~1.2 s (686 ms declared
+missing-icon diagnostics). Glass: backends ready 380–500 ms after start, commit
+300–900 ms.
+
+## 2026-12-16 — Declared-icon checks and resource explanations leave startup and switch paths
+
+Two consumers resolved every declared icon through cold XDG theme lookups on
+the shell thread before the first frame: mount-time `missing_required_icon` /
+`missing_optional_icon` diagnostics, and the resource explanation built with
+each prepared resource snapshot. Mounting now hands the shell a
+`DeclaredIconCheck` (lock-free `ModuleIconLookup` resolution plus the
+component's `Diagnostics` handle); the shell runs all of them on one
+`mesh-mount-check` thread once every visible surface has painted (and, during
+a switch, once the incoming surfaces have). The explanation keeps its base
+snapshot and a private icon registry and resolves icons on first request (or
+on a background thread when debugging is enabled).
+
+Same build and harness as the timeline entry. Desk startup, exec → all visible
+painted: 3315–3736 ms → 1009–1012 ms (2 runs at the intermediate step); the
+resolve phase fell from ~1.5 s to ~40 ms and mount from ~1.2 s to ~150 ms.
+Switch glass→desk committed 2893–5467 → 423–884 ms; desk→glass committed
+1191–9369 → 1137–1811 ms (3 rounds; the remaining glass time is waiting for
+its candidate backends).
+
+Where the deferred checks start, glass startup, 3 interleaved runs each on the
+final tree, exec → all visible painted: checks run inline at mount (the old
+placement) 1103–1321 ms; a thread spawned at mount 1188–1232 ms (2 quiet runs
+of 4); after first paint 1040–1114 ms. A thread spawned at mount competes with
+the first frames' icon and glyph jobs on the resource worker, so the checks
+wait for the first paint.
+
+## 2026-12-16 — Theme coverage parsed once per source, in parallel
+
+`full_theme_service_payload` reports `theme_coverage` for every installed
+theme, and each coverage parsed that theme's stylesheets with lightningcss
+(40 themes, 567 KB of CSS) on the shell thread, at startup, on every theme
+service publication and again for graph diagnostics. `theme_module_targets`
+now memoizes successful summaries by source text (process-wide, 128 entries),
+and the payload computes all coverages with rayon before building entries.
+
+Same build and harness. perf at 999 Hz over a glass startup: shell-thread
+samples under `full_theme_service_payload` 404 → 66. The "theme service
+synced" phase 173–218 ms → 150–163 ms (the rest is payload assembly and the
+other service syncs). Exec → all visible painted, glass, interleaved with the
+previous step: 1481–1767 → 1402–1760 ms, within this machine's noise.
+
+## 2026-12-16 — Startup loads the graph once; parallel graph indexing and wallpaper decode
+
+Resolving a profile with `from` loaded an authoring snapshot for the profile,
+and discovery then loaded the same graph again. Startup now keeps the graph
+(`startup_composition_with_graph`, same `load_authoring_snapshot` discovery
+used) and discovery takes it when nothing is committed yet. Graph assembly
+computes module source digests and each surface module's `<props>` schema
+(entrypoint parse) with rayon before the serial passes. The wallpaper the
+refraction backdrop samples decodes on `mesh-backdrop-load` while the graph
+loads; the first render and a theme reload join it first.
+
+Same build and harness. Glass `Shell::new` (exec → run) ~300 ms → 150–195 ms
+and discovery ~150 ms → ~45 ms.
+
+Cumulative, HEAD `0105e97d` plus the timeline vs this change, interleaved
+base/final, 5 cold `restart <profile>` runs each, exec → all visible painted
+(→ hidden surfaces prewarmed):
+
+| profile | before | after |
+| --- | --- | --- |
+| glass | 1412–1712 ms (2586–2994) | 979–1275 ms (1880–2092) |
+| desk | 3319–3600 ms (4370–4629) | 771–1049 ms (1706–1839) |
+| material | 3043–3418 ms (3962–4350) | 831–1213 ms (1649–2010) |
+
+Profile switches, 5 rounds of glass→desk→glass from a glass start, switch
+request → committed (→ previous profile retired):
+
+| switch | before | after |
+| --- | --- | --- |
+| → desk | 2971–3262 ms (3441–3726) | 441–692 ms (908–1216) |
+| → glass | 1247–1685 ms (1755–2186) | 1118–1356 ms (1632–1902) |
+
+What remains in the glass switch is its candidate backends: resources are
+prepared after 270–305 ms and the backends report ready 520–560 ms later in
+both builds. Startup's largest remaining phase is the first paint itself:
+430–580 ms from "core running" to the last visible surface, CPU-bound tree
+building and paint on the shell thread (perf: 94% under the components'
+`paint`, of which 44% `build_tree_with_surface_css_props_inner`) while the
+resource worker resolves the frames' cold XDG icon lookups.
+
+Tests: module 394, theme 64, shell-adapter 10 pass; shell lib 523 / 1 failing
+(`settings_scroll_frames_through_the_shell_stay_paint_only`, which fails the
+same way on `0105e97d`); frontend-runtime 871 / 18 failing, all in the known
+baseline list.

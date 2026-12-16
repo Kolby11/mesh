@@ -200,7 +200,7 @@ impl Shell {
             interface_generation: self.interfaces.snapshot().generation(),
             frontend_catalog_version: self.frontend_catalog.snapshot().version,
             resource_revision: self.resource_snapshot.revision,
-            resource_explanation_revision: self.resource_explanation.revision,
+            resource_explanation_revision: self.resource_explanation.revision(),
             settings_revision: self.settings_store.revision(),
             theme_revision: self.theme.active_snapshot().revision,
             locale_revision: self.locale.revision(),

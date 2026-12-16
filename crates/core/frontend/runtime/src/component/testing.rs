@@ -953,6 +953,17 @@ pub fn test_frontend_component_with_required_icons(
     source: &str,
     required_icons: &[&str],
 ) -> FrontendSurfaceComponent {
+    test_frontend_component_with_icon_check(source, required_icons, false)
+}
+
+/// Like [`test_frontend_component_with_required_icons`], optionally skipping
+/// the declared-icon check at mount for a later
+/// [`FrontendSurfaceComponent::take_deferred_declared_icon_check`].
+pub fn test_frontend_component_with_icon_check(
+    source: &str,
+    required_icons: &[&str],
+    defer_icon_check: bool,
+) -> FrontendSurfaceComponent {
     let mut manifest = minimal_test_manifest("@test/reactive-surface");
     manifest.icon_requirements.required = required_icons
         .iter()
@@ -983,6 +994,9 @@ pub fn test_frontend_component_with_required_icons(
         InterfaceCatalog::default(),
         test_settings_store(),
     );
+    if defer_icon_check {
+        component = component.with_deferred_declared_icon_diagnostics();
+    }
     component
         .mount(ComponentContext {
             component_id: "@test/reactive-surface".into(),

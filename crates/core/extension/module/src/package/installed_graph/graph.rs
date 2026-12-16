@@ -535,6 +535,19 @@ impl InstalledModuleGraph {
         let mut manual_diagnostics: Vec<ModuleGraphDiagnostic> = Vec::new();
         let mut trust_ineligible = std::collections::BTreeMap::new();
 
+        let mut source_digests = {
+            use rayon::prelude::*;
+            loaded_by_id
+                .par_iter()
+                .map(|(module_id, loaded)| {
+                    let digest = loaded
+                        .path
+                        .parent()
+                        .and_then(|root| super::super::lock::module_source_digest(root).ok());
+                    (module_id.clone(), digest)
+                })
+                .collect::<HashMap<_, _>>()
+        };
         for (module_id, entry) in &root.modules {
             let loaded = loaded_by_id.get(module_id).ok_or_else(|| {
                 ModuleManifestError::Validation(format!(
@@ -601,10 +614,7 @@ impl InstalledModuleGraph {
                 manifest_path: loaded.path.clone(),
                 manifest_source: loaded.source,
                 manifest: Arc::new(loaded.manifest.clone()),
-                source_digest: loaded
-                    .path
-                    .parent()
-                    .and_then(|root| super::super::lock::module_source_digest(root).ok()),
+                source_digest: source_digests.remove(module_id).flatten(),
             };
 
             graph_modules.insert(module_id.clone(), node);
@@ -984,9 +994,23 @@ impl InstalledModuleGraph {
 
         // Contributions are indexed only after module and interface/provider
         // compatibility has made its activation decisions.
+        let mut derived_props_schemas = {
+            use rayon::prelude::*;
+            graph_modules
+                .par_iter()
+                .filter(|(_, node)| node.enabled)
+                .map(|(module_id, node)| {
+                    (
+                        module_id.clone(),
+                        super::contributions::derived_props_schema(node),
+                    )
+                })
+                .collect::<HashMap<_, _>>()
+        };
         for node in graph_modules.values() {
             if node.enabled {
-                contributions.index_module(node)?;
+                let schema = derived_props_schemas.remove(&node.id).flatten();
+                contributions.index_module(node, schema)?;
             }
         }
 
