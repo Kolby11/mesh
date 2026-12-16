@@ -74,11 +74,10 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local volume = require("@mesh/volume-presentation/volume")
 local icons = require("@mesh/dynamic-island/icons")
-local ok_audio, audio = pcall(require, "mesh.audio")
+local audio = require("@mesh/audio/model")
 local ok_devices, devices = pcall(require, "mesh.audio-devices")
-local ok_brightness, brightness = pcall(require, "mesh.brightness")
+local brightness = require("@mesh/brightness/model")
 local ok_network, network = pcall(require, "mesh.network")
 local ok_bluetooth, bluetooth = pcall(require, "mesh.bluetooth")
 local ok_notifications, notifications = pcall(require, "mesh.notifications")
@@ -187,14 +186,16 @@ effect(function()
 end)
 
 effect(function()
-    audio_available = ok_audio and audio.available
-    volume_value = audio_available and volume.percent(audio.percent) or 0
-    volume_icon = volume.icon(volume_value, audio_available and audio.muted)
+    local output = audio.volume()
+    audio_available = output.available
+    volume_value = output.percent
+    volume_icon = output.icon
 end)
 
 effect(function()
-    brightness_available = ok_brightness and brightness.available
-    brightness_value = brightness_available and math.round(brightness.level) or 0
+    local backlight = brightness.level()
+    brightness_available = backlight.available
+    brightness_value = backlight.percent
 end)
 
 effect(function()
@@ -325,15 +326,15 @@ function onRow(id)
 end
 
 function onMute()
-    if audio_available then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolume(value)
-    if audio_available then audio.set_volume("default", math.round(tonumber(value) or 0)) end
+    audio.set(value)
 end
 
 function onBrightness(value)
-    if brightness_available then brightness.set(math.round(tonumber(value) or 0)) end
+    brightness.set(value)
 end
 </script>
 

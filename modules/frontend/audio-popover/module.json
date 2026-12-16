@@ -6,6 +6,9 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "modules": {
+        "@mesh/audio": ">=0.1.0"
+      },
       "interfaces": {
         "mesh.audio": ">=1.0"
       },

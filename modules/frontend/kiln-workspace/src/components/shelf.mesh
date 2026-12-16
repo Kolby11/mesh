@@ -130,9 +130,9 @@ local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local media = require("mesh.media")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local network = require("mesh.network")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 
 -- Slot widths in shelf order; the plank's top edge is the quadratic
@@ -202,15 +202,12 @@ effect(function()
 end)
 
 effect(function()
-    audio_ready = audio.available
-    volume = math.floor(audio.percent + 0.5)
-    muted = audio_ready and audio.muted
-    local figure = mesh.locale.format_percent(volume)
-    volume_icon = (muted or volume == 0) and "audio-volume-muted"
-        or volume < 34 and "audio-volume-low"
-        or volume < 67 and "audio-volume-medium"
-        or "audio-volume-high"
-    volume_label = audio_ready and t(muted and "volume.muted" or "volume.value", { value = figure }) or t("volume.none")
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    muted = output.muted
+    volume_icon = output.icon
+    volume_label = audio_ready and t(muted and "volume.muted" or "volume.value", { value = output.text }) or t("volume.none")
 end)
 
 effect(function()
@@ -230,17 +227,12 @@ effect(function()
 end)
 
 effect(function()
-    local present = power.available and (power.level > 0 or power.charging)
-    local level = present and math.clamp(math.floor(power.level + 0.5), 0, 100) or 0
-    battery_low = present and level <= 15 and not power.charging
+    local cell = power.battery()
+    local present, level = cell.present, cell.percent
+    battery_low = cell.low
     battery_figure = present and tostring(level) or "AC"
-    battery_icon = not present and "battery-full-charging"
-        or power.charging and "battery-full-charging"
-        or level >= 80 and "battery-full"
-        or level >= 40 and "battery-good"
-        or level >= 15 and "battery-low"
-        or "battery-caution"
-    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+    battery_icon = present and cell.icon or "battery-full-charging"
+    battery_label = present and t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
 end)
 
 effect(function()
@@ -255,12 +247,12 @@ function onWorkspace(id)
 end
 
 function playPause() if media_ready then media.play_pause() end end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
+function toggleMute() audio.toggle_mute() end
 
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
-    if not audio_ready or dy == 0 then return end
-    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+    if dy == 0 then return end
+    audio.nudge(dy < 0 and 5 or -5)
 end
 </script>
 

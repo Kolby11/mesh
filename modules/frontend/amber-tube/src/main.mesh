@@ -80,7 +80,7 @@ local function optional(name)
 end
 
 local system = optional("mesh.system")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local media = optional("mesh.media")
 local apps = optional("mesh.apps")
 local notifications = optional("mesh.notifications")
@@ -197,12 +197,12 @@ effect(function()
 end)
 
 effect(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         power_line = "PWR " .. meter(100) .. " AC"
         return
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    power_line = string.format("BAT %s %3d%%%s", meter(level), level, power.charging and " +" or "")
+    power_line = string.format("BAT %s %3d%%%s", meter(cell.percent), cell.percent, cell.charging and " +" or "")
 end)
 
 media_ready = false

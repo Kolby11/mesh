@@ -22,7 +22,7 @@ local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
 local network = require("mesh.network")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 network_icon = "network-wireless-offline"
 network_label = "Network unavailable"
 battery_icon = "battery-full"
@@ -46,16 +46,11 @@ effect(function()
 end)
 
 effect(function()
-    battery_available = power.available
+    local cell = power.battery()
+    battery_available = cell.present
     if not battery_available then return end
-    local level = power.level
-    level = math.clamp(math.floor(level + 0.5), 0, 100)
-    battery_icon = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
-    battery_label = "Battery " .. tostring(level) .. "%" .. (power.charging and " · charging" or "")
+    battery_icon = cell.icon
+    battery_label = "Battery " .. tostring(cell.percent) .. "%" .. (cell.charging and " · charging" or "")
 end)
 
 function settings() mesh.shell.show_surface("@mesh/settings") end

@@ -39,11 +39,8 @@ fn settings_audio_static_import_keeps_unrelated_page_generations_stable() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../../modules/frontend/settings/src/components/audio-page.mesh"
     ));
-    let direct = source.replace(
-        "local audio_ok, audio = pcall(require, \"mesh.audio@>=1.0\")\nif not audio_ok then audio = nil end",
-        "local audio = require(\"mesh.audio@>=1.0\")",
-    );
-    assert_ne!(direct, source);
+    let direct = source.to_owned();
+    assert!(direct.contains("require(\"@mesh/audio/model\")"));
     std::sync::Arc::make_mut(&mut settings.frontend_catalog)
         .modules
         .get_mut("@mesh/settings")

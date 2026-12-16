@@ -96,8 +96,8 @@ local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
-local power = require("mesh.power")
-local audio = require("mesh.audio")
+local power = require("@mesh/power/model")
+local audio = require("@mesh/audio/model")
 local notifications = require("mesh.notifications")
 
 local SLOTS = 5
@@ -212,15 +212,16 @@ effect(function()
 end)
 
 effect(function()
-    audio_ready = audio.available
+    local output = audio.volume()
+    audio_ready = output.available
     if not audio_ready then
         volume_label = "—"
         volume_hint = t("margin.volume_unavailable")
         waves_strong = ""
         return
     end
-    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
-    if audio.muted then
+    local level = output.percent
+    if output.muted then
         volume_label = t("margin.muted")
         volume_hint = t("margin.volume_muted_hint")
         waves_strong = ""
@@ -232,18 +233,18 @@ effect(function()
 end)
 
 effect(function()
-    if power.available ~= true or (power.level <= 0 and not power.charging) then
+    local cell = power.battery()
+    battery_low = cell.low
+    if not cell.present then
         battery_fill = 30
         battery_label = t("margin.mains")
         battery_hint = t("margin.mains_hint")
-        battery_low = false
         return
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    local level = cell.percent
     battery_fill = math.max(2, math.floor(30 * level / 100 + 0.5))
-    battery_low = level <= 15 and not power.charging
-    battery_label = tostring(level) .. "%" .. (power.charging and "+" or "")
-    battery_hint = t(power.charging and "margin.battery_charging" or "margin.battery", { value = tostring(level) })
+    battery_label = tostring(level) .. "%" .. (cell.charging and "+" or "")
+    battery_hint = t(cell.charging and "margin.battery_charging" or "margin.battery", { value = tostring(level) })
 end)
 
 effect(function()
@@ -271,16 +272,15 @@ function onPage(id)
 end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if not audio_ready then return end
     local delta = event and event.delta and event.delta.y or 0
     if delta < 0 then
-        audio.volume_up()
+        audio.raise()
     elseif delta > 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 
