@@ -103,7 +103,7 @@
       "settings": {
         "shell": {
           "fonts": {
-            "ui_family": "Noto Sans"
+            "ui_family": "TeX Gyre Heros Cn"
           }
         }
       }

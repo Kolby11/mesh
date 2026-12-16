@@ -152,9 +152,9 @@
   --state-focus-opacity: 0.12;
   --state-hover-opacity: 0.08;
   --state-pressed-opacity: 0.12;
-  --typography-family: Inter;
-  --typography-family-brand: Inter;
-  --typography-family-plain: Inter;
+  --typography-family: "TeX Gyre Heros Cn";
+  --typography-family-brand: "TeX Gyre Heros Cn";
+  --typography-family-plain: "TeX Gyre Heros Cn";
   --typography-line-height-normal: 1.4;
   --typography-line-height-relaxed: 1.6;
   --typography-line-height-tight: 1.15;

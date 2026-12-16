@@ -1,7 +1,7 @@
 {
   "decks": "Workspaces",
   "deck": "Workspace {n}, {w} windows",
-  "alerts": "Alerts",
+  "alerts": "Notifications",
   "player": "Playback",
   "silent": "No track",
   "toggle": "Play or pause",
@@ -11,9 +11,13 @@
   "charging": "Charging",
   "onBattery": "On battery",
   "noBattery": "No battery",
-  "on": "ON",
-  "silenced": "SILENCED",
+  "on": "POPUPS ON",
+  "silenced": "DO NOT DISTURB",
   "silence": "Silence alert popups, {n} alerts",
   "alerts_hint": "Alerts pop up. Click to silence them",
-  "quiet_hint": "Alerts are silenced. Click to let them pop up"
+  "quiet_hint": "Alerts are silenced. Click to let them pop up",
+  "previous": "Previous track",
+  "empty": "empty",
+  "window_one": "1 window",
+  "window_many": "{w} windows"
 }
