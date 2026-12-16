@@ -207,6 +207,10 @@ function toggle()
     open = not open
 end
 
+function close()
+    open = false
+end
+
 function onSwitch(id)
     if id == packages.active_profile then
         open = false

@@ -44,6 +44,10 @@ function toggle()
     if menu then menu.toggle() end
 end
 
+function close()
+    if menu then menu.close() end
+end
+
 -- Matches the Settings Shell Layout cards and the profile menu.
 local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
 
