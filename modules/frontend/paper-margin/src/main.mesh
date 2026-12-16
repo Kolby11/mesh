@@ -31,13 +31,18 @@
                 </row>
 
                 <text class="pm-label">{t("section.sound")}</text>
+                {#if audio_present}
                 <row class="pm-sound">
                     <text class="pm-value pm-sound-value">{volume_label}</text>
-                    <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} disabled={not audio_present} />
+                    <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} />
                 </row>
                 <row class="pm-links">
                     <button class="pm-link" onclick={onMute} aria-pressed={muted}>{muted and t("sound.unmute") or t("sound.mute")}</button>
                 </row>
+                {:else}
+                <text class="pm-value pm-italic">{t("sound.unavailable")}</text>
+                <text class="pm-small">{t("sound.unavailable_hint")}</text>
+                {/if}
 
                 <text class="pm-label">{t("section.listening")}</text>
                 <text class="pm-value pm-italic pm-clip">{media_title}</text>

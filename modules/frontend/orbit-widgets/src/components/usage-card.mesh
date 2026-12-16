@@ -1,8 +1,42 @@
-<template><column class="usage-card"><row class="usage-heading"><icon name="utilities-system-monitor" size="24" /><text class="usage-label">USAGE</text></row><box class="usage-space" /><text class="usage-value">—</text><text class="usage-caption">No usage source connected</text></column></template>
+<template>
+    <column class="usage-card" aria-label={t("usage.title")}>
+        <row class="usage-heading">
+            <icon class="usage-glyph" name="utilities-system-monitor" size="24" />
+            <text class="usage-label">{t("usage.title")}</text>
+        </row>
+        <box class="usage-space" />
+        <text class="usage-value">{cpu}</text>
+        <text class="usage-caption">{caption}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local system = require("mesh.system")
+
+cpu = "—"
+caption = t("usage.waiting")
+
+local function gib(bytes)
+    return string.format("%.1f", (tonumber(bytes) or 0) / 1073741824)
+end
+
+effect(function()
+    if system.available ~= true then
+        cpu = "—"
+        caption = t("usage.waiting")
+        return
+    end
+    cpu = mesh.locale.format_percent(math.floor((tonumber(system.cpu) or 0) + 0.5))
+    caption = t("usage.caption", { used = gib(system.memory_used), total = gib(system.memory_total) })
+end)
+</script>
+
 <style>
 .usage-card { flex-grow: 1; flex-basis: 0; min-width: 0; height: 202px; padding: 20px; border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
 .usage-heading { justify-content: space-between; align-items: center; }
-.usage-label { font-size: 11px; color: var(--color-on-surface-variant); }
+.usage-glyph { width: 24px; height: 24px; color: var(--color-on-surface); }
+.usage-label { font-size: 12px; font-weight: 700; }
 .usage-space { flex-grow: 1; }
 .usage-value { font-size: 32px; font-weight: 700; }
 .usage-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }

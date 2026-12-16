@@ -85,8 +85,9 @@
             <column class="pocket-card pocket-levels">
                 <row class="pocket-level">
                     <box class="pocket-level-chip"><icon class="pocket-level-glyph" name={volume_icon} size="22" /></box>
-                    <slider class="pocket-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("level.volume")} />
-                    <text class="pocket-level-figure">{volume_figure}</text>
+                    <slider class="pocket-slider" value={volume} min="0" max="100" hidden={not audio_ready} onchange={setVolume} aria-label={t("level.volume")} />
+                    <text class="pocket-level-figure" hidden={not audio_ready}>{volume_figure}</text>
+                    <row class="pocket-level-note" hidden={audio_ready}><text class="pocket-level-note-text">{t("level.no_audio")}</text></row>
                 </row>
                 <row class="pocket-level">
                     <box class="pocket-level-chip"><icon class="pocket-level-glyph" name="display-brightness-high" size="22" /></box>
@@ -429,6 +430,8 @@ end
     /* A slim handle inside the fat track, so the lime fill carries the level
     and the thumb does not read as a pressed round button. */
     .pocket-slider::thumb { width: 8px; height: 32px; border-radius: 4px; background: var(--pocket-ink); border: 0px solid transparent; }
+    .pocket-level-note { flex-grow: 1; height: 52px; padding-inline: 20px; align-items: center; border-radius: 26px; border: 1px dashed var(--pocket-card-raised); }
+    .pocket-level-note-text { font-size: 15px; font-weight: 600; color: var(--pocket-ink); opacity: 0.7; }
     .pocket-level-figure { width: 50px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
 
     .pocket-player { flex-direction: row; gap: 6px; align-items: center; padding: 12px; }

@@ -374,6 +374,7 @@ tooltip {
     --glass-surface-battery-low: linear-gradient(#f0d6cf, #f0d6cf);
     --glass-surface-control: linear-gradient(#e2ded3, #e2ded3);
     --glass-surface-active: linear-gradient(#161616, #161616);
+    --glass-text-on-accent: #f2efe8;
     --glass-fill-subtle: #e9e5dc;
     --glass-fill-occupied: #e2ded3;
     --glass-fill-inset: #eeebe3;

@@ -1,0 +1,23 @@
+{
+  "inbox.title": "UPOZORNENIA",
+  "inbox.dnd": "Nerušiť",
+  "inbox.quiet": "Ticho",
+  "inbox.dnd_on": "Pozdržať nové upozornenia",
+  "inbox.dnd_off": "Nerušiť je zapnuté: znova zobrazovať upozornenia",
+  "inbox.empty": "Nič nové",
+  "inbox.unavailable": "Upozornenia nie sú dostupné",
+  "inbox.more": "a ďalšie: {count}",
+  "weather.title": "POČASIE",
+  "weather.waiting": "Čaká sa na predpoveď",
+  "weather.clear": "Jasno",
+  "weather.partly-cloudy": "Polojasno",
+  "weather.cloudy": "Zamračené",
+  "weather.fog": "Hmla",
+  "weather.drizzle": "Mrholenie",
+  "weather.rain": "Dážď",
+  "weather.snow": "Sneh",
+  "weather.storm": "Búrka",
+  "usage.title": "PROCESOR",
+  "usage.waiting": "Meria sa",
+  "usage.caption": "Pamäť {used} z {total} GiB"
+}

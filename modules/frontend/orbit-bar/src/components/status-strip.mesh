@@ -2,7 +2,7 @@
   <row class="strip">
     <button class="action" ref="glassLauncher" aria-haspopup="true" title="Applications" aria-label="Applications">
       <icon name="applications-all" size="18" />
-      <Launcher side="bottom" surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
+      <Launcher side="bottom" gap={128} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
     </button>
     <button class="action" onclick={settings} title={network_label} aria-label={network_label .. ". Network settings"}>
       <icon name={network_icon} size="18" />
@@ -10,7 +10,7 @@
     <row class="indicator" title={battery_label} aria-label={battery_label} hidden={not battery_available}>
       <icon name={battery_icon} size="18" />
     </row>
-    <row class="quick"><VolumeControl /><BrightnessControl /></row>
+    <row class="quick"><VolumeControl /><BrightnessControl /><Notifications panel={true} /></row>
     <button class="action" onclick={settings} aria-label="Settings" title="Settings"><icon name="settings" size="18" /></button>
     <ProfileSwitcher menu_surface="var(--color-surface-container)" />
   </row>
@@ -20,6 +20,7 @@ local ProfileSwitcher = require("@mesh/profile-switcher")
 local Launcher = require("@mesh/app-launcher")
 local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
+local Notifications = require("@mesh/dnd-widget")
 local network = require("mesh.network")
 local power = require("mesh.power")
 network_icon = "network-wireless-offline"

@@ -1,0 +1,49 @@
+<props>
+{
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
+    surface = { type = "string", default = "linear-gradient(var(--color-surface-container), var(--color-surface-container))", label = "Panel background image" },
+}
+</props>
+
+<template>
+    <button class="launcher-trigger" ref="glassLauncher" aria-haspopup="true" title={t("launcher.title")} aria-label={t("launcher.title")}>
+        <icon class="launcher-trigger-glyph" name="applications-all" size="18" />
+        <Launcher side={props.side} gap={8} surface={props.surface} />
+    </button>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local Launcher = require("./main.mesh")
+</script>
+
+<style>
+.launcher-trigger {
+    height: 100%;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+    justify-content: center;
+    align-items: center;
+    padding: 0;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: prop(ink);
+    transition: color var(--animation-duration-medium) var(--animation-curves-bezier-standard);
+}
+
+.launcher-trigger:hover,
+.launcher-trigger:expanded {
+    color: var(--color-on-surface);
+}
+
+.launcher-trigger:active {
+    color: var(--color-primary);
+}
+
+.launcher-trigger-glyph {
+    width: 18px;
+    height: 18px;
+    color: inherit;
+}
+</style>

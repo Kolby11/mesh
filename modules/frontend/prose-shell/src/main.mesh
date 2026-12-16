@@ -16,16 +16,24 @@
                         class="prose-phrase"
                         class:prose-phrase-live={tok.live}
                         class:prose-phrase-alert={tok.alert}
+                        class:prose-phrase-toggle={tok.toggle}
                         hidden={not tok.phrase}
                         ref={tok.ref}
                         title={tok.hint}
                         aria-label={tok.label}
                         aria-haspopup={tok.popup}
+                        aria-pressed={tok.toggle and tok.pressed or nil}
                         onclick={tok.click and function(event) onPhrase(tok.key, event) end or nil}
                         onscroll={tok.scroll and function(event) onPhraseScroll(tok.key, event) end or nil}
                     >
-                        <text class="prose-phrase-text">{tok.text}</text>
-                        <box class="prose-underline" class:prose-underline-live={tok.live} class:prose-underline-alert={tok.alert} />
+                        <row class="prose-phrase-line">
+                            <box class="prose-toggle-mark" class:prose-toggle-mark-on={tok.pressed} hidden={not tok.toggle} />
+                            <column class="prose-toggle-words">
+                                <text class="prose-phrase-text">{tok.text}</text>
+                                <text class="prose-phrase-text prose-toggle-spacer" hidden={not tok.toggle} aria-hidden="true">{tok.alt}</text>
+                            </column>
+                        </row>
+                        <box class="prose-underline" class:prose-underline-toggle={tok.toggle} class:prose-underline-live={tok.live} class:prose-underline-alert={tok.alert} />
                     </button>
                     <text class="prose-punct" hidden={tok.post == ""}>{tok.post}</text>
                 </row>
@@ -133,7 +141,7 @@ local function word(id, text, quiet)
         id = id, text = text, phrase = false, pre = "", post = "", key = "",
         ref = "prose_w_" .. id, hint = "", label = text, popup = false,
         click = false, scroll = false, live = false, alert = false, active = false,
-        quiet = quiet == true,
+        toggle = false, pressed = false, alt = "", quiet = quiet == true,
     }
 end
 
@@ -159,7 +167,7 @@ local function expand(sid, template, phrases)
             label = spec.hint and spec.hint ~= "" and (spec.text .. " — " .. spec.hint) or spec.text,
             popup = spec.popup == true, click = spec.click == true, scroll = spec.scroll == true,
             live = spec.live == true, alert = spec.alert == true, active = spec.active == true,
-            quiet = false,
+            toggle = spec.toggle == true, pressed = spec.pressed == true, alt = spec.alt or "", quiet = false,
         }
         out[#out + 1] = tok
         if spec.after and spec.after ~= "" then
@@ -409,6 +417,8 @@ local function sentence_status()
         else
             clauses[#clauses + 1] = { t("status.volume"), { volume = { text = percent(audio.percent), hint = t("hint.volume"), popup = true, scroll = true } } }
         end
+    else
+        clauses[#clauses + 1] = { t("status.no_sound"), {} }
     end
     if network and network.available == true then
         local kind = network.kind or "none"
@@ -452,8 +462,9 @@ local function sentence_notes()
         return {}
     end
     local count = #(notifications.notifications or {})
+    local notes
     if count > 0 then
-        return expand("notes", t("notes.sentence"), {
+        notes = expand("notes", t("notes.sentence"), {
             notes = {
                 text = plural("notes", count, count_word(count)),
                 hint = t("hint.notes"),
@@ -461,14 +472,25 @@ local function sentence_notes()
                 alert = true,
             },
         })
-    elseif notifications.dnd == true then
-        return expand("notes", t("notes.hushed"), {
-            hushed = { text = t("notes.hushed_word"), hint = t("hint.hushed"), click = true },
+    else
+        notes = expand("notes", t("notes.sentence_none"), {
+            notes = { text = t("notes.zero"), hint = t("hint.notes"), popup = true },
         })
     end
-    return expand("notes", t("notes.sentence_none"), {
-        notes = { text = t("notes.zero"), hint = t("hint.notes"), popup = true },
-    })
+    -- Do not disturb is its own sentence, so switching it rewrites one word
+    -- of equal width instead of the sentence before it.
+    local hushed = notifications.dnd == true
+    return concat(notes, expand("dnd", t("notes.popups"), {
+        dnd = {
+            key = "hushed",
+            text = t(hushed and "notes.hushed_word" or "notes.allowed_word"),
+            alt = t(hushed and "notes.allowed_word" or "notes.hushed_word"),
+            hint = t(hushed and "hint.hushed" or "hint.unhushed"),
+            click = true,
+            toggle = true,
+            pressed = hushed,
+        },
+    }))
 end
 
 local function desk_choices()
@@ -529,7 +551,7 @@ function onPhrase(key, event)
     if key == "track" then
         if media and media.available == true then media.play_pause() end
     elseif key == "hushed" then
-        if notifications then notifications.set_dnd(false) end
+        if notifications then notifications.set_dnd(notifications.dnd ~= true) end
     elseif key == "settings" then
         pcall(mesh.shell.show_surface, "@mesh/settings")
     elseif string.sub(key, 1, 4) == "app:" then
@@ -1278,6 +1300,53 @@ end
 
     .prose-phrase-alert {
         color: var(--color-secondary);
+    }
+
+    .prose-phrase-line {
+        gap: 0.22em;
+        align-items: center;
+    }
+
+    /* A switch, not a link: the word sits in an outlined pill after a lamp
+    that is lit while popups are hushed. */
+    .prose-phrase-toggle {
+        padding-left: 10px;
+        padding-right: 14px;
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--color-primary);
+        border-radius: var(--radius-full);
+    }
+
+    .prose-toggle-mark {
+        width: 11px;
+        height: 11px;
+        flex-shrink: 0;
+        border-radius: var(--radius-full);
+        border-width: 2px;
+        border-style: solid;
+        border-color: var(--color-primary);
+        background: transparent;
+    }
+
+    .prose-toggle-mark-on {
+        background: var(--color-primary);
+    }
+
+    /* The other state's word is laid out invisibly, with no height, so both states
+    take the longer word's width and switching never reflows the paragraph. */
+    .prose-toggle-words {
+        gap: 0;
+    }
+
+    .prose-toggle-spacer {
+        height: 0px;
+        overflow: hidden;
+        opacity: 0;
+    }
+
+    .prose-underline-toggle {
+        height: 0px;
     }
 
     /* One token, so "Launch" never wraps away from its field. */

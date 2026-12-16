@@ -9,10 +9,10 @@
                 <text class="fn-note-mark">{mark(2)}</text>
                 <text class="fn-note-text" class:fn-note-struck={volume_muted}>{volume_label}</text>
             </button>
-            <row class="fn-note">
+            <button class="fn-note fn-note-button" onclick={onHoldLetters} disabled={not letters_ready} title={letters_hint} aria-label={letters_hint} aria-pressed={letters_held}>
                 <text class="fn-note-mark">{mark(3)}</text>
                 <text class="fn-note-text">{letters_label}</text>
-            </row>
+            </button>
             <row class="fn-note fn-note-wide" title={network_label}>
                 <text class="fn-note-mark">{mark(4)}</text>
                 <text class="fn-note-text fn-note-clip">{network_label}</text>
@@ -90,6 +90,9 @@ network_label = ""
 system_present = false
 memory_label = ""
 letters_label = ""
+letters_hint = ""
+letters_ready = false
+letters_held = false
 running_label = ""
 
 -- Footnote numbers close up when the battery note is absent.
@@ -168,11 +171,21 @@ end)
 
 effect(function()
     local count = 0
-    if notifications ~= nil and notifications.available == true then
+    letters_ready = notifications ~= nil and notifications.available == true
+    if letters_ready then
         count = #(notifications.notifications or {})
     end
-    letters_label = upper(count == 1 and t("notes.letter") or t("notes.letters", { count = tostring(count) }))
+    letters_held = letters_ready and notifications.dnd == true
+    local label = count == 1 and t("notes.letter") or t("notes.letters", { count = tostring(count) })
+    letters_label = upper(letters_held and t("notes.letters_held", { letters = label }) or label)
+    letters_hint = not letters_ready and t("notes.letters_unavailable")
+        or letters_held and t("notes.letters_release")
+        or t("notes.letters_hold")
 end)
+
+function onHoldLetters()
+    if letters_ready then notifications.set_dnd(not letters_held) end
+end
 
 local function tick()
     local now = os.time()

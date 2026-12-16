@@ -248,7 +248,7 @@ names the role it **starts** as.
 ```json
 "surface": {
   "role": "layer", "promotable": true,
-  "anchor": "right", "layer": "overlay", "keyboard_mode": "on_demand",
+  "anchor": "top", "layer": "overlay", "keyboard_mode": "on_demand",
   "title": { "t": "settings.title", "fallback": "Settings" },
   "appId": "mesh.settings"
 }

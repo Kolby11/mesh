@@ -975,9 +975,11 @@ fn appearance_theme_cards_stack_their_preview_above_the_label() {
     let copy = first_node_with_class_token(card, "theme-option-copy").expect("theme copy");
 
     assert!(
-        preview.layout.width + 1.0 >= copy.layout.width && preview.layout.width > 100.0,
-        "preview {:?} should span the card like its label {:?}",
+        preview.layout.width + 1.0 >= copy.layout.width
+            && preview.layout.width >= card.layout.width * 0.8,
+        "preview {:?} should span the card {:?} like its label {:?}",
         preview.layout,
+        card.layout,
         copy.layout
     );
     assert!(

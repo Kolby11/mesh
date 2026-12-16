@@ -1,0 +1,23 @@
+{
+  "inbox.title": "NOTIFICATIONS",
+  "inbox.dnd": "Do not disturb",
+  "inbox.quiet": "Quiet",
+  "inbox.dnd_on": "Hold new notification popups",
+  "inbox.dnd_off": "Do not disturb is on: show popups again",
+  "inbox.empty": "Nothing new",
+  "inbox.unavailable": "Notifications unavailable",
+  "inbox.more": "and {count} more",
+  "weather.title": "WEATHER",
+  "weather.waiting": "Waiting for the forecast",
+  "weather.clear": "Clear",
+  "weather.partly-cloudy": "Partly cloudy",
+  "weather.cloudy": "Cloudy",
+  "weather.fog": "Fog",
+  "weather.drizzle": "Drizzle",
+  "weather.rain": "Rain",
+  "weather.snow": "Snow",
+  "weather.storm": "Storm",
+  "usage.title": "PROCESSOR",
+  "usage.waiting": "Measuring",
+  "usage.caption": "Memory {used} of {total} GiB"
+}

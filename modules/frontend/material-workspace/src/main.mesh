@@ -5,13 +5,18 @@
             <button onclick={onEdit} aria-pressed={editing}>{editing and t("done") or t("edit")}</button>
             <button hidden={not editing} onclick={onPicker} aria-expanded={picker}>{t("widgets")}</button>
             <button hidden={not editing} onclick={onReset}>{t("reset")}</button>
-            <box class="spacer" /><ProfileSwitcher />
+            <box class="spacer" />
+            <row class="quick">
+                <box class="quick-slot"><VolumeControl surface="var(--color-surface-container)" /></box>
+                <box class="quick-slot"><BrightnessControl surface="var(--color-surface-container)" /></box>
+                <box class="quick-slot"><Notifications panel={true} /></box>
+            </row>
+            <ProfileSwitcher menu_surface="var(--color-surface-container)" />
         </row>
         <row class="workspace">
             <column class="rail" role="toolbar" aria-label={t("desktop")}>
-                <button class="rail-button" onclick={onSettings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="22" /></button>
-                <button class="rail-button" onclick={onEdit} title={t("edit")} aria-label={t("edit")}><icon name="document-edit" size="22" /></button>
-                <button class="rail-button" onclick={onPicker} title={t("widgets")} aria-label={t("widgets")}><icon name="list-add" size="22" /></button>
+                <button class="rail-button" onclick={onEdit} aria-pressed={editing} title={t("edit")} aria-label={t("edit")}><icon name="document-edit" size="22" /><text class="rail-caption">{editing and t("done") or t("rail.edit")}</text></button>
+                <button class="rail-button" onclick={onPicker} aria-expanded={picker} title={t("widgets")} aria-label={t("widgets")}><icon name="list-add" size="22" /><text class="rail-caption">{t("widgets")}</text></button>
             </column>
             <scroll class="canvas" aria-label={t("desktop")}>
                 <row class="widget-grid" class:editing={editing}>
@@ -60,6 +65,9 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeControl = require("@mesh/volume-widget")
+local BrightnessControl = require("@mesh/brightness-widget")
+local Notifications = require("@mesh/dnd-widget")
 local Launcher = require("@mesh/app-launcher")
 system = require("mesh.system")
 weather = require("mesh.weather")
@@ -221,8 +229,11 @@ button { padding: 8px 12px; border-radius: var(--radius-full); background: var(-
 .toolbar-title, .picker-title { font-size: 20px; font-weight: 600; }
 .spacer { flex-grow: 1; }
 .workspace { width: 100%; flex-grow: 1; min-height: 0; gap: 18px; }
-.rail-button { tooltip-anchor: right; }
-.rail { width: 60px; height: fit-content; align-self: flex-start; padding: 8px; gap: 12px; border-radius: var(--radius-full); background: var(--color-surface-container-high); }
+.rail-button { width: 100%; padding: 8px 0 6px; flex-direction: column; align-items: center; gap: 4px; border-radius: 18px; tooltip-anchor: right; }
+.rail-caption { font-size: 11px; font-weight: 600; }
+.quick { height: 40px; gap: 2px; align-items: center; }
+.quick-slot { width: 40px; height: 40px; justify-content: center; align-items: center; flex-shrink: 0; }
+.rail { width: 76px; height: fit-content; align-self: flex-start; padding: 8px; gap: 12px; border-radius: var(--radius-full); background: var(--color-surface-container-high); }
 .canvas { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; padding: 24px; border-radius: 32px; background: var(--color-surface-container-low); }
 .widget-grid { width: 100%; height: fit-content; flex-wrap: wrap; gap: 20px; align-items: stretch; }
 .widget { min-width: 200px; max-width: 100%; min-height: 200px; height: fit-content; padding: 18px; gap: 16px; border-radius: 28px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
