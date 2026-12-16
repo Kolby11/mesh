@@ -59,6 +59,22 @@ fn theme_index(icon_dirs: &[PathBuf], revision: u64) -> Arc<icon::Icons> {
     icons
 }
 
+/// Parses the host icon themes' indexes on a background thread, so the first
+/// surface that asks for a host icon (Settings, opened later) does not wait
+/// for every `index.theme` to be read. Later lookups share the result.
+pub fn warm_host_theme_index(catalog: &SystemResourceCatalog) {
+    if catalog.icon_dirs.is_empty() {
+        return;
+    }
+    let icon_dirs = catalog.icon_dirs.clone();
+    let revision = resource_revision();
+    let _ = std::thread::Builder::new()
+        .name("mesh-icon-index".into())
+        .spawn(move || {
+            theme_index(&icon_dirs, revision);
+        });
+}
+
 #[derive(Debug, Default)]
 struct XdgIconLookupCache {
     entries: HashMap<XdgIconLookupKey, Option<PathBuf>>,

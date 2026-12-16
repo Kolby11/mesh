@@ -19,7 +19,7 @@ pub use registry::{
 };
 pub use xdg::{
     MAX_FONT_BYTES, MAX_GLYPH_MAP_BYTES, MAX_GLYPH_MAP_ENTRIES, parse_glyph_map_bytes,
-    parse_glyph_map_bytes_with_cancellation, validate_font_bytes,
+    parse_glyph_map_bytes_with_cancellation, validate_font_bytes, warm_host_theme_index,
 };
 
 /// Bounds applied before a manifest becomes part of a resource snapshot.
