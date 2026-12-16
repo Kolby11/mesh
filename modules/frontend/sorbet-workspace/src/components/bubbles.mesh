@@ -51,7 +51,11 @@
                 <text class="sorbet-figure">{volume_text}</text>
             </column>
             <row class="sorbet-detail sorbet-detail-row">
-                <slider class="sorbet-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume.label")} />
+                {#if audio_ready}
+                    <slider class="sorbet-slider" value={volume} min="0" max="100" onchange={setVolume} aria-label={t("volume.label")} />
+                {:else}
+                    <text class="sorbet-volume-note">{t("volume.none")}</text>
+                {/if}
             </row>
         </row>
 
@@ -267,6 +271,7 @@ end
     .sorbet-detail { gap: 2px; min-width: 0; flex-shrink: 0; height: 162px; justify-content: center; }
     .sorbet-detail-card { width: 264px; height: fit; gap: 2px; align-items: center; }
     .sorbet-detail-small { width: 150px; }
+    .sorbet-volume-note { font-size: 17px; font-weight: 800; color: var(--sorbet-plum); }
     .sorbet-detail-row { width: 210px; height: 92px; flex-direction: row; align-items: center; gap: 8px; }
     @keyframes sorbet-fade {
         0% { opacity: 0; transform: translateX(10px); }

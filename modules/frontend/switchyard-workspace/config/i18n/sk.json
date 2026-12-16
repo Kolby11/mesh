@@ -47,6 +47,7 @@
   "media.pause": "Pauza",
   "media.now": "Práve hrá: {title}",
   "volume.label": "Zvuk",
+  "volume.none": "Žiadne zvukové zariadenie",
   "volume.mute": "Stlmiť",
   "volume.unmute": "Zrušiť stlmenie",
   "notes.label": "Správy",
