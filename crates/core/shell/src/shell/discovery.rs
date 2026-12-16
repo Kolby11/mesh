@@ -1751,6 +1751,8 @@ impl Shell {
     pub fn new() -> Self {
         #[cfg(test)]
         isolate_test_settings();
+        let mut timeline = super::timeline::PhaseTimeline::held_since_exec("startup");
+        timeline.mark("shell construction began");
         let shared_settings = SettingsStore::load().unwrap_or_else(|e| {
             tracing::warn!("failed to load settings, using defaults: {e}");
             SettingsStore::default()
@@ -1768,7 +1770,9 @@ impl Shell {
                 );
                 CapabilityPolicy::default()
             });
+        timeline.mark("settings loaded");
         let (mut composition_mode, mut active_profile) = startup_composition(&graph_path);
+        timeline.mark("profile resolved");
         if let Some(error) = package_recovery_error {
             active_profile = None;
             composition_mode = ShellCompositionMode::Recovery {
@@ -1801,6 +1805,7 @@ impl Shell {
 
         apply_backdrop_settings(&settings.render.backdrop);
         let (theme, theme_watch) = default_theme_state(&settings);
+        timeline.mark("default theme parsed");
         let locale = LocaleEngine::with_fallback_locale(
             settings.i18n.locale.clone(),
             settings.i18n.fallback_locale.clone(),
@@ -1826,6 +1831,9 @@ impl Shell {
         );
 
         let now = std::time::Instant::now();
+        timeline.mark("built-in contracts registered");
+        let presentation_engine = PresentationEngine::select();
+        timeline.mark("presentation connected");
 
         let mut diagnostics = DiagnosticsCollector::new();
         if let Some(reason) = composition_mode.recovery_reason() {
@@ -1871,7 +1879,7 @@ impl Shell {
             service_delivery_index: ServiceDeliveryIndex::default(),
             surfaces: HashMap::new(),
             clipboard: Box::new(WaylandClipboard::default()),
-            presentation_engine: PresentationEngine::select(),
+            presentation_engine,
             #[cfg(test)]
             replay: None,
             wake_handle: None,
@@ -1918,6 +1926,8 @@ impl Shell {
             pending_profile_switch: None,
             queued_profile_switch: None,
             profile_handoff: None,
+            startup_timeline: Some(timeline),
+            switch_timeline: None,
             pending_graph_reconciliation: false,
             pending_profile_file_reconciliation: false,
             active_profile_authoring: load_configured_profile(&graph_path)
@@ -2881,6 +2891,8 @@ impl Shell {
                     self.contain_component_failure(component_index, "mount", &error);
                 }
             }
+            let surface_id = self.components[component_index].surface_id.clone();
+            self.mark_startup(&format!("mounted {surface_id}"));
         }
         // Mount first so module scripts can establish their service proxy;
         // then deliver the revisioned effective settings snapshot normally.

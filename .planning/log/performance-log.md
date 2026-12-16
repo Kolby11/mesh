@@ -12795,3 +12795,35 @@ processes per side, HEAD `bbb4aff5` vs this change: run mean 1.880–2.333 →
 there is no full-surface restyle gate. `navigation_hover_profile` no longer
 runs: it asserts four popover triggers and the navigation bar now has five
 (brightness), so it fails on HEAD as well.
+
+## 2026-12-16 — Startup and profile-switch phase timeline
+
+The shell now logs `mesh_timeline` lines: startup phases measured from process
+start (read from `/proc/self/stat`, held until `run` so CLI queries log
+nothing), each surface's first paint, "all N visible surfaces painted" and
+"hidden surfaces prewarmed"; a profile switch logs candidate graph, resources,
+catalog, mounts, candidate backends, commit, incoming paint and retirement.
+
+Baseline (HEAD `0105e97d` plus the timeline only). Profiling build with
+`CARGO_PROFILE_PROFILING_LTO=false CARGO_PROFILE_PROFILING_CODEGEN_UNITS=16`,
+`tools/headless-shell` on sway headless, one 1920×1080 output, cold
+`restart <profile>`; the machine was shared with another lane's compiles, so
+ranges are wide. Exec → all visible surfaces painted, 5 runs each: glass
+1447–1925 ms, desk 3315–3736 ms, material 3040–3440 ms.
+
+Glass phases (typical run): `Shell::new` ~300 ms (authoring snapshot load for
+the profile 100–150, wallpaper decode 82–90), discovery ~150 (the same graph
+loaded again), theme 36, resolve ~135 (resource explanation snapshot), frontend
+load ~100, mount 280–415 (Settings alone 206, of which 115 declared-icon
+diagnostics), theme service sync 173–218 (`theme_coverage` parsing all 40
+themes' CSS, 567 KB), first paint 145–200. Desk and material add ~1.5 s in
+resolve (the resource explanation resolves every declared icon through cold
+XDG theme lookups on the shell thread) and ~1.2 s in mount (declared-icon
+diagnostics, same lookups).
+
+Switches, 5 rounds: glass→desk committed 2893–5467 ms, previous retired
+3340–6166 ms; desk→glass committed 1191–9369 ms (one outlier waited 8.2 s for
+candidate backends), retired 1701–10235 ms. Desk resources prepared 1.65 s
+(1.1 s resource explanation icon lookups); desk commit ~1.2 s (686 ms declared
+missing-icon diagnostics). Glass: backends ready 380–500 ms after start, commit
+300–900 ms.

@@ -104,6 +104,7 @@ mod signals;
 mod sounds;
 mod surface_geometry;
 mod surface_layout;
+mod timeline;
 mod types;
 
 #[cfg(test)]
@@ -751,6 +752,8 @@ pub struct Shell {
     /// preparation was in flight; started once that settles.
     queued_profile_switch: Option<profile::QueuedProfileSwitch>,
     profile_handoff: Option<profile::ProfileHandoff>,
+    startup_timeline: Option<timeline::PhaseTimeline>,
+    switch_timeline: Option<timeline::PhaseTimeline>,
     pending_graph_reconciliation: bool,
     /// The off-thread read of the on-disk graph a reconcile is waiting for.
     pending_graph_load: Option<profile::PendingGraphLoad>,

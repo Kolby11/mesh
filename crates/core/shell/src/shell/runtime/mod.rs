@@ -550,7 +550,13 @@ impl Shell {
         if self.shutdown_complete {
             return Ok(());
         }
+        let timeline = self
+            .startup_timeline
+            .get_or_insert_with(|| super::timeline::PhaseTimeline::held_since_exec("startup"));
+        timeline.mark("run began");
+        timeline.flush();
         self.discover_modules();
+        self.mark_startup("modules discovered");
         if self.composition_mode.is_recovery() {
             let reason = self
                 .composition_mode
@@ -572,10 +578,12 @@ impl Shell {
                     ),
                 }
             }
-            if let Err(error) = self
-                .resolve_modules()
-                .and_then(|_| self.load_frontend_components())
-            {
+            self.mark_startup("theme prepared");
+            let prepared = self.resolve_modules().and_then(|_| {
+                self.mark_startup("modules resolved");
+                self.load_frontend_components()
+            });
+            if let Err(error) = prepared {
                 let message = format!(
                     "configured shell graph/profile could not prepare an active composition: {error}"
                 );
@@ -617,9 +625,11 @@ impl Shell {
             .is_some_and(|replay| replay.suppress_backends);
         #[cfg(not(test))]
         let spawn_backends = true;
+        self.mark_startup("frontend components loaded");
         if spawn_backends {
             self.spawn_backend_modules(runtime.handle(), tx.clone(), wake.clone());
         }
+        self.mark_startup("backends spawned");
         let ipc_socket_path = default_ipc_socket_path();
         let run_result = (|| -> Result<(), ShellRunError> {
             self.ipc_server = Some(
@@ -633,10 +643,14 @@ impl Shell {
 
             let mut pending = VecDeque::new();
             pending.extend(self.mount_components()?);
+            self.mark_startup("components mounted");
             pending.extend(self.replay_cached_service_events()?);
+            self.mark_startup("cached service events replayed");
             pending.extend(self.sync_theme_service_state()?);
+            self.mark_startup("theme service synced");
             pending.extend(self.mark_components_locale_changed()?);
             pending.extend(self.sync_locale_service_state()?);
+            self.mark_startup("locale synced");
             pending.extend(self.broadcast_core_event(CoreEvent::Started)?);
             self.enqueue_effects(std::mem::take(&mut pending));
             if let Some(sound) = shell_sound_request(SoundKind::Startup, &self.settings.sounds) {
@@ -653,6 +667,7 @@ impl Shell {
                 "MESH shell core is running with {} frontend component(s)",
                 self.components.len()
             );
+            self.mark_startup("core running");
 
             let prewarm_after = std::time::Instant::now() + SURFACE_PREWARM_DELAY;
             self.schedule_heap_reclaim();
@@ -711,20 +726,22 @@ impl Shell {
                     .finish_frame()
                     .map_err(ShellRunError::Presentation)?;
                 self.flush_wayland()?;
+                self.mark_startup_painted();
                 // Rendering records template reads, so demand follows it.
                 self.update_service_demand();
 
                 let mut deadline = self.next_runtime_sleep(shell_message_backlog_likely);
                 // One hidden surface per idle turn, so input arriving meanwhile
                 // waits for at most one paint.
-                if deadline >= IDLE_MAINTENANCE_MIN_SLEEP
-                    && loop_started >= prewarm_after
-                    && self.prewarm_hidden_surface()?
-                {
-                    self.schedule_heap_reclaim();
-                    deadline = self
-                        .next_runtime_sleep(shell_message_backlog_likely)
-                        .min(IDLE_MAINTENANCE_MIN_SLEEP);
+                if deadline >= IDLE_MAINTENANCE_MIN_SLEEP && loop_started >= prewarm_after {
+                    if self.prewarm_hidden_surface()? {
+                        self.schedule_heap_reclaim();
+                        deadline = self
+                            .next_runtime_sleep(shell_message_backlog_likely)
+                            .min(IDLE_MAINTENANCE_MIN_SLEEP);
+                    } else {
+                        self.finish_startup_timeline();
+                    }
                 }
                 #[cfg(all(target_os = "linux", target_env = "gnu"))]
                 let deadline = self.reclaim_heap_when_idle(&runtime, deadline);

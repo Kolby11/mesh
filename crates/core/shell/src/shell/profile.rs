@@ -1331,6 +1331,7 @@ impl Shell {
                 return VecDeque::new();
             }
         };
+        self.mark_switch("candidate graph loaded");
         let shared = match SettingsStore::load() {
             Ok(settings) => settings,
             Err(error) => {
@@ -1392,6 +1393,7 @@ impl Shell {
                 return VecDeque::new();
             }
         };
+        self.mark_switch("settings and locale prepared");
         let resource_job = match self.start_resource_preparation_job(&graph, &settings) {
             Ok(job) => job,
             Err(error) => {
@@ -1865,6 +1867,9 @@ impl Shell {
         profile_id: &str,
         profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
     ) -> VecDeque<SourcedRequest> {
+        self.switch_timeline = Some(super::timeline::PhaseTimeline::start(format!(
+            "switch to {profile_id}"
+        )));
         if let Some(queued) = self.queued_profile_switch.take() {
             self.supersede_profile_switch(&queued.profile_id, profile_id, queued.ack);
         }
@@ -2068,6 +2073,7 @@ impl Shell {
                 return VecDeque::new();
             }};
         }
+        self.mark_switch("resources prepared");
         let interface_catalog =
             match interface_catalog_for_graph(&self.builtin_interface_catalog, &graph) {
                 Ok(catalog) => Arc::new(catalog),
@@ -2099,6 +2105,7 @@ impl Shell {
                 reject_candidate!(error.to_string());
             }
         };
+        self.mark_switch("frontend catalog compiled");
         // Candidate components initialize before the catalog is published, so
         // their handle must already carry the candidate graph: it is what
         // resolves their declared Luau libraries.
@@ -2212,6 +2219,7 @@ impl Shell {
             });
         }
 
+        self.mark_switch(&format!("{} frontends mounted", prepared_frontends.len()));
         let (mut candidates, statuses) = backend_launch_candidates_from_graph_with_capabilities(
             &graph,
             &candidate_modules,
@@ -2396,6 +2404,8 @@ impl Shell {
             }
         }
 
+        let waiting = pending.waiting_backends.len();
+        self.mark_switch(&format!("{waiting} candidate backends started"));
         self.candidate_preview = Some(Arc::new(candidate_preview));
         self.pending_profile_switch = Some(pending);
         if self
@@ -2550,6 +2560,7 @@ impl Shell {
         let Some(mut pending) = self.pending_profile_switch.take() else {
             return VecDeque::new();
         };
+        self.mark_switch("candidate backends ready");
         let plan = pending.plan.clone();
         let paths = match ProfilePaths::from_root_graph(&self.installed_module_graph_path()) {
             Ok(paths) => paths,
@@ -2897,6 +2908,7 @@ impl Shell {
         self.sync_frontend_catalog_components();
         self.refresh_backend_ambient_context();
         tracing::info!(profile_id = plan.profile_id, "switched shell profile live");
+        self.mark_switch("committed");
         requests
     }
 
@@ -2921,6 +2933,11 @@ impl Shell {
                     return requests;
                 }
                 let retiring = handoff.retiring.clone();
+                self.mark_switch(if incoming_painted {
+                    "incoming surfaces painted"
+                } else {
+                    "incoming paint deadline reached"
+                });
                 for surface_id in retiring {
                     if !self.surface_is_effectively_visible(&surface_id) {
                         continue;
@@ -2965,6 +2982,9 @@ impl Shell {
                 });
                 if !closing || now >= retire_by {
                     requests.extend(self.finish_profile_handoff());
+                    if let Some(mut timeline) = self.switch_timeline.take() {
+                        timeline.mark("previous profile retired");
+                    }
                 }
             }
         }
