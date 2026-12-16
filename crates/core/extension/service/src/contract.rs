@@ -240,6 +240,24 @@ impl CompiledContract {
         }
     }
 
+    /// Required state fields that declare no `default`. Consumers read nil for
+    /// such a field before the first publication and when no provider is
+    /// installed, which the contract type does not allow. Optional (`T?`)
+    /// fields, [`RUNTIME_METADATA_STATE_FIELDS`] and `available`, whose value
+    /// the runtime derives from provider presence, are never listed.
+    pub fn state_fields_without_default(&self) -> Vec<&CompiledStateField> {
+        self.schemas
+            .state_fields
+            .iter()
+            .filter(|field| {
+                field.default.is_none()
+                    && !field.type_expr.optional
+                    && !RUNTIME_METADATA_STATE_FIELDS.contains(&field.name.as_str())
+                    && field.name != "available"
+            })
+            .collect()
+    }
+
     pub fn method(&self, name: &str) -> Option<&InterfaceMethod> {
         self.methods.iter().find(|method| method.name == name)
     }
@@ -2872,6 +2890,18 @@ mod tests {
             payload,
             serde_json::json!({ "percent": 100.0, "level": 0, "muted": false, "extra": 1 })
         );
+    }
+
+    #[test]
+    fn lists_required_state_fields_without_a_default() {
+        let contract = ranged_contract();
+        let mut names = contract
+            .state_fields_without_default()
+            .into_iter()
+            .map(|field| field.name.as_str())
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        assert_eq!(names, ["level", "percent"]);
     }
 
     #[test]

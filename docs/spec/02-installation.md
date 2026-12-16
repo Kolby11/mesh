@@ -57,6 +57,7 @@ mesh providers [<interface>]     # implementers + active provider; set with:
 mesh providers <profile> <interface> <module-id>
 mesh doctor                      # full health + dependency report (§5)
 mesh doctor --grain [--json]     # how modules are cut and shared (§5.1)
+mesh doctor --contracts [--json] # required state fields without a default (§5.2)
 mesh new <kind> <name>           # scaffold a module from a kind template
 ```
 
@@ -395,6 +396,17 @@ manifest, enabled or not, and prints four measures of how the tree is cut:
 
 The report is advisory and always exits 0. `--json` prints the same data for
 scripts that compare runs.
+
+### 5.2 Contract defaults
+
+**Status: shipped** as `mesh-shell doctor --contracts [--json]`. It compiles
+every installed interface contract and prints one warning per required state
+field (not typed `T?`) that declares no `default`, since a consumer reads nil
+for it before the first publication and when no provider is installed
+([01 §4](01-module-system.md#4-interfaces)). Runtime metadata fields such as
+`source_module` and `available`, which the runtime derives from provider
+presence, are not listed. The command is advisory and always exits 0;
+`--json` prints `{ interface, field, type }` records.
 
 ## 6. Future: registry and archives; signing integration
 
