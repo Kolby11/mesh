@@ -5,6 +5,11 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/material": ">=0.1.0"
+      }
+    },
     "contributes": {
       "themes": [
         {
@@ -26,6 +31,7 @@
             }
           },
           "tokenContract": "1.2",
+          "extends": "@mesh/material:material",
           "recommends": {
             "composition": "@mesh/ledger-desktop",
             "fonts": [

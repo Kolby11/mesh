@@ -110,15 +110,27 @@ fn shipped_themes_implement_the_published_semantic_contract() {
                 theme.token_contract.as_deref(),
                 Some(mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION)
             );
-            for path in theme.modes.values() {
-                let source = fs::read_to_string(dir.join(path)).unwrap();
-                let missing = mesh_core_theme::missing_semantic_tokens(
-                    &source,
-                    mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION,
-                )
-                .unwrap();
-                assert!(missing.is_empty(), "{} {path}: {missing:?}", theme.id);
-            }
+        }
+    }
+    let graph = load_authoring_snapshot(&root.join("config/module.json")).unwrap();
+    let catalog = graph.theme_catalog();
+    for descriptor in catalog.iter() {
+        for mode in descriptor.modes.keys() {
+            let sources = catalog
+                .lineage(&descriptor.id)
+                .iter()
+                .map(|theme| {
+                    let mode = theme.inherited_mode(mode);
+                    fs::read_to_string(mode.source.candidate_path()).unwrap()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let missing = mesh_core_theme::missing_semantic_tokens(
+                &sources,
+                mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION,
+            )
+            .unwrap();
+            assert!(missing.is_empty(), "{} {mode}: {missing:?}", descriptor.id);
         }
     }
 }
@@ -408,7 +420,7 @@ fn doctor_warns_for_fixed_colours_in_reusable_components_unless_independent() {
 #[test]
 fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
     use mesh_core_elements::style::{BackgroundPaint, Color, StyleContext, StyleResolver};
-    use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+    use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer};
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let material = load_module_manifest(&root.join("modules/libraries/glass-material")).unwrap();
@@ -427,21 +439,17 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
         ).unwrap(),
         container_query: None,
     }];
-    for entry in fs::read_dir(root.join("modules/themes")).unwrap() {
-        let dir = entry.unwrap().path();
-        let module = load_module_manifest(&dir).unwrap();
-        for declaration in &module.manifest.mesh.contributes.themes {
-            for (mode, path) in &declaration.modes {
-                let pack = mesh_core_theme::load_theme_from_source(
-                    &ThemeSourceHandle::new(&dir, path).unwrap(),
-                    &declaration.id,
-                    &declaration.id,
-                )
-                .unwrap();
+    let graph = load_authoring_snapshot(&root.join("config/module.json")).unwrap();
+    let catalog = graph.theme_catalog();
+    for descriptor in catalog.iter() {
+        let declaration_id = descriptor.local_id.clone();
+        {
+            for mode in descriptor.modes.keys() {
+                let pack = catalog.load_pack(&descriptor.id, mode).unwrap();
                 let theme = Theme::compose_layers(
                     &mesh_core_theme::default_theme(),
                     &pack,
-                    &declaration.id,
+                    &declaration_id,
                     mode,
                     [
                         ThemeModuleLayer {
@@ -470,7 +478,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     assert!(
                         !resolved.contains("var("),
                         "{} {mode} {name}: {resolved}",
-                        declaration.id
+                        declaration_id
                     );
                     if name.starts_with("glass.text")
                         || name.starts_with("glass.fill")
@@ -481,7 +489,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                         assert!(
                             Color::from_css(&resolved).is_some(),
                             "{} {mode} {name}: {resolved}",
-                            declaration.id
+                            declaration_id
                         );
                     }
                 }
@@ -500,10 +508,10 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     BackgroundPaint::Gradient(gradient) => {
                         gradient.stops.iter().map(|stop| stop.color).collect()
                     }
-                    _ => panic!("{} {mode}: missing material gradient", declaration.id),
+                    _ => panic!("{} {mode}: missing material gradient", declaration_id),
                 };
                 let backdrop = style.backdrop_filter;
-                if let Some((from, to, blur, curve, reflection)) = match declaration.id.as_str() {
+                if let Some((from, to, blur, curve, reflection)) = match declaration_id.as_str() {
                     "liquid-glass" => Some((
                         "#1c222e4d",
                         "#0e121a5c",
@@ -524,13 +532,13 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                         stops,
                         [Color::from_hex(from).unwrap(), Color::from_hex(to).unwrap()],
                         "{}",
-                        declaration.id
+                        declaration_id
                     );
                     assert_eq!(style.color, Color::from_hex("#ffffff").unwrap());
                     assert!(backdrop.refract);
-                    assert_eq!(backdrop.blur_radius, blur, "{}", declaration.id);
-                    assert_eq!(backdrop.refract_curve, curve, "{}", declaration.id);
-                    assert_eq!(backdrop.reflection, reflection, "{}", declaration.id);
+                    assert_eq!(backdrop.blur_radius, blur, "{}", declaration_id);
+                    assert_eq!(backdrop.refract_curve, curve, "{}", declaration_id);
+                    assert_eq!(backdrop.reflection, reflection, "{}", declaration_id);
                     assert_eq!(style.box_shadow.blur_radius, 14.0);
                     assert_eq!(
                         style.box_shadow.color,
@@ -547,17 +555,17 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     assert!(
                         stops.iter().all(|stop| stop.a == 255),
                         "{} {mode}: {stops:?}",
-                        declaration.id
+                        declaration_id
                     );
-                    assert_eq!(backdrop, Default::default(), "{} {mode}", declaration.id);
+                    assert_eq!(backdrop, Default::default(), "{} {mode}", declaration_id);
                     assert_eq!(style.color, Color::from_css(&foreground).unwrap());
-                    match declaration.id.as_str() {
+                    match declaration_id.as_str() {
                         "bubblegum" => {
                             assert_eq!(style.box_shadow.offset_x, 2.0);
                             assert_eq!(style.box_shadow.offset_y, 2.0);
                             assert_eq!(style.box_shadow.blur_radius, 0.0);
                         }
-                        _ => assert!(style.box_shadow.is_none(), "{} {mode}", declaration.id),
+                        _ => assert!(style.box_shadow.is_none(), "{} {mode}", declaration_id),
                     }
                 }
             }

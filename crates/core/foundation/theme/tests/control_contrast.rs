@@ -1,6 +1,45 @@
-use mesh_core_theme::{ThemeSourceHandle, css::parse_color_rgba, load_theme_from_source};
+use mesh_core_theme::{ThemeCatalog, ThemePackDescriptor, css::parse_color_rgba};
 use serde_json::Value;
 use std::{fs, path::Path};
+
+/// The shipped theme catalog, read the way the graph reads it, so derived
+/// themes load composed over the themes they extend.
+fn shipped_catalog() -> ThemeCatalog {
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/themes");
+    let mut descriptors = Vec::new();
+    for entry in fs::read_dir(packs).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.is_dir() {
+            continue;
+        }
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(path.join("module.json")).unwrap()).unwrap();
+        let module = manifest["name"].as_str().unwrap();
+        for pack in manifest["mesh"]["contributes"]["themes"].as_array().unwrap() {
+            let id = pack["id"].as_str().unwrap();
+            let modes = pack["modes"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(mode, file)| (mode.clone(), file.as_str().unwrap().to_string()));
+            descriptors.push(
+                ThemePackDescriptor::new(
+                    format!("{module}:{id}"),
+                    module,
+                    id,
+                    None,
+                    &path,
+                    modes,
+                    pack["default_mode"].as_str().map(str::to_owned),
+                )
+                .unwrap()
+                .with_extends(pack["extends"].as_str().map(str::to_owned))
+                .unwrap(),
+            );
+        }
+    }
+    ThemeCatalog::from_descriptors(descriptors).unwrap()
+}
 
 fn composite(foreground: [u8; 4], backdrop: [f64; 3]) -> [f64; 3] {
     let alpha = f64::from(foreground[3]) / 255.0;
@@ -26,23 +65,13 @@ fn contrast(foreground: [u8; 4], background: [f64; 3]) -> f64 {
 
 #[test]
 fn shipped_controls_are_legible_on_the_theme_surface() {
-    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/themes");
+    let catalog = shipped_catalog();
     let mut failures = Vec::new();
-    for entry in fs::read_dir(packs).unwrap() {
-        let path = entry.unwrap().path();
-        if !path.is_dir() {
-            continue;
-        }
-        let manifest: Value =
-            serde_json::from_slice(&fs::read(path.join("module.json")).unwrap()).unwrap();
-        for pack in manifest["mesh"]["contributes"]["themes"]
-            .as_array()
-            .unwrap()
+    for descriptor in catalog.iter() {
+        let id = descriptor.local_id.as_str();
         {
-            let id = pack["id"].as_str().unwrap();
-            for (mode, file) in pack["modes"].as_object().unwrap() {
-                let source = ThemeSourceHandle::new(&path, file.as_str().unwrap()).unwrap();
-                let theme = load_theme_from_source(&source, id, id).unwrap();
+            for mode in descriptor.modes.keys() {
+                let theme = catalog.load_pack(&descriptor.id, mode).unwrap();
                 let resolve = |raw: &str| {
                     let value = theme.resolve_token_references(raw).unwrap();
                     parse_color_rgba(&value)
@@ -84,9 +113,9 @@ fn shipped_controls_are_legible_on_the_theme_surface() {
 
 #[test]
 fn bubblegum_accents_contrast_with_light_surfaces_and_filled_controls() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/themes/bubblegum");
-    let source = ThemeSourceHandle::new(&path, "theme.css").unwrap();
-    let theme = load_theme_from_source(&source, "bubblegum", "Bubblegum").unwrap();
+    let theme = shipped_catalog()
+        .load_pack("@mesh/bubblegum:bubblegum", "light")
+        .unwrap();
     let resolve = |role: &str| {
         let value = theme
             .resolve_token_references(&format!("var(--color-{role})"))

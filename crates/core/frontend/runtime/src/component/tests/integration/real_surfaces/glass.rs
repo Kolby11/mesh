@@ -13,7 +13,7 @@ mod theme_preview;
 use mesh_core_diagnostics::Diagnostics;
 use mesh_core_elements::popover::PopoverAnchor;
 use mesh_core_frontend::compile_frontend_module;
-use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -27,12 +27,8 @@ fn theme() -> Theme {
 }
 
 fn themed(name: &str, title: &str) -> Theme {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes").join(name), "theme.css").unwrap(),
-        name,
-        title,
-    )
-    .unwrap();
+    let mut pack = shipped_theme_file(name, "theme.css");
+    pack.name = title.to_string();
     let material: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(root().join("modules/libraries/glass-material/module.json"))
             .unwrap(),
@@ -1880,12 +1876,7 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
 /// crisp band rather than an evenly spaced blend.
 #[test]
 fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes/liquid-glass"), "theme.css").unwrap(),
-        "liquid-glass",
-        "Liquid Glass",
-    )
-    .unwrap();
+    let pack = shipped_theme_file("liquid-glass", "theme.css");
     let mut overrides = HashMap::new();
     overrides.insert(
         "glass.surface.dock".to_string(),

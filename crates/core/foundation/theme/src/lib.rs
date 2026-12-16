@@ -2204,10 +2204,16 @@ pub fn load_theme_from_source(
 }
 
 fn embedded_default_theme() -> Theme {
+    // Tokyo Night extends Material dark; one stylesheet in that order is the
+    // composed pack.
     let mut theme = parse_theme_css(
         "tokyo-night",
         "Tokyo Night",
-        include_str!("../../../../../modules/themes/tokyo-night/theme.css"),
+        concat!(
+            include_str!("../../../../../modules/themes/material/dark.css"),
+            "\n",
+            include_str!("../../../../../modules/themes/tokyo-night/theme.css"),
+        ),
     )
     .expect("embedded default theme css must be valid");
     let platform = parse_theme_css(

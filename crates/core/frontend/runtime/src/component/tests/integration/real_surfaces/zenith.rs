@@ -1,6 +1,6 @@
 use super::*;
 use crate::component::testing::glass::{GlassCatalog, root, update};
-use mesh_core_theme::{ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+use mesh_core_theme::{ThemeModule, ThemeModuleLayer};
 use std::collections::HashMap;
 
 const MODULES: [&str; 7] = [
@@ -19,13 +19,7 @@ const RADIUS: u32 = 25;
 /// The Zenith pack composed with every module theme layer the composition's
 /// surfaces read, as the shell composes it for the profile.
 fn zenith_theme(mode: &str) -> Theme {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes/zenith"), &format!("{mode}.css"))
-            .unwrap(),
-        "zenith",
-        "Zenith",
-    )
-    .unwrap();
+    let pack = shipped_theme_file("zenith", &format!("{mode}.css"));
     let declared = |dir: std::path::PathBuf| -> (ThemeModule, bool) {
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("module.json")).unwrap())

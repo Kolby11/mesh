@@ -99,13 +99,7 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
     };
     let catalog = GlassCatalog::with_extra_modules(&["observatory-instruments"]);
     let mut surface = catalog.mount("observatory-instruments");
-    let source = mesh_core_theme::ThemeSourceHandle::new(
-        root().join("modules/themes/observatory"),
-        "theme.css",
-    )
-    .unwrap();
-    let theme =
-        mesh_core_theme::load_theme_from_source(&source, "observatory", "Observatory").unwrap();
+    let theme = shipped_theme_file("observatory", "theme.css");
     update(
         &mut surface,
         "mesh.weather",
@@ -484,12 +478,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
             _ => showcase_feed(&mut surface),
         }
         let theme = if paneled(module) {
-            let source = mesh_core_theme::ThemeSourceHandle::new(
-                root().join("modules/themes").join(id),
-                "theme.css",
-            )
-            .unwrap();
-            mesh_core_theme::load_theme_from_source(&source, id, id).unwrap()
+            shipped_theme_file(id, "theme.css")
         } else {
             profile_theme(id, "theme.css", &[module])
         };
@@ -833,13 +822,8 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
 }
 
 fn profile_theme(id: &str, file: &str, modules: &[&str]) -> mesh_core_theme::Theme {
-    use mesh_core_theme::{ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes").join(id), file).unwrap(),
-        id,
-        id,
-    )
-    .unwrap();
+    use mesh_core_theme::{ThemeModule, ThemeModuleLayer};
+    let pack = shipped_theme_file(id, file);
     let read = |dir: PathBuf| -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(dir.join("module.json")).unwrap()).unwrap()
     };

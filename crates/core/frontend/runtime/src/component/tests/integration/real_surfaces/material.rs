@@ -1,14 +1,8 @@
 use super::*;
-use crate::component::testing::glass::{GlassCatalog, root};
-use mesh_core_theme::ThemeSourceHandle;
+use crate::component::testing::glass::GlassCatalog;
 
 fn material_theme(name: &str, stylesheet: &str) -> mesh_core_theme::Theme {
-    mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes").join(name), stylesheet).unwrap(),
-        name,
-        name,
-    )
-    .unwrap()
+    shipped_theme_file(name, stylesheet)
 }
 
 fn paint_desktop(
