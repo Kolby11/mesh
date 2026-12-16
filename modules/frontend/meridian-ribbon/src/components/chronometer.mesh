@@ -10,9 +10,7 @@ local function update()
     date = mesh.locale.format_weekday(now, "short") .. " " .. mesh.locale.format_date(now, "month_day")
 end
 update()
-task.spawn(function()
-    while true do task.sleep((60 - os.time() % 60) * 1000); update() end
-end)
+task.every(60000, update, { align = "minute" })
 </script>
 <style>
 .elbow { width: 128px; height: 48px; padding: 2px 12px; align-items: flex-end; justify-content: center; border-top-left-radius: 25px; background: var(--color-primary); color: var(--color-on-primary); }

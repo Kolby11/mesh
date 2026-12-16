@@ -954,6 +954,14 @@ variables and functions are public fields/functions on the mounted component
 instance. `self.meta` and `self.storage` are runtime-provided current-instance
 context; external dependencies still come from `require(...)`.
 
+Runtime errors name the component file and its line. A script error reads
+`@mesh/settings/src/components/prefs-page.mesh:689: attempt to index nil`:
+the module id, the path inside the module, and the `.mesh` line, counted from
+the top of the file rather than from `<script>`. A failing template expression
+reports the line and column of its `{…}` in the same file, with the expression
+text in the diagnostic; when it fails inside a script function it called, that
+function's line follows.
+
 ### JavaScript and TypeScript
 
 Use `lang="js"` or `lang="ts"` on a frontend component script. The full
@@ -1100,8 +1108,8 @@ built, so values they derive render in the same frame. Return a cleanup function
 release resources before the next run and on reload or unmount. The returned
 handle supports `handle:cancel()`, which runs cleanup once. Effects run in
 registration order with bounded settling and a callback budget; one failing
-effect does not stop independent effects. Timed work uses `task.spawn` and
-`task.sleep` to write public state explicitly.
+effect does not stop independent effects. Timed work uses `task.every`,
+`task.delay` or `task.spawn` to write public state explicitly.
 
 For pointer-driven handlers like `onclick`, the callback also receives an
 event table with:
@@ -1172,10 +1180,27 @@ milliseconds.
 | Call | Effect |
 | --- | --- |
 | `task.delay(ms, fn)` | Run `fn` once, `ms` from now. Returns a handle. |
+| `task.every(ms, fn, { align = "second" \| "minute" }?)` | Run `fn` every `ms`, first `ms` from now. With `align`, the first run is at the next wall-clock second or minute and later runs land on boundaries at least `ms` apart. Returns a handle. |
 | `task.spawn(fn, ...)` | Run `fn(...)` as a task now, until it finishes, sleeps or awaits. Returns a handle while it is suspended, otherwise `nil`. |
 | `task.sleep(ms)` | Suspend the current task. Only valid inside `task.spawn`. |
 | `ticket:await()` | Inside `task.spawn`, suspend the task until the service call completes, then return its snapshot (`done`, `status`, `result`). Elsewhere it returns the current snapshot without waiting, like `ticket:poll()`. |
 | `handle:cancel()` / `task.cancel(handle)` | Drop a pending task. Returns whether it was still pending. |
+
+A repeating task replaces a hand-written `while true do task.sleep(...)` loop.
+A run that raises is reported as a handler error and the next run still
+happens, so one bad tick cannot freeze a clock. The interval must be at least
+16 ms. An unaligned task keeps a fixed rate; after a stall longer than its
+interval it runs once and resumes one interval later rather than catching up.
+Inside the callback `task.sleep` is unavailable; cancel the handle to stop it,
+including from inside the callback.
+
+```lua
+local function tick()
+    clock = mesh.locale.format_time(os.time())
+end
+tick()
+task.every(60000, tick, { align = "minute" })
+```
 
 A service call's result is kept while its ticket is reachable, so `poll()` and
 `await()` can read it any number of times. Discarding the ticket releases the
@@ -1199,7 +1224,8 @@ changes and published events applied afterwards. Scheduling and cancelling stay
 inside the script, so neither reaches the shell. Pending tasks belong to the
 instance and are dropped when it unmounts or reloads. A delay must be a
 finite number between 0 and 24 hours, and one instance may have at most 256
-pending tasks; anything else raises an error at the call. An error inside a
+pending tasks (a `task.every` counts once however often it runs); anything
+else raises an error at the call. An error inside a
 task is reported as a handler error and does not stop other due tasks.
 The removed `shell.schedule-handler` and `shell.cancel-handler` channels now
 raise an error that points to `task.delay`.

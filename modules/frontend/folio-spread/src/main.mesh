@@ -256,12 +256,7 @@ effect(function()
     end
 end)
 
-task.spawn(function()
-    while true do
-        task.sleep(1000)
-        if media_playing then media_tick += 1 end
-    end
-end)
+task.every(1000, function() if media_playing then media_tick += 1 end end)
 
 effect(function()
     local list = {}
@@ -307,16 +302,10 @@ local function tick()
         issue_label = t("issue.number", { volume = roman(parts.year - 2000), number = tostring(parts.yday) })
         issue_number = tostring(parts.yday)
     end
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onLaunch(id)
     if apps then apps.activate(id) end

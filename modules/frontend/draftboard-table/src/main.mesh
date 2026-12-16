@@ -271,12 +271,7 @@ if props.part == "mat" then
         memo_count = #list
     end)
 
-    task.spawn(function()
-        while true do
-            task.sleep(1000)
-            if playing then refresh_progress() end
-        end
-    end)
+    task.every(1000, function() if playing then refresh_progress() end end)
 
     task.spawn(function()
         for _ = 1, 40 do

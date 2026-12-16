@@ -6,11 +6,14 @@
 //! multi-frame animation is sampled at exact times however slowly the test
 //! runs.
 
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 #[cfg(feature = "manual-clock")]
 thread_local! {
     static HELD: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// The instant and wall time at which the clock was held.
+    static HELD_ORIGIN: std::cell::Cell<Option<(Instant, SystemTime)>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// The current time on this thread.
@@ -20,6 +23,16 @@ pub fn now() -> Instant {
         return now;
     }
     Instant::now()
+}
+
+/// The wall-clock time matching [`now`]. While a [`ManualClock`] is held it
+/// advances with that clock, so wall-aligned deadlines are deterministic.
+pub fn wall_now() -> SystemTime {
+    #[cfg(feature = "manual-clock")]
+    if let (Some(now), Some((origin, wall))) = (HELD.get(), HELD_ORIGIN.get()) {
+        return wall + now.saturating_duration_since(origin);
+    }
+    SystemTime::now()
 }
 
 /// Holds this thread's [`now`] until dropped; it moves only by
@@ -38,8 +51,19 @@ impl ManualClock {
     /// # Panics
     /// If the clock is already held on this thread.
     pub fn hold() -> Self {
+        Self::hold_at(SystemTime::now())
+    }
+
+    /// Hold this thread's clock at the current instant, with [`wall_now`]
+    /// reading `wall`.
+    ///
+    /// # Panics
+    /// If the clock is already held on this thread.
+    pub fn hold_at(wall: SystemTime) -> Self {
         assert!(HELD.get().is_none(), "this thread's clock is already held");
-        HELD.set(Some(Instant::now()));
+        let origin = Instant::now();
+        HELD.set(Some(origin));
+        HELD_ORIGIN.set(Some((origin, wall)));
         Self {
             _thread_bound: std::marker::PhantomData,
         }
@@ -54,6 +78,7 @@ impl ManualClock {
 impl Drop for ManualClock {
     fn drop(&mut self) {
         HELD.set(None);
+        HELD_ORIGIN.set(None);
     }
 }
 

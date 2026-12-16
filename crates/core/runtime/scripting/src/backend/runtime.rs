@@ -62,6 +62,9 @@ use std::sync::{
 /// - `mesh.log(level, msg)` / `mesh.log.debug(msg)` / `mesh.log.info(msg)` / `mesh.log.warn(msg)` / `mesh.log.error(msg)`
 pub struct BackendScriptContext {
     module_id: String,
+    /// The entrypoint's `<module id>/<path inside the module>`, shown as the
+    /// chunk name in errors; the module id when unknown.
+    script_name: Option<String>,
     capabilities: HashSet<String>,
     pub(super) lua: Option<Lua>,
     script_environment: Option<Table>,
@@ -353,6 +356,7 @@ impl BackendScriptContext {
             #[cfg(test)]
             host_setup_failure: None,
             script_loaded: false,
+            script_name: None,
             stop_attempted: false,
             command_registry: None,
             event_registry: None,
@@ -388,6 +392,12 @@ impl BackendScriptContext {
 
     pub fn event_registry(&self) -> Option<&BackendEventRegistry> {
         self.event_registry.as_ref()
+    }
+
+    /// Name the script chunk after its file, `<module id>/<path inside the
+    /// module>`, so errors read `@mesh/x/main.luau:12: …`.
+    pub fn set_script_name(&mut self, name: impl Into<String>) {
+        self.script_name = Some(name.into());
     }
 
     pub fn set_generation(&mut self, generation: u64) {
@@ -500,9 +510,13 @@ impl BackendScriptContext {
         self.host_side_effects_enabled
             .store(false, Ordering::Release);
         let _budget = self.policy.begin_callback();
+        let chunk_name = match &self.script_name {
+            Some(name) => format!("@{name}"),
+            None => self.module_id.clone(),
+        };
         self.ensure_lua()?
             .load(source)
-            .set_name(&self.module_id)
+            .set_name(chunk_name)
             .exec()
             .map_err(|err| BackendScriptError::Runtime {
                 module_id: self.module_id.clone(),
@@ -902,6 +916,9 @@ impl BackendScriptContext {
                         .registry_value::<Function>(&key)
                         .and_then(|callback| lua.create_thread(callback)),
                     TaskBody::Resume(key) => lua.registry_value::<mlua::Thread>(&key),
+                    TaskBody::Every(_) => Err(mlua::Error::external(
+                        "task.every is not available to backend providers",
+                    )),
                 };
                 thread.and_then(|thread| {
                     drive(&lua, &self.tasks, thread, mlua::MultiValue::new(), Some(id))

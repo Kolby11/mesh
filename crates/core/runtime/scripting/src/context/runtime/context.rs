@@ -3,7 +3,7 @@ use super::super::lookup::{lua_err, map_lua_error};
 use super::super::state::ServiceContextState;
 use super::super::{
     PublishedEvent, ScriptDiagnostic, ScriptDiagnosticCategory, ScriptError, ScriptInterfaceImport,
-    ScriptState,
+    ScriptOrigin, ScriptState,
 };
 use super::*;
 use crate::policy::RuntimePolicy;
@@ -165,6 +165,12 @@ pub struct ScriptContext {
     pub(super) prop_layers: Arc<Mutex<serde_json::Value>>,
     /// Pending `task.delay` / `task.spawn` work owned by this instance.
     pub(super) tasks: super::tasks::SharedTaskQueue,
+    /// The component file the script came from; `None` names the chunk by
+    /// module id with lines counted from the script's first line.
+    pub(super) origin: Option<Arc<ScriptOrigin>>,
+    /// The last chunk line that belongs to the authored script; later lines
+    /// hold the appended template-expression closures.
+    pub(super) script_end_line: usize,
     pub(super) effects: Arc<Mutex<super::effects::EffectQueue>>,
     pub(super) effect_revision: Arc<std::sync::atomic::AtomicU64>,
     pub(super) effect_member_reads: Arc<Mutex<Option<HashSet<String>>>>,
@@ -402,6 +408,8 @@ impl ScriptContext {
             localized_misses: Arc::new(Mutex::new(Vec::new())),
             prop_layers: Arc::new(Mutex::new(serde_json::Value::Null)),
             tasks: Arc::default(),
+            origin: None,
+            script_end_line: 0,
             effects: Arc::default(),
             effect_revision: Arc::default(),
             effect_member_reads: Arc::default(),
@@ -617,6 +625,62 @@ impl ScriptContext {
         self.vm = None;
     }
 
+    /// Name the script's chunk after its file and number its lines as file
+    /// lines, and locate template expressions, for the next component load.
+    pub fn set_script_origin(&mut self, origin: ScriptOrigin) {
+        self.origin = Some(Arc::new(origin));
+    }
+
+    fn chunk_name(&self) -> String {
+        match &self.origin {
+            Some(origin) => format!("@{}", origin.name),
+            None => self.module_id.clone(),
+        }
+    }
+
+    /// Prefix a failing template expression's error with the expression's
+    /// file position. Locations Luau reported inside the appended expression
+    /// closures mean nothing to the author: the first is dropped from the
+    /// message and traceback lines naming one are removed. Locations inside
+    /// the script, in a function the expression called, are kept.
+    pub(super) fn locate_template_expression_error(
+        &self,
+        expression: &str,
+        error: ScriptError,
+    ) -> ScriptError {
+        let (ScriptError::LuaError(message), Some(origin)) = (&error, &self.origin) else {
+            return error;
+        };
+        let chunk = format!("{}:", origin.name);
+        // The byte range of the first `<chunk>:<line>: ` naming an appended line.
+        let appended_location = |text: &str| {
+            text.match_indices(&chunk).find_map(|(at, _)| {
+                let rest = &text[at + chunk.len()..];
+                let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+                let line = rest[..digits].parse::<usize>().ok()?;
+                (line > self.script_end_line).then(|| {
+                    let colon = usize::from(rest[digits..].starts_with(':'));
+                    let space = usize::from(rest[digits + colon..].starts_with(' '));
+                    at..at + chunk.len() + digits + colon + space
+                })
+            })
+        };
+        let mut lines = message.lines();
+        let first = lines.next().unwrap_or_default();
+        let mut cleaned = match appended_location(first) {
+            Some(range) => format!("{}{}", &first[..range.start], &first[range.end..]),
+            None => first.to_owned(),
+        };
+        for line in lines.filter(|line| appended_location(line).is_none()) {
+            cleaned.push('\n');
+            cleaned.push_str(line);
+        }
+        ScriptError::LuaError(match origin.expression_positions.get(expression.trim()) {
+            Some((line, column)) => format!("{}:{line}:{column}: {cleaned}", origin.name),
+            None => cleaned,
+        })
+    }
+
     /// Execute a script and seed reactive state from its top-level globals.
     pub fn load_script(&mut self, source: &str) -> Result<(), ScriptError> {
         self.load_script_with_interface_imports(source, &[])
@@ -772,7 +836,7 @@ impl ScriptContext {
             None => self.lua().load(source),
         };
         chunk
-            .set_name(&self.module_id)
+            .set_name(self.chunk_name())
             .set_environment(self.env().clone())
             .exec()
             .map_err(map_lua_error)?;
@@ -825,10 +889,14 @@ impl ScriptContext {
     /// executing module code. Syntax errors remain the mount's responsibility.
     pub fn prepare_component_bytecode(
         source: &str,
+        first_line: usize,
         template_expressions: &[mesh_core_expression::SharedCompiledExpression],
     ) {
-        let combined =
-            component_source_with_compiled_template_expressions(source, template_expressions);
+        let combined = component_source_with_compiled_template_expressions(
+            source,
+            first_line,
+            template_expressions,
+        );
         let _ = crate::policy::cached_bytecode(&combined);
     }
 
@@ -838,8 +906,13 @@ impl ScriptContext {
         imports: &[ScriptInterfaceImport],
         template_expressions: &[mesh_core_expression::SharedCompiledExpression],
     ) -> Result<(), ScriptError> {
-        let source =
-            component_source_with_compiled_template_expressions(source, template_expressions);
+        let first_line = self.origin.as_ref().map_or(1, |origin| origin.first_line);
+        self.script_end_line = first_line + source.matches('\n').count();
+        let source = component_source_with_compiled_template_expressions(
+            source,
+            first_line,
+            template_expressions,
+        );
         self.load_script_with_interface_imports(&source, imports)?;
         let _budget = self.realm_policy.begin_callback();
         install_template_expressions(self.lua(), self.env(), template_expressions)

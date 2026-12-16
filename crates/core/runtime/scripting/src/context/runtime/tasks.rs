@@ -1,8 +1,8 @@
 //! The per-instance task scheduler behind the `task` library.
 //!
 //! Each `ScriptContext` owns one deadline queue. Entries hold registry
-//! references to a Luau function (`task.delay`) or a suspended coroutine
-//! (`task.spawn` + `task.sleep`), so a pending task never crosses into the
+//! references to a Luau function (`task.delay`, `task.every`) or a suspended
+//! coroutine (`task.spawn` + `task.sleep`), so a pending task never crosses into the
 //! shell: the shell only asks for the earliest deadline and, once it passes,
 //! calls [`ScriptContext::run_due_tasks`]. Cancelling is a local queue removal.
 //! A task that awaits a service call (`ticket:await()`) is parked by call id
@@ -38,9 +38,68 @@ fn schedule_changed() {
 /// The longest delay `task.delay` and `task.sleep` accept, in milliseconds.
 pub(crate) const MAX_TASK_DELAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 
+/// The shortest `task.every` interval, matching the JavaScript `mesh.every`.
+pub(crate) const MIN_EVERY_INTERVAL_MS: f64 = 16.0;
+
 pub(crate) enum TaskBody {
     Call(RegistryKey),
     Resume(RegistryKey),
+    /// A `task.every` callback, re-queued under the same id before each run.
+    Every(Repeating),
+}
+
+pub(crate) struct Repeating {
+    callback: RegistryKey,
+    interval: Duration,
+    align: Option<Alignment>,
+    /// The deadline this run was queued for.
+    due: Instant,
+}
+
+/// A wall-clock boundary a repeating task wakes on.
+#[derive(Clone, Copy)]
+pub(crate) struct Alignment {
+    unit_ms: u64,
+    /// The boundary, in milliseconds since the Unix epoch, this run was queued for.
+    boundary_ms: u64,
+}
+
+fn wall_ms(wall: std::time::SystemTime) -> u64 {
+    wall.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+impl Repeating {
+    /// Queue the next run after one that started at `now`. An unaligned task
+    /// keeps its fixed rate; one that fell a whole interval behind resumes one
+    /// interval from now instead of running the missed beats back to back. An
+    /// aligned task wakes on the first boundary at least one rounded-up
+    /// interval after the previous boundary, or on the next boundary when the
+    /// wall clock jumped past or before it.
+    fn advance(&mut self, now: Instant) {
+        match &mut self.align {
+            None => {
+                let next = self.due + self.interval;
+                self.due = if next > now { next } else { now + self.interval };
+            }
+            Some(align) => {
+                let wall = wall_ms(crate::clock::wall_now());
+                let unit = align.unit_ms;
+                let step = (self.interval.as_millis() as u64).div_ceil(unit).max(1) * unit;
+                let mut next = align.boundary_ms + step;
+                if next <= wall || next > wall + step + unit {
+                    next = next_boundary(wall, unit);
+                }
+                align.boundary_ms = next;
+                self.due = now + Duration::from_millis(next - wall);
+            }
+        }
+    }
+}
+
+/// The first multiple of `unit` strictly after `wall`.
+fn next_boundary(wall: u64, unit: u64) -> u64 {
+    (wall / unit + 1) * unit
 }
 
 #[derive(Default)]
@@ -143,6 +202,12 @@ impl TaskQueue {
             .keys()
             .next()
             .map(|(deadline, _)| *deadline)
+    }
+
+    /// Requeue a repeating task under its id, unless it was cancelled while
+    /// it ran.
+    fn requeue(&mut self, id: u64, repeating: Repeating) {
+        self.reinsert(id, repeating.due, TaskBody::Every(repeating));
     }
 
     pub(crate) fn pop_due(&mut self, now: Instant) -> Option<(u64, TaskBody)> {
@@ -443,10 +508,70 @@ pub(crate) fn create_task_library(
     Ok(task)
 }
 
+fn every_options(options: Option<Table>) -> mlua::Result<Option<u64>> {
+    let Some(options) = options else {
+        return Ok(None);
+    };
+    match options.get::<Option<String>>("align")?.as_deref() {
+        None => Ok(None),
+        Some("second") => Ok(Some(1_000)),
+        Some("minute") => Ok(Some(60_000)),
+        Some(other) => Err(mlua::Error::external(format!(
+            "task.every align must be \"second\" or \"minute\", not {other:?}"
+        ))),
+    }
+}
+
+/// `task.every(ms, fn, { align = "second" | "minute" }?)`, for frontend
+/// scripts only: backend providers repeat work through `poll`.
+fn install_every(lua: &mlua::Lua, task: &Table, shared_queue: &SharedTaskQueue) -> mlua::Result<()> {
+    let queue = Arc::clone(shared_queue);
+    task.set(
+        "every",
+        lua.create_function(
+            move |lua, (ms, callback, options): (LuaValue, Function, Option<Table>)| {
+                let interval = delay_ms(ms, "task.every")?;
+                if interval.as_secs_f64() * 1000.0 < MIN_EVERY_INTERVAL_MS {
+                    return Err(mlua::Error::external(format!(
+                        "task.every needs an interval of at least {MIN_EVERY_INTERVAL_MS} ms"
+                    )));
+                }
+                let now = crate::clock::now();
+                let align = every_options(options)?.map(|unit_ms| {
+                    let wall = wall_ms(crate::clock::wall_now());
+                    Alignment {
+                        unit_ms,
+                        boundary_ms: next_boundary(wall, unit_ms),
+                    }
+                });
+                let due = match align {
+                    Some(align) => {
+                        let wall = wall_ms(crate::clock::wall_now());
+                        now + Duration::from_millis(align.boundary_ms - wall)
+                    }
+                    None => now + interval,
+                };
+                let repeating = Repeating {
+                    callback: lua.create_registry_value(callback)?,
+                    interval,
+                    align,
+                    due,
+                };
+                let id = queue
+                    .lock()
+                    .unwrap()
+                    .insert(due, TaskBody::Every(repeating))?;
+                task_handle(lua, &queue, id)
+            },
+        )?,
+    )
+}
+
 impl ScriptContext {
     pub(super) fn install_task_api(&mut self, globals: &Table) -> Result<(), ScriptError> {
         let lua = self.lua().clone();
         let task = create_task_library(&lua, &self.tasks).map_err(lua_err)?;
+        install_every(&lua, &task, &self.tasks).map_err(lua_err)?;
         globals.set("task", task).map_err(lua_err)
     }
 
@@ -463,7 +588,8 @@ impl ScriptContext {
     /// Run every task whose deadline is at or before `now`, each under its own
     /// callback budget, then sync state and side channels once as a handler
     /// call does. A failing task is dropped and its error returned; the others
-    /// still run. Tasks queued while this runs wait for the next call.
+    /// still run, and a failing `task.every` run keeps its schedule. Tasks
+    /// queued while this runs wait for the next call.
     pub fn run_due_tasks(&mut self, now: Instant) -> Vec<ScriptError> {
         let mut errors = Vec::new();
         if self
@@ -496,6 +622,14 @@ impl ScriptContext {
                 TaskBody::Resume(key) => lua.registry_value::<Thread>(&key).and_then(|thread| {
                     drive(&lua, &self.tasks, thread, MultiValue::new(), Some(id)).map(|_| ())
                 }),
+                TaskBody::Every(mut repeating) => {
+                    // Requeued before the run, so a failing run still repeats
+                    // and a run that cancels its own handle stops the task.
+                    let callback = lua.registry_value::<Function>(&repeating.callback);
+                    repeating.advance(now);
+                    self.tasks.lock().unwrap().requeue(id, repeating);
+                    callback.and_then(|callback| callback.call::<()>(()))
+                }
             };
             if let Err(error) = result {
                 errors.push(map_lua_error(error));

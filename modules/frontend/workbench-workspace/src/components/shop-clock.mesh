@@ -69,22 +69,16 @@ clock_label = ""
 local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
-    if not ok or not parts then return 0 end
+    if not ok or not parts then return end
     hour_turn = string.format("rotate(%.1fdeg)", (parts.hour % 12) * 30 + parts.min * 0.5)
     minute_turn = string.format("rotate(%ddeg)", parts.min * 6)
     digital = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short")) .. " · " .. mesh.locale.format_time(now)
     date_label = mesh.locale.format_date(now, "full")
     clock_label = t("clock.label", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
-    return parts.sec
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 </script>
 
 <style>

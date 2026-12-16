@@ -231,6 +231,7 @@ impl FrontendSurfaceComponent {
         if let Some(script) = &component.script {
             ScriptContext::prepare_component_bytecode(
                 &script.source,
+                script.line,
                 &mesh_core_frontend::collect_template_expressions(component),
             );
         }

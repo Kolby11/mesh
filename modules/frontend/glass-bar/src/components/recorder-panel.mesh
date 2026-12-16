@@ -23,17 +23,17 @@ recording = false
 output = ""
 elapsed = "00:00"
 
-local ticking = false
+local ticker = nil
 local render
 local function tick_while_open()
-    if ticking then return end
-    ticking = true
-    task.spawn(function()
-        while recording and open do
-            task.sleep(1000)
-            if recording and open then render() end
+    if ticker then return end
+    ticker = task.every(1000, function()
+        if recording and open then
+            render()
+        else
+            ticker:cancel()
+            ticker = nil
         end
-        ticking = false
     end)
 end
 

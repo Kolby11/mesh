@@ -98,12 +98,7 @@ local function tick()
     clock_label = clock .. ", " .. date_label
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
     local ready = system.available == true

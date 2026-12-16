@@ -305,6 +305,7 @@ fn parse_component_impl(
                 lang,
                 source: body.to_owned(),
                 span: block.content,
+                line: 1,
                 metadata: crate::ScriptMetadata {
                     state_vars: vec!["model".into()],
                     functions: vec!["dispatch".into()],
@@ -324,6 +325,7 @@ fn parse_component_impl(
         };
         if let Some((mut imports, mut script)) = parsed {
             script.span = SourceSpan::new(block.content.start, block.content.end);
+            script.line = crate::SourcePosition::at(source, block.content.start).line;
             for import in &mut imports {
                 import.span = add_base(import.span, block.content.start);
                 import.alias_span = add_base(import.alias_span, block.content.start);
@@ -384,11 +386,12 @@ fn parse_component_impl(
         .transpose()
         .or_else(|error| if recover { Ok(None) } else { Err(error) })?;
 
-    let template_expressions = match compile_template_expressions(template.as_ref()) {
-        Ok(expressions) => expressions,
-        Err(_error) if recover => Vec::new(),
-        Err(error) => return Err(error),
-    };
+    let (template_expressions, template_expression_positions) =
+        match compile_template_expressions(source, template.as_ref()) {
+            Ok(compiled) => compiled,
+            Err(_error) if recover => (Vec::new(), Vec::new()),
+            Err(error) => return Err(error),
+        };
 
     let component = ComponentFile {
         blocks,
@@ -398,6 +401,7 @@ fn parse_component_impl(
         script,
         style,
         template_expressions,
+        template_expression_positions,
     };
     if validate_semantics {
         semantic::validate(source, &component)?;
@@ -405,19 +409,37 @@ fn parse_component_impl(
     Ok(component)
 }
 
+type CompiledTemplateExpressions = (
+    Vec<crate::SharedCompiledExpression>,
+    Vec<Option<crate::SourcePosition>>,
+);
+
 fn compile_template_expressions(
+    source: &str,
     template: Option<&crate::TemplateBlock>,
-) -> Result<Vec<crate::SharedCompiledExpression>, ParseError> {
+) -> Result<CompiledTemplateExpressions, ParseError> {
     use crate::template::{AttributeValue, TemplateNode};
 
-    fn compile(
-        source: &str,
-        span: SourceSpan,
-        seen: &mut HashSet<String>,
-        expressions: &mut Vec<crate::SharedCompiledExpression>,
-    ) -> Result<(), ParseError> {
+    struct Collected<'a> {
+        source: &'a str,
+        seen: HashSet<String>,
+        expressions: Vec<crate::SharedCompiledExpression>,
+        positions: Vec<Option<crate::SourcePosition>>,
+    }
+
+    impl Collected<'_> {
+        fn push(&mut self, expression: crate::SharedCompiledExpression, span: SourceSpan) {
+            self.expressions.push(expression);
+            self.positions.push(
+                (span != SourceSpan::default())
+                    .then(|| crate::SourcePosition::at(self.source, span.start)),
+            );
+        }
+    }
+
+    fn compile(source: &str, span: SourceSpan, out: &mut Collected) -> Result<(), ParseError> {
         let normalized = source.trim();
-        if !seen.insert(normalized.to_owned()) {
+        if !out.seen.insert(normalized.to_owned()) {
             return Ok(());
         }
         let expression =
@@ -425,14 +447,13 @@ fn compile_template_expressions(
                 message: format!("invalid Luau expression: {error}"),
                 span,
             })?;
-        expressions.push(expression);
+        out.push(expression, span);
         Ok(())
     }
 
     fn attributes(
         attributes: &[crate::template::Attribute],
-        seen: &mut HashSet<String>,
-        expressions: &mut Vec<crate::SharedCompiledExpression>,
+        out: &mut Collected,
     ) -> Result<(), ParseError> {
         for attribute in attributes {
             match &attribute.value {
@@ -440,13 +461,12 @@ fn compile_template_expressions(
                     compile(
                         expression,
                         attribute.span.unwrap_or_default(),
-                        seen,
-                        expressions,
+                        out,
                     )?;
                 }
                 AttributeValue::EventHandlerExpression { expression, .. } => {
-                    if seen.insert(expression.source().to_owned()) {
-                        expressions.push(expression.clone());
+                    if out.seen.insert(expression.source().to_owned()) {
+                        out.push(expression.clone(), attribute.span.unwrap_or_default());
                     }
                 }
                 AttributeValue::EventHandlerCall { args, .. } => {
@@ -454,8 +474,7 @@ fn compile_template_expressions(
                         compile(
                             expression,
                             attribute.span.unwrap_or_default(),
-                            seen,
-                            expressions,
+                            out,
                         )?;
                     }
                 }
@@ -469,53 +488,48 @@ fn compile_template_expressions(
 
     fn nodes(
         template_nodes: &[TemplateNode],
-        seen: &mut HashSet<String>,
-        expressions: &mut Vec<crate::SharedCompiledExpression>,
+        out: &mut Collected,
     ) -> Result<(), ParseError> {
         for node in template_nodes {
             match node {
                 TemplateNode::Element(element) => {
-                    attributes(&element.attributes, seen, expressions)?;
-                    nodes(&element.children, seen, expressions)?;
+                    attributes(&element.attributes, out)?;
+                    nodes(&element.children, out)?;
                 }
                 TemplateNode::Component(component) => {
-                    attributes(&component.props, seen, expressions)?;
-                    nodes(&component.children, seen, expressions)?;
+                    attributes(&component.props, out)?;
+                    nodes(&component.children, out)?;
                 }
                 TemplateNode::Expr(expression) => {
                     compile(
                         &expression.expression,
                         expression.expression_span,
-                        seen,
-                        expressions,
+                        out,
                     )?;
                 }
                 TemplateNode::If(condition) => {
                     compile(
                         &condition.condition,
                         condition.condition_span,
-                        seen,
-                        expressions,
+                        out,
                     )?;
-                    nodes(&condition.then_children, seen, expressions)?;
-                    nodes(&condition.else_children, seen, expressions)?;
+                    nodes(&condition.then_children, out)?;
+                    nodes(&condition.else_children, out)?;
                 }
                 TemplateNode::For(for_node) => {
                     compile(
                         &for_node.iterable,
                         for_node.iterable_span,
-                        seen,
-                        expressions,
+                        out,
                     )?;
                     if let Some(key) = &for_node.key {
                         compile(
                             key,
                             for_node.key_span.unwrap_or_default(),
-                            seen,
-                            expressions,
+                            out,
                         )?;
                     }
-                    nodes(&for_node.children, seen, expressions)?;
+                    nodes(&for_node.children, out)?;
                 }
                 TemplateNode::Text(_) | TemplateNode::Slot(_) => {}
             }
@@ -523,12 +537,16 @@ fn compile_template_expressions(
         Ok(())
     }
 
-    let mut seen = HashSet::new();
-    let mut expressions = Vec::new();
+    let mut out = Collected {
+        source,
+        seen: HashSet::new(),
+        expressions: Vec::new(),
+        positions: Vec::new(),
+    };
     if let Some(template) = template {
-        nodes(&template.root, &mut seen, &mut expressions)?;
+        nodes(&template.root, &mut out)?;
     }
-    Ok(expressions)
+    Ok((out.expressions, out.positions))
 }
 
 /// Parse a static Luau table of typed prop declarations without executing code.
@@ -1536,6 +1554,30 @@ button {
             }
             _ => panic!("expected element"),
         }
+    }
+
+    #[test]
+    fn script_line_and_template_expression_positions_point_into_the_file() {
+        let file = parse_component(
+            "<template>\n  <text>{label}</text>\n  <button disabled={busy}>Go</button>\n</template>\n<script>\nlabel = \"\"\nbusy = false\n</script>\n",
+        )
+        .unwrap();
+
+        // The body starts right after `<script>`, on its line.
+        assert_eq!(file.script.as_ref().unwrap().line, 5);
+        let sources: Vec<_> = file
+            .template_expressions
+            .iter()
+            .map(|expression| expression.source().trim().to_owned())
+            .collect();
+        assert_eq!(sources, ["label", "busy"]);
+        assert_eq!(
+            file.template_expression_positions,
+            [
+                Some(crate::SourcePosition { line: 2, column: 10 }),
+                Some(crate::SourcePosition { line: 3, column: 20 }),
+            ]
+        );
     }
 
     #[test]

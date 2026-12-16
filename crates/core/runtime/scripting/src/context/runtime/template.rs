@@ -161,6 +161,16 @@ impl ScriptContext {
         locals: LuaValue,
         empty_locals: bool,
     ) -> Result<(ExpressionValue, Vec<(String, String)>), ScriptError> {
+        self.evaluate_unlocated_template_expression(expression, locals, empty_locals)
+            .map_err(|error| self.locate_template_expression_error(expression.source(), error))
+    }
+
+    fn evaluate_unlocated_template_expression(
+        &self,
+        expression: &CompiledExpression,
+        locals: LuaValue,
+        empty_locals: bool,
+    ) -> Result<(ExpressionValue, Vec<(String, String)>), ScriptError> {
         let expression_source = expression.source();
         if empty_locals && !self.changed_public_members.is_empty() {
             let mut cache = self.template_expression_cache.lock().unwrap();

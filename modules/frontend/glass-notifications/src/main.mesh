@@ -183,10 +183,7 @@ local function publish(hold)
 
     local visible = #list > 0
     if visible and not refresh then
-        refresh = task.delay(AGE_REFRESH_MS, function()
-            refresh = nil
-            publish(false)
-        end)
+        refresh = task.every(AGE_REFRESH_MS, function() publish(false) end)
     elseif not visible and refresh then
         refresh:cancel()
         refresh = nil

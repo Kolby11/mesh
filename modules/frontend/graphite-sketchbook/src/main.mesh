@@ -306,7 +306,6 @@ local function tick()
     if ok and parts then
         date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.wday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
     end
-    return ok and parts and parts.sec or 0
 end
 
 local function format_clock(seconds)
@@ -376,20 +375,10 @@ if props.part == "page" then
         dnd = notifications.dnd == true
     end)
 
-    local second = tick()
-    task.spawn(function()
-        while true do
-            task.sleep((60 - second) * 1000)
-            second = tick()
-        end
-    end)
+    tick()
+    task.every(60000, tick, { align = "minute" })
 
-    task.spawn(function()
-        while true do
-            task.sleep(1000)
-            if playing then refresh_progress() end
-        end
-    end)
+    task.every(1000, function() if playing then refresh_progress() end end)
 
     task.spawn(function()
         for _ = 1, 40 do

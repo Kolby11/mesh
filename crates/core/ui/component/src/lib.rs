@@ -90,6 +90,32 @@ pub struct ComponentFile {
     /// Every template expression, deduplicated and compiled once while the
     /// component is parsed. Renderers and the Luau runtime share these values.
     pub template_expressions: Vec<SharedCompiledExpression>,
+    /// Where each of `template_expressions` first appears, by index; `None`
+    /// for an expression whose attribute carries no span.
+    pub template_expression_positions: Vec<Option<SourcePosition>>,
+}
+
+/// A 1-based line and column (counted in characters) in a `.mesh` source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourcePosition {
+    pub line: usize,
+    pub column: usize,
+}
+
+impl SourcePosition {
+    /// The position of byte `offset` in `source`, clamped to its length.
+    pub fn at(source: &str, offset: usize) -> Self {
+        let mut offset = offset.min(source.len());
+        while !source.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        let before = &source[..offset];
+        let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+        Self {
+            line: before.matches('\n').count() + 1,
+            column: before[line_start..].chars().count() + 1,
+        }
+    }
 }
 
 /// A half-open byte range into the original `.mesh` source.
@@ -871,6 +897,8 @@ pub struct ScriptBlock {
     pub metadata: ScriptMetadata,
     /// The script body in the owning `.mesh` source.
     pub span: SourceSpan,
+    /// The 1-based `.mesh` line holding the first byte of `source`.
+    pub line: usize,
 }
 
 /// Metadata collected from a Luau script by the component parser.

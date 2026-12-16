@@ -71,12 +71,7 @@ busy = false
 
 -- The idle cursor blinks from a timer rather than a CSS animation, so the
 -- strip repaints twice a second instead of every frame.
-task.spawn(function()
-    while true do
-        task.sleep(530)
-        cursor_on = not cursor_on
-    end
-end)
+task.every(530, function() cursor_on = not cursor_on end)
 
 local catalog = {}
 effect(function()

@@ -106,12 +106,7 @@ local function tick()
     weekday = mesh.locale.upper(t("day." .. tostring(os.date("*t", now).wday)))
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
     media_ready = media.available == true and (media.title or "") ~= ""

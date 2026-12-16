@@ -63,8 +63,9 @@ nix develop -c cargo test --release --workspace -- --ignored --nocapture
   two surfaces that may be animating, holds the thread's clock with
   `mesh_core_scripting::clock::ManualClock` (enabled by `test-support`) and
   advances it per frame instead of sleeping. Frame times, transitions,
-  keyframes, layout animations and `task.delay`/`task.sleep` deadlines all
-  read that clock.
+  keyframes, layout animations and `task.delay`/`task.every`/`task.sleep`
+  deadlines all read that clock; `ManualClock::hold_at` also fixes the wall
+  time that `task.every` alignment reads.
 
 ## Scrolling contract checks
 

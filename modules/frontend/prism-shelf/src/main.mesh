@@ -41,12 +41,7 @@ local function tick()
     date = mesh.locale.format_weekday(now, "short") .. " " .. mesh.locale.format_date(now, "month_day")
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
     local list = {}
