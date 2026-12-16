@@ -260,7 +260,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local name = device and device.available and (device.hostname or "") or ""
+    local name = device and device.available and device.hostname or ""
     host_label = name ~= "" and name or t("dashboard.host")
     uptime_label = system.available and duration(system.uptime) or ""
 end)
@@ -288,8 +288,8 @@ local function make_gauge(id, glyph, label, fraction, detail)
 end
 
 effect(function()
-    local ready = system.available == true
-    local cpu = ready and (system.cpu or 0) or 0
+    local ready = system.available
+    local cpu = ready and system.cpu or 0
     local memory = ready and percent(system.memory_used, system.memory_total) or 0
     local disk = ready and percent(system.disk_used, system.disk_total) or 0
     gauges = {
@@ -320,23 +320,23 @@ effect(function()
         weather_label = t("weather.unavailable")
         return
     end
-    local condition = weather.condition or "clear"
+    local condition = weather.condition
     weather_glyph = condition == "clear" and weather.is_day == false and "weather-clear-night"
         or CONDITIONS[condition] or "weather-few-clouds"
-    weather_temp = string.format("%d°%s", math.floor((weather.temperature or 0) + 0.5), weather.unit or "C")
-    weather_label = weather.location or ""
+    weather_temp = string.format("%d°%s", math.floor(weather.temperature + 0.5), weather.unit)
+    weather_label = weather.location
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
+    media_ready = media.available and media.title ~= ""
     playing = media_ready and media.playback_state == "playing"
-    art = media_ready and (media.art_path or "") or ""
+    art = media_ready and media.art_path or ""
     track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and (media.artist or "") or ""
-    track_album = media_ready and (media.album or "") or ""
-    player_label = media_ready and (media.player or "") or t("media.title")
-    local length = media_ready and (media.length or 0) or 0
-    local position = media_ready and (media.position or 0) or 0
+    track_artist = media_ready and media.artist or ""
+    track_album = media_ready and media.album or ""
+    player_label = media_ready and media.player or t("media.title")
+    local length = media_ready and media.length or 0
+    local position = media_ready and media.position or 0
     progress = length > 0 and math.floor(math.clamp(position / length, 0, 1) * 1000) or 0
     elapsed_label = clock_text(position)
     length_label = clock_text(length)

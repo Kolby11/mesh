@@ -58,13 +58,13 @@ local function reading(id, label, value, share)
 end
 
 effect(function()
-    available = system.available == true
-    local cpu = available and tonumber(system.cpu) or nil
+    available = system.available
+    local cpu = available and system.cpu or nil
     local list = {
         reading("cpu", t("stats.cpu"), cpu and string.format("%d %%", math.floor(cpu + 0.5)) or "—", cpu and cpu / 100 or 0),
         reading("memory", t("stats.memory"), available and amount(system.memory_used, system.memory_total, 1) or "—", available and fraction(system.memory_used, system.memory_total) or 0),
     }
-    if available and type(system.disk_total) == "number" and system.disk_total > 0 then
+    if available and system.disk_total > 0 then
         list[#list + 1] = reading("disk", t("stats.disk"), amount(system.disk_used, system.disk_total, 0), fraction(system.disk_used, system.disk_total))
     end
     local temperature = available and tonumber(system.temperature) or nil

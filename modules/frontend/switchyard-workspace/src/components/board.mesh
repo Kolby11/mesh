@@ -109,27 +109,27 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
+    media_ready = media.available and media.title ~= ""
     playing = media_ready and media.playback_state == "playing"
     title_cells = cells(media_ready and media.title or t("board.no_service"), TITLE_CELLS)
-    via_label = media_ready and t("board.via", { artist = (media.artist or "") ~= "" and media.artist or t("board.unknown") }) or t("board.idle_hint")
+    via_label = media_ready and t("board.via", { artist = media.artist ~= "" and media.artist or t("board.unknown") }) or t("board.idle_hint")
     media_status = not media_ready and t("board.cancelled") or playing and t("board.departing") or t("board.held")
-    local position = math.floor(media.position or 0)
+    local position = math.floor(media.position)
     media_time = media_ready and string.format("%d:%02d", position // 60, position % 60) or "--:--"
     media_label = media_ready and t("media.now", { title = media.title }) or t("board.no_service")
 end)
 
 effect(function()
     local list = {}
-    local online = network.available == true and network.kind ~= "none"
+    local online = network.available and network.kind ~= "none"
     list[1] = {
         id = "net", alt = true, time = "--:--", plat = "2",
-        dest = mesh.locale.upper(online and (network.kind == "ethernet" and t("status.wired") or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))) or t("board.network")),
+        dest = mesh.locale.upper(online and (network.kind == "ethernet" and t("status.wired") or (network.ssid ~= "" and network.ssid or t("status.wifi"))) or t("board.network")),
         status = online and t("board.on_time") or t("board.no_link"),
         tone = online and "go" or "stop",
     }
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.floor((power.level or 0) + 0.5) or 0
+    local present = power.available and (power.level > 0 or power.charging)
+    local level = present and math.floor(power.level + 0.5) or 0
     local minutes = present and (power.charging and power.time_to_full_minutes or power.time_remaining_minutes) or 0
     list[2] = {
         id = "pwr", alt = false, plat = "3",
@@ -138,15 +138,15 @@ effect(function()
         status = not present and t("status.mains") or (power.charging and t("board.charging", { value = tostring(level) }) or mesh.locale.format_percent(level)),
         tone = (not present or power.charging or level >= 50) and "go" or level >= 20 and "hold" or "stop",
     }
-    local ready = notifications.available == true
-    local count = ready and #(notifications.notifications or {}) or 0
+    local ready = notifications.available
+    local count = ready and #notifications.notifications or 0
     list[3] = {
         id = "msg", alt = true, time = "--:--", plat = "4",
         dest = mesh.locale.upper(t("board.messages")),
-        status = ready and notifications.dnd == true and t("board.quiet") or count > 0 and t("board.new", { count = tostring(count) }) or t("board.clear"),
+        status = ready and notifications.dnd and t("board.quiet") or count > 0 and t("board.new", { count = tostring(count) }) or t("board.clear"),
         tone = count > 0 and "hold" or "go",
     }
-    local cpu = system.available == true and math.floor((system.cpu or 0) + 0.5) or nil
+    local cpu = system.available and math.floor(system.cpu + 0.5) or nil
     list[4] = {
         id = "sys", alt = false, time = "--:--", plat = "5",
         dest = mesh.locale.upper(t("board.load")),

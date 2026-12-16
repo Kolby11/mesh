@@ -149,31 +149,31 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_present = media ~= nil and media.available and media.title ~= ""
     playing = media_present and media.playback_state == "playing"
     track_title = media_present and media.title or ""
-    track_artist = media_present and (media.artist or "") or ""
+    track_artist = media_present and media.artist or ""
 end)
 
 effect(function()
-    audio_ready = audio ~= nil and audio.available == true
-    muted = audio_ready and audio.muted == true
-    volume = audio_ready and math.floor((audio.percent or 0) + 0.5) or 0
+    audio_ready = audio ~= nil and audio.available
+    muted = audio_ready and audio.muted
+    volume = audio_ready and math.floor(audio.percent + 0.5) or 0
     volume_text = audio_ready and (muted and t("night.muted_short") or string.format("%d", volume)) or "–"
 end)
 
 effect(function()
-    brightness_ready = brightness ~= nil and brightness.available == true
-    brightness_level = brightness_ready and math.floor((brightness.level or 50) + 0.5) or 50
+    brightness_ready = brightness ~= nil and brightness.available
+    brightness_level = brightness_ready and math.floor(brightness.level + 0.5) or 50
     brightness_text = string.format("%d", brightness_level)
 end)
 
 effect(function()
-    notes_ready = notifications ~= nil and notifications.available == true
-    dnd = notes_ready and notifications.dnd == true
+    notes_ready = notifications ~= nil and notifications.available
+    dnd = notes_ready and notifications.dnd
     local list = {}
     if notes_ready then
-        for _, note in notifications.notifications or {} do
+        for _, note in notifications.notifications do
             if #list >= 4 then break end
             local app = (note.app_name or "") ~= "" and note.app_name or t("night.app")
             list[#list + 1] = {
@@ -188,7 +188,7 @@ effect(function()
 end)
 
 effect(function()
-    session_ready = session ~= nil and session.available == true
+    session_ready = session ~= nil and session.available
 end)
 
 function onPlayPause() if media then media.play_pause() end end

@@ -109,7 +109,7 @@ effect(function()
     local highest = 5
     local active = wm.active_workspace
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= 10 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, workspace.id)
@@ -130,9 +130,9 @@ effect(function()
 end)
 
 effect(function()
-    battery_present = power ~= nil and power.available == true
+    battery_present = power ~= nil and power.available
     if not battery_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_low = level <= 15 and not power.charging
     battery_label = upper(t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) }))
     battery_title = t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) })
@@ -145,8 +145,8 @@ effect(function()
         volume_muted = false
         return
     end
-    local level = math.floor((audio.percent or 0) + 0.5)
-    volume_muted = audio.muted == true
+    local level = math.floor(audio.percent + 0.5)
+    volume_muted = audio.muted
     volume_label = upper(t(volume_muted and "notes.volume_muted" or "notes.volume", { value = tostring(level) }))
     volume_aria = t("notes.volume", { value = tostring(level) })
 end)
@@ -157,25 +157,25 @@ effect(function()
     elseif network.kind == "ethernet" then
         network_label = upper(t("notes.wired"))
     else
-        local name = (network.ssid or "") ~= "" and network.ssid or t("notes.wifi")
-        network_label = upper(t("notes.wifi_value", { name = name, signal = tostring(network.signal or 0) }))
+        local name = network.ssid ~= "" and network.ssid or t("notes.wifi")
+        network_label = upper(t("notes.wifi_value", { name = name, signal = tostring(network.signal) }))
     end
 end)
 
 effect(function()
-    system_present = system ~= nil and system.available == true
+    system_present = system ~= nil and system.available
     if not system_present then return end
     local gib = 1024 * 1024 * 1024
-    memory_label = upper(t("notes.memory", { used = string.format("%.1f", (system.memory_used or 0) / gib) }))
+    memory_label = upper(t("notes.memory", { used = string.format("%.1f", system.memory_used / gib) }))
 end)
 
 effect(function()
     local count = 0
-    letters_ready = notifications ~= nil and notifications.available == true
+    letters_ready = notifications ~= nil and notifications.available
     if letters_ready then
-        count = #(notifications.notifications or {})
+        count = #notifications.notifications
     end
-    letters_held = letters_ready and notifications.dnd == true
+    letters_held = letters_ready and notifications.dnd
     local label = count == 1 and t("notes.letter") or t("notes.letters", { count = tostring(count) })
     letters_label = upper(letters_held and t("notes.letters_held", { letters = label }) or label)
     letters_hint = not letters_ready and t("notes.letters_unavailable")

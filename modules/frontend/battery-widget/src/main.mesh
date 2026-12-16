@@ -90,7 +90,7 @@ effect(function(self)
     end
 
     local percent_value = round_percent(power.level)
-    local charging = power.charging or false
+    local charging = power.charging
 
     battery_icon_name = battery_icon_for(percent_value)
     battery_label = mesh.locale.format_percent(percent_value)

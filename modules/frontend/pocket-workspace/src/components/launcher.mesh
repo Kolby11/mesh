@@ -64,8 +64,8 @@ local revision = 0
 catalog_revision = 0
 
 effect(function()
-    local installed = apps.installed or {}
-    local source = #installed > 0 and installed or apps.apps or {}
+    local installed = apps.installed
+    local source = #installed > 0 and installed or apps.apps
     local rows = {}
     for _, app in source do
         local icon = app.icon or ""

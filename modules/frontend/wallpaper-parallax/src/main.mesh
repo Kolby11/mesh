@@ -105,7 +105,7 @@ empty_label = ""
 local two_finger_travel = 0
 
 local function list()
-    return wallpapers.wallpapers or {}
+    return wallpapers.wallpapers
 end
 
 local function wrap(position, count)
@@ -185,7 +185,7 @@ effect(function()
     local skew = props.skew
     has_wallpapers = count > 0
     empty_label = wallpapers.available
-        and t("picker.empty", { directory = wallpapers.directory or "" })
+        and t("picker.empty", { directory = wallpapers.directory })
         or t("picker.unavailable")
     if count == 0 then
         cards = {}

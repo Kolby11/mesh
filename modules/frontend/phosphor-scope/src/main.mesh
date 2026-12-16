@@ -157,10 +157,10 @@ effect(function()
     local occupied = {}
     local highest = SLOTS
     local active = 1
-    local ready = wm ~= nil and wm.available == true
+    local ready = wm ~= nil and wm.available
     if ready then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = workspace.windows or 0
                 highest = math.max(highest, math.min(workspace.id, 10))
@@ -204,7 +204,7 @@ effect(function()
         cpu_label = t("scope.ch2_offline")
         return
     end
-    local history = system.cpu_history or {}
+    local history = system.cpu_history
     local count = #history
     if count < 2 then
         cpu_points = "0,92 100,92"
@@ -217,7 +217,7 @@ effect(function()
         end
         cpu_points = table.concat(points, " ")
     end
-    cpu_label = t("scope.ch2", { value = string.format("%d", math.floor((system.cpu or 0) + 0.5)) })
+    cpu_label = t("scope.ch2", { value = string.format("%d", math.floor(system.cpu + 0.5)) })
 end)
 
 media_ready = false
@@ -271,11 +271,11 @@ local function draw_time()
         trigger_left = "0%"
         return
     end
-    local position = media.position or 0
-    if playing and (media.updated_at or 0) > 0 then
+    local position = media.position
+    if playing and media.updated_at > 0 then
         position += os.time() - media.updated_at
     end
-    local length = media.length or 0
+    local length = media.length
     if length > 0 then position = math.min(position, length) end
     time_label = clockface(position) .. " / " .. (length > 0 and clockface(length) or "--:--")
     trigger_left = length > 0 and string.format("%.2f%%", position / length * 100) or "0%"
@@ -283,10 +283,10 @@ end
 
 local wave_task = nil
 effect(function()
-    media_ready = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_ready = media ~= nil and media.available and media.title ~= ""
     playing = media_ready and media_status() == "playing"
-    track_title = media_ready and (media.title or "") or t("scope.no_signal")
-    local artist = media_ready and (media.artist or "") or ""
+    track_title = media_ready and media.title or t("scope.no_signal")
+    local artist = media_ready and media.artist or ""
     track_artist = media_ready and (artist ~= "" and artist or t("scope.unknown_artist")) or t("scope.no_signal_hint")
     draw_time()
     draw_wave()

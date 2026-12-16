@@ -39,8 +39,8 @@ local function tick()
 end
 
 effect(function()
-    if weather.available and weather.temperature ~= nil then
-        local parts = {tostring(math.round(weather.temperature)) .. " °" .. (weather.unit or "C")}
+    if weather.available then
+        local parts = {tostring(math.round(weather.temperature)) .. " °" .. weather.unit}
         if weather.condition and weather.condition ~= "" then
             parts[#parts + 1] = t("weather." .. weather.condition)
         end

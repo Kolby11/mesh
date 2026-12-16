@@ -37,18 +37,18 @@ effect(function()
         network_icon = "network-wired"
         network_label = "Wired network"
     else
-        local signal = network.signal or 0
+        local signal = network.signal
         network_icon = signal >= 66 and "network-wireless-signal-excellent"
             or signal >= 33 and "network-wireless-signal-ok"
             or "network-wireless-signal-weak"
-        network_label = (network.ssid or "Wi-Fi") .. " · " .. tostring(signal) .. "%"
+        network_label = network.ssid .. " · " .. tostring(signal) .. "%"
     end
 end)
 
 effect(function()
-    battery_available = power.available == true
+    battery_available = power.available
     if not battery_available then return end
-    local level = power.level or 0
+    local level = power.level
     level = math.clamp(math.floor(level + 0.5), 0, 100)
     battery_icon = power.charging and "battery-full-charging"
         or level >= 90 and "battery-full"

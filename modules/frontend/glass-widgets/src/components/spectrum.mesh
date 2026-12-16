@@ -5,8 +5,8 @@
 </props>
 
 <template>
-    <row style:width={props.card_width ~= "auto" and props.card_width or nil} class="spectrum-strip" class:spectrum-idle={not (visualizer.available == true and visualizer.active == true)} aria-hidden="true">
-        <shape type="bars" class="spectrum-bars" values={visualizer.active == true and visualizer.bars or nil} min="0.0714" />
+    <row style:width={props.card_width ~= "auto" and props.card_width or nil} class="spectrum-strip" class:spectrum-idle={not (visualizer.available and visualizer.active)} aria-hidden="true">
+        <shape type="bars" class="spectrum-bars" values={visualizer.active and visualizer.bars or nil} min="0.0714" />
     </row>
 </template>
 

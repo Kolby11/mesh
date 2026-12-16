@@ -51,10 +51,10 @@ total = 0
 more_text = ""
 
 effect(function()
-    ready = notifications ~= nil and notifications.available == true
-    dnd = ready and notifications.dnd == true
+    ready = notifications ~= nil and notifications.available
+    dnd = ready and notifications.dnd
     local list = {}
-    local all = ready and (notifications.notifications or {}) or {}
+    local all = ready and notifications.notifications or {}
     for _, note in all do
         if #list >= 5 then break end
         local app = (note.app_name or "") ~= "" and note.app_name or t("clip.app")

@@ -9,8 +9,8 @@
 local t = import("mesh.i18n", "t")
 local system = require("mesh.system")
 effect(function()
-    usage = system.available and mesh.locale.format_percent(math.round(system.cpu or 0)) or "—"
-    local samples = system.cpu_history or {}
+    usage = system.available and mesh.locale.format_percent(math.round(system.cpu)) or "—"
+    local samples = system.cpu_history
     local points = {}
     for i = math.max(1, #samples - 27), #samples do
         table.insert(points, {id = #points + 1, height = tostring(math.max(2, math.clamp(samples[i], 0, 100) * 0.46)) .. "px"})

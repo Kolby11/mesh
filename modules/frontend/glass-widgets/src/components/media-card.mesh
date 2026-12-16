@@ -76,12 +76,12 @@ local function clock(seconds)
 end
 
 local function position_now()
-    local value = media.position or 0
-    local sampled_at = tonumber(media.updated_at) or 0
+    local value = media.position
+    local sampled_at = media.updated_at
     if media.playback_state == "playing" and sampled_at > 0 then
         value += math.max(0, os.time() - sampled_at)
     end
-    local total = media.length or 0
+    local total = media.length
     return total > 0 and math.min(value, total) or value
 end
 
@@ -114,13 +114,13 @@ local function tick_while_playing()
 end
 
 effect(function()
-    local track = table.concat({ media.player or "", media.title or "", media.artist or "", media.album or "" }, "\t")
+    local track = table.concat({ media.player, media.title, media.artist, media.album }, "\t")
     if track ~= last_track then
         seek_dragging = false
         pending_seek = nil
         if seek_timeout then task.cancel(seek_timeout) end
         seek_timeout = nil
-        if last_track ~= "" and (media.title or "") ~= "" then
+        if last_track ~= "" and media.title ~= "" then
             swipe_count += 1
             swipe = direction .. (swipe_count % 2 == 0 and "-a" or "-b")
             if swipe_task then task.cancel(swipe_task) end
@@ -129,13 +129,13 @@ effect(function()
         last_track = track
         direction = "next"
     end
-    has_track = media.available == true and (media.title or "") ~= ""
+    has_track = media.available and media.title ~= ""
     playing = has_track and media.playback_state == "playing"
     title = has_track and media.title or t("media.idle")
-    artist = has_track and (media.artist or "") or ""
-    album = media.album or ""
-    art = has_track and (media.art_path or "") or ""
-    length = math.max(1, math.floor(media.length or 0))
+    artist = has_track and media.artist or ""
+    album = media.album
+    art = has_track and media.art_path or ""
+    length = math.max(1, math.floor(media.length))
     length_text = clock(media.length)
     update_progress()
     if playing then tick_while_playing() end

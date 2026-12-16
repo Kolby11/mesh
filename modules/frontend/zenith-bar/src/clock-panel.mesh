@@ -141,13 +141,13 @@ local CONDITIONS = {
 }
 
 effect(function()
-    weather_ready = weather ~= nil and weather.available == true
+    weather_ready = weather ~= nil and weather.available
     if not weather_ready then return end
-    local condition = weather.condition or "clear"
+    local condition = weather.condition
     weather_glyph = condition == "clear" and weather.is_day == false and "weather-clear-night"
         or CONDITIONS[condition] or "weather-few-clouds"
-    weather_temp = string.format("%d°%s", math.floor((weather.temperature or 0) + 0.5), weather.unit or "C")
-    weather_place = weather.location or ""
+    weather_temp = string.format("%d°%s", math.floor(weather.temperature + 0.5), weather.unit)
+    weather_place = weather.location
     weather_summary = weather_place ~= "" and t("clock.weather", { temp = weather_temp, place = weather_place }) or weather_temp
 end)
 

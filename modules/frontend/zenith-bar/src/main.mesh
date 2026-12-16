@@ -101,7 +101,7 @@ effect(function()
     local highest = math.clamp(math.floor(tonumber(props.slots) or 5), 1, 10)
     local active = wm.active_workspace
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 10))
@@ -133,25 +133,25 @@ effect(function()
         network_glyph = "network-wired"
         network_label = t("status.wired")
     else
-        local signal = network.signal or 0
+        local signal = network.signal
         network_glyph = signal >= 66 and "network-wireless-signal-excellent"
             or signal >= 33 and "network-wireless-signal-ok"
             or "network-wireless-signal-weak"
-        local name = (network.ssid or "") ~= "" and network.ssid or t("status.wifi")
+        local name = network.ssid ~= "" and network.ssid or t("status.wifi")
         network_label = t("status.wifi_value", { name = name, signal = tostring(signal) })
     end
 end)
 
 effect(function()
-    bluetooth_present = bluetooth ~= nil and bluetooth.available == true
-    bluetooth_on = bluetooth_present and bluetooth.powered == true
+    bluetooth_present = bluetooth ~= nil and bluetooth.available
+    bluetooth_on = bluetooth_present and bluetooth.powered
     bluetooth_label = bluetooth_on and t("status.bluetooth_on") or t("status.bluetooth_off")
 end)
 
 effect(function()
-    battery_present = power.available == true
+    battery_present = power.available
     if not battery_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_low = level <= 15 and not power.charging
     battery_glyph = power.charging and "battery-full-charging"
         or level >= 90 and "battery-full"

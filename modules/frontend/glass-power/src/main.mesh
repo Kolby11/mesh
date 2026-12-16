@@ -32,7 +32,7 @@ local leave_generation = 0
 local arm_generation = 0
 
 effect(function()
-    available = session.available == true
+    available = session.available
 end)
 
 function onEnter()

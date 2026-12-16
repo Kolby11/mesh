@@ -22,12 +22,12 @@ local prefer_remaining = false
 show_remaining = false
 
 local function position_now()
-    local seconds = media.position or 0
-    local stamp = media.updated_at or 0
+    local seconds = media.position
+    local stamp = media.updated_at
     if media.playback_state == "playing" and stamp > 0 then
         seconds += math.max(0, os.time() - stamp)
     end
-    local length = media.length or 0
+    local length = media.length
     return math.max(0, length > 0 and math.min(seconds, length) or seconds)
 end
 
@@ -49,9 +49,9 @@ local function display()
 end
 
 effect(function()
-    seekable = media.available and (media.length or 0) > 0
+    seekable = media.available and media.length > 0
     display()
-    local advancing = media.available and media.playback_state == "playing" and (media.updated_at or 0) > 0
+    local advancing = media.available and media.playback_state == "playing" and media.updated_at > 0
     if advancing and not ticker then
         ticker = task.every(1000, display)
     elseif not advancing and ticker then

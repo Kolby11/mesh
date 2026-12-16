@@ -73,8 +73,8 @@ effect(function()
     local highest = 5
     local active = 1
     if wm ~= nil and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 10))
@@ -113,7 +113,7 @@ effect(function()
         cpu_field = "CPU ---%"
         return
     end
-    cpu_field = string.format("CPU %s %3d%%", meter(system.cpu or 0, 6), math.floor((system.cpu or 0) + 0.5))
+    cpu_field = string.format("CPU %s %3d%%", meter(system.cpu, 6), math.floor(system.cpu + 0.5))
 end)
 
 net_field = ""
@@ -123,14 +123,14 @@ effect(function()
         net_field = "NET ---- OFF"
         net_label = t("status.offline")
     elseif network.kind == "ethernet" then
-        net_field = "NET ████ " .. mesh.locale.upper(network.interface_name or "ETH")
+        net_field = "NET ████ " .. mesh.locale.upper(network.interface_name)
         net_label = t("status.wired")
     else
-        local signal = network.signal or 0
+        local signal = network.signal
         local bars = signal >= 75 and "▂▄▆█" or signal >= 50 and "▂▄▆_" or signal >= 25 and "▂▄__" or "▂___"
-        local ssid = string.gsub(network.ssid or "", "[^%w%-_ ]", "")
+        local ssid = string.gsub(network.ssid, "[^%w%-_ ]", "")
         net_field = "NET " .. bars .. " " .. mesh.locale.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12))
-        net_label = t("status.wifi", { name = network.ssid or "", signal = tostring(signal) })
+        net_label = t("status.wifi", { name = network.ssid, signal = tostring(signal) })
     end
 end)
 
@@ -140,9 +140,9 @@ volume_cells = {}
 volume_pct = "---%"
 volume_label = ""
 effect(function()
-    audio_ready = audio ~= nil and audio.available == true
-    local level = audio_ready and math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100) or 0
-    muted = audio_ready and audio.muted == true
+    audio_ready = audio ~= nil and audio.available
+    local level = audio_ready and math.clamp(math.floor(audio.percent + 0.5), 0, 100) or 0
+    muted = audio_ready and audio.muted
     local lit = muted and 0 or math.floor(level / 10 + 0.5)
     local cells = {}
     for index = 1, 10 do
@@ -168,7 +168,7 @@ effect(function()
         battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_low = level <= 15 and not power.charging
     battery_field = string.format("BAT %s %3d%%%s", meter(level, 6), level, power.charging and "+" or "")
     battery_label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) })
@@ -179,8 +179,8 @@ message_field = "MSG 00"
 message_label = ""
 effect(function()
     local count = 0
-    if notifications ~= nil and notifications.available == true then
-        count = #(notifications.notifications or {})
+    if notifications ~= nil and notifications.available then
+        count = #notifications.notifications
     end
     message_count = count
     message_field = string.format("MSG %02d", math.min(count, 99))

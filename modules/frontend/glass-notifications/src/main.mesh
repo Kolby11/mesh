@@ -227,7 +227,7 @@ local function sync(items)
 end
 
 effect(function()
-    sync(notifications.notifications or {})
+    sync(notifications.notifications)
 end)
 
 function onOpen(id, action)

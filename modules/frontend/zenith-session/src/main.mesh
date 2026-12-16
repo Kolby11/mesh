@@ -33,7 +33,7 @@ local SURFACE = "@mesh/zenith-session"
 available = false
 
 effect(function()
-    available = session ~= nil and session.available == true
+    available = session ~= nil and session.available
 end)
 
 local function run(action)

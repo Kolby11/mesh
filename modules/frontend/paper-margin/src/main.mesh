@@ -126,7 +126,7 @@ effect(function()
     local highest = 5
     local active = wm.active_workspace
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= #NUMERALS then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, workspace.id)
@@ -147,20 +147,20 @@ effect(function()
 end)
 
 effect(function()
-    audio_present = audio ~= nil and audio.available == true
+    audio_present = audio ~= nil and audio.available
     if not audio_present then
         volume_label = "—"
         volume_value = 0
         muted = false
         return
     end
-    volume_value = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
-    muted = audio.muted == true
+    volume_value = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
+    muted = audio.muted
     volume_label = muted and t("sound.muted") or string.format("%d%%", volume_value)
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_present = media ~= nil and media.available and media.title ~= ""
     if not media_present then
         media_title = t("media.none")
         media_artist = ""
@@ -168,14 +168,14 @@ effect(function()
         return
     end
     media_playing = media.playback_state == "playing"
-    media_title = media.title or ""
-    media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+    media_title = media.title
+    media_artist = media.artist ~= "" and media.artist or media.player
 end)
 
 effect(function()
-    power_present = power ~= nil and power.available == true
+    power_present = power ~= nil and power.available
     if not power_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_low = level <= 15 and not power.charging
     battery_label = t(power.charging and "state.battery_charging" or "state.battery", { value = tostring(level) })
 end)
@@ -186,15 +186,15 @@ effect(function()
     elseif network.kind == "ethernet" then
         network_label = t("state.wired")
     else
-        local name = (network.ssid or "") ~= "" and network.ssid or t("state.wifi")
-        network_label = t("state.wifi_value", { name = name, signal = tostring(network.signal or 0) })
+        local name = network.ssid ~= "" and network.ssid or t("state.wifi")
+        network_label = t("state.wifi_value", { name = name, signal = tostring(network.signal) })
     end
 end)
 
 effect(function()
-    local present = notifications ~= nil and notifications.available == true
-    local count = present and #(notifications.notifications or {}) or 0
-    dnd = present and notifications.dnd == true
+    local present = notifications ~= nil and notifications.available
+    local count = present and #notifications.notifications or 0
+    dnd = present and notifications.dnd
     letters_label = count == 1 and t("letters.one") or t("letters.count", { count = tostring(count) })
 end)
 

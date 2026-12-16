@@ -31,8 +31,8 @@ count = 0
 latest = {}
 
 effect(function()
-    ready = notifications.available == true
-    dnd = ready and notifications.dnd == true
+    ready = notifications.available
+    dnd = ready and notifications.dnd
     local list = ready and notifications.notifications or {}
     count = #list
     local shown = {}

@@ -277,8 +277,8 @@ effect(function()
     local occupied = {}
     local active = 1
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -299,13 +299,13 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_present = media ~= nil and media.available and media.title ~= ""
     playing = media_present and media.playback_state == "playing"
     if media_present then
         track_title = media.title
-        track_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-        local length = tonumber(media.length) or 0
-        local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.3
+        track_artist = media.artist ~= "" and media.artist or media.player
+        local length = media.length
+        local progress = length > 0 and math.clamp(media.position / length, 0, 1) or 0.3
         left_pack = string.format("%dpx", math.floor(40 - 14 * progress))
         right_pack = string.format("%dpx", math.floor(26 + 14 * progress))
     else
@@ -317,9 +317,9 @@ effect(function()
 end)
 
 effect(function()
-    audio_present = audio ~= nil and audio.available == true
-    muted = audio_present and audio.muted == true
-    local percent = audio_present and math.floor((audio.percent or 0) + 0.5) or 0
+    audio_present = audio ~= nil and audio.available
+    muted = audio_present and audio.muted
+    local percent = audio_present and math.floor(audio.percent + 0.5) or 0
     volume_needle = needle(muted and 0 or percent / 100)
     volume_value = not audio_present and t("deck.volume_none") or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%")
     if not audio_present then
@@ -332,7 +332,7 @@ effect(function()
 end)
 
 effect(function()
-    local present = power ~= nil and power.available == true
+    local present = power ~= nil and power.available
     if not present then
         charging = false
         battery_low = false
@@ -342,8 +342,8 @@ effect(function()
         battery_label = t("deck.battery_line")
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    charging = power.charging == true
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    charging = power.charging
     battery_low = level <= 15 and not charging
     battery_needle = needle(level / 100)
     battery_value = string.format("%d%%", level)
@@ -353,16 +353,16 @@ end)
 
 effect(function()
     local lit = 0
-    if network ~= nil and network.available == true and network.kind ~= "none" then
+    if network ~= nil and network.available and network.kind ~= "none" then
         if network.kind == "ethernet" then
             lit = 5
             network_short = "LINE"
             network_label = t("net.wired")
         else
-            local signal = network.signal or 0
+            local signal = network.signal
             lit = math.clamp(math.ceil(signal / 20), 1, 5)
             network_short = "WIFI"
-            local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
+            local name = network.ssid ~= "" and network.ssid or t("net.wifi")
             network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
         end
     else
@@ -379,7 +379,7 @@ end)
 effect(function()
     local count = 0
     if notifications and notifications.available then
-        count = #(notifications.notifications or {})
+        count = #notifications.notifications
     end
     note_count = count
     note_count_label = string.format("%02d", math.min(count, 99))
