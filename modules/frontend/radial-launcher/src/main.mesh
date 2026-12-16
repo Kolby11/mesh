@@ -26,6 +26,7 @@
                 <text class="hub-time">{clock_time}</text>
                 <text class="hub-date">{clock_date}</text>
                 <input class="hub-search" ref="search" value={query} oninput={onQuery} onkeydown={onSearchKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} hidden={not searching} />
+                <text class="hub-more" hidden={not searching}>{match_note}</text>
                 <text class="hub-hint" hidden={searching}>{hint ~= "" and hint or t("launcher.idle_hint")}</text>
             </shape>
         </box>
@@ -49,6 +50,7 @@ local ART_RADIUS = 188
 local ART_SIZE = 44
 
 ring = {}
+match_note = ""
 hint = ""
 query = ""
 searching = false
@@ -97,9 +99,19 @@ end
 
 effect(function()
     local list = {}
+    local source = sourceApps()
+    if query == "" then
+        match_note = ""
+    elseif #source == 0 then
+        match_note = t("launcher.no_match")
+    elseif #source > SLOTS then
+        match_note = t("launcher.more", { shown = tostring(SLOTS), total = tostring(#source) })
+    else
+        match_note = t("launcher.matches", { total = tostring(#source) })
+    end
     do
         local width = ARC_SPAN / SLOTS
-        for index, app in sourceApps() do
+        for index, app in source do
             if index > SLOTS then break end
             local from = ARC_START + (index - 1) * width
             local start = from + WEDGE_GAP / 2
@@ -199,10 +211,7 @@ function onEscape()
 end
 function onSearch()
     searching = true
-    task.spawn(function()
-        task.sleep(1)
-        refs.search:focus()
-    end)
+    refs.search:focus()
 end
 function onQuery(value) query = tostring(value or "") end
 function onSearchKey(event)
@@ -257,5 +266,6 @@ function nextTrack() if media_ready then media.next() end end
     .hub-time { height: 48px; font-size: 40px; font-weight: 700; }
     .hub-date { height: 20px; font-size: 14px; color: var(--color-on-surface-variant); }
     .hub-search { width: 160px; height: 30px; margin-top: 8px; padding: 4px 10px; font-size: 13px; border-radius: var(--radius-full); border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); color: var(--color-on-surface); }
+    .hub-more { height: 16px; margin-top: 4px; font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
     .hub-hint { height: 18px; margin-top: 8px; font-size: 13px; font-weight: 500; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
 </style>

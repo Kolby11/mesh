@@ -17,13 +17,14 @@
 
             <box class="dl-grow" />
 
-            <column class="dl-reading" title={network_hint} aria-label={network_hint}>
+            <button class="dl-reading dl-key" onclick={openSettings} title={network_hint .. ". " .. t("ruler.settings_hint")} aria-label={network_hint .. ". " .. t("ruler.settings_hint")}>
                 <icon class="dl-glyph" name={network_glyph} size="18" />
                 <text class="dl-value">{network_label}</text>
-            </column>
-            <button class="dl-reading dl-key" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume_hint} aria-label={volume_hint}>
+            </button>
+            <button class="dl-reading dl-key" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={volume_hint} aria-label={volume_hint}>
                 <icon class="dl-glyph" name={volume_glyph} size="18" />
                 <text class="dl-value">{volume_label}</text>
+                <AudioPopover side="right" blur_background="var(--board-paper-hi)" />
             </button>
             <column class="dl-reading" title={battery_hint} aria-label={battery_hint}>
                 <icon class="dl-glyph" class:dl-alert={battery_low} name={battery_glyph} size="18" />
@@ -32,6 +33,10 @@
             <button class="dl-reading dl-key" class:dl-key-on={dnd} onclick={onQuiet} aria-pressed={dnd} title={notes_hint} aria-label={notes_hint}>
                 <box class="dl-pin" class:dl-pin-quiet={dnd} />
                 <text class="dl-value" class:dl-value-on={dnd}>{notes_label}</text>
+            </button>
+            <button class="dl-reading dl-key" onclick={openSettings} title={t("ruler.settings_hint")} aria-label={t("ruler.settings_hint")}>
+                <icon class="dl-glyph" name="settings" size="18" />
+                <text class="dl-value">{t("ruler.settings")}</text>
             </button>
             <box class="dl-switcher">
                 <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
@@ -50,6 +55,7 @@
 <script lang="luau">
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Launcher = require("@mesh/app-launcher")
+local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
@@ -197,6 +203,10 @@ function onVolumeScroll(event)
     elseif delta > 0 then
         audio.volume_down()
     end
+end
+
+function openSettings()
+    mesh.shell.show_surface("@mesh/settings")
 end
 
 function onQuiet()

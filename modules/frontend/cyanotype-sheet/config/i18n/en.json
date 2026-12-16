@@ -63,5 +63,8 @@
   "pwr.mains_hint": "No battery: running on mains power",
   "pwr.charging": "CHG",
   "pwr.hint": "Battery {value}%",
-  "pwr.hint_charging": "Charging, {value}%"
+  "pwr.hint_charging": "Charging, {value}%",
+  "tb.settings": "Settings",
+  "tb.settings_hint": "Open Settings",
+  "dims.vol_unavailable": "Volume: no audio service"
 }

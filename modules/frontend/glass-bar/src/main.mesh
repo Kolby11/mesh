@@ -41,7 +41,7 @@
                     {#if props.desktop_layout == "paper"}
                         <text class="brand">Mesh</text>
                     {:else}
-                        <icon name="view-grid" size="18" />
+                        <icon name="applications-all" size="18" />
                         <text hidden={props.desktop_layout ~= "tapedeck"}>{t("desktop.apps")}</text>
                     {/if}
                     <Launcher side={props.desktop_layout == "rail" and "right" or "bottom"} />
@@ -457,6 +457,9 @@ function onActivate(id) apps.activate(id) end
         background: var(--color-primary-fixed-dim);
         color: var(--color-on-primary-fixed);
     }
+
+    .rail-menu:hover,
+    .rail-menu:expanded { background: var(--color-primary-fixed); }
 
     .task-list {
         min-width: 0;

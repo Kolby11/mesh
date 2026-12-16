@@ -43,8 +43,22 @@
         <box class="ct-grow" />
 
         <column class="ct-dims" aria-label={t("dims.label")}>
+            <button class="ct-dim" ref="volumeButton" class:ct-dim-alert={vol_meter.alert} onclick={onMeter("vol")} onscroll={onMeterScroll("vol")} aria-haspopup="true" title={vol_meter.hint} aria-label={vol_meter.hint}>
+                <text class="ct-dim-label">{vol_meter.label}</text>
+                <column class="ct-dim-measure">
+                    <text class="ct-dim-caption" class:ct-alert-text={vol_meter.alert} style:width={vol_meter.width}>{vol_meter.caption}</text>
+                    <row class="ct-dim-line" style:width={vol_meter.width}>
+                        <box class="ct-dim-ext" class:ct-alert-fill={vol_meter.alert} />
+                        <shape class="ct-dim-arrow" class:ct-alert-fill={vol_meter.alert} type="polygon" points="0,50 100,0 100,100" />
+                        <box class="ct-dim-rule" class:ct-alert-fill={vol_meter.alert} />
+                        <shape class="ct-dim-arrow" class:ct-alert-fill={vol_meter.alert} type="polygon" points="100,50 0,0 0,100" />
+                        <box class="ct-dim-ext" class:ct-alert-fill={vol_meter.alert} />
+                    </row>
+                </column>
+                <AudioPopover side="top" blur_background="var(--sheet-paper)" />
+            </button>
             {#for meter in meters key={meter.id}}
-                <button class="ct-dim" class:ct-dim-alert={meter.alert} onclick={onMeter(meter.id)} onscroll={onMeterScroll(meter.id)} disabled={not meter.interactive} title={meter.hint} aria-label={meter.hint}>
+                <row class="ct-dim ct-dim-static" class:ct-dim-alert={meter.alert} title={meter.hint} aria-label={meter.hint}>
                     <text class="ct-dim-label">{meter.label}</text>
                     <column class="ct-dim-measure">
                         <text class="ct-dim-caption" class:ct-alert-text={meter.alert} style:width={meter.width}>{meter.caption}</text>
@@ -56,7 +70,7 @@
                             <box class="ct-dim-ext" class:ct-alert-fill={meter.alert} />
                         </row>
                     </column>
-                </button>
+                </row>
             {/for}
         </column>
 
@@ -90,14 +104,14 @@
                 </column>
             </row>
             <row class="tb-row tb-row-last">
-                <column class="tb-cell tb-net" title={network_hint}>
+                <button class="tb-cell tb-key tb-net" onclick={openSettings} title={network_hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.net") .. " " .. network_label .. ". " .. t("tb.settings_hint")}>
                     <text class="tb-label">{t("tb.net")}</text>
                     <text class="tb-value">{network_label}</text>
-                </column>
-                <column class="tb-cell tb-pwr" class:tb-alert={battery_low} title={battery_hint}>
+                </button>
+                <button class="tb-cell tb-key tb-pwr" class:tb-alert={battery_low} onclick={openSettings} title={battery_hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.pwr") .. " " .. battery_label .. ". " .. t("tb.settings_hint")}>
                     <text class="tb-label">{t("tb.pwr")}</text>
                     <text class="tb-value" class:ct-alert-text={battery_low}>{battery_label}</text>
-                </column>
+                </button>
                 <button class="tb-cell tb-index" ref="glassLauncher" aria-haspopup="true" title={t("tb.index_hint")} aria-label={t("tb.index_hint")}>
                     <text class="tb-label">{t("tb.index")}</text>
                     <text class="tb-value">{t("tb.index_open")}</text>
@@ -107,7 +121,14 @@
                     <text class="tb-label">{t("tb.issue")}</text>
                     <row class="tb-profile-row">
                         <text class="tb-value">{t("tb.issue_value")}</text>
+                        <box class="ct-grow" />
+                        <button class="tb-gear" onclick={openSettings} title={t("tb.settings")} aria-label={t("tb.settings")}>
+                            <icon class="tb-gear-glyph" name="settings" size="18" />
+                        </button>
                         <ProfileSwitcher
+                            side="top"
+                            menu_accent="var(--sheet-ink)"
+                            menu_on_accent="var(--sheet-paper)"
                             trigger_color="var(--color-on-surface)"
                             trigger_hover="var(--color-surface-container-high)"
                             menu_surface="var(--color-surface)"
@@ -124,6 +145,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Revisions = require("./revisions.mesh")
+local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
@@ -148,6 +170,7 @@ battery_label = ""
 battery_hint = ""
 battery_low = false
 meters = {}
+vol_meter = { label = "", width = "0px", caption = "", hint = "", alert = false }
 media_ready = false
 media_line = ""
 playing = false
@@ -221,13 +244,11 @@ effect(function()
     local list = {}
     local volume = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
     local muted = audio.muted == true
-    list[#list + 1] = {
-        id = "vol",
+    vol_meter = {
         label = t("dims.vol"),
         width = dimension_width(muted and 0 or volume),
         caption = audio.available ~= true and "—" or muted and t("dims.muted") or (tostring(volume) .. " %"),
-        hint = muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
-        interactive = audio.available == true,
+        hint = audio.available ~= true and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
         alert = muted,
     }
     local on_battery = power.available == true and ((power.level or 0) > 0 or power.charging == true)
@@ -238,7 +259,6 @@ effect(function()
         width = dimension_width(level),
         caption = on_battery and (tostring(level) .. " %") or t("dims.mains"),
         hint = battery_hint,
-        interactive = false,
         alert = on_battery and level <= 15 and not power.charging,
     }
     if system ~= nil then
@@ -249,7 +269,6 @@ effect(function()
             width = dimension_width(cpu),
             caption = system.available == true and (tostring(cpu) .. " %") or "—",
             hint = t("dims.cpu_hint", { value = tostring(cpu) }),
-            interactive = false,
             alert = cpu >= 90,
         }
     end
@@ -341,6 +360,10 @@ end
 
 function onNext()
     if media_ready then media.next() end
+end
+
+function openSettings()
+    mesh.shell.show_surface("@mesh/settings")
 end
 
 function onMeter(id)
@@ -529,7 +552,8 @@ end
     }
 
     .ct-dim:hover { background: var(--color-surface-container-high); }
-    .ct-dim:disabled { opacity: 1; }
+    .ct-dim:expanded { background: var(--color-surface-container-high); }
+    .ct-dim-static:hover { background: transparent; }
 
     .ct-dim-label {
         width: 34px;
@@ -618,6 +642,25 @@ end
     .tb-net { width: 170px; }
     .tb-pwr { width: 120px; }
     .tb-index { width: 112px; align-items: flex-start; border-width: 0 1px 0 0; }
+
+    .tb-key { align-items: flex-start; border-width: 0 1px 0 0; }
+    .tb-key:hover { background: var(--color-surface-container-high); }
+    .tb-key:active { background: var(--color-surface-container-highest); }
+
+    .tb-gear {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border: 1px solid var(--sheet-ink-faint);
+        border-radius: 0;
+        background: transparent;
+        color: var(--sheet-ink);
+    }
+
+    .tb-gear:hover { border-color: var(--sheet-ink); background: var(--color-surface-container-high); }
+    .tb-gear-glyph { width: 18px; height: 18px; color: inherit; }
 
     .tb-index:hover { background: var(--color-surface-container-high); }
     .tb-index:active,

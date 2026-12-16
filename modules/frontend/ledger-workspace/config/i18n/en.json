@@ -61,5 +61,7 @@
   "foot.settings": "Settings",
   "tabs.label": "Workspaces",
   "tabs.workspace": "Workspace {id}",
-  "ledger.carried": "Carried forward to folio {n}"
+  "ledger.carried": "Carried forward to folio {n}",
+  "entry.network_hint": "Open network settings",
+  "unit.hours": "h"
 }

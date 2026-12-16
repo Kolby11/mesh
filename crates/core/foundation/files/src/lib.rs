@@ -1,10 +1,10 @@
 //! Descriptor-relative, bounded reads for module-owned files.
 
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 #[cfg(unix)]
 use std::{
     ffi::CString,
-    io::Read,
     os::unix::{
         ffi::OsStrExt,
         io::{AsRawFd, FromRawFd},
@@ -82,13 +82,13 @@ impl ContainedFile {
         })
     }
 
-    /// Check cancellation before opening, between path components and read chunks,
-    /// and before returning bytes. At most `max_bytes + 1` bytes are read.
-    pub fn read_bounded(
+    /// Open the file through descriptor-relative lookups, checking cancellation
+    /// before opening and between path components. The result is a regular
+    /// file; symlinked roots, directories and final files are rejected.
+    pub fn open_regular(
         &self,
-        max_bytes: usize,
         cancelled: impl Fn() -> bool,
-    ) -> Result<Vec<u8>, ContainedFileError> {
+    ) -> Result<std::fs::File, ContainedFileError> {
         let path = self.candidate_path();
         let check = || {
             if cancelled() {
@@ -121,35 +121,53 @@ impl ContainedFile {
             {
                 return Err(ContainedFileError::NotRegularFile { path });
             }
-            const CHUNK: usize = 64 * 1024;
-            let limit = max_bytes.saturating_add(1);
-            let mut bytes = Vec::with_capacity(limit.min(CHUNK));
-            let mut chunk = [0; CHUNK];
-            while bytes.len() < limit {
-                check()?;
-                let amount = (limit - bytes.len()).min(CHUNK);
-                let count =
-                    file.read(&mut chunk[..amount])
-                        .map_err(|source| ContainedFileError::Read {
-                            path: path.clone(),
-                            source,
-                        })?;
-                if count == 0 {
-                    break;
-                }
-                bytes.extend_from_slice(&chunk[..count]);
-            }
-            check()?;
-            if bytes.len() > max_bytes {
-                return Err(ContainedFileError::TooLarge { path, max_bytes });
-            }
-            Ok(bytes)
+            Ok(file)
         }
         #[cfg(not(unix))]
         {
-            let _ = max_bytes;
             Err(ContainedFileError::UnsupportedPlatform { path })
         }
+    }
+
+    /// Check cancellation before opening, between path components and read chunks,
+    /// and before returning bytes. At most `max_bytes + 1` bytes are read.
+    pub fn read_bounded(
+        &self,
+        max_bytes: usize,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>, ContainedFileError> {
+        let mut file = self.open_regular(&cancelled)?;
+        let path = self.candidate_path();
+        let check = || {
+            if cancelled() {
+                Err(ContainedFileError::Cancelled { path: path.clone() })
+            } else {
+                Ok(())
+            }
+        };
+        const CHUNK: usize = 64 * 1024;
+        let limit = max_bytes.saturating_add(1);
+        let mut bytes = Vec::with_capacity(limit.min(CHUNK));
+        let mut chunk = [0; CHUNK];
+        while bytes.len() < limit {
+            check()?;
+            let amount = (limit - bytes.len()).min(CHUNK);
+            let count =
+                file.read(&mut chunk[..amount])
+                    .map_err(|source| ContainedFileError::Read {
+                        path: path.clone(),
+                        source,
+                    })?;
+            if count == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+        }
+        check()?;
+        if bytes.len() > max_bytes {
+            return Err(ContainedFileError::TooLarge { path, max_bytes });
+        }
+        Ok(bytes)
     }
 }
 

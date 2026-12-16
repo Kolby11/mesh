@@ -244,12 +244,13 @@ fn replacement_icon_pack_shares_only_identical_validated_font_bytes() {
     };
     let initial = prepare().unwrap();
     let original = initial.font_aliases["ms"].prepared_font.clone().unwrap();
+    assert!(
+        original.is_mapped(),
+        "module fonts are mapped, not copied to the heap"
+    );
     registry.lock().unwrap().set_icon_pack(initial);
     let next = prepare().unwrap();
-    assert!(Arc::ptr_eq(
-        &original,
-        next.font_aliases["ms"].prepared_font.as_ref().unwrap()
-    ));
+    assert!(original.ptr_eq(next.font_aliases["ms"].prepared_font.as_ref().unwrap()));
 
     let mut changed = original.to_vec();
     changed.extend_from_slice(&[0; 4]);

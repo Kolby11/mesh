@@ -63,5 +63,8 @@
   "pwr.mains_hint": "Bez batérie: napájanie zo siete",
   "pwr.charging": "NAB.",
   "pwr.hint": "Batéria {value} %",
-  "pwr.hint_charging": "Nabíja sa, {value} %"
+  "pwr.hint_charging": "Nabíja sa, {value} %",
+  "tb.settings": "Nastavenia",
+  "tb.settings_hint": "Otvoriť Nastavenia",
+  "dims.vol_unavailable": "Hlasitosť: zvuková služba nie je dostupná"
 }

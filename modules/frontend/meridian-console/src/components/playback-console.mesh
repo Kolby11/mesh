@@ -1,7 +1,8 @@
 <template>
 <column class="module"><text class="label">{t("player")}</text><text class="track">{title}</text><row class="transport">
+    <button class="action" disabled={not ready} onclick={back} aria-label={t("previous")} title={t("previous")}>←</button>
     <button class="action" disabled={not ready} onclick={toggle} aria-label={t("toggle")}>{playing and "Ⅱ" or "▷"}</button>
-    <button class="action" disabled={not ready} onclick={skip} aria-label={t("next")}>→</button>
+    <button class="action" disabled={not ready} onclick={skip} aria-label={t("next")} title={t("next")}>→</button>
 </row></column>
 </template>
 <script>
@@ -13,10 +14,11 @@ effect(function()
     playing = ready and media.playback_state == "playing"
 end)
 function toggle() if ready then media.play_pause() end end
+function back() if ready then media.previous() end end
 function skip() if ready then media.next() end end
 </script>
 <style>
 .track { width: 100%; text-overflow: ellipsis; }
 .transport { gap: 4px; }
-.action { width: 52px; height: 40px; align-items: center; justify-content: center; border-radius: 20px; background: var(--color-tertiary); color: var(--color-on-tertiary); }
+.action { width: 36px; height: 40px; align-items: center; justify-content: center; border-radius: 20px; background: var(--color-tertiary); color: var(--color-on-tertiary); }
 </style>

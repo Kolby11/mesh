@@ -8,8 +8,10 @@ pub mod frame;
 mod coverage;
 mod font;
 mod frozen_font;
+mod shared_bytes;
 
 pub use frozen_font::{FrozenFontDatabase, FrozenFontError};
+pub use shared_bytes::SharedBytes;
 
 pub use coverage::{
     ResourceChainSuggestion, ResourceCoverageAdvice, ResourceCoverageAdvisor, ResourceCoverageKind,
@@ -387,6 +389,32 @@ impl ResourceAssetHandle {
         self.source
             .read_bounded(max_bytes, || cancellation.is_cancelled())
             .map_err(Into::into)
+    }
+
+    /// Map the file read-only through the same contained no-follow walk as
+    /// [`Self::read_bounded_with_cancellation`]. See [`SharedBytes`] for what
+    /// a mapping guarantees once the file is replaced.
+    #[cfg(unix)]
+    pub fn map_bounded_with_cancellation(
+        &self,
+        max_bytes: usize,
+        cancellation: &ResourcePreparationToken,
+    ) -> Result<SharedBytes, ResourceAssetError> {
+        let file = self.source.open_regular(|| cancellation.is_cancelled())?;
+        let path = self.candidate_path();
+        let too_large = file
+            .metadata()
+            .map_err(|source| ResourceAssetError::Read {
+                path: path.clone(),
+                source,
+            })?
+            .len()
+            > max_bytes as u64;
+        if too_large {
+            return Err(ResourceAssetError::TooLarge { path, max_bytes });
+        }
+        SharedBytes::map_file(&file, max_bytes)
+            .map_err(|source| ResourceAssetError::Read { path, source })
     }
 }
 

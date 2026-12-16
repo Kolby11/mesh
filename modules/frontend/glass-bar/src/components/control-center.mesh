@@ -122,6 +122,8 @@ end
         width: 364px; padding: 24px; gap: 20px; border-radius: var(--glass-radius-window);
         border: var(--glass-border-width) solid var(--glass-rim); background-image: var(--glass-surface-panel);
         box-shadow: var(--glass-shadow-card); backdrop-filter: var(--glass-backdrop-panel);
+        /* The popover inherits the trigger's ink, which is light on a dark rail. */
+        color: var(--glass-text);
     }
     .heading { width: 100%; align-items: center; gap: 12px; }
     .heading-copy { flex-grow: 1; gap: 5px; }
@@ -147,7 +149,7 @@ end
     .level-slider::thumb { width: 18px; height: 18px; border-radius: 9px; background-color: var(--glass-indicator); border: 2px solid color-mix(in srgb, var(--glass-text) 40%, transparent); }
     .footer { width: 100%; align-items: center; gap: 8px; }
     .spacer { flex-grow: 1; }
-    .settings-link { padding: 5px 8px; border-radius: var(--controls-link-radius); background: transparent; }
+    .settings-link { padding: 5px 8px; border-radius: var(--controls-link-radius); background: transparent; color: var(--glass-text-heading); font-weight: 600; }
     .round-button:hover, .settings-link:hover, .connection:hover { background-color: var(--glass-hover); }
     .round-button:active, .connection:active { transform: scale(var(--animation-scale-press)); }
 </style>

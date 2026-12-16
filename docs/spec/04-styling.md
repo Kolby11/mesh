@@ -730,9 +730,10 @@ element rules), which declare hooks it leaves at their defaults, independent
 modules, internal selectors, and `@module` targets that are not installed. The
 other commands above remain targets.
 
-The theme selector and Settings Appearance cards show counts of tuned modules,
-modules using declared defaults, independent modules, and compatibility warnings
-(internal selectors and absent targets). These counts describe additional theme
+The theme selector and Settings Appearance cards show counts of tuned modules
+and modules using declared defaults, followed by independent modules and
+compatibility warnings (internal selectors and absent targets) when the theme
+has any. These counts describe additional theme
 tuning; modules using defaults still inherit the semantic theme contract. The
 selectors show whether the theme follows the shared preference or is pinned to
 the active shell profile. With an active profile, **Pin to this shell** writes a
@@ -1228,6 +1229,14 @@ stylesheet, the core applies
 so keyboard focus is visible on every element without styling. Later rules win
 as usual; `outline: none` in a `:focus-visible` rule removes the ring for a
 control that draws its own indicator.
+
+**Scroll margin.** `scroll-margin` (one to four lengths, as `margin`) and its
+`scroll-margin-top|right|bottom|left` longhands grow the area that scrolling an
+element into view keeps inside its scroll containers: keyboard focus moves,
+managed-popup navigation and `refs.x:scroll_into_view()`. Each side keeps at
+least the element's drawn outline extent (`outline-width` + `outline-offset`),
+so a focus ring is not clipped at the viewport edge; transforms apply as for
+the box itself. It never affects layout or paint.
 
 ## 12.1 Corner shapes (`corner-shape`)
 

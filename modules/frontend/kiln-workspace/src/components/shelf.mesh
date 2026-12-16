@@ -491,7 +491,7 @@ end
     }
     .kiln-chip:hover { transform: scale(1.06); background: radial-gradient(circle at 35% 25%, var(--kiln-glaze-copper), var(--kiln-glaze-tenmoku) 90%); }
     .kiln-chip:active { transform: scale(0.94); }
-    .kiln-chip:disabled { opacity: 0.45; transform: scale(1); }
+    .kiln-chip:disabled { opacity: 0.75; transform: scale(1); }
     .kiln-chip:pressed { background: radial-gradient(circle at 35% 25%, var(--kiln-fire), var(--kiln-glaze-copper) 90%); color: var(--kiln-ink); }
     .kiln-chip:focus-visible { outline: 3px solid var(--kiln-fire); }
     .kiln-chip-wide { flex-grow: 1; justify-content: flex-start; padding: 0 16px; height: 42px; }
