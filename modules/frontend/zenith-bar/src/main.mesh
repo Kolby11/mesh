@@ -74,8 +74,7 @@ local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
 local power = require("@mesh/power/model")
-local bluetooth_ok, bluetooth = pcall(require, "mesh.bluetooth")
-if not bluetooth_ok then bluetooth = nil end
+local bluetooth = require("@mesh/bluetooth/model")
 
 local SESSION = "@mesh/zenith-session"
 
@@ -143,8 +142,9 @@ effect(function()
 end)
 
 effect(function()
-    bluetooth_present = bluetooth ~= nil and bluetooth.available
-    bluetooth_on = bluetooth_present and bluetooth.powered
+    local adapter = bluetooth.status()
+    bluetooth_present = adapter.available
+    bluetooth_on = adapter.powered
     bluetooth_label = bluetooth_on and t("status.bluetooth_on") or t("status.bluetooth_off")
 end)
 

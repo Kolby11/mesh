@@ -79,7 +79,7 @@ local audio = require("@mesh/audio/model")
 local ok_devices, devices = pcall(require, "mesh.audio-devices")
 local brightness = require("@mesh/brightness/model")
 local ok_network, network = pcall(require, "mesh.network")
-local ok_bluetooth, bluetooth = pcall(require, "mesh.bluetooth")
+local bluetooth = require("@mesh/bluetooth/model")
 local ok_notifications, notifications = pcall(require, "mesh.notifications")
 local ok_display, display = pcall(require, "mesh.display")
 local ok_recorder, recorder = pcall(require, "mesh.recorder")
@@ -132,17 +132,12 @@ effect(function()
         label = t("network.wifi"),
         state = wifi_on and (network.ssid ~= "" and network.ssid or t("controls.on")) or t("controls.off"),
     })
-    local bt_on = ok_bluetooth and bluetooth.available and bluetooth.powered
-    local bt_state = bt_on and t("controls.on") or t("controls.off")
-    if bt_on then
-        for _, device in bluetooth.paired_devices do
-            if device.connected then bt_state = device.name break end
-        end
-    end
+    local adapter = bluetooth.status()
     table.insert(list, {
-        id = "bluetooth", icon = "bluetooth", page = "bluetooth",
-        available = ok_bluetooth and bluetooth.available, on = bt_on,
-        label = t("face.bluetooth"), state = bt_state,
+        id = "bluetooth", icon = adapter.icon, page = "bluetooth",
+        available = adapter.available, on = adapter.powered,
+        label = t("face.bluetooth"),
+        state = adapter.device ~= "" and adapter.device or (adapter.powered and t("controls.on") or t("controls.off")),
     })
     local dnd = ok_notifications and notifications.available and notifications.dnd
     table.insert(list, {
@@ -220,27 +215,22 @@ effect(function()
     elseif current == "bluetooth" then
         page_title = t("face.bluetooth")
         empty_label = t("controls.no_devices")
-        if ok_bluetooth and bluetooth.available then
-            page_toggle = bluetooth.powered
-            local seen = {}
-            for _, group in { bluetooth.paired_devices, bluetooth.nearby_devices } do
-                for _, device in group do
-                    if not seen[device.id] then
-                        seen[device.id] = true
-                        local detail = device.connected and t("controls.connected")
-                            or (device.paired and t("controls.paired") or t("controls.nearby"))
-                        if device.connected and device.battery > 0 then
-                            detail = detail .. " · " .. device.battery .. "%"
-                        end
-                        table.insert(list, {
-                            id = device.id,
-                            icon = device.icon ~= "" and device.icon or "bluetooth",
-                            label = device.name ~= "" and device.name or device.address,
-                            detail = detail,
-                            active = device.connected,
-                        })
-                    end
+        local adapter = bluetooth.status()
+        if adapter.available then
+            page_toggle = adapter.powered
+            for _, device in bluetooth.devices() do
+                local detail = device.connected and t("controls.connected")
+                    or (device.paired and t("controls.paired") or t("controls.nearby"))
+                if device.connected and device.battery > 0 then
+                    detail = detail .. " · " .. device.battery .. "%"
                 end
+                table.insert(list, {
+                    id = device.id,
+                    icon = device.icon,
+                    label = device.name,
+                    detail = detail,
+                    active = device.connected,
+                })
             end
         end
     elseif current == "audio" then
@@ -264,7 +254,7 @@ end)
 function openPage(name)
     show(name)
     if name == "wifi" and ok_network and network.available then network.scan() end
-    if name == "bluetooth" and ok_bluetooth and bluetooth.available then bluetooth.scan() end
+    if name == "bluetooth" then bluetooth.scan() end
 end
 
 function backToMain()
@@ -274,8 +264,8 @@ end
 function onTile(id)
     if id == "wifi" and ok_network and network.available then
         network.set_wifi_enabled(not network.wifi_enabled)
-    elseif id == "bluetooth" and ok_bluetooth and bluetooth.available then
-        bluetooth.set_enabled(not bluetooth.powered)
+    elseif id == "bluetooth" then
+        bluetooth.toggle()
     elseif id == "dnd" and ok_notifications and notifications.available then
         notifications.set_dnd(not notifications.dnd)
     elseif id == "night" and ok_display and display.available then
@@ -299,27 +289,21 @@ end
 function onPageToggle(value)
     if current == "wifi" and ok_network then
         network.set_wifi_enabled(value == true)
-    elseif current == "bluetooth" and ok_bluetooth then
-        bluetooth.set_enabled(value == true)
+    elseif current == "bluetooth" then
+        bluetooth.set_enabled(value)
     end
 end
 
 function onRescan()
     if current == "wifi" and ok_network and network.available then network.scan() end
-    if current == "bluetooth" and ok_bluetooth and bluetooth.available then bluetooth.scan() end
+    if current == "bluetooth" then bluetooth.scan() end
 end
 
 function onRow(id)
     if current == "wifi" and ok_network then
         network.connect(id)
-    elseif current == "bluetooth" and ok_bluetooth then
-        for _, device in bluetooth.paired_devices do
-            if device.id == id and device.connected then
-                bluetooth.disconnect(id)
-                return
-            end
-        end
-        bluetooth.connect(id)
+    elseif current == "bluetooth" then
+        bluetooth.toggle_connection(id)
     elseif current == "audio" and ok_devices then
         devices.set_default(tonumber(id))
     end

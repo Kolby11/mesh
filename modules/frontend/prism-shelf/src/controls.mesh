@@ -59,7 +59,7 @@ local t = import("mesh.i18n", "t")
 local system = require("mesh.system")
 local network = require("mesh.network")
 local power = require("@mesh/power/model")
-local bluetooth = require("mesh.bluetooth")
+local bluetooth = require("@mesh/bluetooth/model")
 local notifications = require("mesh.notifications")
 local media = require("mesh.media")
 local audio = require("@mesh/audio/model")
@@ -104,8 +104,9 @@ effect(function()
     -- rather than contradicting the live rates beneath it.
     connection = not known and (system.available and t("network_activity") or t("network_unknown")) or online and (network.ssid ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
     traffic = system.available and string.format("↓ %s     ↑ %s", rate(system.net_rx), rate(system.net_tx)) or ""
-    bt_ready = bluetooth.available
-    bt_on = bt_ready and bluetooth.powered
+    local adapter = bluetooth.status()
+    bt_ready = adapter.available
+    bt_on = adapter.powered
     focus_ready = notifications.available
     focus_on = focus_ready and notifications.dnd
     media_ready = media.available and media.title ~= ""
@@ -134,7 +135,7 @@ effect(function()
     warm = display_ready and display.night_light
 end)
 function settings() open = false; mesh.shell.show_surface("@mesh/settings") end
-function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
+function toggleBluetooth() bluetooth.set_enabled(not bt_on) end
 function toggleFocus() if focus_ready then notifications.set_dnd(not focus_on) end end
 function toggleWarmth() if display_ready then display.set_night_light(not warm, display.night_light_kelvin) end end
 function askRestart() pending_action = "reboot" end

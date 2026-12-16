@@ -65,7 +65,7 @@ local audio = require("@mesh/audio/model")
 local ok_media, media = pcall(require, "mesh.media")
 local ok_wm, wm = pcall(require, "mesh.wm")
 local ok_network, network = pcall(require, "mesh.network")
-local ok_bluetooth, bluetooth = pcall(require, "mesh.bluetooth")
+local bluetooth = require("@mesh/bluetooth/model")
 local power = require("@mesh/power/model")
 local ok_weather, weather = pcall(require, "mesh.weather")
 
@@ -161,11 +161,10 @@ if ok_network then
     end)
 end
 
-if ok_bluetooth then
-    effect(function()
-        bluetooth_on = if bluetooth.available then bluetooth.powered else nil
-    end)
-end
+effect(function()
+    local adapter = bluetooth.status()
+    bluetooth_on = if adapter.available then adapter.powered else nil
+end)
 
 effect(function()
     local output = audio.volume()

@@ -28,6 +28,7 @@
         "mesh.wm": ">=1.0"
       },
       "modules": {
+        "@mesh/bluetooth": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
         "@mesh/audio": ">=0.1.0"

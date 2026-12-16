@@ -164,7 +164,7 @@ local network = require("mesh.network")
 local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 local session = require("mesh.session")
-local bluetooth = require("mesh.bluetooth")
+local bluetooth = require("@mesh/bluetooth/model")
 local brightness = require("@mesh/brightness/model")
 local display = require("mesh.display")
 
@@ -226,8 +226,9 @@ effect(function()
 end)
 
 effect(function()
-    bt_ready = bluetooth.available
-    bt_on = bt_ready and bluetooth.powered
+    local adapter = bluetooth.status()
+    bt_ready = adapter.available
+    bt_on = adapter.powered
     display_ready = display.available
     night = display_ready and display.night_light
     session_ready = session.available
@@ -270,7 +271,7 @@ end
 
 function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function toggleWifi() if network_ready then network.set_wifi_enabled(not wifi_on) end end
-function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
+function toggleBluetooth() bluetooth.set_enabled(not bt_on) end
 function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
 function toggleMute() audio.toggle_mute() end
 function toggleNight() if display_ready then display.set_night_light(not night, display.night_light_kelvin) end end
