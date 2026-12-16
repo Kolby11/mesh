@@ -328,7 +328,10 @@ fn validate_customizable_slots(
     ) {
         for node in nodes {
             match node {
-                TemplateNode::Slot(slot) => out.push(slot),
+                TemplateNode::Slot(slot) => {
+                    out.push(slot);
+                    visit(&slot.children, out);
+                }
                 TemplateNode::Element(node) => visit(&node.children, out),
                 TemplateNode::Component(node) => visit(&node.children, out),
                 TemplateNode::If(node) => {
@@ -863,7 +866,18 @@ fn validate_template_nodes(
                     ancestry,
                 )?;
             }
-            TemplateNode::Text(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Text(_) => {}
+            TemplateNode::Slot(slot) => validate_template_nodes(
+                &slot.children,
+                path,
+                module_dir,
+                local_components,
+                strict_scope,
+                allowed_symbols,
+                loop_locals,
+                local_imports,
+                ancestry,
+            )?,
             TemplateNode::Expr(expr) => {
                 if strict_scope {
                     validate_expression(
@@ -1034,6 +1048,7 @@ pub fn validate_component_import_props(
         .map(|definition| (definition.name.as_str(), definition))
         .collect::<HashMap<_, _>>();
     let public_fields = public_component_fields(child);
+    validate_projected_slots(reference, child, parent_path)?;
 
     for attribute in &reference.props {
         if attribute.name == "bind:this" {
@@ -1117,6 +1132,52 @@ fn static_prop_value(definition: &PropDef, value: &str) -> Result<PropValue, Str
             definition.name, error.message
         )
     })
+}
+
+/// A parent may fill only the projection outlets the child's template
+/// declares; content for any other slot would be dropped without a trace.
+fn validate_projected_slots(
+    reference: &mesh_core_component::template::ComponentRef,
+    child: &ComponentFile,
+    parent_path: &Path,
+) -> Result<(), CompileFrontendError> {
+    if reference.children.is_empty() {
+        return Ok(());
+    }
+    let declared = child
+        .template
+        .as_ref()
+        .map(|template| mesh_core_component::template::declared_outlets(&template.root))
+        .unwrap_or_default();
+    for (index, node) in reference.children.iter().enumerate() {
+        let slot = reference.child_slot(index);
+        if declared.contains(&slot) {
+            continue;
+        }
+        let span = match node {
+            TemplateNode::Element(node) => node.span,
+            TemplateNode::Component(node) => node.span,
+            TemplateNode::Slot(node) => node.span,
+            TemplateNode::If(node) => node.span,
+            TemplateNode::For(node) => node.span,
+            TemplateNode::Text(node) => node.span,
+            TemplateNode::Expr(node) => node.span,
+        };
+        let known = if declared.is_empty() {
+            "it declares no <slot>".to_owned()
+        } else {
+            format!("its slots are: {}", declared.join(", "))
+        };
+        return Err(CompileFrontendError::StandaloneComponentViolation {
+            path: parent_path.to_path_buf(),
+            message: format!(
+                "unknown_slot: component `{}` has no slot `{slot}`; {known}",
+                reference.name
+            ),
+            span,
+        });
+    }
+    Ok(())
 }
 
 fn component_prop_error(
@@ -1312,6 +1373,7 @@ fn component_allowed_symbols(
         "t".to_string(),
         "this".to_string(),
         "props".to_string(),
+        "slots".to_string(),
         "refs".to_string(),
         "settings".to_string(),
         "elements".to_string(),
@@ -1584,6 +1646,86 @@ theme_icon = "weather-clear"
             &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn projected_content_must_target_a_slot_the_child_declares() {
+        let child = component(
+            r#"<template><column><slot /><slot name="actions"><text>{t("none")}</text></slot></column></template>"#,
+        );
+        let children = HashMap::from([("Card".to_owned(), Arc::new(child))]);
+        let validate = |body: &str, children: &HashMap<String, Arc<ComponentFile>>| {
+            let root = component(&format!(
+                r#"<template><Card>{body}</Card></template>
+<script lang="luau">
+local Card = require("./card.mesh")
+label = "x"
+function save() end
+</script>"#
+            ));
+            validate_standalone_imports(&root, &path("main.mesh"), Path::new("/tmp"), children)
+        };
+        validate(
+            r#"<text>{label}</text><button slot="actions" onclick={save} />"#,
+            &children,
+        )
+        .unwrap();
+
+        let error = validate(r#"<text slot="detail">x</text>"#, &children)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(
+                "unknown_slot: component `Card` has no slot `detail`; its slots are: default, actions"
+            ),
+            "{error}"
+        );
+
+        // Projected content is checked in the parent's scope, like the rest
+        // of the parent's template.
+        let error = validate(r#"<text>{missing}</text>"#, &children)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("missing"), "{error}");
+
+        let sealed = HashMap::from([(
+            "Card".to_owned(),
+            Arc::new(component(r#"<template><box /></template>"#)),
+        )]);
+        let error = validate("<text>x</text>", &sealed).unwrap_err().to_string();
+        assert!(
+            error.contains("has no slot `default`; it declares no <slot>"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn slots_is_a_known_symbol_in_child_templates_and_fallback_is_child_scoped() {
+        let root = component(
+            r#"<template><Card /></template>
+<script lang="luau">local Card = require("./card.mesh")</script>"#,
+        );
+        let ok = component(
+            r#"<template>{#if slots.actions}<slot name="actions" />{/if}<slot><text>{note}</text></slot></template>
+<script lang="luau">note = "empty"</script>"#,
+        );
+        validate_standalone_imports(
+            &root,
+            &path("main.mesh"),
+            Path::new("/tmp"),
+            &HashMap::from([("Card".to_owned(), Arc::new(ok))]),
+        )
+        .unwrap();
+        let bad = component(r#"<template><slot><text>{undeclared}</text></slot></template>"#);
+        let error = validate_standalone_imports(
+            &root,
+            &path("main.mesh"),
+            Path::new("/tmp"),
+            &HashMap::from([("Card".to_owned(), Arc::new(bad))]),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("undeclared"), "{error}");
     }
 
     #[test]

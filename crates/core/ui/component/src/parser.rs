@@ -531,7 +531,8 @@ fn compile_template_expressions(
                     }
                     nodes(&for_node.children, out)?;
                 }
-                TemplateNode::Text(_) | TemplateNode::Slot(_) => {}
+                TemplateNode::Slot(slot) => nodes(&slot.children, out)?,
+                TemplateNode::Text(_) => {}
             }
         }
         Ok(())
@@ -2745,6 +2746,129 @@ local Thing = require("@mesh/thing")
             },
             other => panic!("expected element node, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn slot_without_extension_point_is_an_outlet_with_fallback_children() {
+        let file = parse_component(
+            r#"<template><box><slot /><slot name="detail"><text>{empty}</text><Line /></slot></box></template>
+<script lang="luau">local Line = require("./line.mesh")
+empty = "none"</script>"#,
+        )
+        .unwrap();
+        let template = file.template.as_ref().unwrap();
+        assert_eq!(
+            crate::template::declared_outlets(&template.root),
+            ["default", "detail"]
+        );
+        let TemplateNode::Element(root) = &template.root[0] else {
+            panic!("expected element")
+        };
+        let TemplateNode::Slot(default) = &root.children[0] else {
+            panic!("expected slot")
+        };
+        assert_eq!(default.outlet_name(), Some("default"));
+        assert!(default.children.is_empty());
+        let TemplateNode::Slot(detail) = &root.children[1] else {
+            panic!("expected slot")
+        };
+        assert_eq!(detail.outlet_name(), Some("detail"));
+        assert_eq!(detail.children.len(), 2);
+        // Fallback content is part of this component: its expressions are
+        // compiled and its component references are numbered.
+        assert!(
+            file.template_expressions
+                .iter()
+                .any(|expression| expression.source() == "empty")
+        );
+        let TemplateNode::Component(line) = &detail.children[1] else {
+            panic!("expected component")
+        };
+        assert_eq!(line.name, "Line");
+
+        let hosted = parse_component(
+            r#"<template><slot extension-point="mesh.settings.page"/></template>"#,
+        )
+        .unwrap();
+        let TemplateNode::Slot(hosted) = &hosted.template.unwrap().root[0] else {
+            panic!("expected slot")
+        };
+        assert_eq!(hosted.outlet_name(), None);
+
+        let error = parse_component(
+            r#"<template><slot extension-point="mesh.settings.page"><text>x</text></slot></template>"#,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("takes no children"), "{error}");
+    }
+
+    #[test]
+    fn component_children_record_their_target_slot() {
+        let file = parse_component(
+            r#"<template>
+<Card title={name}>
+  <text>{body}</text>
+  <Devices slot="detail" />
+  <row slot="actions"><button onclick={save} /></row>
+  {#if extra}<text>more</text>{/if}
+  <slot slot="footer" name="footer" />
+  <text slot="default">explicit</text>
+</Card>
+</template>
+<script lang="luau">
+local Card = require("./card.mesh")
+local Devices = require("./devices.mesh")
+</script>"#,
+        )
+        .unwrap();
+        let TemplateNode::Component(card) = &file.template.as_ref().unwrap().root[0] else {
+            panic!("expected component")
+        };
+        assert_eq!(
+            card.child_slots,
+            [
+                None,
+                Some("detail".to_string()),
+                Some("actions".to_string()),
+                None,
+                Some("footer".to_string()),
+                None,
+            ]
+        );
+        assert_eq!(card.filled_slots(), ["default", "detail", "actions", "footer"]);
+        // The target addresses the reference above; it is not a prop or an
+        // attribute of the child itself.
+        let TemplateNode::Component(devices) = &card.children[1] else {
+            panic!("expected component")
+        };
+        assert!(devices.props.is_empty());
+        let TemplateNode::Element(row) = &card.children[2] else {
+            panic!("expected element")
+        };
+        assert!(row.attributes.is_empty());
+    }
+
+    #[test]
+    fn slot_target_is_rejected_away_from_a_component_child() {
+        for source in [
+            r#"<template><box><text slot="detail">x</text></box></template>"#,
+            r#"<template><Card>{#if on}<text slot="detail">x</text>{/if}</Card></template>
+<script lang="luau">local Card = require("./card.mesh")</script>"#,
+            r#"<template><Card><box><text slot="detail">x</text></box></Card></template>
+<script lang="luau">local Card = require("./card.mesh")</script>"#,
+        ] {
+            let error = parse_component(source).unwrap_err();
+            assert!(
+                error.to_string().contains("direct child of a component instance"),
+                "{error}"
+            );
+        }
+        let error = parse_component(
+            r#"<template><Card><text slot={name}>x</text></Card></template>
+<script lang="luau">local Card = require("./card.mesh")</script>"#,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("static slot name"), "{error}");
     }
 
     #[test]

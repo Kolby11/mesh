@@ -151,6 +151,7 @@ mod tests {
             _: Option<&str>,
             _: &mesh_core_elements::ComponentCompositionProps,
             _: &std::collections::BTreeMap<String, mesh_core_elements::EventHandlerCall>,
+            _: Option<&dyn crate::ProjectedContent>,
             _: f32,
             _: f32,
         ) -> Option<mesh_core_elements::WidgetNode> {

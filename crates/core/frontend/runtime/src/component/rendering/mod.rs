@@ -790,6 +790,7 @@ impl FrontendSurfaceComponent {
                 None,
                 &recipe.props,
                 &recipe.handlers,
+                None,
                 recipe.container.0,
                 recipe.container.1,
             ) else {

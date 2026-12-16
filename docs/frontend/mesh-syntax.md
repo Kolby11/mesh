@@ -209,6 +209,46 @@ public component contributions and literal public prop values within a
 customizable slot. Fixed elements, Luau, handlers, styles, and surface policy
 remain source-level `.mesh` customization.
 
+### Passing content to a component
+
+Markup between a component's tags is handed to that component, which places
+it with `<slot>`:
+
+```xml
+<!-- parent -->
+<Card title={name}>
+  <text>{body}</text>
+  <Devices slot="detail" />
+  <row slot="actions"><button onclick={save}>Save</button></row>
+</Card>
+```
+
+```xml
+<!-- card.mesh -->
+<box class="card">
+  <text>{title}</text>
+  <slot />
+  {#if slots.actions}<row class="bar"><slot name="actions" /></row>{/if}
+  <slot name="detail"><text>{t("card.empty")}</text></slot>
+</box>
+```
+
+- `<slot />` without `extension-point` is an outlet for the default slot;
+  `<slot name="actions" />` is an outlet for a named one. An outlet adds no
+  element: the content joins the outlet's parent element.
+- `slot="name"` goes on a direct child of the component tag and must be a
+  literal. Everything else between the tags, including `{#if}`/`{#for}`
+  blocks, is default content.
+- The content keeps the parent's scope. `{body}`, `save`, loop variables,
+  imported components and the parent's `<style>` rules all work as they do
+  elsewhere in the parent. Text style and custom properties are inherited
+  from the place in the child where the content lands.
+- In the child, `slots.actions` is `true` when the parent filled that slot and
+  `nil` otherwise (`slots.default` for the default slot). It is read-only.
+- Children of an outlet are its fallback, shown when the slot is not filled.
+- Filling a slot the child has no outlet for is a compile error
+  (`unknown_slot`). The child cannot pass values back into the content.
+
 Container and collection elements preserve shell-native source semantics. Use
 `tabs` with activatable `tab` children, and `list` with activatable
 `list-item` children:
@@ -1550,6 +1590,9 @@ end
 | Dynamic attribute   | `title={expr}`            |
 | Two-way bind        | `bind:value="variable"`   |
 | Event handler       | `onclick={handler}`       |
+| Pass content        | `<Card><text slot="detail">…</text></Card>` |
+| Place content       | `<slot />`, `<slot name="detail" />` |
+| Slot filled?        | `{#if slots.detail}`      |
 | Selectable text     | `selectable="true"`       |
 | Focus order hint    | `tabindex="0"`            |
 | Theme token         | `var(--color-surface)`    |

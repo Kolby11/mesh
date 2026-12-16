@@ -77,7 +77,8 @@ pub(crate) fn collect_component_tags(nodes: &[TemplateNode], tags: &mut Vec<Stri
                 collect_component_tags(&if_node.else_children, tags);
             }
             TemplateNode::For(for_node) => collect_component_tags(&for_node.children, tags),
-            TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Slot(slot) => collect_component_tags(&slot.children, tags),
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
         }
     }
 }

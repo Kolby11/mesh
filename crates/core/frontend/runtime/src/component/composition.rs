@@ -94,6 +94,17 @@ impl FrontendSurfaceComponent {
         .is_ok()
     }
 
+    fn record_filled_slots(&self, instance_key: &std::sync::Arc<str>, props: &ComponentCompositionProps) {
+        let mut slots = self.component_slots.borrow_mut();
+        if props.slots.is_empty() {
+            if !slots.is_empty() {
+                slots.remove(instance_key);
+            }
+        } else if slots.get(instance_key) != Some(&props.slots) {
+            slots.insert(std::sync::Arc::clone(instance_key), props.slots.clone());
+        }
+    }
+
     fn record_component_instance_build(
         &self,
         instance_key: &str,
@@ -276,11 +287,14 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         loop_identity: Option<&str>,
         props: &ComponentCompositionProps,
         prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
+        projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
         container_width: f32,
         container_height: f32,
     ) -> Option<WidgetNode> {
-        let recipe =
-            (!repeated_by_loop && !props.bindings.is_empty()).then(|| ComponentPropRecipe {
+        // Projected content exists only while the parent template is being
+        // built, so a child holding some cannot be refreshed on its own.
+        let recipe = (!repeated_by_loop && !props.bindings.is_empty() && projection.is_none())
+            .then(|| ComponentPropRecipe {
                 host: host.clone(),
                 parent: host_instance_key.to_owned(),
                 owner: owner_source_path.map(std::path::Path::to_path_buf),
@@ -308,6 +322,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 self.component_prop_recipes.borrow_mut().remove(instance);
             }
         };
+        let projection_host = projection.map(|_| host_instance_key);
         let loop_ordinal = self.next_loop_occurrence(
             host_instance_key,
             source_ordinal,
@@ -326,17 +341,22 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             self.component_callbacks
                 .borrow_mut()
                 .insert(instance_key.clone(), props.callbacks.clone());
+            self.record_filled_slots(&instance_key, props);
             let props_fingerprint = memo::component_props_fingerprint(props, prop_handler_calls);
             if let Some(mut node) = self.lookup_component_memo(
                 &instance_key,
                 props_fingerprint,
                 memo::MemoPropsRef::Component(props, prop_handler_calls),
+                projection_host,
                 container_width,
                 container_height,
             ) {
                 self.record_avoided_component_build();
                 record_recipe(&mut node, &instance_key);
                 return Some(node);
+            }
+            if projection.is_some() {
+                self.begin_projected_build(&instance_key);
             }
             let marks_before = self.memo_effect_marks();
             let build_started = self.profiling_enabled.then(std::time::Instant::now);
@@ -357,6 +377,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                     .as_ref()
                     .map(|style| style.rules.as_slice())
                     .unwrap_or(&[]),
+                projection,
             );
             if embedded_root_is_popover(&node) {
                 self.has_promoted_popover_wrappers.set(true);
@@ -374,6 +395,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &instance_key,
                 props_fingerprint,
                 memo::MemoPropsRef::Component(props, prop_handler_calls),
+                projection_host,
                 container_width,
                 container_height,
                 marks_before,
@@ -453,17 +475,22 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         self.component_callbacks
             .borrow_mut()
             .insert(instance_key.clone(), props.callbacks.clone());
+        self.record_filled_slots(&instance_key, props);
         let props_fingerprint = memo::component_props_fingerprint(props, prop_handler_calls);
         if let Some(mut node) = self.lookup_component_memo(
             &instance_key,
             props_fingerprint,
             memo::MemoPropsRef::Component(props, prop_handler_calls),
+            projection_host,
             container_width,
             container_height,
         ) {
             self.record_avoided_component_build();
             record_recipe(&mut node, &instance_key);
             return Some(node);
+        }
+        if projection.is_some() {
+            self.begin_projected_build(&instance_key);
         }
         let marks_before = self.memo_effect_marks();
         let build_started = self.profiling_enabled.then(std::time::Instant::now);
@@ -480,6 +507,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             &props_json,
             container_width,
             container_height,
+            projection,
         );
         apply_prop_handler_calls(&mut node, &props.values, prop_handler_calls);
         if let Some(binding) = bind_this.and_then(|value| simple_state_binding(&value)) {
@@ -510,6 +538,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             &instance_key,
             props_fingerprint,
             memo::MemoPropsRef::Component(props, prop_handler_calls),
+            projection_host,
             container_width,
             container_height,
             marks_before,
@@ -672,6 +701,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &instance_key,
                 contribution.props_fingerprint,
                 super::memo::MemoPropsRef::Slot(&contribution.props),
+                None,
                 container_width,
                 container_height,
             ) {
@@ -692,11 +722,13 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                     &props_json,
                     container_width,
                     container_height,
+                    None,
                 );
                 self.store_component_memo(
                     &instance_key,
                     contribution.props_fingerprint,
                     super::memo::MemoPropsRef::Slot(&contribution.props),
+                    None,
                     container_width,
                     container_height,
                     marks_before,

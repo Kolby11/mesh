@@ -96,7 +96,7 @@ use mesh_core_elements::{
     LayoutEngine, NodeId, NodeState, PerSurfaceLayoutState, PopoverPlacement, StyleContext,
     StyleResolver, VariableStore, WidgetNode, WindowSurfaceState, element_snapshot_json,
 };
-use mesh_core_frontend::{CompiledFrontendModule, FrontendRenderMode, root_accessibility_role};
+use mesh_core_frontend::{CompiledFrontendModule, root_accessibility_role};
 use mesh_core_locale::{LocaleEngine, LocaleSnapshot, OwnedModuleTranslator};
 use mesh_core_scripting::{
     LocaleBoundState, OperationRegistry, PublishedEvent, ScriptContext, ScriptInterfaceImport,
@@ -1304,6 +1304,12 @@ pub struct FrontendSurfaceComponent {
     /// locale, and container size are unchanged — skipping template
     /// re-evaluation, style resolution, and prop sync for that subtree.
     component_memo: RefCell<HashMap<Arc<str>, memo::ComponentMemoEntry>>,
+    /// The last rebuild of each instance that holds projected content.
+    projection_epochs: RefCell<HashMap<Arc<str>, u64>>,
+    projection_epoch: Cell<u64>,
+    /// The slots each embedded instance's parent filled, published to the
+    /// child's script as `slots`.
+    component_slots: RefCell<HashMap<Arc<str>, Arc<[Arc<str>]>>>,
     /// Parent/child aggregate generations used to validate component memo
     /// entries without scanning every embedded runtime.
     runtime_generations: RefCell<memo::RuntimeGenerationIndex>,
@@ -1794,6 +1800,9 @@ impl FrontendSurfaceComponent {
             has_error_placeholders: Cell::new(false),
             failed_runtime_creations: RefCell::new(HashMap::new()),
             component_memo: RefCell::new(HashMap::new()),
+            projection_epochs: RefCell::new(HashMap::new()),
+            projection_epoch: Cell::new(0),
+            component_slots: RefCell::new(HashMap::new()),
             runtime_generations: RefCell::new(memo::RuntimeGenerationIndex::default()),
             prepared_component_styles: RefCell::new(HashMap::new()),
             popover_wrapper_marks: Cell::new(0),
@@ -2483,7 +2492,7 @@ fn nodes_element_metric_usage(nodes: &[TemplateNode]) -> ElementMetricUsage {
             TemplateNode::For(for_node) => nodes_element_metric_usage(&for_node.children),
             TemplateNode::Text(text) => string_element_metric_usage(&text.content),
             TemplateNode::Expr(expr) => string_element_metric_usage(&expr.expression),
-            TemplateNode::Slot(_) => ElementMetricUsage::default(),
+            TemplateNode::Slot(slot) => nodes_element_metric_usage(&slot.children),
         };
         usage.elements |= node_usage.elements;
         usage.refs |= node_usage.refs;
@@ -2561,7 +2570,8 @@ fn nodes_declare_element_refs(nodes: &[TemplateNode]) -> bool {
                 || nodes_declare_element_refs(&if_node.else_children)
         }
         TemplateNode::For(for_node) => nodes_declare_element_refs(&for_node.children),
-        TemplateNode::Slot(_) | TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
+        TemplateNode::Slot(slot) => nodes_declare_element_refs(&slot.children),
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
     })
 }
 
@@ -2594,7 +2604,8 @@ fn nodes_use_bind_this(nodes: &[TemplateNode]) -> bool {
                 || nodes_use_bind_this(&if_node.else_children)
         }
         TemplateNode::For(for_node) => nodes_use_bind_this(&for_node.children),
-        TemplateNode::Slot(_) | TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
+        TemplateNode::Slot(slot) => nodes_use_bind_this(&slot.children),
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
     })
 }
 

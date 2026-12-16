@@ -65,6 +65,7 @@ impl FrontendCompositionResolver for IdentityTranslationComposition {
         _loop_identity: Option<&str>,
         _props: &ComponentCompositionProps,
         _prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
+        _projection: Option<&dyn crate::ProjectedContent>,
         _container_width: f32,
         _container_height: f32,
     ) -> Option<WidgetNode> {
@@ -118,6 +119,7 @@ impl FrontendCompositionResolver for TypedExpressionComposition {
         _loop_identity: Option<&str>,
         _props: &ComponentCompositionProps,
         _prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
+        _projection: Option<&dyn crate::ProjectedContent>,
         _container_width: f32,
         _container_height: f32,
     ) -> Option<WidgetNode> {

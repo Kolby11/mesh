@@ -1226,6 +1226,7 @@ impl FrontendCatalog {
                     TemplateNode::If(node) => find_slot(&node.then_children, name)
                         .or_else(|| find_slot(&node.else_children, name)),
                     TemplateNode::For(node) => find_slot(&node.children, name),
+                    TemplateNode::Slot(node) => find_slot(&node.children, name),
                     _ => None,
                 };
                 if found.is_some() {
@@ -2538,7 +2539,14 @@ fn validate_imported_component_nodes(
                 public_props,
                 owner_path,
             )?,
-            TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Slot(slot) => validate_imported_component_nodes(
+                &slot.children,
+                alias,
+                target,
+                public_props,
+                owner_path,
+            )?,
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
         }
     }
     Ok(())
