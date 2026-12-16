@@ -818,8 +818,12 @@ mesh themes which <token-name>    # which cascade layer supplied the value
 **Shipped:** `mesh-shell theme coverage [<theme>]` (default: the active theme)
 prints which modules and families the theme tunes (tokens set of declared,
 element rules), which declare hooks it leaves at their defaults, independent
-modules, internal selectors, and `@module` targets that are not installed. The
-other commands above remain targets.
+modules, internal selectors, and `@module` targets that are not installed.
+`mesh-shell theme tokens <theme> [--mode <mode>]` prints one installed theme
+mode composed as the shell composes it (its `extends` chain, contract
+defaults and installed module layers, without user overrides): every resolved
+token, element default, rule and keyframe set, one per line and sorted, so two
+dumps diff cleanly. The other commands above remain targets.
 
 The theme selector and Settings Appearance cards show counts of tuned modules
 and modules using declared defaults, followed by independent modules and

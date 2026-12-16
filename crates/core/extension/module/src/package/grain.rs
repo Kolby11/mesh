@@ -126,15 +126,16 @@ pub fn grain_report(inputs: &[GrainInput<'_>]) -> GrainReport {
         ..GrainReport::default()
     };
     for (_, manifest, _) in &manifests {
-        *report.kinds.entry(kind_name(manifest.mesh.kind)).or_default() += 1;
+        *report
+            .kinds
+            .entry(kind_name(manifest.mesh.kind))
+            .or_default() += 1;
     }
 
     let contract_of = manifests
         .iter()
         .filter(|(_, manifest, _)| manifest.mesh.kind == ModuleKind::Interface)
-        .filter_map(|(id, manifest, _)| {
-            Some((*id, manifest.mesh.interface.as_ref()?.name.clone()))
-        })
+        .filter_map(|(id, manifest, _)| Some((*id, manifest.mesh.interface.as_ref()?.name.clone())))
         .collect::<BTreeMap<_, _>>();
     let reads = |manifest: &ModuleManifest| -> BTreeSet<String> {
         let dependencies = &manifest.mesh.dependencies;
@@ -190,7 +191,9 @@ pub fn grain_report(inputs: &[GrainInput<'_>]) -> GrainReport {
         };
         for (instance, root) in &compose.roots {
             let module = if root.module.is_empty() {
-                instance.split_once('#').map_or(instance.as_str(), |(module, _)| module)
+                instance
+                    .split_once('#')
+                    .map_or(instance.as_str(), |(module, _)| module)
             } else {
                 root.module.as_str()
             };
@@ -327,8 +330,14 @@ mod tests {
 
     #[test]
     fn reports_modules_with_a_single_consumer() {
-        let widget = module("@t/widget", serde_json::json!({"apiVersion":"0.1","kind":"ui"}));
-        let shared = module("@t/shared", serde_json::json!({"apiVersion":"0.1","kind":"ui"}));
+        let widget = module(
+            "@t/widget",
+            serde_json::json!({"apiVersion":"0.1","kind":"ui"}),
+        );
+        let shared = module(
+            "@t/shared",
+            serde_json::json!({"apiVersion":"0.1","kind":"ui"}),
+        );
         let bar = module(
             "@t/bar",
             serde_json::json!({"apiVersion":"0.1","kind":"ui",
@@ -368,7 +377,10 @@ mod tests {
             serde_json::json!({"apiVersion":"0.1","kind":"ui",
                 "uses":{"capabilities":["shell.surface","service.audio.read"]}}),
         );
-        let menu = module("@t/menu", serde_json::json!({"apiVersion":"0.1","kind":"ui"}));
+        let menu = module(
+            "@t/menu",
+            serde_json::json!({"apiVersion":"0.1","kind":"ui"}),
+        );
         let compose = |name: &str, roots: serde_json::Value| {
             module(
                 name,
@@ -379,14 +391,21 @@ mod tests {
             "@t/one",
             serde_json::json!({"@t/bar#default":{"module":"@t/bar"},"@t/menu#default":{"module":"@t/menu"}}),
         );
-        let two = compose("@t/two", serde_json::json!({"@t/menu#default":{"module":"@t/menu"}}));
+        let two = compose(
+            "@t/two",
+            serde_json::json!({"@t/menu#default":{"module":"@t/menu"}}),
+        );
         let report = report(&[
             ("@t/bar", &bar),
             ("@t/menu", &menu),
             ("@t/one", &one),
             ("@t/two", &two),
         ]);
-        let bar = report.ui_rooting.iter().find(|m| m.module == "@t/bar").unwrap();
+        let bar = report
+            .ui_rooting
+            .iter()
+            .find(|m| m.module == "@t/bar")
+            .unwrap();
         assert_eq!(bar.compositions, vec!["@t/one".to_string()]);
         assert_eq!(bar.capabilities, 2);
         assert_eq!(report.rooting_histogram(), vec![(1, 1, 0), (2, 1, 0)]);
@@ -418,7 +437,10 @@ mod tests {
         let domain = &report.domains[0];
         assert_eq!(domain.interface, "t.audio");
         assert!(domain.models.is_empty());
-        assert_eq!(domain.readers, vec!["@t/bar".to_string(), "@t/dock".to_string()]);
+        assert_eq!(
+            domain.readers,
+            vec!["@t/bar".to_string(), "@t/dock".to_string()]
+        );
         assert_eq!(domain.without_model, domain.readers);
         assert!(
             report.single_consumer.is_empty(),

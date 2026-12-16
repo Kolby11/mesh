@@ -69,16 +69,20 @@ fn discovers_the_shipped_themes() {
     let root = tempfile::tempdir().expect("theme discovery workspace");
     let config = root.path().join("config");
     std::fs::create_dir_all(config.join("profiles")).unwrap();
-    let theme = root.path().join("modules/gruvbox-dark");
-    std::fs::create_dir_all(&theme).unwrap();
-    for file in ["module.json", "theme.css"] {
-        std::fs::copy(
-            workspace_root()
-                .join("modules/themes/gruvbox-dark")
-                .join(file),
-            theme.join(file),
-        )
-        .unwrap();
+    // Gruvbox Dark extends Material, so both are installed.
+    for (name, files) in [
+        ("gruvbox-dark", &["module.json", "theme.css"][..]),
+        ("material", &["module.json", "dark.css", "light.css"][..]),
+    ] {
+        let theme = root.path().join("modules").join(name);
+        std::fs::create_dir_all(&theme).unwrap();
+        for file in files {
+            std::fs::copy(
+                workspace_root().join("modules/themes").join(name).join(file),
+                theme.join(file),
+            )
+            .unwrap();
+        }
     }
     std::fs::write(
         config.join("module.json"),
