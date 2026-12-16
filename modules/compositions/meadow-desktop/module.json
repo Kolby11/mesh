@@ -1,0 +1,128 @@
+{
+  "name": "@mesh/meadow-desktop",
+  "version": "0.1.0",
+  "description": "Meadow desktop, inspired by early-2000s computers: a blue taskbar with a green start button, quick launch, task buttons and a notification area, a two-column start menu, and a painted sky-and-hills desktop with shortcut icons.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/meadow": ">=0.1.0",
+        "@mesh/meadow-shell": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/meadow-shell#desktop": {
+          "module": "@mesh/meadow-shell",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "background",
+            "keyboard_mode": "none",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/meadow-shell#taskbar": {
+          "module": "@mesh/meadow-shell",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "bottom",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "providers": {
+        "mesh.device": "@mesh/device-info",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.session": "@mesh/systemd-session"
+      },
+      "resources": {
+        "theme": "@mesh/meadow",
+        "themeBinding": "paired",
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
+      ],
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "DejaVu Sans"
+          }
+        },
+        "@mesh/meadow-shell#desktop": {
+          "props": {
+            "global": {
+              "view": "desktop"
+            }
+          }
+        },
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "right_aligned": true,
+              "right_inset": "18px"
+            }
+          }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
+        }
+      }
+    }
+  }
+}

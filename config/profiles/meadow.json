@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/meadow-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {
+    "theme": "@mesh/meadow"
+  },
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/meadow:meadow"
+      },
+      "fonts": {
+        "ui_family": "DejaVu Sans"
+      }
+    }
+  }
+}

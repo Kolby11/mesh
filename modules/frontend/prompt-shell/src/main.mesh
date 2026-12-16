@@ -1,0 +1,39 @@
+<props>
+{
+    view = { type = "enum", options = { "screen", "status", "line" }, default = "screen", label = t("var.view", "Surface") },
+}
+</props>
+
+<template>
+    {#if props.view == "status"}
+        <column class="dos-root-status">
+            <Status />
+        </column>
+    {:else if props.view == "line"}
+        <column class="dos-root-line">
+            <Line />
+        </column>
+    {:else}
+        <box class="dos-root-screen">
+            <Screen />
+        </box>
+    {/if}
+</template>
+
+<script lang="luau">
+local Status = require("./components/status.mesh")
+local Line = require("./components/line.mesh")
+local Screen = require("./components/screen.mesh")
+</script>
+
+<style>
+    .dos-root-status { width: 100%; height: fit; }
+    .dos-root-line { width: 100%; height: fit; }
+    .dos-root-screen {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        exclusive-zone: ignore;
+        background: var(--dos-screen);
+    }
+</style>
