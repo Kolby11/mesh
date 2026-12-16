@@ -9,7 +9,10 @@
     "uses": {
       "modules": {
         "@mesh/profile-switcher": ">=0.1.0",
-        "@mesh/app-launcher": ">=0.1.0"
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/volume-widget": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0"
       },
       "optionalInterfaces": {
         "mesh.apps": ">=1.0",
