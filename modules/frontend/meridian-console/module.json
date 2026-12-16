@@ -7,7 +7,7 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
-      "modules": {},
+      "modules": {"@mesh/power": ">=0.1.0"},
       "optionalInterfaces": {
         "mesh.wm": ">=1.0",
         "mesh.notifications": ">=1.0",

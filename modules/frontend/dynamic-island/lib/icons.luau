@@ -71,21 +71,6 @@ function icons.network_label(network, t)
     return network.ssid ~= "" and network.ssid or t("network.wifi")
 end
 
-function icons.battery(level, charging)
-    if charging then
-        return "battery-full-charging"
-    end
-    local value = tonumber(level) or 0
-    if value >= 90 then
-        return "battery-full"
-    elseif value >= 40 then
-        return "battery-good"
-    elseif value >= 15 then
-        return "battery-low"
-    end
-    return "battery-caution"
-end
-
 -- "3:07" or "1:02:45" for a number of seconds.
 function icons.duration(seconds)
     local total = math.max(0, math.floor(tonumber(seconds) or 0))

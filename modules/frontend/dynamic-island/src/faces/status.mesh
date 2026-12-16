@@ -66,7 +66,7 @@ local ok_media, media = pcall(require, "mesh.media")
 local ok_wm, wm = pcall(require, "mesh.wm")
 local ok_network, network = pcall(require, "mesh.network")
 local ok_bluetooth, bluetooth = pcall(require, "mesh.bluetooth")
-local ok_power, power = pcall(require, "mesh.power")
+local power = require("@mesh/power/model")
 local ok_weather, weather = pcall(require, "mesh.weather")
 
 onopen = nil
@@ -173,13 +173,11 @@ effect(function()
     volume_label = output.muted and t("event.muted") or t("face.volume", { value = output.percent })
 end)
 
-if ok_power then
-    effect(function()
-        local present = power.available and (power.energy_full_watt_hours > 0 or power.level > 0)
-        battery_label = present and string.format("%d%%", math.round(power.level)) or ""
-        battery_icon = icons.battery(power.level, power.charging)
-    end)
-end
+effect(function()
+    local cell = power.battery()
+    battery_label = cell.present and string.format("%d%%", cell.percent) or ""
+    battery_icon = cell.icon
+end)
 
 function openHome() open("home") end
 function openClock() open("clock") end

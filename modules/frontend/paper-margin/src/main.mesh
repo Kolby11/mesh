@@ -92,7 +92,7 @@ end
 
 local audio = require("@mesh/audio/model")
 local media = optional("mesh.media")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 local notifications = optional("mesh.notifications")
 
@@ -168,11 +168,11 @@ effect(function()
 end)
 
 effect(function()
-    power_present = power ~= nil and power.available
+    local cell = power.battery()
+    power_present = cell.present
     if not power_present then return end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_label = t(power.charging and "state.battery_charging" or "state.battery", { value = tostring(level) })
+    battery_low = cell.low
+    battery_label = t(cell.charging and "state.battery_charging" or "state.battery", { value = tostring(cell.percent) })
 end)
 
 effect(function()

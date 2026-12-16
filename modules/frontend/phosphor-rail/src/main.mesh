@@ -113,7 +113,7 @@ end
 local wm = optional("mesh.wm")
 local system = optional("mesh.system")
 local audio = require("@mesh/audio/model")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 local notifications = optional("mesh.notifications")
 
@@ -216,20 +216,20 @@ battery_unit = ""
 battery_title = ""
 battery_low = false
 effect(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    battery_low = cell.low
+    if not cell.present then
         battery_end = arc_end(100)
         battery_text = "AC"
         battery_unit = t("rail.mains")
         battery_title = t("rail.mains_title")
-        battery_low = false
         return
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    local level = cell.percent
     battery_end = arc_end(level)
-    battery_low = level <= 15 and not power.charging
     battery_text = tostring(level)
-    battery_unit = power.charging and t("rail.charging") or t("rail.bat")
-    battery_title = t(power.charging and "rail.battery_charging" or "rail.battery", { value = tostring(level) })
+    battery_unit = cell.charging and t("rail.charging") or t("rail.bat")
+    battery_title = t(cell.charging and "rail.battery_charging" or "rail.battery", { value = tostring(level) })
 end)
 
 net_bars = "[0,0,0,0]"
