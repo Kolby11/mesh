@@ -1321,3 +1321,21 @@ nested_default = thermal.state.temperature
     assert_eq!(ctx.state.get("direct_default"), Some(Value::from(20)));
     assert_eq!(ctx.state.get("nested_default"), Some(Value::from(20)));
 }
+
+#[test]
+fn locale_hour_cycle_reports_the_effective_cycle() {
+    let caps = CapabilitySet::from_ids(["locale.read"]);
+    let mut ctx = ScriptContext::new("@mesh/locale-test", caps).unwrap();
+    ctx.load_script(
+        r#"
+cycle = ""
+function read_cycle()
+    cycle = mesh.locale.hour_cycle()
+end
+"#,
+    )
+    .unwrap();
+    ctx.call_handler("read_cycle", &[]).unwrap();
+    let cycle = ctx.state.get("cycle").unwrap();
+    assert!(cycle == serde_json::json!("h12") || cycle == serde_json::json!("h23"), "{cycle}");
+}

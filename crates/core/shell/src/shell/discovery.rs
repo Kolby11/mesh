@@ -1783,6 +1783,7 @@ impl Shell {
         // defaults with the reason on stderr.
         mesh_core_config::log_settings_diagnostics("settings", settings_store.diagnostics());
         let settings = mesh_core_config::resolve_shell_locale_settings(settings_store.shell());
+        mesh_core_locale::set_hour_cycle(settings.i18n.hour_cycle);
 
         // The wallpaper decodes while the graph loads and compiles; the
         // first render waits for it.

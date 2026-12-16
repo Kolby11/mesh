@@ -2055,6 +2055,9 @@ impl Shell {
             CoreRequest::SetTheme { theme_id, scope } => self.apply_set_theme(&theme_id, scope),
             CoreRequest::SetThemeMode { mode } => self.apply_set_theme_mode(&mode),
             CoreRequest::SetLocale { locale } => self.apply_set_locale(&locale),
+            CoreRequest::SetHourCycle { hour_cycle } => {
+                self.apply_set_hour_cycle(hour_cycle.as_deref())
+            }
             CoreRequest::SetIconTheme { theme_id } => self.apply_set_icon_theme(&theme_id),
             CoreRequest::SetFontSize { size } => self.apply_set_font_size(size),
             CoreRequest::SetShellScale { scale } => self.apply_set_shell_scale(scale),
@@ -3985,6 +3988,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetKeyboardSetting { .. } => "set_keyboard_setting",
         CoreRequest::SetBackdropImage { .. } => "set_backdrop_image",
         CoreRequest::SetLocale { .. } => "set_locale",
+        CoreRequest::SetHourCycle { .. } => "set_hour_cycle",
         CoreRequest::SetProvider { .. } => "set_provider",
         CoreRequest::SetModuleEnabled { .. } => "set_module_enabled",
         CoreRequest::InstallModule { .. } => "install_module",
@@ -4069,7 +4073,7 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
     Some(match request {
         CoreRequest::SetTheme { .. } => "theme".into(),
         CoreRequest::SetThemeMode { .. } => "theme_mode".into(),
-        CoreRequest::SetLocale { .. } => "locale".into(),
+        CoreRequest::SetLocale { .. } | CoreRequest::SetHourCycle { .. } => "locale".into(),
         CoreRequest::SetIconTheme { .. } => "icon_theme".into(),
         CoreRequest::SetFontSize { .. } => "font_size".into(),
         CoreRequest::SetShellScale { .. } => "shell_scale".into(),

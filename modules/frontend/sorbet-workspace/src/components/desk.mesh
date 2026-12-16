@@ -67,7 +67,7 @@ clock_label = ""
 local function tick()
     local now = os.time()
     local parts = os.date("*t", now)
-    hours = string.format("%02d", parts.hour)
+    hours = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
     minutes = string.format("%02d", parts.min)
     greeting = parts.hour < 5 and t("greet.night") or parts.hour < 12 and t("greet.morning")
         or parts.hour < 18 and t("greet.afternoon") or parts.hour < 22 and t("greet.evening") or t("greet.night")

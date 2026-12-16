@@ -1377,9 +1377,81 @@ fn has_dotted_capital_i(locale: &str) -> Result<bool, LocaleFormatError> {
     Ok(matches!(language.as_str(), "tr" | "az"))
 }
 
+/// The user's choice between 12- and 24-hour times, stored as
+/// `shell.i18n.hour_cycle` (`h12` or `h23`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HourCycle {
+    #[serde(rename = "h12")]
+    H12,
+    #[serde(rename = "h23")]
+    H23,
+}
+
+impl HourCycle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::H12 => "h12",
+            Self::H23 => "h23",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "h12" => Some(Self::H12),
+            "h23" => Some(Self::H23),
+            _ => None,
+        }
+    }
+}
+
+/// 0: the locale's convention; otherwise `HourCycle` + 1.
+static HOUR_CYCLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Set the process-wide hour-cycle preference every [`format_time`] call
+/// applies. The shell owns this from its committed settings; `None` restores
+/// the locale's own convention.
+pub fn set_hour_cycle(cycle: Option<HourCycle>) {
+    let value = match cycle {
+        None => 0,
+        Some(HourCycle::H12) => 1,
+        Some(HourCycle::H23) => 2,
+    };
+    HOUR_CYCLE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The hour-cycle preference set with [`set_hour_cycle`].
+pub fn hour_cycle_preference() -> Option<HourCycle> {
+    match HOUR_CYCLE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Some(HourCycle::H12),
+        2 => Some(HourCycle::H23),
+        _ => None,
+    }
+}
+
+/// The hour cycle [`format_time`] uses for `locale`: the preference when set,
+/// otherwise the locale's convention.
+pub fn effective_hour_cycle(locale: &str) -> Result<HourCycle, LocaleFormatError> {
+    if let Some(cycle) = hour_cycle_preference() {
+        return Ok(cycle);
+    }
+    let afternoon = WallClock {
+        year: 2026,
+        month: 1,
+        day: 1,
+        hour: 15,
+        minute: 0,
+        second: 0,
+    };
+    Ok(if format_time_with_cycle(locale, afternoon, "short", None)?.contains("15") {
+        HourCycle::H23
+    } else {
+        HourCycle::H12
+    })
+}
+
 /// Format the time of day of a Unix timestamp in the host's local zone,
-/// with the locale's hour cycle. Styles: `short` (hours and minutes) and
-/// `medium` (with seconds).
+/// with the hour-cycle preference or else the locale's own. Styles: `short`
+/// (hours and minutes) and `medium` (with seconds).
 pub fn format_time(
     locale: &str,
     timestamp_seconds: i64,
@@ -1394,11 +1466,30 @@ pub fn format_time_at(
     clock: WallClock,
     style: &str,
 ) -> Result<String, LocaleFormatError> {
+    format_time_with_cycle(locale, clock, style, hour_cycle_preference())
+}
+
+fn format_time_with_cycle(
+    locale: &str,
+    clock: WallClock,
+    style: &str,
+    cycle: Option<HourCycle>,
+) -> Result<String, LocaleFormatError> {
     use icu_datetime::NoCalendarFormatter;
     use icu_datetime::input::Time;
 
-    let locale_key = locale.trim();
+    let locale_key = match cycle {
+        Some(cycle) => format!("{}|{}", locale.trim(), cycle.as_str()),
+        None => locale.trim().to_owned(),
+    };
     let locale = normalized_icu_locale(locale)?;
+    let mut preferences = icu_datetime::DateTimeFormatterPreferences::from(&locale);
+    if let Some(cycle) = cycle {
+        preferences.hour_cycle = Some(match cycle {
+            HourCycle::H12 => icu_datetime::preferences::HourCycle::Clock12,
+            HourCycle::H23 => icu_datetime::preferences::HourCycle::Clock24,
+        });
+    }
     let (cache, fields) = match style {
         "short" => (&SHORT_TIMES, T::hm()),
         "medium" => (&MEDIUM_TIMES, T::hms()),
@@ -1412,10 +1503,10 @@ pub fn format_time_at(
         .map_err(|_| LocaleFormatError::DateOutOfRange)?;
     with_cached_formatter(
         cache,
-        locale_key,
+        &locale_key,
         |_| {
             Some(
-                NoCalendarFormatter::try_new((&locale).into(), fields)
+                NoCalendarFormatter::try_new(preferences, fields)
                     .map_err(formatter_data_error),
             )
         },
@@ -2979,6 +3070,33 @@ mod tests {
 
         assert_eq!(resolution.text, "1.0 items");
         assert!(!resolution.missing);
+    }
+
+    #[test]
+    fn hour_cycle_preference_overrides_the_locale_convention() {
+        let clock = WallClock {
+            year: 2026,
+            month: 12,
+            day: 16,
+            hour: 21,
+            minute: 5,
+            second: 0,
+        };
+        assert_eq!(
+            format_time_with_cycle("en", clock, "short", Some(HourCycle::H23)).unwrap(),
+            "21:05"
+        );
+        assert_eq!(
+            format_time_with_cycle("sk", clock, "short", Some(HourCycle::H12)).unwrap()
+                .replace('\u{202f}', " "),
+            "9:05 PM"
+        );
+        assert_eq!(
+            format_time_with_cycle("en", clock, "short", None).unwrap(),
+            "9:05\u{202f}PM"
+        );
+        assert_eq!(HourCycle::parse(" h23 "), Some(HourCycle::H23));
+        assert_eq!(HourCycle::parse("24"), None);
     }
 
     #[test]

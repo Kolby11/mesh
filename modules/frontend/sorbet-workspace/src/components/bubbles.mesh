@@ -123,7 +123,7 @@ date_label = ""
 local function tick()
     local now = os.time()
     local parts = os.date("*t", now)
-    clock = string.format("%02d:%02d", parts.hour, parts.min)
+    clock = mesh.locale.format_time(now)
     weekday = t("day." .. tostring(parts.wday))
     month_day = mesh.locale.format_date(now, "month_day")
     year_label = tostring(parts.year)

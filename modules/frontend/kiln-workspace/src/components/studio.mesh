@@ -92,7 +92,7 @@ clock_label = ""
 
 local function tick()
     local now = os.time()
-    clock = os.date("%H:%M", now)
+    clock = mesh.locale.format_time(now)
     weekday = t("day." .. tostring(os.date("*t", now).wday))
     date_label = mesh.locale.format_date(now, "long")
     clock_label = clock .. ", " .. date_label

@@ -208,7 +208,6 @@ local COMPOSITOR_MODULE = "@mesh/hyprland-config"
 -- Declared in main.mesh `<props>`, which is what makes them configurable;
 -- keep the defaults in step with that block.
 local DEFAULTS = {
-    clock_24h = true,
     first_day = "monday",
     show_battery_percent = true,
     low_battery_percent = 15,
@@ -711,7 +710,10 @@ PAGES.language = {
         info("timezone", function() return usable(clock) and clock.timezone or t("pref.unavailable") end),
     } },
     { id = "formats", title = "pref.section.clock", copy = "pref.section.clock.copy", rows = {
-        sw("clock_24h"),
+        sw("clock_24h", {
+            get = function() return mesh.locale.hour_cycle() == "h23" end,
+            set = function(value) mesh.locale.set_hour_cycle(value and "h23" or "h12") end,
+        }),
         choice("first_day", { "monday", "sunday", "saturday" }),
         choice("units", { "metric", "imperial" }, {
             get = function() return provider_setting("@mesh/open-meteo-weather", "unit", "C") == "F" and "imperial" or "metric" end,

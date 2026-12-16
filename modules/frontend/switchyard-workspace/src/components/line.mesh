@@ -117,7 +117,7 @@ local notifications = require("mesh.notifications")
 
 clock = "00:00"
 local function tick()
-    clock = os.date("%H:%M")
+    clock = mesh.locale.format_time(os.time())
 end
 tick()
 task.every(60000, tick, { align = "minute" })

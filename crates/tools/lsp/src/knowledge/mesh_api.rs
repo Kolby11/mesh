@@ -176,7 +176,19 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
     MeshApiEntry {
         path: "locale.format_time",
         signature: "mesh.locale.format_time(timestamp: number|string, style?: string) -> string",
-        description: "Format the local time of day of a Unix timestamp with the active locale's hour cycle. Styles: short, medium (requires the locale.read capability).",
+        description: "Format the local time of day of a Unix timestamp in the user's hour cycle, or the active locale's when none is set. Styles: short, medium (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.hour_cycle",
+        signature: "mesh.locale.hour_cycle() -> \"h12\"|\"h23\"",
+        description: "The effective hour cycle: the user's `shell.i18n.hour_cycle`, or the active locale's convention (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.set_hour_cycle",
+        signature: "mesh.locale.set_hour_cycle(cycle: \"h12\"|\"h23\"|nil)",
+        description: "Store the user's 12/24-hour preference, or clear it to follow the locale (requires the locale.write capability).",
         backend_only: false,
     },
     MeshApiEntry {

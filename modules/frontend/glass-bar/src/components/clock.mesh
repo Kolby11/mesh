@@ -41,15 +41,6 @@
 
 <script lang="luau">
 local DatePanel = require("./date-panel.mesh")
-local settings_ok, settings_service = pcall(require, "mesh.settings")
-if not settings_ok then settings_service = nil end
--- Preferences the Settings module stores under its own namespace.
-local function pref(name, fallback)
-    local ns = settings_service and settings_service.namespaces and settings_service.namespaces["@mesh/settings"]
-    local global = ns and ns.props and ns.props.global
-    if global and global[name] ~= nil then return global[name] end
-    return fallback
-end
 hours = "--"
 minutes = "--"
 seconds = "--"
@@ -67,7 +58,7 @@ end
 
 local function tick()
     local now = os.time()
-    if pref("clock_24h", true) then
+    if mesh.locale.hour_cycle() == "h23" then
         hours = date("%H", now)
         meridiem = ""
     else
@@ -84,10 +75,7 @@ local function tick()
     compact_label = mesh.locale.format_date(now, "short") .. "  " .. time
 end
 
-effect(function()
-    local _ = settings_service and settings_service.namespaces
-    tick()
-end)
+effect(tick)
 task.every(1000, tick, { align = "second" })
 </script>
 

@@ -189,8 +189,7 @@ end
 
 local function tick()
     local now = os.time()
-    local ok, stamp = pcall(os.date, "%a %d %b · %H:%M", now)
-    running_label = upper(ok and stamp or "")
+    running_label = upper(mesh.locale.format_date(now, "medium") .. " · " .. mesh.locale.format_time(now))
 end
 
 tick()

@@ -84,7 +84,7 @@ feels = ""
 forecast = {}
 
 local function hour(time)
-    local ok, value = pcall(os.date, "%H:00", time)
+    local ok, value = pcall(mesh.locale.format_time, time - time % 3600)
     return ok and value or ""
 end
 

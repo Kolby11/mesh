@@ -558,6 +558,7 @@ impl Shell {
         self.settings_store = Arc::new(commit.store);
         self.settings =
             mesh_core_config::resolve_shell_locale_settings(self.settings_store.shell());
+        mesh_core_locale::set_hour_cycle(self.settings.i18n.hour_cycle);
         self.control_plane_revision = commit.revision;
 
         if let Some((theme, watch)) = theme {
@@ -1806,6 +1807,70 @@ impl Shell {
             && self.settings.i18n.policy == mesh_core_config::LocalePolicy::Manual
         {
             return Ok(None);
+    /// Persist the 12/24-hour preference where the locale lives (the active
+    /// profile, else shared settings); `None` returns to the locale's own.
+    pub(in crate::shell) fn apply_set_hour_cycle(
+        &mut self,
+        hour_cycle: Option<&str>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let cycle = match hour_cycle {
+            None => None,
+            Some(value) => match mesh_core_locale::HourCycle::parse(value) {
+                Some(cycle) => Some(cycle),
+                None => {
+                    tracing::warn!(value, "ignoring an unknown hour cycle");
+                    return Ok(VecDeque::new());
+                }
+            },
+        };
+        if cycle == self.settings.i18n.hour_cycle {
+            return Ok(VecDeque::new());
+        }
+        // Sparse settings: the locale's own convention is the absent key.
+        let write = move |shell: &mut serde_json::Value| {
+            if !shell.is_object() {
+                *shell = serde_json::json!({});
+            }
+            let i18n = shell
+                .as_object_mut()
+                .expect("replaced by an object above")
+                .entry("i18n")
+                .or_insert_with(|| serde_json::json!({}));
+            if let Some(i18n) = i18n.as_object_mut() {
+                match cycle {
+                    Some(cycle) => {
+                        i18n.insert("hour_cycle".into(), cycle.as_str().into());
+                    }
+                    None => {
+                        i18n.remove("hour_cycle");
+                    }
+                }
+            }
+        };
+        let candidate = self.prepare_control_plane_settings(|shared, profile| {
+            if let Some(profile) = profile {
+                write(
+                    profile
+                        .settings
+                        .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
+                        .or_insert_with(|| serde_json::json!({})),
+                );
+            } else {
+                let mut shell = shared.namespace(mesh_core_config::SHELL_NAMESPACE);
+                write(&mut shell);
+                shared.set_namespace(mesh_core_config::SHELL_NAMESPACE, shell);
+            }
+            Ok(())
+        });
+        match candidate {
+            Ok(candidate) => self.commit_control_plane_settings(candidate, None, None, false, true),
+            Err(error) => {
+                tracing::warn!(%error, "hour cycle change rejected");
+                self.sync_locale_service_state()
+            }
+        }
+    }
+
         }
 
         let active = normalized.active().to_owned();

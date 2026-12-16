@@ -94,7 +94,8 @@ date_label = ""
 weekday = ""
 local function tick()
     local now = os.time()
-    local text = os.date("%H:%M", now)
+    -- Five flaps either way: a 12-hour clock keeps its leading zero.
+    local text = os.date(mesh.locale.hour_cycle() == "h23" and "%H:%M" or "%I:%M", now)
     local list = {}
     for index = 1, 5 do
         local char = string.sub(text, index, index)

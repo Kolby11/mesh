@@ -688,6 +688,10 @@ impl Shell {
                 }
                 pending.extend(self.reload_theme_if_changed()?);
                 pending.extend(self.reload_locale_if_settings_changed()?);
+                // Settings reach `self.settings` through several commit paths
+                // (control-plane writes, reloads, profile switches); time
+                // formatting reads the preference process-wide.
+                mesh_core_locale::set_hour_cycle(self.settings.i18n.hour_cycle);
                 self.reload_frontend_components_if_changed()?;
                 self.dispatch_wayland_inner()?;
                 #[cfg(test)]

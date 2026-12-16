@@ -200,6 +200,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("chain", "string[]"),
                 ("direction", "string"),
                 ("policy", "string"),
+                ("hour_cycle", "string"),
                 ("revision", "string"),
                 ("durable_revision", "string"),
             ],

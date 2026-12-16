@@ -1,6 +1,5 @@
 <props>
 {
-    clock_24h = { type = "bool", default = true },
     first_day = { type = "enum", options = { "monday", "sunday", "saturday" }, default = "monday" },
     show_battery_percent = { type = "bool", default = true },
     low_battery_percent = { type = "int", default = 15, min = 5, max = 50 },
