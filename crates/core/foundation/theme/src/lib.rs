@@ -2080,7 +2080,40 @@ pub struct ThemeModuleTarget {
 }
 
 /// Summarize the `@module` blocks of a theme stylesheet, ordered by module id.
+///
+/// Successful summaries are memoized on the full source text: graph
+/// diagnostics and every theme service payload ask for each installed theme,
+/// and parsing them all costs hundreds of milliseconds.
 pub fn theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, String> {
+    const MAX_ENTRIES: usize = 128;
+    type Memo = HashMap<u64, Vec<(Arc<str>, Arc<Vec<ThemeModuleTarget>>)>>;
+    static MEMO: LazyLock<std::sync::Mutex<Memo>> = LazyLock::new(Default::default);
+    let key = {
+        use std::hash::{BuildHasher, BuildHasherDefault};
+        BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default().hash_one(source)
+    };
+    let cached = MEMO.lock().ok().and_then(|memo| {
+        memo.get(&key)?
+            .iter()
+            .find(|(text, _)| &**text == source)
+            .map(|(_, targets)| Arc::clone(targets))
+    });
+    if let Some(targets) = cached {
+        return Ok(targets.as_ref().clone());
+    }
+    let targets = Arc::new(parse_theme_module_targets(source)?);
+    if let Ok(mut memo) = MEMO.lock() {
+        if memo.values().map(Vec::len).sum::<usize>() >= MAX_ENTRIES {
+            memo.clear();
+        }
+        memo.entry(key)
+            .or_default()
+            .push((Arc::from(source), Arc::clone(&targets)));
+    }
+    Ok(Arc::unwrap_or_clone(targets))
+}
+
+fn parse_theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, String> {
     let theme = parse_theme_css("module-targets", "Module targets", source)?;
     let mut targets = theme
         .modules

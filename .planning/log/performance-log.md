@@ -12854,3 +12854,18 @@ placement) 1103–1321 ms; a thread spawned at mount 1188–1232 ms (2 quiet run
 of 4); after first paint 1040–1114 ms. A thread spawned at mount competes with
 the first frames' icon and glyph jobs on the resource worker, so the checks
 wait for the first paint.
+
+## 2026-12-16 — Theme coverage parsed once per source, in parallel
+
+`full_theme_service_payload` reports `theme_coverage` for every installed
+theme, and each coverage parsed that theme's stylesheets with lightningcss
+(40 themes, 567 KB of CSS) on the shell thread, at startup, on every theme
+service publication and again for graph diagnostics. `theme_module_targets`
+now memoizes successful summaries by source text (process-wide, 128 entries),
+and the payload computes all coverages with rayon before building entries.
+
+Same build and harness. perf at 999 Hz over a glass startup: shell-thread
+samples under `full_theme_service_payload` 404 → 66. The "theme service
+synced" phase 173–218 ms → 150–163 ms (the rest is payload assembly and the
+other service syncs). Exec → all visible painted, glass, interleaved with the
+previous step: 1481–1767 → 1402–1760 ms, within this machine's noise.
