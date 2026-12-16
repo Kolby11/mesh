@@ -9,7 +9,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
-local brightness = require("mesh.brightness")
+local brightness = require("@mesh/brightness/model")
 local SURFACE = "@mesh/level-osd"
 local timer
 local last_volume, last_mute, last_brightness
@@ -46,11 +46,12 @@ effect(function()
 end)
 
 effect(function()
-    if not brightness.available then
+    local backlight = brightness.level()
+    if not backlight.available then
         last_brightness = nil
         return
     end
-    local value = math.round(brightness.level)
+    local value = backlight.percent
     if last_brightness ~= nil and last_brightness ~= value then
         show("brightness", "display-brightness-high", value, false)
     end

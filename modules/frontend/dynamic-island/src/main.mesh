@@ -59,7 +59,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
-local ok_brightness, brightness = pcall(require, "mesh.brightness")
+local brightness = require("@mesh/brightness/model")
 local ok_media, media = pcall(require, "mesh.media")
 local ok_notifications, notifications = pcall(require, "mesh.notifications")
 local ok_wm, wm = pcall(require, "mesh.wm")
@@ -512,19 +512,18 @@ effect(function()
     last_volume, last_mute = value, mute
 end)
 
-if ok_brightness then
-    effect(function()
-        if not brightness.available then
-            last_brightness = nil
-            return
-        end
-        local value = math.round(brightness.level)
-        if last_brightness ~= nil and last_brightness ~= value then
-            showEvent("brightness", "display-brightness-high", t("event.brightness"), tostring(value) .. "%", value / 100)
-        end
-        last_brightness = value
-    end)
-end
+effect(function()
+    local backlight = brightness.level()
+    if not backlight.available then
+        last_brightness = nil
+        return
+    end
+    local value = backlight.percent
+    if last_brightness ~= nil and last_brightness ~= value then
+        showEvent("brightness", "display-brightness-high", t("event.brightness"), tostring(value) .. "%", value / 100)
+    end
+    last_brightness = value
+end)
 
 if ok_wm then
     effect(function()

@@ -77,7 +77,7 @@ local t = import("mesh.i18n", "t")
 local icons = require("@mesh/dynamic-island/icons")
 local audio = require("@mesh/audio/model")
 local ok_devices, devices = pcall(require, "mesh.audio-devices")
-local ok_brightness, brightness = pcall(require, "mesh.brightness")
+local brightness = require("@mesh/brightness/model")
 local ok_network, network = pcall(require, "mesh.network")
 local ok_bluetooth, bluetooth = pcall(require, "mesh.bluetooth")
 local ok_notifications, notifications = pcall(require, "mesh.notifications")
@@ -193,8 +193,9 @@ effect(function()
 end)
 
 effect(function()
-    brightness_available = ok_brightness and brightness.available
-    brightness_value = brightness_available and math.round(brightness.level) or 0
+    local backlight = brightness.level()
+    brightness_available = backlight.available
+    brightness_value = backlight.percent
 end)
 
 effect(function()
@@ -333,7 +334,7 @@ function onVolume(value)
 end
 
 function onBrightness(value)
-    if brightness_available then brightness.set(math.round(tonumber(value) or 0)) end
+    brightness.set(value)
 end
 </script>
 

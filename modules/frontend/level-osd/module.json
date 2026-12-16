@@ -18,6 +18,7 @@
         "mesh.brightness": ">=1.0"
       },
       "modules": {
+        "@mesh/brightness": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/audio": ">=0.1.0"
       },

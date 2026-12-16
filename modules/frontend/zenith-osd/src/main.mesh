@@ -28,8 +28,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
-local brightness_ok, brightness = pcall(require, "mesh.brightness")
-if not brightness_ok then brightness = nil end
+local brightness = require("@mesh/brightness/model")
 
 local SURFACE = "@mesh/zenith-osd"
 local TRACK = 150
@@ -87,12 +86,13 @@ effect(function()
 end)
 
 effect(function()
-    brightness_present = brightness ~= nil and brightness.available
+    local backlight = brightness.level()
+    brightness_present = backlight.available
     if not brightness_present then
         last_brightness = nil
         return
     end
-    local level = math.round(brightness.level)
+    local level = backlight.percent
     brightness_level = level
     brightness_scale = scale(level)
     brightness_text = tostring(level)
