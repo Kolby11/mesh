@@ -6,13 +6,17 @@ use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const MAX_GLYPH_MAP_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_GLYPH_MAP_ENTRIES: usize = 100_000;
 pub const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
 
 static XDG_ICON_LOOKUP_CACHE: OnceLock<Mutex<XdgIconLookupCache>> = OnceLock::new();
+/// The parsed `index.theme` set of the host icon directories. Building it
+/// reads every theme's index, which cost a cold lookup tens of milliseconds
+/// when it ran per name; the first Settings open queued two dozen of them.
+static XDG_THEME_INDEX: OnceLock<Mutex<Option<XdgThemeIndex>>> = OnceLock::new();
 const XDG_ICON_LOOKUP_CACHE_CAPACITY: usize = 2048;
 const XDG_ICON_LOOKUP_CACHE_MAX_BYTES: usize = 512 * 1024;
 
@@ -25,6 +29,34 @@ struct XdgIconLookupKey {
     theme: String,
     asset_name: String,
     size: u32,
+}
+
+struct XdgThemeIndex {
+    revision: u64,
+    icon_dirs: Vec<PathBuf>,
+    icons: Arc<icon::Icons>,
+}
+
+fn theme_index(icon_dirs: &[PathBuf], revision: u64) -> Arc<icon::Icons> {
+    let index = XDG_THEME_INDEX.get_or_init(|| Mutex::new(None));
+    let mut guard = index.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(current) = guard.as_ref()
+        && current.revision == revision
+        && current.icon_dirs == icon_dirs
+    {
+        return Arc::clone(&current.icons);
+    }
+    let icons = Arc::new(
+        icon::IconSearch::new_from(icon_dirs.to_vec())
+            .search()
+            .icons(),
+    );
+    *guard = Some(XdgThemeIndex {
+        revision,
+        icon_dirs: icon_dirs.to_vec(),
+        icons: Arc::clone(&icons),
+    });
+    icons
 }
 
 #[derive(Debug, Default)]
@@ -300,9 +332,7 @@ pub fn find_icon_in_theme_with_catalog(
         return cached;
     }
 
-    let path = icon::IconSearch::new_from(catalog.icon_dirs.clone())
-        .search()
-        .icons()
+    let path = theme_index(&catalog.icon_dirs, key.revision)
         .find_icon(asset_name, key.size, 1, &key.theme)
         .map(|icon| icon.path().to_path_buf());
 
