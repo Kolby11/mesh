@@ -1,0 +1,103 @@
+{
+  "name": "@mesh/island",
+  "version": "0.1.0",
+  "description": "A dynamic-island desktop: one black pill at the top of the screen with live activities, which morphs into every panel of the shell. Wallpaper, Settings and the lock screen complete it.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/onyx": ">=0.1.0",
+        "@mesh/dynamic-island": ">=0.1.0",
+        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/debug-inspector": {
+          "version": ">=0.1.0",
+          "optional": true
+        },
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0",
+        "@mesh/hyprland-config": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/glass-wallpaper#default": {
+          "module": "@mesh/glass-wallpaper",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/dynamic-island#default": {
+          "module": "@mesh/dynamic-island",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top"
+          }
+        },
+        "@mesh/debug-inspector#default": {
+          "module": "@mesh/debug-inspector",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false,
+          "glass": true
+        }
+      },
+      "providers": {
+        "mesh.device": "@mesh/device-info",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.recorder": "@mesh/wf-recorder",
+        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
+        "mesh.display": "@mesh/hyprland-display",
+        "mesh.audio-devices": "@mesh/wpctl-audio-devices",
+        "mesh.power-profile": "@mesh/power-profiles-daemon"
+      },
+      "resources": {
+        "theme": "@mesh/onyx",
+        "icons": [
+          "@mesh/icons-material-symbols",
+          "@mesh/icons-default"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-input",
+        "@mesh/timedatectl-time",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/hyprland-config"
+      ]
+    }
+  }
+}
