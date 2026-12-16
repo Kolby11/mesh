@@ -33,7 +33,9 @@ fn complete_tags(doc: &Document) -> Vec<CompletionItem> {
     for import in &doc.imports {
         if matches!(
             import.target,
-            ComponentImportTarget::ComponentLocal(_) | ComponentImportTarget::ComponentModule(_)
+            ComponentImportTarget::ComponentLocal(_)
+                | ComponentImportTarget::ComponentModule(_)
+                | ComponentImportTarget::ModulePath { .. }
         ) {
             let alias = &import.alias;
             items.push(CompletionItem {

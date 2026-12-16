@@ -483,3 +483,58 @@ fn graph_diagnostics_no_duplicate_keybind_for_unique_triggers() {
         "different trigger keys must not generate duplicate_keybind_trigger"
     );
 }
+
+#[test]
+fn graph_diagnostics_report_component_exports_without_a_file_or_shadowing_a_library() {
+    let dir = temp_dir("component-exports");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("lib")).unwrap();
+    fs::write(dir.join("src/mixer.mesh"), "<template><box /></template>").unwrap();
+    fs::write(dir.join("lib/mixer.luau"), "return {}").unwrap();
+
+    let export = |entry: &str| crate::package::module_manifest::ComponentExportContribution {
+        entry: entry.into(),
+    };
+    let mut module = loaded_module(
+        "@mesh/audio",
+        ModuleKind::Ui,
+        MeshDependencies::default(),
+        vec![],
+        MeshContributes {
+            components: std::collections::BTreeMap::from([
+                ("mixer".to_string(), export("src/mixer.mesh")),
+                ("popover".to_string(), export("src/popover.mesh")),
+            ]),
+            libraries: vec![crate::package::module_manifest::LibraryContribution {
+                namespace: "@mesh/audio".into(),
+                path: "lib".into(),
+            }],
+            ..MeshContributes::default()
+        },
+    );
+    module.path = dir.join("module.json");
+    let root = root_with_modules(&[("@mesh/audio", ModuleKind::Ui)], &[], None);
+    let graph = InstalledModuleGraph::from_parts(root, vec![module]).unwrap();
+
+    let statuses: Vec<_> = graph
+        .diagnostics()
+        .iter()
+        .filter(|diagnostic| diagnostic.status.starts_with("component_export_"))
+        .map(|diagnostic| {
+            (
+                diagnostic.status.as_str(),
+                diagnostic.contribution_id.as_deref(),
+            )
+        })
+        .collect();
+    assert!(
+        statuses.contains(&("component_export_shadows_library", Some("mixer"))),
+        "{statuses:?}"
+    );
+    assert!(
+        statuses.contains(&("component_export_missing_entry", Some("popover"))),
+        "{statuses:?}"
+    );
+    assert_eq!(statuses.len(), 2, "{statuses:?}");
+    fs::remove_dir_all(dir).unwrap();
+}

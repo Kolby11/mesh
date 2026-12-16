@@ -179,6 +179,21 @@ impl ScriptContext {
         Ok(())
     }
 
+    /// Seed a host-owned table the script may read but never write: an
+    /// assignment into it raises a Luau error instead of diverging from the
+    /// value the host renders with.
+    pub fn seed_readonly_context_global(
+        &mut self,
+        name: &str,
+        value: Value,
+    ) -> Result<(), ScriptError> {
+        self.seed_context_global(name, value)?;
+        if let mlua::Value::Table(table) = self.env().raw_get(name).map_err(map_lua_error)? {
+            table.set_readonly(true);
+        }
+        Ok(())
+    }
+
     /// Set a public member on *this component's* `_ENV`, alongside the script's
     /// own bare assignments. Unlike [`Self::seed_context_global`], it
     /// participates in reactive synchronization — for pushing a value into a

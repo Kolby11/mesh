@@ -91,7 +91,13 @@ set and restyle targets, including writes made by hover handlers. Inherited-valu
 changes alone propagate beyond those targets. Recorded one-way child prop bindings queue child-subtree refreshes for paint,
 retaining the parent template and child runtime. Callback and live-reference
 writes in neighboring instances join the same patch batch; structural child
-refreshes conservatively rebuild finalized indexes. Binding writes stage only their target nodes, then commit parents before children
+refreshes conservatively rebuild finalized indexes. Content written between an imported component's tags is built when the child's
+`<slot>` outlet is reached, with the parent's state, instance key, module id and
+style rules, so its bindings, handlers and keyed lists stay the parent's and are
+patched by the same path wherever they sit. A component memo entry for an
+instance that holds such content is also keyed by the parent's runtime-subtree
+generation and by the parent's last rebuild, and that instance is rebuilt with
+its parent instead of refreshed alone. Binding writes stage only their target nodes, then commit parents before children
 after all expressions succeed; failure leaves the live tree untouched without
 sharing its whole child vectors for rollback. Style diagnostics reuse that exact
 set across intervening animation frames. Structural list changes retain the rebuild

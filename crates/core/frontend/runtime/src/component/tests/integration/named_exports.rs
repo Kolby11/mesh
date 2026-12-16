@@ -1,0 +1,235 @@
+use super::*;
+use crate::component::catalog::{FrontendCatalog, FrontendCatalogHandle};
+use mesh_core_diagnostics::Diagnostics;
+use mesh_core_frontend_shell_adapter::ComponentContext;
+use mesh_core_module::lifecycle::ModuleInstance;
+use mesh_core_render::PixelBuffer;
+use mesh_core_theme::default_theme;
+use std::path::Path;
+
+const KIT_ID: &str = "@mesh/test-kit";
+const HOST_ID: &str = "@mesh/test-host";
+
+const KIT_MANIFEST: &str = r#"{
+  "name": "@mesh/test-kit",
+  "version": "0.1.0",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "provides": {
+      "components": { "mixer": { "entry": "src/mixer.mesh" } }
+    }
+  }
+}"#;
+
+const HOST_MANIFEST: &str = r#"{
+  "name": "@mesh/test-host",
+  "version": "0.1.0",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": { "modules": { "@mesh/test-kit": ">=0.1.0" } }
+  }
+}"#;
+
+const MIXER: &str = r##"<template>
+<column class="mixer">
+  <text class="mixer-title">{title}</text>
+  <Tick />
+  <slot />
+</column>
+</template>
+<script lang="luau">
+local Tick = require("./tick.mesh")
+title = ""
+</script>
+<style>.mixer-title { background-color: #00ff00; }</style>
+"##;
+
+const HOST: &str = r##"<template>
+<column>
+  <Mixer title="Named"><text class="mine">projected</text></Mixer>
+  <Kit />
+</column>
+</template>
+<script lang="luau">
+local Kit = require("@mesh/test-kit")
+local Mixer = require("@mesh/test-kit/mixer")
+</script>
+<style>.mixer-title { background-color: #ff0000; }</style>
+"##;
+
+fn write(root: &Path, path: &str, contents: &str) {
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, contents).unwrap();
+}
+
+fn workspace(host_source: &str) -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    write(root.path(), "kit/module.json", KIT_MANIFEST);
+    write(
+        root.path(),
+        "kit/src/main.mesh",
+        r#"<template><text class="kit-default">default</text></template>"#,
+    );
+    write(root.path(), "kit/src/mixer.mesh", MIXER);
+    write(
+        root.path(),
+        "kit/src/tick.mesh",
+        r#"<template><text class="tick">tick</text></template>"#,
+    );
+    write(root.path(), "host/module.json", HOST_MANIFEST);
+    write(root.path(), "host/src/main.mesh", host_source);
+    root
+}
+
+fn modules(root: &Path) -> HashMap<String, ModuleInstance> {
+    ["kit", "host"]
+        .into_iter()
+        .map(|name| {
+            let dir = root.join(name).canonicalize().unwrap();
+            let loaded = mesh_core_module::manifest::load_canonical_manifest(&dir).unwrap();
+            (
+                loaded.manifest.package.id.clone(),
+                ModuleInstance::new(loaded.manifest, dir, loaded.path, loaded.source),
+            )
+        })
+        .collect()
+}
+
+fn mount(catalog: FrontendCatalog) -> FrontendSurfaceComponent {
+    let host = catalog.modules[HOST_ID].clone();
+    let mut component = FrontendSurfaceComponent::new_for_test(
+        host.compiled,
+        host.module_dir,
+        catalog,
+        InterfaceCatalog::default(),
+        test_settings_store(),
+    );
+    component
+        .mount(ComponentContext {
+            component_id: HOST_ID.into(),
+            surface_id: HOST_ID.into(),
+            diagnostics: Diagnostics::new(HOST_ID),
+        })
+        .unwrap();
+    component.visible = true;
+    reduce_motion(&mut component);
+    let mut buffer = PixelBuffer::new(240, 200);
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(240, 200),
+            &mut buffer,
+            1.0,
+        )
+        .unwrap();
+    component
+}
+
+fn texts(component: &FrontendSurfaceComponent) -> Vec<String> {
+    rendered_text(component)
+        .into_iter()
+        .filter(|text| !text.trim().is_empty())
+        .collect()
+}
+
+#[test]
+fn named_export_renders_beside_the_default_component() {
+    let root = workspace(HOST);
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    assert!(catalog.diagnostics().is_empty(), "{:?}", catalog.diagnostics());
+
+    let component = mount(catalog);
+    assert_eq!(
+        texts(&component),
+        ["Named", "tick", "projected", "default"]
+    );
+
+    // The export is a component of the kit: its nodes carry the kit's id and
+    // take the kit's module-scoped rule, not the host's for the same class.
+    let tree = component.last_tree.as_ref().unwrap();
+    let title = first_node_by_class(tree, "mixer-title").unwrap();
+    assert_eq!(title.module_id(), Some(KIT_ID));
+    assert_eq!(
+        title.computed_style.background_color,
+        mesh_core_elements::style::Color { r: 0, g: 255, b: 0, a: 255 }
+    );
+    assert_eq!(
+        first_node_by_class(tree, "mine").unwrap().module_id(),
+        Some(HOST_ID)
+    );
+}
+
+#[test]
+fn export_sources_are_watched_and_reloaded_with_their_importer() {
+    let root = workspace(HOST);
+    let modules = modules(root.path());
+    let catalog = FrontendCatalog::from_modules(&modules, None).unwrap();
+    let kit_dir = &modules[KIT_ID].path;
+    for file in ["src/mixer.mesh", "src/tick.mesh"] {
+        assert!(
+            catalog
+                .watched_source_paths_for_host(HOST_ID, None)
+                .contains(&kit_dir.join(file)),
+            "{file} must be in the host's watch set"
+        );
+    }
+
+    write(
+        root.path(),
+        "kit/src/mixer.mesh",
+        &MIXER.replace("<Tick />", "<Tick /><text>edited</text>"),
+    );
+    let host = &modules[HOST_ID];
+    let (_, published) = FrontendCatalogHandle::from(catalog)
+        .reload_module(HOST_ID, &host.manifest, &host.path)
+        .unwrap();
+    let component = mount((*published.catalog).clone());
+    assert_eq!(
+        texts(&component),
+        ["Named", "tick", "edited", "projected", "default"]
+    );
+}
+
+#[test]
+fn importing_an_undeclared_export_is_a_composition_error() {
+    let root = workspace(
+        r#"<template><Missing /></template>
+<script lang="luau">local Missing = require("@mesh/test-kit/missing")</script>"#,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    let failure = catalog
+        .module_failure(HOST_ID)
+        .expect("the importer is rejected");
+    assert!(
+        failure.message.contains(
+            "module '@mesh/test-kit' exports no component named 'missing'; its named exports are: mixer"
+        ),
+        "{}",
+        failure.message
+    );
+    assert!(catalog.modules.contains_key(KIT_ID));
+}
+
+#[test]
+fn projected_content_must_target_a_slot_the_export_declares() {
+    let root = workspace(
+        r#"<template><Mixer><text slot="footer">x</text></Mixer></template>
+<script lang="luau">local Mixer = require("@mesh/test-kit/mixer")</script>"#,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    let failure = catalog
+        .module_failure(HOST_ID)
+        .expect("the importer is rejected");
+    assert!(
+        failure
+            .message
+            .contains("unknown_slot: component `Mixer` has no slot `footer`"),
+        "{}",
+        failure.message
+    );
+}

@@ -683,6 +683,13 @@ impl ScriptContext {
                     return Ok(LuaValue::Table(host_api));
                 }
 
+                if luau_libraries.is_component(&module) {
+                    let definition = lua.create_table()?;
+                    definition.set("__mesh_component_definition", true)?;
+                    definition.set("source", module.as_str())?;
+                    return Ok(LuaValue::Table(definition));
+                }
+
                 if let Some(library) = super::libraries::require_library(
                     lua,
                     &luau_libraries,

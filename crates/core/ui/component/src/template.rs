@@ -452,7 +452,12 @@ pub struct VirtualWindow {
     pub overscan: usize,
 }
 
-/// A slot for projected content.
+/// The name of the slot that receives children with no `slot` attribute.
+pub const DEFAULT_SLOT: &str = "default";
+
+/// A `<slot>`: an extension-point host when `extension_point` is set,
+/// otherwise a projection outlet for content the parent passed to this
+/// component.
 #[derive(Debug, Clone)]
 pub struct SlotNode {
     /// The extension point contract name this slot hosts. Slots are keyed by
@@ -464,7 +469,23 @@ pub struct SlotNode {
     /// True selects placements from the active composition/profile instead of
     /// automatically rendering every compatible contribution.
     pub customizable: bool,
+    /// The parent instance's slot this outlet's content is forwarded to,
+    /// present only until the enclosing component reference claims it.
+    pub forward_to: Option<String>,
+    /// Fallback content of a projection outlet, rendered in this component's
+    /// scope when the parent projected nothing into it.
+    pub children: Vec<TemplateNode>,
     pub span: crate::SourceSpan,
+}
+
+impl SlotNode {
+    /// The slot name a projection outlet renders, or `None` for an
+    /// extension-point host.
+    pub fn outlet_name(&self) -> Option<&str> {
+        self.extension_point
+            .is_none()
+            .then(|| self.name.as_deref().unwrap_or(DEFAULT_SLOT))
+    }
 }
 
 /// A reference to a child component.
@@ -479,7 +500,64 @@ pub struct ComponentRef {
     /// This reference is nested under a `for` and may render more than once.
     pub repeated_by_loop: bool,
     pub props: Vec<Attribute>,
+    /// Content projected into the child, evaluated in this template's scope.
     pub children: Vec<TemplateNode>,
+    /// The child slot each entry of `children` targets, index for index;
+    /// `None` is the default slot.
+    pub child_slots: Vec<Option<String>>,
     /// The complete component element, including its children.
     pub span: crate::SourceSpan,
+}
+
+impl ComponentRef {
+    /// The child slot `children[index]` is projected into.
+    pub fn child_slot(&self, index: usize) -> &str {
+        self.child_slots
+            .get(index)
+            .and_then(Option::as_deref)
+            .unwrap_or(DEFAULT_SLOT)
+    }
+
+    /// Every slot this reference fills, in first-use order.
+    pub fn filled_slots(&self) -> Vec<&str> {
+        let mut slots = Vec::new();
+        for index in 0..self.children.len() {
+            let slot = self.child_slot(index);
+            if !slots.contains(&slot) {
+                slots.push(slot);
+            }
+        }
+        slots
+    }
+}
+
+/// The projection outlets a template declares, in source order without
+/// repeats. Fallback content is searched too: an outlet nested in another
+/// outlet's fallback is still an outlet of this component.
+pub fn declared_outlets(nodes: &[TemplateNode]) -> Vec<&str> {
+    fn visit<'a>(nodes: &'a [TemplateNode], out: &mut Vec<&'a str>) {
+        for node in nodes {
+            match node {
+                TemplateNode::Slot(slot) => {
+                    if let Some(name) = slot.outlet_name()
+                        && !out.contains(&name)
+                    {
+                        out.push(name);
+                    }
+                    visit(&slot.children, out);
+                }
+                TemplateNode::Element(element) => visit(&element.children, out),
+                TemplateNode::Component(component) => visit(&component.children, out),
+                TemplateNode::If(branch) => {
+                    visit(&branch.then_children, out);
+                    visit(&branch.else_children, out);
+                }
+                TemplateNode::For(repeat) => visit(&repeat.children, out),
+                TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    visit(nodes, &mut out);
+    out
 }
