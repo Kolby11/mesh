@@ -1,13 +1,13 @@
 {
   "name": "@mesh/compositor-interface",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Compositor configuration contract: whether MESH manages a part of the compositor's configuration (shell keybinds, theme-derived appearance, window rendering, compositor glass) and the state of that managed configuration.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.compositor",
-      "version": "1.1",
+      "version": "1.2",
       "domain": "compositor",
       "relationship": "base",
       "contract": {
@@ -71,6 +71,10 @@
           "glass_loaded": {
             "type": "boolean",
             "description": "Whether the compositor glass plugin is loaded"
+          },
+          "window": {
+            "type": "object",
+            "description": "Window look in effect: follows_theme, rounding, border_size, gaps_in, gaps_out (pixels), shadow and blur (booleans), and theme, the same values as the active theme sets them"
           }
         },
         "methods": {

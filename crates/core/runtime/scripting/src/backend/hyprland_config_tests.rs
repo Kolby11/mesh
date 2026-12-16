@@ -166,6 +166,7 @@ assert(config.decoration.blur.size == 8 and config.decoration.blur.passes == 3)
 assert(config.decoration.shadow.range == 30)
 assert(config.decoration.shadow.offset[1] == 0 and config.decoration.shadow.offset[2] == 10)
 assert(config.decoration.shadow.color == "rgba(0004108c)", config.decoration.shadow.color)
+assert(config.decoration.shadow.enabled == true and config.decoration.shadow.sharp == false)
 assert(config.decoration.active_opacity == 1 and config.decoration.dim_inactive == false)
 
 local standard = curves.mesh_standard
@@ -190,9 +191,7 @@ generated = generate_config({{
     keybinds = false,
     colors = true,
     decoration = true,
-    rounding = 4,
-    gaps_out = 20,
-    active_border = "rgba(255, 0, 0, 0.5)",
+    window = {{ rounding = 4, gaps_out = 20, active_border = "rgba(255, 0, 0, 0.5)" }},
     bind_launcher = 'SUPER + D"); os.execute("touch /tmp/x',
 }}, {TOKENS})
 "#
@@ -346,7 +345,7 @@ fn provider_skips_eval_without_live_apply_and_installs_the_include_on_request() 
 
 #[test]
 fn provider_stays_idle_outside_hyprland() {
-    let (_settings, updates) = tokio::sync::watch::channel(serde_json::json!({ "enabled": true }));
+    let (settings, updates) = tokio::sync::watch::channel(serde_json::json!({ "enabled": true }));
     let mut ctx = loaded("@test/hyprland-config-absent", updates);
     let lua = ctx.ensure_lua().unwrap().clone();
     lua.load(
@@ -364,6 +363,10 @@ end
     assert_eq!(state["available"], false);
     ctx.run_poll().unwrap();
     assert_eq!(command(&mut ctx, "apply")["ok"], false);
+    settings.send_replace(serde_json::json!({ "enabled": true, "window": { "rounding": 3 } }));
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["window"]["rounding"], 3, "Settings still sees its own values");
+    assert_eq!(state["window"]["follows_theme"], false);
     lua.load("assert(calls == 1, 'only the detection runs')").exec().unwrap();
 }
 
@@ -456,9 +459,9 @@ fn theme_overrides_apply_only_while_their_theme_is_active() {
         r#"
 local base = {{
     enabled = true,
-    rounding = 6,
+    window = {{ rounding = 6, gaps_in = 3 }},
     themes = {{
-        ["@mesh/liquid-glass:liquid-glass"] = {{ rounding = 24, glass = true, bind_launcher = "SUPER + Space", enabled = false }},
+        ["@mesh/liquid-glass:liquid-glass"] = {{ window = {{ rounding = 24 }}, glass = true, bind_launcher = "SUPER + Space", enabled = false }},
     }},
 }}
 base.__shell = {{ theme = "@mesh/liquid-glass:liquid-glass" }}
@@ -476,11 +479,12 @@ other_generated = generate_config(other, {TOKENS}, "/x/hyprglass.so")
     lua.load(
         r#"
 assert(glass_id == "@mesh/liquid-glass:liquid-glass")
-assert(glass_theme.rounding == 24 and glass_theme.glass == true)
+assert(glass_theme.window.rounding == 24 and glass_theme.glass == true)
+assert(glass_theme.window.gaps_in == 3, "a theme's window values lie over the profile's one by one")
 assert(glass_theme.enabled == true, "a theme cannot switch the integration off")
 assert(glass_generated.parts.glass == true and glass_generated.file:find("MESH_GLASS", 1, true))
 assert(glass_generated.file:find('hl.bind("SUPER + Space"', 1, true))
-assert(other_settings.rounding == 6 and other_settings.glass == nil)
+assert(other_settings.window.rounding == 6 and other_settings.glass == nil)
 assert(other_generated.parts.glass == false and not other_generated.file:find("MESH_GLASS", 1, true))
 assert(other_generated.file:find('hl.bind("SUPER + D"', 1, true))
 "#,
@@ -541,4 +545,333 @@ assert(turned_off, "layer glass is switched off before the unload")
     lua.load("assert(#plugin_calls == 2, 'neither loaded nor unloaded: ' .. #plugin_calls)")
         .exec()
         .unwrap();
+}
+
+/// A square, solid window look as an art-directed theme writes it; the
+/// remaining tokens are the rounded defaults it replaces.
+const SQUARE_TOKENS: &str = r##"{
+    ["color.primary"] = "#ffb000",
+    ["color.outline-variant"] = "#5c3b05",
+    ["color.background"] = "#0c0703",
+    ["radius.lg"] = 14,
+    ["border.width.thin"] = 1,
+    ["spacing.xs"] = 4,
+    ["spacing.sm"] = 8,
+    ["shadow.umbra.lg"] = "0 10px 30px rgba(0, 4, 16, 0.55)",
+    ["effect.backdrop.blur.surface.radius"] = "24px",
+    ["window.radius"] = 0,
+    ["window.border.width"] = "2px",
+    ["window.gap.inner"] = "4px",
+    ["window.gap.outer"] = "var(--spacing-sm)",
+    ["window.border.active"] = "var(--color-primary)",
+    ["window.border.inactive"] = "var(--color-outline-variant)",
+    ["window.shadow"] = "none",
+    ["window.blur"] = "0px",
+}"##;
+
+fn generated_config_call(lua: &Lua, code: &str) {
+    let calls = run_generated(lua, code);
+    lua.globals().set("observed", calls).unwrap();
+    lua.load(
+        r#"
+config = nil
+for _, call in observed do
+    if call.kind == "config" then config = call.args[1] end
+end
+assert(config, "the include sets Hyprland values")
+"#,
+    )
+    .exec()
+    .unwrap();
+}
+
+#[test]
+fn square_theme_gives_square_windows_without_shadow_or_blur() {
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-square", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(format!(
+        r#"generated = generate_config({{ enabled = true, keybinds = false }}, {SQUARE_TOKENS})"#
+    ))
+    .exec()
+    .unwrap();
+    let generated: Table = lua.globals().get("generated").unwrap();
+    let file: String = generated.get("file").unwrap();
+    generated_config_call(&lua, &file);
+    lua.load(
+        r#"
+assert(config.decoration.rounding == 0, "--window-radius: 0 squares the corners")
+assert(config.general.border_size == 2)
+assert(config.general.gaps_in == 4 and config.general.gaps_out == 8, "var() resolves against the theme")
+assert(config.general.col.active_border == "rgba(ffb000ff)", config.general.col.active_border)
+assert(config.general.col.inactive_border == "rgba(5c3b05ff)", config.general.col.inactive_border)
+assert(config.decoration.shadow.enabled == false and config.decoration.shadow.range == nil)
+assert(config.decoration.blur.enabled == false and config.decoration.blur.size == nil)
+local window = generated.window
+assert(window.follows_theme == true and window.rounding == 0 and window.theme.rounding == 0)
+assert(window.shadow == false and window.blur == false)
+"#,
+    )
+    .exec()
+    .unwrap();
+}
+
+#[test]
+fn hard_offset_shadow_becomes_a_sharp_hyprland_shadow() {
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-sharp", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(format!(
+        r#"
+local tokens = {TOKENS}
+tokens["window.shadow"] = "5px 5px 0 #34173f, 0 0 2px red"
+generated = generate_config({{ enabled = true, keybinds = false }}, tokens)
+"#
+    ))
+    .exec()
+    .unwrap();
+    let file: String = lua
+        .globals()
+        .get::<Table>("generated")
+        .unwrap()
+        .get("file")
+        .unwrap();
+    generated_config_call(&lua, &file);
+    lua.load(
+        r#"
+local shadow = config.decoration.shadow
+assert(shadow.enabled == true and shadow.sharp == true)
+-- Visible 5 px below and right, hidden above and left: range + offset = 5.
+assert(shadow.range == 2 and shadow.offset[1] == 3 and shadow.offset[2] == 3)
+assert(shadow.color == "rgba(34173fff)", "only the first shadow layer counts: " .. shadow.color)
+"#,
+    )
+    .exec()
+    .unwrap();
+}
+
+#[test]
+fn user_window_values_beat_the_theme() {
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-own-window", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(format!(
+        r#"
+own = generate_config({{
+    enabled = true,
+    keybinds = false,
+    window = {{ rounding = 10, border_size = 1, shadow = true }},
+}}, {SQUARE_TOKENS})
+scoped = generate_config({{
+    enabled = true,
+    keybinds = false,
+    window = {{ rounding = 10 }},
+    themes = {{ ["@mesh/amber-crt:amber-crt"] = {{ window = {{ rounding = 12 }} }} }},
+    __shell = {{ theme = "@mesh/amber-crt:amber-crt" }},
+}}, {SQUARE_TOKENS})
+"#
+    ))
+    .exec()
+    .unwrap();
+    let own: Table = lua.globals().get("own").unwrap();
+    generated_config_call(&lua, &own.get::<String>("file").unwrap());
+    lua.load(
+        r#"
+assert(config.decoration.rounding == 10 and config.general.border_size == 1)
+assert(config.general.gaps_in == 4, "values the user leaves unset follow the theme")
+assert(config.decoration.shadow.enabled == true, "the user can bring back a shadow the theme left out")
+assert(own.window.follows_theme == false and own.window.theme.rounding == 0 and own.window.rounding == 10)
+assert(scoped.window.rounding == 12, "a theme-scoped value beats the profile's")
+"#,
+    )
+    .exec()
+    .unwrap();
+}
+
+fn square_tokens_json() -> serde_json::Value {
+    serde_json::json!({
+        "color.primary": "#ffb000",
+        "color.outline-variant": "#5c3b05",
+        "radius.lg": 14,
+        "spacing.sm": 8,
+        "window.radius": 0,
+        "window.border.width": "2px",
+        "window.gap.inner": "4px",
+        "window.gap.outer": "var(--spacing-sm)",
+        "window.border.active": "var(--color-primary)",
+        "window.border.inactive": "var(--color-outline-variant)",
+        "window.shadow": "none",
+        "window.blur": "0px",
+    })
+}
+
+fn rounded_tokens_json() -> serde_json::Value {
+    serde_json::json!({
+        "color.primary": "#0065cc",
+        "color.outline-variant": "#37425a",
+        "radius.lg": 14,
+        "border.width.thin": 1,
+        "spacing.xs": 4,
+        "spacing.sm": 8,
+        "shadow.umbra.lg": "0 10px 30px rgba(0, 4, 16, 0.55)",
+        "effect.backdrop.blur.surface.radius": "24px",
+    })
+}
+
+fn shell_settings(fields: serde_json::Value, theme: &str, tokens: serde_json::Value) -> serde_json::Value {
+    let mut settings = fields;
+    settings["__shell"] = serde_json::json!({ "theme": theme, "theme_tokens": tokens });
+    settings
+}
+
+#[test]
+fn theme_and_profile_switches_regenerate_the_window_look() {
+    let shell_fields = serde_json::json!({ "enabled": true, "keybinds": false });
+    let (settings, updates) = tokio::sync::watch::channel(shell_settings(
+        shell_fields.clone(),
+        "@mesh/liquid-glass:liquid-glass",
+        rounded_tokens_json(),
+    ));
+    let mut ctx = loaded("@test/hyprland-config-switch", updates);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(EXEC_MOCK).exec().unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_poll().unwrap();
+    lua.load(
+        r#"
+assert(#writes == 1 and writes[1]:find("rounding = 14", 1, true), writes[1])
+assert(#evals == 1 and not evals[1]:find("hl.bind", 1, true), "composition settings leave keys alone")
+"#,
+    )
+    .exec()
+    .unwrap();
+
+    // A profile switch between shells with the same provider settings keeps
+    // the provider and hands it the new theme through `__shell`; a theme
+    // switch arrives the same way.
+    settings.send_replace(shell_settings(
+        shell_fields.clone(),
+        "@mesh/amber-crt:amber-crt",
+        square_tokens_json(),
+    ));
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["window"]["rounding"], 0);
+    assert_eq!(state["window"]["follows_theme"], true);
+    lua.load(
+        r#"
+assert(#writes == 2 and writes[2]:find("rounding = 0", 1, true), writes[2])
+assert(writes[2]:find("Theme: @mesh/amber-crt:amber-crt", 1, true))
+assert(#evals == 2 and evals[2]:find("rounding = 0", 1, true), "applied live as well")
+"#,
+    )
+    .exec()
+    .unwrap();
+
+    // A switch to a shell with other provider settings restarts the provider;
+    // the new instance writes its look on its first poll.
+    let (_restart, restarted_updates) = tokio::sync::watch::channel(shell_settings(
+        serde_json::json!({ "enabled": true, "glass": false }),
+        "@mesh/amber-crt:amber-crt",
+        square_tokens_json(),
+    ));
+    let mut restarted = loaded("@test/hyprland-config-switch-restart", restarted_updates);
+    let restarted_lua = restarted.ensure_lua().unwrap().clone();
+    restarted_lua.load(EXEC_MOCK).exec().unwrap();
+    restarted.call_init().unwrap();
+    restarted.run_poll().unwrap();
+    restarted_lua
+        .load(r#"assert(#writes == 1 and writes[1]:find("rounding = 0", 1, true))"#)
+        .exec()
+        .unwrap();
+}
+
+#[test]
+fn disabled_integration_leaves_hyprland_untouched_across_switches() {
+    let (settings, updates) = tokio::sync::watch::channel(shell_settings(
+        serde_json::json!({ "enabled": false, "keybinds": false }),
+        "@mesh/liquid-glass:liquid-glass",
+        rounded_tokens_json(),
+    ));
+    let mut ctx = loaded("@test/hyprland-config-disabled-switch", updates);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(EXEC_MOCK).exec().unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_poll().unwrap();
+    settings.send_replace(shell_settings(
+        serde_json::json!({ "enabled": false, "keybinds": false }),
+        "@mesh/amber-crt:amber-crt",
+        square_tokens_json(),
+    ));
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["enabled"], false);
+    assert_eq!(state["window"]["rounding"], 0, "Settings still shows the theme's look");
+    lua.load("assert(#writes == 0 and #evals == 0 and #plugin_calls == 0)")
+        .exec()
+        .unwrap();
+}
+
+/// Every shipped theme mode resolves a complete window look, and the
+/// art-directed ones keep the shape they were designed with.
+#[test]
+fn shipped_themes_resolve_their_window_look() {
+    use mlua::LuaSerdeExt;
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-shipped", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let theme_window: mlua::Function = lua.globals().get("theme_window").unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/themes");
+    let mut dirs = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    dirs.sort();
+    let mut looks = std::collections::BTreeMap::new();
+    for dir in dirs {
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("module.json")).unwrap()).unwrap();
+        let module = manifest["name"].as_str().unwrap();
+        for theme in manifest["mesh"]["contributes"]["themes"].as_array().unwrap() {
+            let id = theme["id"].as_str().unwrap();
+            for (mode, path) in theme["modes"].as_object().unwrap() {
+                let source = mesh_core_theme::ThemeSourceHandle::new(&dir, path.as_str().unwrap()).unwrap();
+                let pack = mesh_core_theme::load_theme_from_source(&source, id, id).unwrap();
+                let composed = mesh_core_theme::Theme::compose_layers(
+                    &mesh_core_theme::default_theme(),
+                    &pack,
+                    format!("{module}:{id}"),
+                    mode.as_str(),
+                    std::iter::empty::<mesh_core_theme::ThemeModuleLayer>(),
+                    &std::collections::HashMap::new(),
+                )
+                .unwrap();
+                let tokens = serde_json::to_value(composed.snapshot().tokens).unwrap();
+                let look: Table = theme_window.call(lua.to_value(&tokens).unwrap()).unwrap();
+                let label = format!("{id}/{mode}");
+                for key in ["rounding", "border_size", "gaps_in", "gaps_out"] {
+                    assert!(look.get::<Option<i64>>(key).unwrap().is_some(), "{label}: {key}");
+                }
+                for key in ["active_border", "inactive_border"] {
+                    assert!(look.get::<Option<String>>(key).unwrap().is_some(), "{label}: {key}");
+                }
+                let row = format!(
+                    "{label}: radius {} border {} gaps {}/{} shadow {} blur {} active {} inactive {}",
+                    look.get::<i64>("rounding").unwrap(),
+                    look.get::<i64>("border_size").unwrap(),
+                    look.get::<i64>("gaps_in").unwrap(),
+                    look.get::<i64>("gaps_out").unwrap(),
+                    look.get::<bool>("shadow").unwrap(),
+                    look.get::<bool>("blur").unwrap(),
+                    look.get::<String>("active_border").unwrap(),
+                    look.get::<String>("inactive_border").unwrap(),
+                );
+                eprintln!("{row}");
+                looks.insert(label, (look.get::<i64>("rounding").unwrap(), look.get::<bool>("shadow").unwrap()));
+            }
+        }
+    }
+    for square in ["amber-crt/dark", "paper/light", "graphite/light", "ledger/light", "tapedeck/light", "phosphor/dark"] {
+        assert_eq!(looks[square].0, 0, "{square} has square windows");
+    }
+    assert_eq!(looks["amber-crt/dark"].1, false, "the terminal casts no shadow");
+    assert_eq!(looks["liquid-glass/dark"], (14, true), "glass keeps today's rounded look");
 }

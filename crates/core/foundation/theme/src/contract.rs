@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 /// The newest semantic token contract this runtime knows.
-pub const SEMANTIC_TOKEN_CONTRACT_VERSION: &str = "1.1";
+pub const SEMANTIC_TOKEN_CONTRACT_VERSION: &str = "1.2";
 
 const FIRST_TOKEN_CONTRACT_VERSION: &str = "1.0";
 

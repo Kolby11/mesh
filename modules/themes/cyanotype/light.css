@@ -415,3 +415,15 @@ tooltip {
     --sheet-redline: #c4402f;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square prints with a fine rule: no shadow, no blur. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 1px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 10px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+  --window-shadow: none;
+  --window-blur: 0px;
+}

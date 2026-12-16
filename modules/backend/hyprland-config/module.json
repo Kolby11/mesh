@@ -1,7 +1,7 @@
 {
   "name": "@mesh/hyprland-config",
   "version": "0.1.0",
-  "description": "Opt-in Hyprland integration: binds keys to MESH actions, derives window colors, decoration and animations from the active theme, and drives the hyprglass plugin for MESH's glass layers, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
+  "description": "Opt-in Hyprland integration: binds keys to MESH actions, takes window decoration from the active theme's window look (--window-* tokens) and animations from its motion tokens, and drives the hyprglass plugin for MESH's glass layers, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
   "private": true,
   "mesh": {
     "apiVersion": "0.1",
@@ -30,14 +30,14 @@
         }
       ],
       "modules": {
-        "@mesh/compositor-interface": "^1.1.0"
+        "@mesh/compositor-interface": "^1.2.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.compositor",
-        "version": "1.1",
+        "version": "1.2",
         "provider": "hyprland-config",
         "label": "Hyprland configuration",
         "priority": 100
@@ -60,12 +60,12 @@
           "colors": {
             "type": "boolean",
             "default": true,
-            "description": "Border, shadow and background colors from the active theme."
+            "description": "Border and shadow colors from the theme's window look, and the background color."
           },
           "decoration": {
             "type": "boolean",
             "default": true,
-            "description": "Rounding, border width, gaps, blur and shadow geometry from the active theme."
+            "description": "Rounding, border width, gaps, blur and shadow geometry from the theme's window look (--window-* tokens)."
           },
           "animations": {
             "type": "boolean",
@@ -154,45 +154,74 @@
             },
             "description": "More binds: key chord -> mesh-shell arguments, e.g. {\"SUPER + O\": \"surface toggle @mesh/glass-widgets\"}."
           },
-          "rounding": {
-            "type": "number",
-            "description": "Window corner radius in pixels; unset follows the theme's radius-lg."
-          },
-          "border_size": {
-            "type": "number",
-            "description": "Window border width in pixels; unset follows the theme's border-width-thin."
-          },
-          "gaps_in": {
-            "type": "number",
-            "description": "Gap between windows; unset follows the theme's spacing-xs."
-          },
-          "gaps_out": {
-            "type": "number",
-            "description": "Gap to the screen edge; unset follows the theme's spacing-sm."
-          },
-          "active_border": {
-            "type": "string",
-            "description": "Active border color (CSS); unset uses the theme's primary color."
-          },
-          "inactive_border": {
-            "type": "string",
-            "description": "Inactive border color (CSS); unset uses the theme's outline-variant color."
-          },
-          "shadow_color": {
-            "type": "string",
-            "description": "Window shadow color (CSS); unset uses the theme's shadow."
-          },
-          "shadow_range": {
-            "type": "number",
-            "description": "Window shadow range in pixels; unset uses the theme's large shadow blur."
-          },
-          "blur_size": {
-            "type": "number",
-            "description": "Blur size; unset derives it from the theme's backdrop blur radius."
-          },
-          "blur_passes": {
-            "type": "number",
-            "description": "Blur passes (1-6); unset derives it from the theme."
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Your own window look. Each value set here replaces the theme's (--window-* tokens); an empty object follows the theme.",
+            "properties": {
+              "rounding": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 64,
+                "description": "Window corner radius in pixels (--window-radius)."
+              },
+              "border_size": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 16,
+                "description": "Window border width in pixels (--window-border-width)."
+              },
+              "gaps_in": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 64,
+                "description": "Gap between windows in pixels (--window-gap-inner)."
+              },
+              "gaps_out": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 128,
+                "description": "Gap to the screen edge in pixels (--window-gap-outer)."
+              },
+              "active_border": {
+                "type": "string",
+                "description": "Focused window border color, CSS (--window-border-active)."
+              },
+              "inactive_border": {
+                "type": "string",
+                "description": "Unfocused window border color, CSS (--window-border-inactive)."
+              },
+              "shadow": {
+                "type": "boolean",
+                "description": "Draw a window shadow (--window-shadow other than none)."
+              },
+              "shadow_color": {
+                "type": "string",
+                "description": "Window shadow color, CSS."
+              },
+              "shadow_range": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 200,
+                "description": "Window shadow range in pixels."
+              },
+              "blur": {
+                "type": "boolean",
+                "description": "Blur behind translucent windows (--window-blur above 0)."
+              },
+              "blur_size": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 40,
+                "description": "Blur size; unset derives it from --window-blur."
+              },
+              "blur_passes": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "Blur passes; unset derives them from --window-blur."
+              }
+            }
           },
           "active_opacity": {
             "type": "number",
@@ -235,7 +264,7 @@
             "additionalProperties": {
               "type": "object"
             },
-            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@mesh/liquid-glass:liquid-glass\": {\"glass\": true, \"rounding\": 22, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active."
+            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@mesh/liquid-glass:liquid-glass\": {\"glass\": true, \"window\": {\"rounding\": 22}, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active; `window` values lie over the profile's one by one."
           }
         }
       }

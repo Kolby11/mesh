@@ -199,9 +199,11 @@ local bt = optional("mesh.bluetooth@>=1.0")
 local hw = optional("mesh.hardware@>=1.0")
 local device = optional("mesh.device@>=1.0")
 local audio_devices = optional("mesh.audio-devices@>=1.0")
+local compositor = optional("mesh.compositor@>=1.2")
 
 local SETTINGS_MODULE = "@mesh/settings"
 local NOTIFICATIONS_MODULE = "@mesh/freedesktop-notifications"
+local COMPOSITOR_MODULE = "@mesh/hyprland-config"
 
 -- Declared in main.mesh `<props>`, which is what makes them configurable;
 -- keep the defaults in step with that block.
@@ -359,6 +361,12 @@ local HAS_COPY = {
     ["user_name"] = true,
     ["wifi_enabled"] = true,
     ["wifi_password"] = true,
+    ["window_border"] = true,
+    ["window_gap_inner"] = true,
+    ["window_gap_outer"] = true,
+    ["window_radius"] = true,
+    ["windows_follow_theme"] = true,
+    ["windows_managed"] = true,
     ["zone_search"] = true,
 }
 
@@ -909,6 +917,77 @@ end
 
 local LISTS = {}
 local DETAIL = {}
+
+-- Window look on the compositor. The provider publishes the look in effect
+-- and the theme's; the user's own values are its `window` setting, written
+-- whole, so an empty object follows the theme again.
+local WINDOW_SHAPE = { "rounding", "border_size", "gaps_in", "gaps_out" }
+
+local function window_look()
+    local window = compositor and compositor.window
+    return type(window) == "table" and window or {}
+end
+
+local function own_window()
+    local copy = {}
+    local value = provider_setting(COMPOSITOR_MODULE, "window", nil)
+    if type(value) == "table" then
+        for key, entry in pairs(value) do copy[key] = entry end
+    end
+    return copy
+end
+
+-- Leaving the theme starts from its values, so only the changed one moves.
+local function theme_seeded(own)
+    if next(own) ~= nil then return own end
+    local theme_look = type(window_look().theme) == "table" and window_look().theme or {}
+    for _, key in ipairs(WINDOW_SHAPE) do
+        if theme_look[key] ~= nil then own[key] = theme_look[key] end
+    end
+    return own
+end
+
+local function window_stepper(id, key, hi)
+    return stepper(id, 1, 0, hi, {
+        fmt = suffix(" px"),
+        get = function() return number(window_look()[key], 0) end,
+        set = function(value)
+            local own = theme_seeded(own_window())
+            own[key] = value
+            write_provider_setting(COMPOSITOR_MODULE, "window", own)
+        end,
+        disabled = function() return compositor == nil end,
+    })
+end
+
+local function windows_status()
+    if compositor.available ~= true then return t("pref.windows_status.no_hyprland") end
+    if compositor.enabled ~= true then return t("pref.windows_status.off") end
+    if type(compositor.error) == "string" and compositor.error ~= "" then return compositor.error end
+    return t("pref.windows_status.applied")
+end
+
+-- Shown only in a shell that runs a compositor provider.
+LISTS.appearance_windows = function()
+    if compositor == nil then return {} end
+    return { { id = "windows", title = "pref.section.windows", copy = "pref.section.windows.copy", rows = {
+        sw("windows_managed", {
+            get = function() return compositor.enabled == true end,
+            set = function(value) write_provider_setting(COMPOSITOR_MODULE, "enabled", value) end,
+        }),
+        sw("windows_follow_theme", {
+            get = function() return window_look().follows_theme ~= false end,
+            set = function(value)
+                write_provider_setting(COMPOSITOR_MODULE, "window", value and {} or theme_seeded({}))
+            end,
+        }),
+        window_stepper("window_radius", "rounding", 64),
+        window_stepper("window_border", "border_size", 16),
+        window_stepper("window_gap_inner", "gaps_in", 64),
+        window_stepper("window_gap_outer", "gaps_out", 128),
+        info("windows_status", windows_status),
+    } } }
+end
 
 local function nav(id, label_text, value)
     return { id = id, kind = "nav", label = "pref.raw", label_text = label_text, copy = "", value = value or "" }
@@ -1746,6 +1825,9 @@ local PAGE_SOURCES = {
     end,
     audio = function()
         return { audio_devices and audio_devices.sinks, audio_devices and audio_devices.sources, audio_devices and audio_devices.streams }
+    end,
+    appearance_windows = function()
+        return { compositor and compositor.window, compositor and compositor.enabled, compositor and compositor.available, compositor and compositor.error }
     end,
 }
 

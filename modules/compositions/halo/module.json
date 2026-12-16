@@ -54,6 +54,12 @@
           "active": true
         }
       },
+      "settings": {
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
+        }
+      },
       "providers": {
         "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",

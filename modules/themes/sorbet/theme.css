@@ -417,3 +417,13 @@ tooltip {
     --wallpaper-glow-secondary: none;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Scoops of sorbet: big corners and a thick strawberry edge. */
+:root {
+  --window-radius: 24px;
+  --window-border-width: 3px;
+  --window-gap-inner: 8px;
+  --window-gap-outer: 16px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+}
