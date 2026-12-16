@@ -1,0 +1,47 @@
+{
+  "name": "@mesh/frost",
+  "version": "0.1.0",
+  "description": "A cool glass look inspired by late-2000s desktops: pale translucent title surfaces with a gloss line, cool white pages, sky-blue and teal accents, softly rounded controls and blurred window frames.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/material": ">=0.1.0"
+      }
+    },
+    "contributes": {
+      "themes": [
+        {
+          "id": "frost",
+          "label": "Frost",
+          "modes": {
+            "light": "light.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.2",
+          "extends": "@mesh/material:material",
+          "recommends": {
+            "composition": "@mesh/frost-desktop",
+            "fonts": [
+              "DejaVu Sans",
+              "Noto Sans",
+              "Liberation Sans"
+            ],
+            "icons": [
+              "Papirus",
+              "breeze"
+            ],
+            "compositor_glass": true
+          }
+        }
+      ]
+    }
+  }
+}

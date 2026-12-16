@@ -1,0 +1,231 @@
+<template>
+    <box class="fr-desktop" aria-label={t("desktop.label")}>
+        <box class="fr-glow" aria-hidden="true" />
+        <shape class="fr-ribbon fr-ribbon-a" type="path" d="M0,78 C18,58 34,40 52,44 C70,48 82,30 100,8 L100,22 C84,44 72,62 54,58 C36,54 20,72 0,92 Z" aria-hidden="true" />
+        <shape class="fr-ribbon fr-ribbon-b" type="path" d="M0,52 C22,44 40,66 60,60 C78,54 90,36 100,30 L100,40 C90,48 80,66 62,72 C42,78 22,58 0,64 Z" aria-hidden="true" />
+        <shape class="fr-ribbon fr-ribbon-c" type="path" d="M0,96 C26,84 46,90 66,76 C82,65 92,58 100,56 L100,62 C92,66 84,74 68,84 C48,97 26,92 0,100 Z" aria-hidden="true" />
+
+        <column class="fr-icons">
+            <button class="fr-shortcut" onclick={onSettings} aria-label={t("desktop.settings")}>
+                <icon class="fr-shortcut-glyph" name="settings" size="48" />
+                <text class="fr-shortcut-name">{t("desktop.settings")}</text>
+            </button>
+            {#for app in shortcuts key={app.id}}
+                <button class="fr-shortcut" onclick={onLaunch(app.id)} aria-label={app.label}>
+                    {#if app.has_file}
+                        <image class="fr-shortcut-art" src={app.icon} alt="" />
+                    {:else}
+                        <icon class="fr-shortcut-glyph" name="application-x-executable" size="48" />
+                    {/if}
+                    <text class="fr-shortcut-name">{app.name}</text>
+                </button>
+            {/for}
+        </column>
+
+        <column class="fr-gadgets" aria-label={t("gadget.label")}>
+            <column class="fr-gadget" aria-label={t("gadget.clock")}>
+                <text class="fr-gadget-time" font-features="tnum">{clock}</text>
+                <text class="fr-gadget-date">{date_label}</text>
+            </column>
+            <column class="fr-gadget fr-gadget-system" hidden={#meters == 0} aria-label={t("gadget.system")}>
+                {#for gauge in meters key={gauge.id}}
+                    <column class="fr-meter">
+                        <row class="fr-meter-head">
+                            <text class="fr-meter-name">{gauge.name}</text>
+                            <text class="fr-meter-value" font-features="tnum">{gauge.text}</text>
+                        </row>
+                        <progress class="fr-meter-bar" value={gauge.value} max="100" aria-label={gauge.label} />
+                    </column>
+                {/for}
+            </column>
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local apps = optional("mesh.apps")
+local system = optional("mesh.system")
+
+local MAX_SHORTCUTS = 6
+
+shortcuts = computed(function()
+    local list = {}
+    if apps ~= nil and apps.available then
+        for _, app in apps.apps do
+            if app.pinned and #list < MAX_SHORTCUTS then
+                list[#list + 1] = {
+                    id = app.id,
+                    name = app.name,
+                    icon = app.icon,
+                    has_file = string.sub(app.icon or "", 1, 1) == "/",
+                    label = t("desktop.open", { name = app.name }),
+                }
+            end
+        end
+    end
+    return list
+end)
+
+local function reading(id, percent)
+    local value = math.clamp(math.floor(percent + 0.5), 0, 100)
+    local name = t("gadget." .. id)
+    local text = tostring(value) .. "%"
+    return { id = id, name = name, value = value, text = text, label = name .. " " .. text }
+end
+
+meters = computed(function()
+    local list = {}
+    if system == nil or system.available ~= true then return list end
+    list[#list + 1] = reading("cpu", system.cpu)
+    if system.memory_total > 0 then
+        list[#list + 1] = reading("memory", system.memory_used / system.memory_total * 100)
+    end
+    if system.disk_total > 0 then
+        list[#list + 1] = reading("disk", system.disk_used / system.disk_total * 100)
+    end
+    return list
+end)
+
+clock = ""
+date_label = ""
+local function tick()
+    local now = os.time()
+    clock = mesh.locale.format_time(now)
+    date_label = mesh.locale.format_date(now, "full")
+end
+tick()
+task.every(60000, tick, { align = "minute" })
+
+function onLaunch(id)
+    if apps ~= nil then apps.activate(id) end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    /* A night sky with three ribbons of light: gradients and vector paths. */
+    .fr-desktop {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--frost-sky);
+        font-family: var(--typography-family);
+    }
+
+    .fr-glow {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--frost-glow);
+    }
+
+    .fr-ribbon {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    .fr-ribbon-a { background: var(--frost-ribbon-a); }
+    .fr-ribbon-b { background: var(--frost-ribbon-b); opacity: 0.7; }
+    .fr-ribbon-c { background: var(--frost-ribbon-c); }
+
+    .fr-icons {
+        position: absolute;
+        left: 14px;
+        top: 14px;
+        gap: 10px;
+        align-items: center;
+    }
+
+    .fr-shortcut {
+        width: 100px;
+        padding: 6px 4px;
+        gap: 4px;
+        flex-direction: column;
+        align-items: center;
+        border-width: 1px;
+        border-color: transparent;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--frost-ink);
+        transition: none;
+    }
+
+    .fr-shortcut:hover,
+    .fr-shortcut:focus-visible {
+        outline: none;
+        border-color: var(--frost-task-edge);
+        background: var(--frost-desktop-select);
+    }
+
+    .fr-shortcut-art { width: 48px; height: 48px; }
+    .fr-shortcut-glyph { width: 48px; height: 48px; color: var(--frost-ink); }
+
+    .fr-shortcut-name {
+        width: 100%;
+        text-align: center;
+        line-clamp: 2;
+        font-size: 13px;
+        color: var(--frost-ink);
+        text-shadow: 0 1px 3px var(--frost-shadow);
+    }
+
+    .fr-gadgets {
+        position: absolute;
+        right: 18px;
+        top: 18px;
+        width: 250px;
+        gap: 14px;
+    }
+
+    .fr-gadget {
+        width: 100%;
+        padding: 14px 16px;
+        gap: 4px;
+        border: 1px solid var(--frost-gadget-edge);
+        border-radius: 10px;
+        background: var(--frost-gadget);
+        box-shadow: 0 4px 14px var(--frost-shade);
+        color: var(--frost-ink);
+    }
+
+    .fr-gadget-time {
+        height: 50px;
+        line-height: 1.15;
+        font-size: 40px;
+        font-weight: 300;
+        color: var(--frost-ink);
+        text-shadow: 0 1px 4px var(--frost-shadow);
+    }
+
+    .fr-gadget-date { font-size: 13px; color: var(--frost-ink-soft); }
+    .fr-gadget-system { gap: 12px; }
+    .fr-meter { width: 100%; gap: 5px; }
+    .fr-meter-head { width: 100%; justify-content: space-between; align-items: center; }
+    .fr-meter-name { font-size: 12px; color: var(--frost-ink-soft); }
+    .fr-meter-value { font-size: 12px; font-weight: 700; color: var(--frost-ink); }
+
+    .fr-meter-bar {
+        width: 100%;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--frost-meter);
+    }
+
+    .fr-meter-bar::fill { border-radius: 3px; background: var(--frost-meter-fill); }
+</style>
