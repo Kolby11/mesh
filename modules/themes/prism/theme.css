@@ -270,6 +270,29 @@ slider {
   gap: 8;
 }
 
+slider::track {
+  height: 4px;
+  margin-left: 8px;
+  margin-right: 8px;
+  border-radius: 9999px;
+  background-color: var(--color-surface-container-highest);
+}
+
+slider::fill {
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+}
+
+slider::thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--color-on-surface);
+  transition: none;
+}
+
+slider:disabled::fill { background-color: var(--color-outline-variant); }
+
 scroll {
   flex-direction: column;
   height: 220;
