@@ -100,7 +100,8 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/switchyard"
+        "theme": "@mesh/switchyard",
+      "themeBinding": "paired"
       },
       "backgroundServices": [
         "@mesh/wallpaper-directory",

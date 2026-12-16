@@ -135,7 +135,7 @@ local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
-        clock = string.format("%02d:%02d", parts.hour, parts.min)
+        clock = mesh.locale.format_time(now)
         minute_sweep = tostring(math.max(1, parts.min / 60 * 360))
         weekday = mesh.locale.upper(mesh.locale.format_weekday(now, "short"))
         date_short = os.date("%d ", now) .. mesh.locale.upper(mesh.locale.format_month(now, "short"))

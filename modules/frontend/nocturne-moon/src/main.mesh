@@ -40,8 +40,8 @@
                     <text class="moon-stat-text">{volume_text}</text>
                     <AudioPopover side="left" blur_background="var(--moon-panel-solid)" />
                 </button>
-                <box class="moon-stat-slot"><BrightnessControl side="left" ink="var(--color-on-surface)" /></box>
-                <box class="moon-stat-slot"><DndControl ink="var(--color-on-surface)" /></box>
+                <box class="moon-stat-slot"><BrightnessControl side="left" ink="var(--moon-ink)" /></box>
+                <box class="moon-stat-slot"><DndControl ink="var(--moon-ink)" /></box>
                 <row class="moon-stat" title={notes_label} aria-label={notes_label} hidden={note_count == 0}>
                     <box class="moon-note-dot" />
                     <text class="moon-stat-text">{note_count_text}</text>
@@ -56,7 +56,7 @@
                     <icon class="moon-action-glyph" name="settings" size="18" />
                 </button>
                 <box class="moon-action moon-switcher">
-                    <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+                    <ProfileSwitcher side="bottom" trigger_color="var(--moon-ink)" trigger_hover="transparent" />
                 </box>
             </row>
         </column>
@@ -225,7 +225,7 @@ local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
-        clock = string.format("%02d:%02d", parts.hour, parts.min)
+        clock = mesh.locale.format_time(now)
     end
     date_text = mesh.locale.lower(mesh.locale.format_weekday(now) .. " · " .. mesh.locale.format_date(now, "month_day_long"))
     time_label = t("moon.time", { time = clock, date = mesh.locale.format_date(now, "full") })

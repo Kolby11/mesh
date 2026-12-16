@@ -191,7 +191,7 @@ art_caption = ""
 
 local function hhmm(stamp)
     if type(stamp) ~= "number" or stamp <= 0 then return nil end
-    local ok, text = pcall(os.date, "%H:%M", math.floor(stamp))
+    local ok, text = pcall(mesh.locale.format_time, math.floor(stamp))
     return ok and text or nil
 end
 
@@ -293,7 +293,7 @@ local function tick()
     now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
-        clock_label = string.format("%02d:%02d", parts.hour, parts.min)
+        clock_label = mesh.locale.format_time(now)
         local okDay, weekday = pcall(os.date, "%A", now)
         weekday_label = okDay and weekday or ""
         local okDate, date = pcall(os.date, "%d %B %Y", now)

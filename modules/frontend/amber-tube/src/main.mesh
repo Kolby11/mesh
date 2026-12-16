@@ -160,7 +160,7 @@ local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
-        clock = string.format("%02d:%02d", parts.hour, parts.min)
+        clock = mesh.locale.format_time(now)
         date_line = mesh.locale.upper(mesh.locale.format_date(now, "full")) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yday or 0) })
     end
     clock_label = mesh.locale.format_date(now, "full") .. " " .. clock

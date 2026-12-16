@@ -77,7 +77,7 @@ clock_label = ""
 
 local function tick()
     local now = os.time()
-    hours = os.date("%H", now)
+    hours = os.date(mesh.locale.hour_cycle() == "h23" and "%H" or "%I", now)
     minutes = os.date("%M", now)
     date_label = mesh.locale.format_date(now, "full")
     clock_label = hours .. ":" .. minutes .. ", " .. date_label

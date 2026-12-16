@@ -15,5 +15,6 @@
   "audio.raise_volume": "Zvýšiť hlasitosť",
   "var.track_width": "Šírka posúvača",
   "var.track_height": "Výška posúvača",
-  "var.anim_ms": "Trvanie animácie"
+  "var.anim_ms": "Trvanie animácie",
+  "audio.unavailable.copy": "Nebeží žiadny zvukový server, takže nie je čo nastaviť."
 }

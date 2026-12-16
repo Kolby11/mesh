@@ -118,6 +118,32 @@ pub struct ProfileResources {
     pub fonts: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub languages: Option<Vec<String>>,
+    /// How the shell relates to `theme`; `None` means `recommended`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_binding: Option<ThemeBinding>,
+}
+
+/// Whether a composition's chrome follows the user's theme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeBinding {
+    /// A standard shell: every surface draws from the contract tokens, so
+    /// any theme restyles all of it. The composition's theme is a suggestion.
+    #[default]
+    Recommended,
+    /// An art-directed shell: its own surfaces keep the look designed with
+    /// its theme under any theme; the user's theme styles Settings, menus and
+    /// popups. Profiles created from it pin that theme.
+    Paired,
+}
+
+impl ThemeBinding {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Recommended => "recommended",
+            Self::Paired => "paired",
+        }
+    }
 }
 
 impl ProfileRootInstance {

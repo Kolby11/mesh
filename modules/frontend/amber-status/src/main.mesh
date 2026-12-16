@@ -188,7 +188,7 @@ local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
-        clock = string.format("%02d:%02d", parts.hour, parts.min)
+        clock = mesh.locale.format_time(now)
     end
     date_label = mesh.locale.format_date(now, "full")
 end

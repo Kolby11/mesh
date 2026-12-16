@@ -84,7 +84,7 @@
                 <column class="kiln-pot kiln-pot-still">
                     <box class="kiln-pot-rim kiln-rim-tenmoku" />
                     <box class="kiln-pot-body kiln-body-tenmoku kiln-switch">
-                        <ProfileSwitcher side="bottom" trigger_color="var(--color-tertiary)" trigger_hover="var(--color-primary-container)" />
+                        <ProfileSwitcher side="bottom" trigger_color="var(--kiln-glaze-ochre)" trigger_hover="transparent" />
                     </box>
                     <box class="kiln-pot-foot" />
                 </column>

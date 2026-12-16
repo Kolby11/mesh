@@ -651,6 +651,9 @@ pub enum CoreRequest {
     SetLocale {
         locale: String,
     },
+    SetHourCycle {
+        hour_cycle: Option<String>,
+    },
     SetIconTheme {
         theme_id: String,
     },
@@ -1386,6 +1389,7 @@ impl ShellEffectAdapter {
                 },
             },
             FrontendEffect::SetLocale { locale } => CoreRequest::SetLocale { locale },
+            FrontendEffect::SetHourCycle { hour_cycle } => CoreRequest::SetHourCycle { hour_cycle },
             FrontendEffect::WriteClipboard { text } => CoreRequest::WriteClipboard { text },
             FrontendEffect::Debug(effect) => match effect {
                 DebugEffect::ToggleOverlay => CoreRequest::ToggleDebugOverlay,

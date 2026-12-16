@@ -74,6 +74,13 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
             ),
             FieldSpec::new("locale", FieldKind::Locale),
             FieldSpec::new("fallback_locale", FieldKind::Locale),
+            FieldSpec::new(
+                "hour_cycle",
+                FieldKind::Enum {
+                    canonicalize: canonical_hour_cycle,
+                    values: HOUR_CYCLES,
+                },
+            ),
         ]),
     ),
     FieldSpec::new(
@@ -385,6 +392,16 @@ impl LocalePolicy {
 
 pub const LOCALE_POLICIES: &[&str] = &["manual", "follow_system"];
 
+/// `h12` or `h23`; absent means the locale's own hour cycle.
+pub const HOUR_CYCLES: &[&str] = &["h12", "h23"];
+
+fn canonical_hour_cycle(value: &str) -> Option<&'static str> {
+    HOUR_CYCLES
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == value.trim())
+}
+
 fn canonical_locale_policy(value: &str) -> Option<&'static str> {
     LOCALE_POLICIES
         .iter()
@@ -400,6 +417,10 @@ pub struct I18nSettings {
     pub locale: String,
     #[serde(default = "default_fallback_locale")]
     pub fallback_locale: String,
+    /// The user's 12- or 24-hour choice for formatted times; `None` keeps
+    /// the locale's convention.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hour_cycle: Option<mesh_core_locale::HourCycle>,
 }
 
 impl Default for I18nSettings {
@@ -408,6 +429,7 @@ impl Default for I18nSettings {
             policy: LocalePolicy::Manual,
             locale: default_locale(),
             fallback_locale: default_fallback_locale(),
+            hour_cycle: None,
         }
     }
 }

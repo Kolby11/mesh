@@ -231,6 +231,7 @@ pub fn audio_network_catalog() -> InterfaceCatalog {
             ("themes", "object[]"),
             ("scope", "string"),
             ("can_pin", "boolean"),
+            ("binding", "string?"),
             ("available", "string[]"),
             ("system_resources", "object"),
         ]

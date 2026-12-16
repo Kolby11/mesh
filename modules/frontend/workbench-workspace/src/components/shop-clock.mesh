@@ -74,7 +74,7 @@ local function tick()
     minute_turn = string.format("rotate(%ddeg)", parts.min * 6)
     digital = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short")) .. " · " .. mesh.locale.format_time(now)
     date_label = mesh.locale.format_date(now, "full")
-    clock_label = t("clock.label", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
+    clock_label = t("clock.label", { time = mesh.locale.format_time(now), date = date_label })
 end
 
 tick()

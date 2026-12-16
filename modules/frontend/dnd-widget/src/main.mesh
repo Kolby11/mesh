@@ -150,17 +150,19 @@ end
     align-items: center;
     padding: 0;
     border-radius: var(--radius-full);
+    border: 2px solid transparent;
     background: transparent;
     color: prop(ink);
+    transition-property: color, border-color;
+    transition-duration: var(--animation-duration-medium);
 }
 
-.dnd-button:hover {
-    color: var(--color-on-surface);
-}
-
+/* The ring marks do not disturb even where the active ink is close to the
+ink (Halo) or the bell glyph barely changes. */
 .dnd-button-on,
 .dnd-button-on:hover {
     color: prop(active_ink);
+    border-color: prop(active_ink);
 }
 
 .dnd-button-unavailable {
@@ -194,9 +196,7 @@ end
     flex-shrink: 0;
 }
 
-.dnd-button:expanded {
-    color: var(--color-on-surface);
-}
+
 
 .dnd-popover-shell {
     width: fit-content;

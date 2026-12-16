@@ -70,7 +70,7 @@
                     <button class="pm-link" onclick={onSettings}>{t("foot.settings")}</button>
                     <box class="pm-fill" />
                     <box class="pm-switcher">
-                        <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                        <ProfileSwitcher side="right" trigger_color="var(--margin-ink)" trigger_hover="var(--margin-hover)" />
                     </box>
                 </row>
             </column>

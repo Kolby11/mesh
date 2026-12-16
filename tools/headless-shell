@@ -17,6 +17,10 @@ fi
 readonly BASE="${MESH_HEADLESS_DIR:-$HOST_RUNTIME/mesh-headless}/$NAME"
 readonly RUNTIME="$BASE/run"
 readonly SANDBOX="$ROOT/target/headless/$NAME/config"
+# Component and provider storage (`self.storage`, durable service data). Left
+# at the default it is the host's ~/.local/state/mesh, so a test session read
+# the real desktop's widget board and wrote its own edits back into it.
+readonly STATE="$ROOT/target/headless/$NAME/state"
 readonly LOG="$BASE/logs"
 readonly BINARY="${MESH_HEADLESS_BINARY:-$ROOT/target/release/mesh-shell}"
 # Shared by every session and worktree; entries are keyed by their inputs.
@@ -59,8 +63,8 @@ Usage: ./tools/headless-shell <command> [args]
   log                         tail the MESH log
 
 Freshness: `up` and `restart` compare the sandbox with a fingerprint of the
-checkout's config/ and module manifests and re-copy it when they differ
-(MESH_HEADLESS_KEEP_SANDBOX=1 keeps it and only warns). They also warn when the
+checkout's config/ and module manifests and re-copy it when they differ, resetting the session's settings and component
+storage (MESH_HEADLESS_KEEP_SANDBOX=1 keeps it and only warns). They also warn when the
 shell binary is older than the newest commit or uncommitted edit touching
 crates/ or Cargo.lock; MESH_HEADLESS_STRICT=1 turns that warning into an error.
 
@@ -186,6 +190,7 @@ session_env() {
   export MESH_MODULE_GRAPH_PATH="$SANDBOX/module.json"
   export MESH_SETTINGS_PATH="$SANDBOX/settings.json"
   export MESH_HOME="$BASE/home"
+  export XDG_STATE_HOME="$STATE"
   export MESH_HEADLESS_BLOCKED_LOG="$LOG/blocked.log"
   # Private buses: media players, notifications and system services of the
   # real session stay out of reach.
@@ -247,8 +252,8 @@ source_fingerprint() {
 }
 
 copy_sandbox() {
-  rm -rf "$SANDBOX"
-  mkdir -p "$SANDBOX"
+  rm -rf "$SANDBOX" "$STATE"
+  mkdir -p "$SANDBOX" "$STATE"
   cp -r "$ROOT/config/." "$SANDBOX/"
   python3 - "$SANDBOX/module.json" "$ROOT/modules" <<'PY'
 import json, os, sys

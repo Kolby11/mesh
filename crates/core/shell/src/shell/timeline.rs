@@ -143,6 +143,7 @@ impl super::Shell {
             && let Some(mut timeline) = self.startup_timeline.take()
         {
             timeline.mark("hidden surfaces prewarmed");
+            mesh_core_icon::warm_host_theme_index(&self.resource_snapshot.host_catalog);
         }
     }
 }

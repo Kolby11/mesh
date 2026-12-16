@@ -52,7 +52,7 @@
                 <icon class="shelf-key-glyph" name="settings" size="16" />
             </button>
             <box class="shelf-key shelf-switcher">
-                <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+                <ProfileSwitcher side="bottom" trigger_color="var(--shelf-marker)" trigger_hover="transparent" />
             </box>
             <button class="shelf-breaker" ref="shelfBreaker" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
                 <box class="shelf-breaker-lever" aria-hidden="true" />

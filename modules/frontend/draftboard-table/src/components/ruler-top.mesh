@@ -56,7 +56,7 @@ local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
-        time_label = string.format("%02d:%02d", parts.hour, parts.min)
+        time_label = mesh.locale.format_time(now)
         local fraction = (parts.hour * 60 + parts.min) / 1440
         day_before = math.max(0.0001, fraction)
         day_after = math.max(0.0001, 1 - fraction)

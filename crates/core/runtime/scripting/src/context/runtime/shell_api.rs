@@ -63,6 +63,7 @@ fn effect_bytes(effect: &FrontendEffect) -> usize {
                 } => surface_id.len() + trigger_surface.len() + trigger_key.len(),
             },
             FrontendEffect::SetLocale { locale } => locale.len(),
+            FrontendEffect::SetHourCycle { hour_cycle } => hour_cycle.as_ref().map_or(0, String::len),
             FrontendEffect::WriteClipboard { text } => text.len(),
             FrontendEffect::Service(_) | FrontendEffect::Debug(_) => 0,
         }

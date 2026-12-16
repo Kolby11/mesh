@@ -834,7 +834,11 @@ selectors show whether the theme follows the shared preference or is pinned to
 the active shell profile, in plain words ("This shell keeps its own theme",
 "Restyles 2 parts of this shell"). With an active profile, **Keep for this shell
 only** writes a profile preference; **Use in all shells** releases that pin and
-writes the current theme to the shared preference.
+writes the current theme to the shared preference. Settings also says what a
+theme pick changes, from the theme state's `binding`
+([01 §5.2](01-module-system.md)): in a `paired` shell the shell's own bar and
+desktop keep their design and the theme styles Settings, menus and popups;
+otherwise the theme restyles the whole shell.
 
 ## 9. Element blur (`filter`)
 

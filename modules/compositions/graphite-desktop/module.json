@@ -67,6 +67,7 @@
       },
       "resources": {
         "theme": "@mesh/graphite",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

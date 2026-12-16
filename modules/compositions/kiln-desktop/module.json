@@ -90,7 +90,8 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/kiln"
+        "theme": "@mesh/kiln",
+      "themeBinding": "paired"
       },
       "backgroundServices": [
         "@mesh/wallpaper-directory",

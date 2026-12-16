@@ -35,7 +35,7 @@
                         <box class="deck-switcher-slot">
                             <ProfileSwitcher
                                 side="top"
-                                trigger_color="var(--color-on-surface)"
+                                trigger_color="var(--deck-ink)"
                                 trigger_hover="transparent"
                                 menu_surface="var(--deck-metal)"
                                 menu_outline="var(--deck-ink)"
@@ -391,7 +391,7 @@ local function render_counter()
     local ok, parts = pcall(os.date, "*t", now)
     if not ok or not parts then return end
     local text = show_date and string.format("%02d%02d", parts.month, parts.day)
-        or string.format("%02d%02d", parts.hour, parts.min)
+        or string.format("%02d%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1), parts.min)
     local digits = {}
     for index = 1, 4 do
         digits[index] = { id = index, value = string.sub(text, index, index), gap = index == 2 }
@@ -400,7 +400,7 @@ local function render_counter()
     date_label = mesh.locale.format_date(now, "full")
     lcd_text = show_date and mesh.locale.format_time(now) or mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short"))
     counter_label = show_date and t("deck.counter_date", { date = date_label })
-        or t("deck.counter_time", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
+        or t("deck.counter_time", { time = mesh.locale.format_time(now), date = date_label })
 end
 
 render_counter()

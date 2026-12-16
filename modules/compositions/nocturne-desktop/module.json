@@ -88,6 +88,7 @@
       },
       "resources": {
         "theme": "@mesh/nocturne",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

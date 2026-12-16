@@ -13,6 +13,9 @@ pub fn locale_service_payload(
         "chain": selection.chain(),
         "direction": selection.direction().as_str(),
         "revision": selection.revision().to_string(),
+        "hour_cycle": mesh_core_locale::effective_hour_cycle(selection.active())
+            .unwrap_or(mesh_core_locale::HourCycle::H23)
+            .as_str(),
     });
     if let Some(policy) = policy {
         payload["policy"] = serde_json::json!(policy);

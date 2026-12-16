@@ -165,7 +165,7 @@ local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     if ok and parts then
-        hour = string.format("%02d", parts.hour)
+        hour = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
         minute = string.format("%02d", parts.min)
     end
     date_label = mesh.locale.format_date(now, "full")

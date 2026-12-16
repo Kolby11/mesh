@@ -243,7 +243,13 @@ Shipped file policy: implicit XDG/theme and hicolor results, direct file names,
 and `<icon src>` preserve source colours unless the resolved file stem ends in
 `-symbolic` or `.symbolic`, or a path component is `symbolic`. Those symbolic
 files inherit `color`. This classification uses the resolved asset path, without
-reading image contents during lookup. Explicit icon-pack mappings keep their
+reading image contents during lookup. A semantic name resolved through a host XDG theme in
+the icon chain, or through hicolor, first tries the theme's `<name>-symbolic`
+(including inherited themes) and uses the plain name only when no symbolic
+variant exists: host themes tune their plain status and action icons for one
+panel colour, so they disappeared on light surfaces and on modules that paint
+their own background. App artwork goes through `<image src>`, which this does
+not affect. Explicit icon-pack mappings keep their
 `multicolor` flag (including `false` for a deliberately tinted file); prepared
 font glyphs remain tinted. `<image src>` always preserves source colours,
 including symbolic files.
@@ -279,7 +285,9 @@ font's own default. These transitions respect reduced motion. Size tokens
 
 ## 8. Caching
 
-Resolver caches: resolution per `(module, name, chain)`; decoded raster per
+Resolver caches: the parsed host theme index (every theme's
+`index.theme` under the icon directories) per resource revision, so a cold
+lookup only probes files; resolution per `(module, name, chain)`; decoded raster per
 file path; glyph raster per `(font, codepoint, size, color, axes)`. Flushed
 on pack load/reload/remove, icon settings change, and theme change.
 

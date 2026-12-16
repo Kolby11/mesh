@@ -90,7 +90,8 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/pocket"
+        "theme": "@mesh/pocket",
+      "themeBinding": "paired"
       },
       "backgroundServices": [
         "@mesh/wallpaper-directory",
