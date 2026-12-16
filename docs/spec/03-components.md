@@ -47,9 +47,21 @@ Component rules (shipped):
   from the Luau AST; script source is preserved unchanged. Legacy
   `import ItemRow from "…"` statements are unsupported and must migrate to
   `local ItemRow = require("…")`.
+- A module imports another module's default component with
+  `local Volume = require("@mesh/volume-widget")` and one of its named
+  exports with `local Mixer = require("@mesh/audio/mixer")`, where `mixer`
+  is a key of the exporter's `mesh.provides.components`
+  ([01 §3](01-module-system.md#3-the-manifest--modulejson)). Both need the
+  exporter in `mesh.uses.modules`. A named export takes props, callbacks,
+  `bind:this` and projected content like any component, and its public
+  `<props>` and slots are checked at the import. Importing a name the module
+  does not export is a composition error that lists the module's exports.
 - Bare non-local script assignments are public reactive members; templates
   bind `{name}`. `local` is private. Scripts and hooks can access `self`
   (`self.meta`, `self.storage`, and component event channels).
+- Content between an imported component's tags is projected into the
+  child's `<slot>` outlets; the child reads which slots were filled from the
+  read-only `slots` table (§2.3).
 - `bind:this={ref}` is a **live reference** into the child's environment (all
   current same-thread contexts share a single Lua realm, each in its own
   `_ENV`): reads see current values, calls are synchronous, and named event
@@ -315,6 +327,68 @@ root is itself a component. It applies when the template has exactly one root
 in flow; a template with several roots, an absolutely or fixed positioned
 root, and a promoted popover keep the wrapper as an ordinary box sized by its
 contents.
+
+### 2.3 Content projection
+
+**Status: shipped.** A parent passes child content into an imported component
+by writing it between the component's tags. The child places it with `<slot>`.
+
+```html
+<!-- parent -->
+<Card title={name}>
+  <text>{body}</text>                      <!-- default slot -->
+  <Devices slot="detail" />                <!-- named slot -->
+  <row slot="actions"> <button onclick={save}>…</button> </row>
+</Card>
+
+<!-- child (card.mesh) -->
+<box class="card">
+  <text>{title}</text>
+  <slot />                                  <!-- default content lands here -->
+  {#if slots.actions} <row class="bar"><slot name="actions" /></row> {/if}
+  <slot name="detail"> <text>{t("card.empty")}</text> </slot>   <!-- fallback -->
+</box>
+```
+
+- A `<slot>` **without** `extension-point` is a projection outlet. It renders
+  the content the parent passed for its `name` (`default` when omitted) and
+  adds no element of its own: the content becomes children of the element
+  that contains the outlet. A `<slot>` **with** `extension-point` hosts
+  contributions (§2.1) and takes no children.
+- `slot="name"` is a static attribute on a **direct child** of a component
+  instance, element or component. Children without it, including `{#if}` and
+  `{#for}` blocks and text, go to the default slot. Several children may
+  target one slot and keep source order. `slot` anywhere else is a parse
+  error. `<slot slot="x" name="y" />` forwards this component's own slot `y`
+  into the child's slot `x`.
+- Projected content is evaluated in the **parent's** scope: its state,
+  handlers, loop locals, imports, module id and module-scoped styles. It runs
+  with the parent's grants and environment, never the child's. A component
+  instance inside projected content is an instance of the parent.
+- It is placed in the **child's** tree, so layout and inherited values (text
+  style, custom properties) come from where it lands. A `prop()` reference in
+  the parent's styles therefore resolves against the nearest instance above
+  the node; a child that declares a prop of the same name shadows the
+  parent's for projected nodes.
+- The child reads `slots.<name>` in template and script: `true` when the
+  parent filled that slot, `nil` otherwise; `slots.default` is the default
+  slot. The table is read-only and is fixed by the parent's source, so it
+  never changes while an instance lives. A slot is filled when the parent
+  wrote any child for it, even one that currently renders nothing.
+- An outlet's own children are fallback content, rendered in the child's
+  scope when the parent filled nothing.
+- Filling a slot the child does not declare is a compile error
+  (`unknown_slot`, naming the child's slots).
+
+Child-to-content data passing (scoped slots) is not part of the model.
+
+**Update paths.** Bindings inside projected content are recorded against the
+parent, so a parent write that only changes them is patched in place inside
+the child without rebuilding either template. An instance that holds
+projected content is reused from the component memo only while nothing in the
+parent's runtime subtree changed, and it is rebuilt with its parent instead of
+taking the child-only prop refresh, because its content exists only while the
+parent's template is being built.
 
 ## 3. The `<props>` block
 

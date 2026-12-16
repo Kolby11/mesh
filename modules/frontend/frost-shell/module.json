@@ -1,0 +1,142 @@
+{
+  "name": "@mesh/frost-shell",
+  "version": "0.1.0",
+  "description": "A desktop inspired by late-2000s computers: a translucent glass taskbar with a round start button, large buttons for pinned and running applications and a notification area with a two-line clock; a glass start menu with application search, a user tile, system links and power buttons; and an aurora desktop with clock and system gadgets.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.wm": ">=1.2",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.session-lock": ">=1.0",
+        "mesh.system": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.wm.read",
+        "service.wm.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.system.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
+        "service.session-lock.read",
+        "service.session-lock.control",
+        "service.packages.read",
+        "service.packages.control"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "interfaces": {
+        "mesh.packages": ">=1.0"
+      }
+    },
+    "theme": {
+      "tokens": {
+        "frost.bar": "linear-gradient(to bottom, #9fc4e3d9 0%, #3d6f9ed9 6%, #1f4a78d9 48%, #123459e0 52%, #1a416be0 100%)",
+        "frost.bar.edge": "#ffffff59",
+        "frost.ink": "#ffffff",
+        "frost.ink.soft": "#d7e6f5",
+        "frost.shadow": "#06182c",
+        "frost.gloss": "#ffffff73",
+        "frost.shade": "#00000066",
+        "frost.hover": "#ffffff33",
+        "frost.orb": "radial-gradient(circle at 50% 30%, #d9f1ff 0%, #6fc0f2 22%, #2385d6 55%, #0f4f96 82%, #0a3a72 100%)",
+        "frost.orb.hover": "radial-gradient(circle at 50% 30%, #ffffff 0%, #9bd7fb 22%, #3d9ee6 55%, #165fa9 82%, #0d4684 100%)",
+        "frost.orb.pressed": "radial-gradient(circle at 50% 60%, #8fd0f8 0%, #2385d6 45%, #0a3a72 100%)",
+        "frost.orb.rim": "#e6f4ff",
+        "frost.flake": "#ffffff",
+        "frost.task": "linear-gradient(to bottom, #ffffff59 0%, #ffffff26 48%, #ffffff0d 52%, #ffffff26 100%)",
+        "frost.task.hover": "linear-gradient(to bottom, #ffffff8c 0%, #bfe3ff59 48%, #7fc4f533 52%, #bfe3ff66 100%)",
+        "frost.task.active": "linear-gradient(to bottom, #ffffffb3 0%, #d6eeff80 48%, #a9d8fa59 52%, #d6eeff8c 100%)",
+        "frost.task.edge": "#ffffff80",
+        "frost.menu": "linear-gradient(to bottom, #7fa9cfe6 0%, #2f5f8ee6 10%, #1c446fe6 100%)",
+        "frost.menu.frame": "#ffffff8c",
+        "frost.menu.pane": "#ffffff",
+        "frost.menu.pane.ink": "#1a2430",
+        "frost.menu.pane.muted": "#5f6f80",
+        "frost.menu.pane.edge": "#6f8aa6",
+        "frost.menu.rule": "#d3deea",
+        "frost.menu.select": "linear-gradient(to bottom, #e9f4fe, #c4e0f8)",
+        "frost.menu.select.edge": "#7fb8ee",
+        "frost.menu.select.ink": "#0f2f4f",
+        "frost.menu.link.hover": "linear-gradient(to bottom, #ffffff59, #ffffff1f)",
+        "frost.search": "#ffffff",
+        "frost.search.ink": "#1a2430",
+        "frost.search.edge": "#8fa9c4",
+        "frost.power": "linear-gradient(to bottom, #f08a6a 0%, #d24a2a 48%, #b82f14 52%, #d2542f 100%)",
+        "frost.power.edge": "#7a1c08",
+        "frost.lock": "linear-gradient(to bottom, #ffffff59 0%, #ffffff26 48%, #ffffff0d 52%, #ffffff26 100%)",
+        "frost.avatar": "linear-gradient(to bottom right, #dff3ff, #6fc0f2)",
+        "frost.avatar.ink": "#0f3a66",
+        "frost.sky": "linear-gradient(160deg, #04172e 0%, #0a3566 34%, #0e5f8f 62%, #17968f 86%, #3fc6a0 100%)",
+        "frost.glow": "radial-gradient(circle at 28% 78%, #7ff0d059 0%, #3fb8e026 22%, #3fb8e000 48%)",
+        "frost.ribbon.a": "linear-gradient(to right, #7fe8ff00 0%, #7fe8ff66 40%, #b8fff0b3 62%, #b8fff000 100%)",
+        "frost.ribbon.b": "linear-gradient(to right, #5aa8ff00 0%, #5aa8ff59 35%, #9fd8ff8c 70%, #9fd8ff00 100%)",
+        "frost.ribbon.c": "linear-gradient(to right, #7fffc800 0%, #7fffc84d 50%, #7fffc800 100%)",
+        "frost.gadget": "linear-gradient(to bottom, #ffffff40 0%, #ffffff1a 48%, #ffffff0d 52%, #ffffff26 100%)",
+        "frost.gadget.edge": "#ffffff66",
+        "frost.meter": "#ffffff33",
+        "frost.meter.fill": "linear-gradient(to right, #7fe8ff, #b8fff0)",
+        "frost.desktop.select": "#bfe3ff4d"
+      }
+    },
+    "surface": {
+      "anchor": "bottom",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true,
+      "blur": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Frost"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

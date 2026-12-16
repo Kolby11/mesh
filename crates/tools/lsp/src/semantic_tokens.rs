@@ -142,6 +142,7 @@ fn tokenize_template(doc: &Document, builder: &mut TokenBuilder<'_>) {
                 import.target,
                 ComponentImportTarget::ComponentLocal(_)
                     | ComponentImportTarget::ComponentModule(_)
+                    | ComponentImportTarget::ModulePath { .. }
             )
         })
         .map(|import| import.alias.as_str())

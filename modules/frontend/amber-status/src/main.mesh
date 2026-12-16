@@ -54,9 +54,9 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local network = optional("mesh.network")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
 
@@ -134,13 +134,13 @@ net = computed(function()
 end)
 
 audio_ready = computed(function()
-    return audio ~= nil and audio.available
+    return audio.volume().available
 end)
 
 volume = computed(function()
-    local level = audio_ready and math.clamp(math.floor(audio.percent + 0.5), 0, 100) or 0
-    local muted = audio_ready and audio.muted
-    local lit = muted and 0 or math.floor(level / 10 + 0.5)
+    local output = audio.volume()
+    local level, muted = output.percent, output.muted
+    local lit = math.floor(output.level / 10 + 0.5)
     local cells = {}
     for index = 1, 10 do
         cells[index] = {
@@ -159,14 +159,15 @@ volume = computed(function()
 end)
 
 battery = computed(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         return { field = "PWR AC", label = t("status.mains"), low = false }
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    local level = cell.percent
     return {
-        field = string.format("BAT %s %3d%%%s", meter(level, 6), level, power.charging and "+" or ""),
-        label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }),
-        low = level <= 15 and not power.charging,
+        field = string.format("BAT %s %3d%%%s", meter(level, 6), level, cell.charging and "+" or ""),
+        label = t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }),
+        low = cell.low,
     }
 end)
 
@@ -201,11 +202,11 @@ function onWorkspace(id)
 end
 
 function onVolume(value)
-    if audio_ready then audio.set_volume("default", value) end
+    audio.set(value)
 end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onSettings()

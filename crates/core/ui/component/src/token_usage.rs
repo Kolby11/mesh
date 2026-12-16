@@ -205,7 +205,8 @@ fn walk_nodes(
                 }
                 walk_nodes(&node.children, source, callees, locals, reads);
             }
-            TemplateNode::Text(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Slot(node) => walk_nodes(&node.children, source, callees, locals, reads),
+            TemplateNode::Text(_) => {}
         }
     }
 }

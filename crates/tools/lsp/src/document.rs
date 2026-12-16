@@ -228,7 +228,12 @@ fn collect_element_refs(node: &TemplateNode, refs: &mut Vec<ElementRef>) {
                 collect_element_refs(child, refs);
             }
         }
-        TemplateNode::Slot(_) | TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_element_refs(child, refs);
+            }
+        }
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
     }
 }
 
@@ -281,7 +286,12 @@ fn collect_component_instances(node: &TemplateNode, instances: &mut Vec<Componen
                 collect_component_instances(child, instances);
             }
         }
-        TemplateNode::Slot(_) | TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_component_instances(child, instances);
+            }
+        }
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
     }
 }
 

@@ -76,8 +76,8 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 
 bins = {}
@@ -120,20 +120,17 @@ effect(function()
 end)
 
 effect(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         battery_glyph = "battery-full-charging"
         battery_text = t("shelf.ac")
         battery_label = t("shelf.mains")
         return
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    battery_glyph = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
+    local level = cell.percent
+    battery_glyph = cell.icon
     battery_text = string.format("%d%%", level)
-    battery_label = t(power.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
+    battery_label = t(cell.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
 end)
 
 effect(function()
@@ -153,10 +150,9 @@ effect(function()
 end)
 
 effect(function()
-    local present = audio ~= nil and audio.available
-    local percent = present and math.floor(audio.percent + 0.5) or 0
-    local muted = present and audio.muted
-    volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
+    local output = audio.volume()
+    local present, percent, muted = output.available, output.percent, output.muted
+    volume_glyph = output.level == 0 and "audio-volume-muted"
         or percent < 50 and "audio-volume-low"
         or "audio-volume-high"
     volume_text = present and (muted and t("shelf.muted") or string.format("%d%%", percent)) or "—"

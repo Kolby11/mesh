@@ -105,6 +105,19 @@ Rules:
   extension points, libraries, and fonts. The shared typed envelope
   for theme packs, icon packs, i18n catalogs, and keybind actions is
   `mesh.contributes`; each bucket keeps its domain-specific payload.
+- **Shipped — named component exports.** `mesh.provides.components` maps an
+  export name to the `.mesh` file that roots it, beside the default `entry`:
+  `"components": { "mixer": { "entry": "src/mixer.mesh" } }`. A module that
+  lists the exporter in `mesh.uses.modules` imports it with
+  `local Mixer = require("@scope/name/mixer")` and writes `<Mixer />`
+  ([03 §1](03-components.md#1-the-mesh-file)). Names start with a lowercase
+  letter and contain lowercase letters, digits, `-` and `_`; the entry is a
+  `.mesh` file inside the module. An exported component runs as its module:
+  the module's id, grants, catalogs, settings namespace and module-scoped
+  styles. A file that is not exported cannot be imported from another module.
+  Graph diagnostics: `component_export_missing_entry` (the file does not
+  exist) and `component_export_shadows_library` (a library file of the same
+  name under the module's own namespace could no longer be loaded).
 - `mesh.implements` is only for backend provider records.
 - The validator keeps buckets strict: module/resource deps are `@scope/name`
   ids; interface deps are dotted contract names (`mesh.audio`); capabilities
@@ -1380,7 +1393,11 @@ locks and unlocks through the core fallback.
   reads rerender only affected components).
 - `require`/`import` are the single resolver for builtin `mesh.*` libraries,
   interface proxies, Luau libraries (`@scope/kit/file`), and component
-  definitions (`./x.mesh`, `@scope/name`).
+  definitions (`./x.mesh`, `@scope/name`, and `@scope/name/export` for a
+  named component export). `@scope/name/x` is a component only when it is
+  bound to a name the template uses as a tag; otherwise it loads the library
+  file, so a component export takes precedence over a library file of the
+  same name.
 - **Shipped — frontend Luau libraries.** `require("@scope/name/path")` loads
   `path.luau` under a `mesh.provides.libraries` root (`@scope/name` alone loads
   `init.luau`) of a module the requiring module lists in `mesh.uses.modules`.

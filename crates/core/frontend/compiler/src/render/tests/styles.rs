@@ -67,6 +67,7 @@ fn component_handler_calls_preserve_authored_prop_identity() {
             _loop_identity: Option<&str>,
             props: &ComponentCompositionProps,
             prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
+            _projection: Option<&dyn crate::ProjectedContent>,
             _container_width: f32,
             _container_height: f32,
         ) -> Option<WidgetNode> {

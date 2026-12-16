@@ -12,7 +12,8 @@
         "mesh.brightness": ">=1.0"
       },
       "modules": {
-        "@mesh/volume-presentation": ">=0.1.0"
+        "@mesh/brightness": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0"
       },
       "resources": {
         "icons": [

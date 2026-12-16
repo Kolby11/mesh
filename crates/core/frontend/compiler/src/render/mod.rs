@@ -95,7 +95,7 @@ pub fn build_widget_tree_from_component(
         host_rules,
         None,
         false,
-        None,
+        None,        None,
     )
 }
 
@@ -126,7 +126,7 @@ pub fn build_embedded_widget_tree_from_component(
         host_rules,
         None,
         true,
-        None,
+        None,        None,
     )
 }
 
@@ -156,7 +156,7 @@ pub fn build_embedded_widget_tree_from_component_with_prepared_styles(
         &[],
         Some(prepared_styles),
         true,
-        None,
+        None,        None,
     )
 }
 
@@ -174,6 +174,7 @@ pub fn build_embedded_widget_tree_from_component_with_prepared_styles_and_owner(
     state: Option<&dyn VariableStore>,
     prepared_styles: &PreparedComponentStyleRules,
     owner_source_path: &Path,
+    projection: Option<&dyn crate::ProjectedContent>,
 ) -> WidgetNode {
     build_widget_tree_from_component_inner(
         component,
@@ -188,6 +189,7 @@ pub fn build_embedded_widget_tree_from_component_with_prepared_styles_and_owner(
         Some(prepared_styles),
         true,
         Some(owner_source_path),
+        projection,
     )
 }
 
@@ -205,6 +207,7 @@ fn build_widget_tree_from_component_inner(
     prepared_styles: Option<&PreparedComponentStyleRules>,
     namespace_handlers: bool,
     owner_source_path: Option<&Path>,
+    projection: Option<&dyn crate::ProjectedContent>,
 ) -> WidgetNode {
     let _source_path_guard = ComponentSourcePathGuard::enter(owner_source_path);
     let css_props = resolve_css_props(component.props.as_ref(), state);
@@ -237,7 +240,8 @@ fn build_widget_tree_from_component_inner(
             Some(prepared) => BuildStyleContext::from_prepared(prepared, &resolver),
             None => BuildStyleContext::new(rules, &resolver),
         }
-        .with_handler_namespacing(namespace_handlers);
+        .with_handler_namespacing(namespace_handlers)
+        .with_projection(projection);
         let mut children = Vec::with_capacity(fixed_child_count(&template.root));
         for node in &template.root {
             append_widget_nodes(
@@ -301,7 +305,7 @@ pub(crate) fn fixed_child_count(nodes: &[TemplateNode]) -> usize {
     fn unconditional(node: &TemplateNode) -> bool {
         match node {
             TemplateNode::If(_) | TemplateNode::For(_) => false,
-            TemplateNode::Slot(slot) => !slot.customizable,
+            TemplateNode::Slot(slot) => !slot.customizable && slot.extension_point.is_some(),
             _ => true,
         }
     }
@@ -422,6 +426,31 @@ pub(crate) fn append_widget_nodes(
                 children.truncate(max as usize);
             }
             output.extend(children);
+        }
+        TemplateNode::Slot(slot) if slot.extension_point.is_none() => {
+            let name = slot
+                .name
+                .as_deref()
+                .unwrap_or(mesh_core_component::template::DEFAULT_SLOT);
+            let projected = build_style.projection.is_some_and(|projection| {
+                projection.render_slot(name, parent_style, container_context, output)
+            });
+            if !projected {
+                for child in &slot.children {
+                    append_widget_nodes(
+                        output,
+                        child,
+                        manifest,
+                        build_style,
+                        parent_style,
+                        container_context,
+                        state,
+                        instance_key,
+                        composition,
+                        None,
+                    );
+                }
+            }
         }
         _ => output.push(build_widget_node_inner(
             node,
@@ -598,7 +627,11 @@ pub(crate) fn build_widget_node_inner(
             }
             node
         }
-        fragment @ TemplateNode::For(_) => {
+        fragment @ (TemplateNode::For(_)
+        | TemplateNode::Slot(mesh_core_component::template::SlotNode {
+            extension_point: None,
+            ..
+        })) => {
             let mut node = WidgetNode::new("column");
             attach_module_id(&mut node, &manifest.package.id);
             node.computed_style = synthetic_wrapper_style();

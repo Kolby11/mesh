@@ -24,6 +24,8 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] A `<text>` with a `border` places glyphs at the padding edge rather than the content box (selection highlight shares the offset), and inputs keep the old vertical text placement.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.
+- [ ] The shell panics (`retain_finalization_from`, `elements/src/tree.rs`, child-count assertion from `finalize_component_memo`) when a child component's `{#for}` over a table prop goes from empty to non-empty inside a popover while the parent passes no other changed prop; reproduced headless with the Prompt command line's output list as a child component (2026-12-16 log). `@mesh/prompt-shell` keeps that list in the parent template until this is fixed.
+- [ ] An `<input>` placed as a sibling after an `{#if}` chain stops receiving typed text after the first character when that chain changes branch (seen headless in the Frost start-menu search, 2026-12-16 log); `@mesh/frost-shell` wraps the chain in a container as a workaround. Also: a `{#for}` variable that shares a name with a script-local function resolves to the function without a diagnostic.
 - [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
 - [ ] Full-screen background/bottom-layer surfaces sometimes take over 7 s to appear after a profile switch; the 1px-strip variant was fixed on 2026-12-15 (configure answered within the first frame), but the slow variant was not reproduced. Check on live Hyprland.
 - [ ] Material layers above 4 MP (`MAX_LAYER_PIXELS`) silently drop the effect at 2880×1800.
@@ -202,6 +204,10 @@ October log.
 - [ ] **Glass vibrancy:** wallpaper-sampling lenses use a fixed saturation lift and highlight compression.
       Add `saturate()` and `brightness()` to `backdrop-filter`, covering the live-filter and raster lens paths too.
 
+## Script failure containment
+
+One failing template expression (Switchyard's clock digits, 2026-12-16) unmounted the whole `line` surface, removing its Settings and shell-switch buttons; contain the failure to the expression's own node and add a doctor/headless check that every shipped profile mounts with no template expression failures.
+
 ## Adaptive component ecosystem
 
 One widget in any shell and any design language: context keys, layered layout preferences (dock side), patterns, skins and content templates, language/palette axes, fit report and composition lint, anchored overlays, morph forms.
@@ -217,11 +223,13 @@ models shared across shells, host presets.
 [Design](../.planning/todos/pending/2026-12-16-module-system-rethink.md) (§7
 migration plan, §8 open questions for the owner).
 
-- [ ] Step needing no new concept first: domain models for
-      clock/audio/power/workspaces/media/network (step 4).
+- [ ] Domain models (step 4, ecosystem lane 3): audio, brightness and power are in. Still to write and port: clock, network, media, workspaces, then system, weather, notifications, bluetooth; `settings` `prefs-page.mesh` still reads power and brightness directly.
+- [ ] A retiring surface that re-renders during a profile switch resolves `require("@scope/name/…")` against the incoming profile's library roots: Glass's status row fails with "no Luau library" for `@mesh/power` while fading out into Material. Bind library roots when the component mounts, as icon lookups are.
 - [ ] Step 2 is partial (75 of 327 bindings removed): sole-provider inference covers only required `uses.interfaces`, and most shell UI declares domain interfaces optional, so 226 bindings are the only thing that starts their providers. Either let activation start a sole provider for optional interfaces (spec 01 §5) or move them to step 3's host preset.
 - [ ] Owner decisions in §8 (bundle name and file, host preset, theme binding,
       shells kept in core) before steps 3, 5–7 and 9–14.
+- [ ] A default component import is recognized only for the `@mesh/` scope (`classify_import_target` in the component parser), so `require("@alice/widget")` is not a component while the named form `require("@alice/widget/view")` is. Recognize any declared module dependency.
+- [ ] A named component export instance is rebuilt with its parent when a bound prop changes; local components take the child-only prop refresh (`refresh_local_component_props`). Extend the refresh to exports, with a measurement.
 
 ## Authoring model
 

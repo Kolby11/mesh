@@ -1084,3 +1084,53 @@ fn runtime_conversion_does_not_repeat_normalization() {
     assert_eq!(runtime.capabilities.required.len(), 1);
     assert_eq!(runtime.extension_point_contributions["mesh.settings.page"].len(), 1);
 }
+
+#[test]
+fn named_component_exports_parse_into_the_runtime_manifest() {
+    let manifest = |components: &str| {
+        ModuleManifest::from_json_str(&format!(
+            r#"{{
+  "name": "@mesh/audio",
+  "version": "0.1.0",
+  "mesh": {{
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "provides": {{ "components": {components} }}
+  }}
+}}"#
+        ))
+    };
+
+    let runtime = manifest(
+        r#"{ "mixer": { "entry": "src/mixer.mesh" }, "popover": { "entry": "src/popover.mesh" } }"#,
+    )
+    .unwrap()
+    .into_runtime_manifest();
+    assert_eq!(
+        runtime.exports.components,
+        std::collections::BTreeMap::from([
+            ("mixer".to_string(), "src/mixer.mesh".to_string()),
+            ("popover".to_string(), "src/popover.mesh".to_string()),
+        ])
+    );
+
+    for (components, expected) in [
+        (
+            r#"{ "Mixer": { "entry": "src/mixer.mesh" } }"#,
+            "must start with a lowercase letter",
+        ),
+        (
+            r#"{ "views/mixer": { "entry": "src/mixer.mesh" } }"#,
+            "must start with a lowercase letter",
+        ),
+        (
+            r#"{ "mixer": { "entry": "lib/mixer.luau" } }"#,
+            "must be a .mesh file",
+        ),
+        (r#"{ "mixer": { "entry": "../mixer.mesh" } }"#, "mixer.mesh"),
+    ] {
+        let error = manifest(components).unwrap_err().to_string();
+        assert!(error.contains(expected), "{components}: {error}");
+    }
+}

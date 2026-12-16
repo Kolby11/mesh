@@ -1,14 +1,17 @@
 <template>
-<button class="energy" disabled={not power.available} onclick={cycle} aria-label={label}><text class="caption">{label}</text><text class="readout">{reading}</text></button>
+<button class="energy" disabled={not ready} onclick={cycle} aria-label={label}><text class="caption">{label}</text><text class="readout">{reading}</text></button>
 </template>
 <script>
 local t = import("mesh.i18n", "t")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 health = false
+ready = false
 effect(function()
     label = health and t("health") or t("reserve")
-    local value = health and power.health_percent or power.level
-    reading = not power.available and t("noBattery") or type(value) ~= "number" and "—" or health and value == 0 and "—" or mesh.locale.format_percent(math.round(value))
+    local cell = power.battery()
+    ready = cell.available
+    local value = health and cell.health or cell.percent
+    reading = not ready and t("noBattery") or health and value == 0 and "—" or mesh.locale.format_percent(math.round(value))
 end)
 function cycle() health = not health end
 </script>

@@ -192,12 +192,11 @@ impl FrontendSurfaceComponent {
                     }
                 };
             extend_module_rules(&mut rules, &self.compiled);
-            let mut imported_module_ids: Vec<_> = self
+            let mut imported_module_ids: Vec<String> = self
                 .compiled
-                .module_component_imports
-                .values()
-                .filter(|module_id| module_id.as_str() != self.id())
-                .cloned()
+                .imported_module_ids()
+                .filter(|module_id| *module_id != self.id())
+                .map(str::to_string)
                 .collect();
             // Extension-point contributions are alternate compiled roots of
             // their source module, rendered into this surface's tree.
@@ -211,10 +210,9 @@ impl FrontendSurfaceComponent {
                 extend_module_rules(&mut rules, compiled);
                 imported_module_ids.extend(
                     compiled
-                        .module_component_imports
-                        .values()
-                        .filter(|module_id| module_id.as_str() != self.id())
-                        .cloned(),
+                        .imported_module_ids()
+                        .filter(|module_id| *module_id != self.id())
+                        .map(str::to_string),
                 );
             }
             // Imported component modules render inside this surface too, and so
@@ -242,10 +240,9 @@ impl FrontendSurfaceComponent {
                 imported_module_ids.extend(
                     entry
                         .compiled
-                        .module_component_imports
-                        .values()
+                        .imported_module_ids()
                         .filter(|nested| !visited.contains(*nested))
-                        .cloned(),
+                        .map(str::to_string),
                 );
             }
             rules.sort_by_key(|rule| selector_contains_state(&rule.selector));
@@ -829,6 +826,7 @@ impl FrontendSurfaceComponent {
                 None,
                 &recipe.props,
                 &recipe.handlers,
+                None,
                 recipe.container.0,
                 recipe.container.1,
             ) else {

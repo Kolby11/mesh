@@ -61,7 +61,19 @@ pub(super) struct ComponentMemoEntry {
     /// The cached subtree contains error placeholders; reuse must re-set
     /// `has_error_placeholders` so `finalize_tree` constrains them.
     marks_error: bool,
+    /// Present when the parent projected content into this instance.
+    projection: Option<ProjectionStamp>,
     node: WidgetNode,
+}
+
+/// What an instance's projected content was built from. The content belongs
+/// to the host's template, so it is current only while nothing in the host's
+/// runtime subtree has changed and the host itself has not been rebuilt
+/// around different content of its own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ProjectionStamp {
+    host_generation: u64,
+    host_epoch: u64,
 }
 
 pub(super) use crate::RuntimeGenerationIndex;
@@ -202,6 +214,7 @@ impl FrontendSurfaceComponent {
         instance_key: &str,
         props_fingerprint: u64,
         props: MemoPropsRef<'_>,
+        projection_host: Option<&str>,
         container_width: f32,
         container_height: f32,
     ) -> Option<WidgetNode> {
@@ -216,6 +229,11 @@ impl FrontendSurfaceComponent {
             return None;
         }
         if entry.subtree_generation != self.runtime_subtree_generation(instance_key)? {
+            return None;
+        }
+        if entry.projection != projection_host.and_then(|host| self.projection_stamp(host))
+            || (projection_host.is_some() && entry.projection.is_none())
+        {
             return None;
         }
         if entry.marks_popover {
@@ -250,6 +268,7 @@ impl FrontendSurfaceComponent {
         instance_key: &str,
         props_fingerprint: u64,
         props: MemoPropsRef<'_>,
+        projection_host: Option<&str>,
         container_width: f32,
         container_height: f32,
         marks_before: MemoEffectMarks,
@@ -267,6 +286,11 @@ impl FrontendSurfaceComponent {
         let Some(subtree_generation) = self.runtime_subtree_generation(instance_key) else {
             return;
         };
+        let projection = projection_host.and_then(|host| self.projection_stamp(host));
+        if projection_host.is_some() && projection.is_none() {
+            self.component_memo.borrow_mut().remove(instance_key);
+            return;
+        }
         self.component_memo.borrow_mut().insert(
             instance,
             ComponentMemoEntry {
@@ -278,6 +302,7 @@ impl FrontendSurfaceComponent {
                 subtree_generation,
                 marks_popover: self.popover_wrapper_marks.get() != marks_before.popover,
                 marks_error: self.error_placeholder_marks.get() != marks_before.error,
+                projection,
                 node: node.clone(),
             },
         );
@@ -301,6 +326,32 @@ impl FrontendSurfaceComponent {
 
     pub(super) fn clear_component_memo(&self) {
         self.component_memo.borrow_mut().clear();
+        self.projection_epochs.borrow_mut().clear();
+    }
+
+    fn projection_stamp(&self, host_instance_key: &str) -> Option<ProjectionStamp> {
+        Some(ProjectionStamp {
+            host_generation: self.runtime_subtree_generation(host_instance_key)?,
+            host_epoch: self
+                .projection_epochs
+                .borrow()
+                .get(host_instance_key)
+                .copied()
+                .unwrap_or(0),
+        })
+    }
+
+    /// Record that `instance_key` is being rebuilt with projected content.
+    /// Children it forwards that content to compare this epoch, because the
+    /// rebuild leaves their own host's runtime generations untouched. Epochs
+    /// never repeat, so an instance that was absent for several rebuilds
+    /// cannot match a stale entry.
+    pub(super) fn begin_projected_build(&self, instance_key: &Arc<str>) {
+        let epoch = self.projection_epoch.get().wrapping_add(1);
+        self.projection_epoch.set(epoch);
+        self.projection_epochs
+            .borrow_mut()
+            .insert(Arc::clone(instance_key), epoch);
     }
 
     pub(super) fn clear_runtime_generation_index(&self) {

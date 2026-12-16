@@ -73,7 +73,7 @@ local ClockPanel = require("./clock-panel.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 local bluetooth_ok, bluetooth = pcall(require, "mesh.bluetooth")
 if not bluetooth_ok then bluetooth = nil end
 
@@ -149,16 +149,12 @@ effect(function()
 end)
 
 effect(function()
-    battery_present = power.available
+    local cell = power.battery()
+    battery_present = cell.present
     if not battery_present then return end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_glyph = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
-    battery_label = t(power.charging and "status.battery_charging" or "status.battery_value", { value = tostring(level) })
+    battery_low = cell.low
+    battery_glyph = cell.icon
+    battery_label = t(cell.charging and "status.battery_charging" or "status.battery_value", { value = tostring(cell.percent) })
 end)
 
 local function tick()

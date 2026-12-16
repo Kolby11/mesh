@@ -3405,6 +3405,7 @@ fn customizable_slots(
         for node in nodes {
             match node {
                 TemplateNode::Slot(slot) if slot.customizable => out.push(slot),
+                TemplateNode::Slot(slot) => visit(&slot.children, out),
                 TemplateNode::Element(node) => visit(&node.children, out),
                 TemplateNode::Component(node) => visit(&node.children, out),
                 TemplateNode::If(node) => {

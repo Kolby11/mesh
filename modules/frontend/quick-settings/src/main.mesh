@@ -78,16 +78,9 @@ dark_mode = nil
 light_mode = nil
 locale_is_sk = false
 
-local audio      = require("mesh.audio")
-local brightness = require("mesh.brightness")
+local audio      = require("@mesh/audio/model")
+local brightness = require("@mesh/brightness/model")
 local theme      = require("mesh.theme")
-local volume     = require("@mesh/volume-presentation/volume")
-
-local function sync_volume(percent, muted)
-    volume_percent = percent
-    volume_label   = mesh.locale.format_percent(percent)
-    volume_icon    = volume.icon(percent, muted)
-end
 
 local function sync_theme(is_dark)
     theme_is_dark = is_dark
@@ -107,11 +100,15 @@ local function sync_lang(is_sk)
 end
 
 effect(function(self)
-    if audio.available then
-        sync_volume(volume.percent(audio.percent), audio.muted)
+    local volume = audio.volume()
+    if volume.available then
+        volume_percent = volume.percent
+        volume_label   = volume.text
+        volume_icon    = volume.icon
     end
 
-    brightness_level = math.floor(brightness.level)
+    local backlight = brightness.level()
+    brightness_level = backlight.percent
     brightness_label = mesh.locale.format_percent(brightness_level)
 
     if theme then
@@ -131,12 +128,11 @@ local function change_value(event)
 end
 
 function onVolumeChange(event)
-    local val = math.max(0, math.min(100, math.floor(tonumber(change_value(event)) or 0)))
-    audio.set_volume("default", val)
+    audio.set(change_value(event))
 end
 
 function onBrightnessChange(event)
-    brightness.set(math.max(0, math.min(100, math.floor(tonumber(change_value(event)) or 100))))
+    brightness.set(tonumber(change_value(event)) or 100)
 end
 
 -- Dark/Light switch the active theme's mode; they never change the theme.

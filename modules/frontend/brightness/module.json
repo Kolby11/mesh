@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/brightness",
+  "version": "0.1.0",
+  "description": "Brightness presentation model: the display backlight's level and icon, and its set and step actions, for any brightness frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.brightness": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/brightness",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

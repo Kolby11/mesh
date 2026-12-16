@@ -6,6 +6,9 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "modules": {
+        "@mesh/power": ">=0.1.0"
+      },
       "interfaces": {
         "mesh.power": ">=1.0"
       },
