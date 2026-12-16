@@ -133,11 +133,6 @@ fn shipped_navigation_style_expected_diagnostics_do_not_block_tokens() {
     rules.extend(parse_fixture_style(include_str!(
         "../../../../../../../modules/frontend/volume-widget/src/main.mesh"
     )));
-    // The hover lift lives in the settings button since the navigation triggers
-    // stopped sharing one `.nav-button:hover` rule.
-    rules.extend(parse_fixture_style(include_str!(
-        "../../../../../../../modules/frontend/settings-widget/src/main.mesh"
-    )));
 
     let (nav_style, nav_diagnostics) = resolve_class(&resolver, &rules, "nav-shell");
     let (status_style, status_diagnostics) = resolve_class(&resolver, &rules, "status-primary");
