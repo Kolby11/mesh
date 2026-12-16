@@ -161,6 +161,15 @@ without an answer, leaving the request pending in the shell.
 hl.bind("SUPER + L", hl.dsp.exec_cmd("mesh-shell lock"))
 ```
 
+`shell:render_path` (CLI `mesh-shell debug render-path [--json]`) reports
+whether the shell paints on the GPU, as one JSON line:
+`{"ok":true,"path":"gpu"|"cpu","state":"active"|"suspended"|"unavailable","detail":…,"retry_in_ms":…,"faults":…,"last_fault":…,"summary":…}`.
+`detail` is the device and format on the GPU path and the fallback reason
+otherwise; `faults` counts GPU faults this session including recovered ones;
+`retry_in_ms` is set while a suspended path waits to be retried. The CLI
+prints `summary` and exits non-zero on the CPU path.
+**Status: shipped** on the raw line protocol.
+
 `shell.publish` validates the channel against the declared shell-owned list;
 interface-domain commands are *not* exposed as raw publishes — drive UI or
 use settings, the same rule modules live under

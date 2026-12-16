@@ -113,7 +113,7 @@ impl WaylandSurfaceBackend {
             dispatched_since_input_poll: false,
             namespace_suffix: String::new(),
             #[cfg(feature = "gpu")]
-            gpu: GpuPresenter::Untried,
+            gpu: GpuPresenter::new(),
             #[cfg(feature = "gpu")]
             scene_pending: Vec::new(),
             #[cfg(feature = "gpu")]

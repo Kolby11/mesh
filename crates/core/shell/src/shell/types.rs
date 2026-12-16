@@ -791,6 +791,10 @@ pub(super) enum ShellMessage {
     IpcLock {
         response: IpcLockResponseSender,
     },
+    /// Answered with the render path as of this shell turn.
+    IpcRenderPath {
+        response: oneshot::Sender<mesh_core_presentation::RenderPathReport>,
+    },
     ThemePreparationFinished {
         result: Result<(super::runtime::ControlPlaneSettingsCandidate, super::surface_layout::PreparedThemeState), String>,
     },
