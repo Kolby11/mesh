@@ -477,14 +477,14 @@ end
         font-size: 15px;
         font-weight: 700;
         letter-spacing: 4px;
-        color: var(--crt-bezel-edge);
+        color: color-mix(in srgb, var(--crt-phosphor-muted) 70%, var(--crt-bezel));
     }
 
     .pr-model {
         height: 16px;
         font-size: 13px;
         letter-spacing: 3px;
-        color: var(--crt-bezel-edge);
+        color: color-mix(in srgb, var(--crt-phosphor-muted) 70%, var(--crt-bezel));
     }
 
     /* Ventilation slots moulded into the plastic either side of the plate. */
