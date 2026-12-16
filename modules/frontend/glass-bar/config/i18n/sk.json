@@ -29,6 +29,8 @@
   "controls.power_unavailable": "Batéria nedostupná",
   "controls.charging": "Nabíjanie",
   "controls.on_battery": "Na batérii",
+  "ccsound.no_device": "Bez zariadenia",
+  "ccsound.note": "Nebeží žiadne zvukové zariadenie, hlasitosť sa nedá zmeniť.",
   "calendar.previous": "Predchádzajúci mesiac",
   "calendar.next": "Nasledujúci mesiac",
   "calendar.current": "Aktuálny mesiac",

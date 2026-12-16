@@ -18,15 +18,16 @@
                     <text class="tile-title">{t("controls.network")}</text>
                     <text class="caption">{network_label}</text>
                 </button>
-                <button class="connection" class:connection-active={audio_available and not muted} onclick={onMute} disabled={not audio_available} aria-pressed={audio_available and not muted}>
-                    <icon class="connection-icon" name={muted and "audio-volume-muted" or "audio-volume-high"} size="24" />
+                <button class="connection" class:connection-active={audio_available and not muted} class:connection-unavailable={not audio_available} onclick={onMute} disabled={not audio_available} aria-pressed={audio_available and not muted} title={not audio_available and t("ccsound.note") or nil}>
+                    <icon class="connection-icon" name={(muted or not audio_available) and "audio-volume-muted" or "audio-volume-high"} size="24" />
                     <text class="tile-title">{not audio_available and t("controls.sound") or muted and t("controls.muted") or t("controls.sound_on")}</text>
-                    <text class="caption">{audio_available and t("controls.toggle") or t("controls.unavailable")}</text>
+                    <text class="caption">{audio_available and t("controls.toggle") or t("ccsound.no_device")}</text>
                 </button>
             </row>
-            <column class="level" hidden={not audio_available}>
+            <column class="level">
                 <row class="level-heading"><text class="tile-title">{t("controls.volume")}</text><text class="value">{volume_label}</text></row>
-                <row class="slider-row"><icon class="slider-glyph" name="audio-volume-high" size="20" /><slider class="level-slider" ref="glassVolume" value={volume} min="0" max="100" onchange={onVolume} onrelease={onVolumeRelease} disabled={not audio_available} aria-label={t("controls.volume")} /></row>
+                <text class="unavailable-note" hidden={audio_available}>{t("ccsound.note")}</text>
+                <row class="slider-row" hidden={not audio_available}><icon class="slider-glyph" name="audio-volume-high" size="20" /><slider class="level-slider" ref="glassVolume" value={volume} min="0" max="100" onchange={onVolume} onrelease={onVolumeRelease} disabled={not audio_available} aria-label={t("controls.volume")} /></row>
             </column>
             <column class="level" hidden={not brightness_available}>
                 <row class="level-heading"><text class="tile-title">{t("controls.brightness")}</text><text class="value">{brightness_label}</text></row>
@@ -133,6 +134,8 @@ end
     .tiles { width: 100%; gap: 12px; }
     .connection { flex-direction: column; flex-grow: 1; flex-basis: 0; min-width: 0; height: 112px; padding: 14px; gap: 7px; border-radius: var(--glass-radius-card); align-items: flex-start; border: 1px solid var(--glass-rim-inset); background: var(--glass-fill-inset); }
     .connection-active { background-image: var(--glass-surface-control); border-color: var(--glass-rim-accent); }
+    .connection-unavailable { opacity: 0.6; }
+    .unavailable-note { width: 100%; font-size: 12px; color: var(--glass-text-muted); }
     .connection-icon { width: 25px; height: 25px; color: var(--glass-text); }
     .slider-glyph { color: var(--glass-text); }
     .tile-title { height: 20px; font-size: 13px; font-weight: 600; color: var(--glass-text-heading); }

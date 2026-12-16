@@ -29,6 +29,8 @@
   "controls.power_unavailable": "Power unavailable",
   "controls.charging": "Charging",
   "controls.on_battery": "On battery",
+  "ccsound.no_device": "No device",
+  "ccsound.note": "No sound device is running, so the volume can't be changed.",
   "calendar.previous": "Previous month",
   "calendar.next": "Next month",
   "calendar.current": "Current month",
