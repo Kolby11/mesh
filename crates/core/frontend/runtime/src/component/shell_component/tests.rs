@@ -84,6 +84,18 @@ fn element_metrics_gate_ignores_paint_and_state_only_diffs() {
         ..Default::default()
     };
     assert!(!retained_dirty_affects_element_metrics(visual_only));
+    let layout_animation_frame = RetainedTreeDirtySummary {
+        layout: 3,
+        painted_box_only: 3,
+        ..Default::default()
+    };
+    assert!(!retained_dirty_affects_element_metrics(layout_animation_frame));
+    let retargeted = RetainedTreeDirtySummary {
+        layout: 3,
+        painted_box_only: 2,
+        ..Default::default()
+    };
+    assert!(retained_dirty_affects_element_metrics(retargeted));
 
     for changed in [
         RetainedTreeDirtySummary {

@@ -382,6 +382,9 @@ end
         font-size: 18px;
         color: var(--crt-phosphor);
         opacity: 1;
+        /* A theme's default opacity transition would fade every blink, which
+           keeps the strip animating at the display rate while idle. */
+        transition: none;
     }
 
     .pr-cursor-off { opacity: 0; }

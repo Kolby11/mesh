@@ -2431,10 +2431,12 @@ fn published_element_attributes_unchanged(
     !dirty.is_empty() && unchanged(tree, dirty, published, &mut remaining) && remaining == 0
 }
 
+/// Element metrics report the final layout, so a node whose painted box alone
+/// moved (a layout animation frame) publishes the same snapshot.
 fn retained_dirty_affects_element_metrics(dirty: RetainedTreeDirtySummary) -> bool {
     dirty.inserted > 0
         || dirty.removed > 0
-        || dirty.layout > 0
+        || dirty.layout > dirty.painted_box_only
         || dirty.attributes > 0
         || dirty.children > 0
 }
@@ -3043,7 +3045,7 @@ impl FrontendSurfaceComponent {
         // ancestor; those keep their snapshots.
         let attributes_only = retained_dirty.inserted == 0
             && retained_dirty.removed == 0
-            && retained_dirty.layout == 0
+            && retained_dirty.layout == retained_dirty.painted_box_only
             && retained_dirty.children == 0;
         let element_metrics_changed = retained_dirty_affects_element_metrics(retained_dirty)
             && !(attributes_only

@@ -5,6 +5,9 @@ pub(in crate::component) struct RetainedTreeDirtySummary {
     pub(in crate::component) inserted: usize,
     pub(in crate::component) removed: usize,
     pub(in crate::component) layout: usize,
+    /// Of `layout`, the nodes whose painted box moved while their final
+    /// layout and scroll state stayed: a layout animation's own frames.
+    pub(in crate::component) painted_box_only: usize,
     pub(in crate::component) style: usize,
     pub(in crate::component) attributes: usize,
     pub(in crate::component) children: usize,
@@ -716,7 +719,7 @@ pub(super) struct RetainedNodeSnapshot {
     pub(super) last_seen_epoch: u64,
 }
 
-pub(super) type LayoutFingerprint = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
+pub(super) type LayoutFingerprint = [u32; 14];
 
 impl RetainedNodeSnapshot {
     pub(super) fn diff_flags(&self, next: &Self) -> (RetainedNodeDirtyFlags, u32) {
@@ -841,6 +844,14 @@ pub(super) fn update_retained_node(
                 }
                 if !flags.is_empty() {
                     dirty.add_flags(flags);
+                    if flags.contains(RetainedNodeDirtyFlags::LAYOUT)
+                        && super::fingerprint::only_painted_box_differs(
+                            &previous.layout,
+                            &next.layout,
+                        )
+                    {
+                        dirty.painted_box_only += 1;
+                    }
                     dirty.changed_state_bits |= node_state_bits;
                     dirty_slots.insert(previous_key, flags);
                     dirty_node_ids.insert(node.id);

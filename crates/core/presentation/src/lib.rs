@@ -170,6 +170,33 @@ impl WaitResult {
     }
 }
 
+/// `poll(2)` timeout for a wait of `timeout`, rounded up to a whole
+/// millisecond. Truncating would return up to a millisecond before the
+/// deadline, and the caller would then spin through zero-timeout polls until
+/// the deadline actually passed.
+pub fn poll_timeout_ms(timeout: std::time::Duration) -> i32 {
+    timeout
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .min(i32::MAX as u128) as i32
+}
+
+#[cfg(test)]
+mod poll_timeout_tests {
+    use super::poll_timeout_ms;
+    use std::time::Duration;
+
+    #[test]
+    fn sub_millisecond_waits_round_up_instead_of_spinning() {
+        assert_eq!(poll_timeout_ms(Duration::ZERO), 0);
+        assert_eq!(poll_timeout_ms(Duration::from_nanos(1)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(999)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_millis(16)), 16);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(16_001)), 17);
+        assert_eq!(poll_timeout_ms(Duration::MAX), i32::MAX);
+    }
+}
+
 /// Outcome of attempting to commit a surface buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresentStatus {

@@ -1705,7 +1705,7 @@ fn wait_for_eventfd(timeout: Duration, eventfd_fd: std::os::unix::io::BorrowedFd
     use rustix::event::{PollFd, PollFlags, poll};
     use rustix::io::read as eventfd_read;
 
-    let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    let timeout_ms = mesh_core_presentation::poll_timeout_ms(timeout);
     let mut fds = [PollFd::new(
         &eventfd_fd,
         PollFlags::IN | PollFlags::ERR | PollFlags::HUP,

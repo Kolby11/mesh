@@ -13158,3 +13158,126 @@ first assertion: pressing `glassLauncher` in that fixture yields no child
 request at all (also with a paint before the apps update, and after ten more
 paints 60 ms apart), so it is a fixture or dock-launcher activation drift, not
 the dormant-subtree gap these changes touch.
+
+## 2026-12-16 — Idle CPU and memory per profile: cursor fade, metric republication, early poll wakes
+
+`idle` branch (`11e5e74b`, `1b744949`, `501fcde1`, merged with main `2ece0252`) · area: idle scheduling, layout animation, module styles
+
+**Report.** The owner's live shell (`target/release/mesh-shell start`, Hyprland,
+`amber-crt` profile with the Liquid Glass theme pinned) used 6.6% of a core on
+its main thread at rest (8.0% of a core in all, 30 s of `/proc` thread times,
+77 voluntary switches a second), 426 MiB RSS and 70 threads.
+
+**Workload.** Release build, `tools/headless-shell` (sway headless, 1920x1080,
+scale 1, GPU path, no UPower/NetworkManager/Hyprland). Per profile: restart the
+shell, wait 25 s, then 30 s of summed thread CPU time, the main thread's
+voluntary context switches and `/proc/<pid>/status`. One sample per profile and
+build; the before column is `7ef214b3`, the after column this branch after the
+merge. Other lanes were compiling during both sweeps, so sub-0.3% differences
+are noise, and profiles whose meters follow `mesh.system` (Cyanotype, Material,
+Prism, Observatory) animate more when the host is busier. `amber-crt-owner` is
+the owner's uncommitted profile document (Liquid Glass theme, Google Sans Flex,
+Papirus-Dark) copied into the worktree. Repeated samples of the three changed
+most: `amber-crt-owner` 7.60 / 8.23 / 10.67% before, 1.27 / 1.57% after;
+Material 3.27% before, 1.37 / 1.87% after; Cyanotype 4.73 / 5.87% before,
+1.53 / 2.80% after.
+
+| Profile | CPU before | CPU after | Main wakes/s | RSS / anon MiB before | after | Threads before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| amber-crt | 1.57% | 1.33% | 9 → 9 | 218 / 106 | 217 / 107 | 58 | 56 |
+| amber-crt-owner | 8.23% | 1.27% | 107 → 9 | 218 / 104 | 219 / 108 | 59 | 56 |
+| bubblegum | 0.43% | 0.33% | 1 → 1 | 264 / 149 | 265 / 153 | 61 | 67 |
+| cyanotype | 5.87% | 1.53% | 34 → 19 | 229 / 115 | 236 / 126 | 67 | 60 |
+| desk | 0.07% | 0.10% | 0 → 0 | 214 / 106 | 212 / 105 | 60 | 60 |
+| draftboard | 0.23% | 0.17% | 1 → 1 | 244 / 126 | 243 / 128 | 66 | 66 |
+| glass | 0.83% | 0.77% | 3 → 3 | 288 / 169 | 280 / 165 | 67 | 57 |
+| graphite | 0.17% | 0.13% | 1 → 1 | 227 / 113 | 224 / 112 | 64 | 56 |
+| gruvbox-folio | 0.53% | 0.43% | 2 → 2 | 227 / 111 | 228 / 115 | 56 | 56 |
+| halo | 0.03% | 0.00% | 0 → 0 | 197 / 89 | 195 / 88 | 56 | 51 |
+| island | 0.17% | 0.10% | 1 → 1 | 198 / 89 | 199 / 91 | 59 | 56 |
+| kiln | 0.70% | 0.47% | 3 → 1 | 239 / 124 | 242 / 129 | 64 | 66 |
+| ledger | 0.43% | 0.43% | 2 → 1 | 224 / 108 | 227 / 114 | 56 | 60 |
+| liquid-glass | 0.43% | 0.47% | 1 → 1 | 275 / 158 | 279 / 165 | 59 | 59 |
+| material | 3.27% | 1.37% | 24 → 15 | 222 / 108 | 224 / 112 | 54 | 55 |
+| meridian | 0.10% | 0.07% | 0 → 0 | 214 / 101 | 215 / 105 | 54 | 55 |
+| nocturne | 1.50% | 1.30% | 13 → 13 | 218 / 104 | 217 / 106 | 55 | 57 |
+| observatory | 6.47% | 2.80% | 29 → 24 | 234 / 117 | 235 / 120 | 55 | 55 |
+| orbit | 0.43% | 0.40% | 1 → 1 | 218 / 104 | 219 / 107 | 57 | 57 |
+| paper | 0.03% | 0.03% | 0 → 0 | 200 / 87 | 202 / 92 | 53 | 53 |
+| phosphor | 3.87% | 1.77% | 23 → 13 | 225 / 108 | 228 / 113 | 56 | 62 |
+| pocket | 0.10% | 0.13% | 0 → 1 | 227 / 113 | 225 / 114 | 56 | 57 |
+| prism | 3.57% | 1.50% | 22 → 16 | 227 / 114 | 228 / 117 | 55 | 56 |
+| prose | 0.10% | 0.20% | 0 → 0 | 242 / 127 | 243 / 131 | 56 | 56 |
+| sorbet | 0.07% | 0.17% | 0 → 1 | 221 / 108 | 223 / 112 | 56 | 57 |
+| spool | 0.43% | 0.20% | 1 → 0 | 226 / 112 | 223 / 111 | 56 | 59 |
+| switchyard | 0.60% | 0.40% | 1 → 1 | 227 / 114 | 229 / 119 | 56 | 56 |
+| tapedeck | 0.23% | 0.07% | 0 → 0 | 225 / 110 | 225 / 112 | 55 | 56 |
+| workbench | 1.40% | 0.13% | 5 → 0 | 230 / 114 | 232 / 119 | 55 | 56 |
+| zenith | 0.40% | 0.40% | 0 → 0 | 215 / 106 | 213 / 104 | 56 | 56 |
+
+**Causes, with stage profiling (`debug profiling`) and `perf` on the headless process.**
+
+1. *Amber console cursor (the owner's 6.6%).* The cursor toggles a class every
+   530 ms. Amber CRT's own theme sets `transition: none`; under Liquid Glass
+   the inherited Material default (`opacity 280ms`) faded every blink, so the
+   console surface painted 358 frames in 10 s (18 with the profile's own
+   theme). Fixed in the module: `.pr-cursor { transition: none }`.
+2. *Element metrics rebuilt on every layout-animation frame.* A meter whose
+   width follows `mesh.system` glides for 240–420 ms after each 2 s poll. The
+   retained layout fingerprint includes the painted box, so each of those
+   frames counted as a layout change and rebuilt and fingerprinted the whole
+   surface's `elements`/`refs` JSON: `collect_element_metrics` was 34.7% of
+   main-thread samples on Material (1,999 Hz, 20 s), `total_surface_render`
+   2.29 ms a frame. The fingerprint now carries the final box and a frame that
+   changes painted boxes only publishes nothing. Material alone with this
+   change: 3.27% → 2.07%.
+3. *Frames that move no pixel.* Animator samples are fractional; a 2 px glide
+   over 280 ms painted about 17 frames. Samples now snap to device pixels and a
+   frame whose samples match what is painted changes no node. Material 2.07%
+   → 1.87%, Cyanotype 4.00% → 2.80% (same session, one sample each).
+4. *Early poll wakes.* `poll(2)` took the remaining time truncated to whole
+   milliseconds, returned up to 1 ms early and the loop spun through
+   zero-timeout polls until the deadline passed. Deadline wakes per 10 s:
+   Bubblegum 25 → 11, Amber CRT 88 → 20–22, Glass 32 → 11, Draftboard 42 → 13.
+   The remaining ones are real timers (`task.every` and service polls).
+
+**Not changed, now in the backlog.** Meters still glide after every poll
+(Observatory 2.8%, Cyanotype, Prism, Material 1.4–1.5%: about 2 ms of main
+thread per frame, most of it the full-surface repaint of moving boxes);
+Phosphor's and Nocturne's stepped `infinite` animations cost 1.3–1.8% at four
+frames a second. Timers were already minute-aligned, no visualizer runs at
+rest, and Luau GC did not appear in any profile.
+
+**Memory.** Headless RSS is 195–288 MiB, of which 87–169 MiB is anonymous and
+108–118 MiB file-backed (the binary's 34–36 MiB, libLLVM 47–53 MiB and
+libgallium 11–13 MiB, shared and reclaimable). Nothing here changes it. The
+live shell's 426 MiB was: `[heap]` 214 MiB resident plus 86 MiB swapped,
+78 MiB of a 99 MiB `wl_shm` pool, 47 MiB libLLVM, 42 MiB other anonymous,
+20 MiB binary. Two findings, neither fixed:
+
+- The live shell had no `mesh-scene-render`, `gl0` or `gdrv0` thread although
+  Mesa's shader threads existed and `/dev/dri/renderD129` (AMD; `renderD128` is
+  NVIDIA) was open: it was presenting through CPU/SHM. Its log goes to a
+  terminal and was not read.
+- Headless with `MESH_RENDER_GPU=0` at 2880x1800 scale 2, `amber-crt-owner`:
+  266 MiB RSS (179 anon, 45 SHM) before, 231 MiB (144 anon, 45 SHM) after, one
+  sample each; CPU 11.83% before and 11.23% after. In that mode the cursor fix
+  does not help: two blinks a second each repaint the Liquid Glass console
+  panel on the raster workers (91% of samples in `RasterReplay::run` →
+  `SkCanvas::drawRect`, the SkSL lens on the CPU), about 37 ms of worker time
+  a blink. The shell thread itself is at 2.2–2.3%.
+
+The live heap (300 MiB with swap) against 97–100 MiB headless matches the open
+profile-round-trip retention item; the session had switched profiles.
+
+**Tests.** `poll_timeout_ms` rounding, `only_painted_box_differs`,
+`samples_snap_edges_to_device_pixels` and the element-metrics gate case are
+new. After the merge: presentation 127 pass, shell lib 526 pass,
+frontend-runtime (`--features test-support`) 892 pass / 18 fail; the 18 names
+equal the set failing on `7ef214b3` (875 / 18). No test drives a whole
+layout-animation glide and counts presented frames.
+
+**Needs a live Hyprland check.** The cursor fix on the owner's session (expect
+the shell thread near 1%, or the CPU-raster cost above if it is still on SHM);
+why that session is on CPU/SHM; that meters and sliders still glide smoothly at
+fractional scale with pixel-snapped samples.
