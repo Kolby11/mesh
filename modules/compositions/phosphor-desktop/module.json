@@ -98,6 +98,10 @@
           "fonts": {
             "ui_family": "SpaceMono Nerd Font"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

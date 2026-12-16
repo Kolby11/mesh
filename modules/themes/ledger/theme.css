@@ -153,3 +153,15 @@ input {
     --toast-radius: 3px;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square account pages: a ruled border, no shadow, no blur. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 1px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 8px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+  --window-shadow: none;
+  --window-blur: 0px;
+}

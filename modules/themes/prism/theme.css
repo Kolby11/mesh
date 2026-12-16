@@ -161,3 +161,13 @@ slider:disabled::fill { background-color: var(--color-outline-variant); }
     --wallpaper-glow-secondary: none;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Polished rounded windows with a spectral blue edge. */
+:root {
+  --window-radius: 18px;
+  --window-border-width: 1px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+}

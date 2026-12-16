@@ -127,6 +127,10 @@
               "right_inset": "12px"
             }
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {

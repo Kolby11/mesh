@@ -302,3 +302,13 @@ switch::thumb {
     --controls-link-radius: 5px;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Plywood boards on the pegboard: barely rounded, marker-ink edges. */
+:root {
+  --window-radius: 2px;
+  --window-border-width: 2px;
+  --window-gap-inner: 8px;
+  --window-gap-outer: 16px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline);
+}

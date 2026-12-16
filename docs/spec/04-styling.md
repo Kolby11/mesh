@@ -142,8 +142,8 @@ against, e.g. `tokenContract: "1.2"`. Removing or changing a role's meaning
 requires a new major contract. A minor version only adds roles, and every role
 added after 1.0 carries a platform `default` written in older roles (1.1 adds
 `--color-focus-ring` = `var(--color-primary)`, `--animation-lift-hover` and
-`--animation-lift-press` = `0px`; 1.2 adds the material group below). A theme
-declaring any minor version of the
+`--animation-lift-press` = `0px`; 1.2 adds the material and window groups
+below). A theme declaring any minor version of the
 current major is therefore complete: roles it omits take their defaults,
 resolved against that theme's own values, with `ContractDefault` provenance.
 Only roles without a default are required of the declared version.
@@ -169,6 +169,30 @@ no backdrop effects; a theme that wants glass sets the backdrop values.
 The `@mesh/glass-material` family's tokens of the same tiers
 (`--glass-surface-pill`, `--glass-backdrop-panel`, `--glass-rim`, …) default
 to these roles (§4.1).
+
+**Window look (1.2).** The `--window-*` group describes the compositor's
+application windows, the part of the desktop's look MESH does not draw. A
+theme states it like any other role; `@mesh/hyprland-config` turns it into
+Hyprland decoration ([compositor guide](../guides/compositor-integration.md#window-look)).
+Each default reproduces the decoration the provider derived before the group
+existed, so a theme that sets none keeps its windows.
+
+| Token | Kind | Default | Meaning |
+| ----- | ---- | ------- | ------- |
+| `--window-radius` | length | `var(--radius-lg)` | Corner radius; `0` gives square windows |
+| `--window-border-width` | length | `var(--border-width-thin)` | Border width |
+| `--window-border-active` | color | `color-mix(in srgb, var(--color-primary) 80%, transparent)` | Focused window's border |
+| `--window-border-inactive` | color | `color-mix(in srgb, var(--color-outline-variant) 50%, transparent)` | Other windows' borders |
+| `--window-gap-inner` | length | `var(--spacing-xs)` | Space between windows |
+| `--window-gap-outer` | length | `var(--spacing-sm)` | Space to the screen edge |
+| `--window-shadow` | shadow | `var(--shadow-umbra-lg)` | First layer of a CSS box shadow; `none` draws none, a zero blur draws a hard offset shadow |
+| `--window-blur` | length | `var(--effect-backdrop-blur-surface-radius)` | Blur radius behind translucent windows; `0` turns it off |
+
+Values are plain lengths, colors and `var()` references to other roles; the
+provider resolves references against the active theme. The values a user sets
+in Settings → Appearance → Windows are the provider's `window` setting and
+beat these tokens one by one; a user token override of a `--window-*` role
+works like any other token override.
 
 Doctor warns for missing/unknown version declarations, incomplete declared
 contracts and unknown token reads. These authoring warnings leave modules

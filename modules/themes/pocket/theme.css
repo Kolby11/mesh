@@ -125,3 +125,13 @@ input {
     --wallpaper-glow-secondary: none;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Phone-style cards: big corners, a lime edge only on the focused window. */
+:root {
+  --window-radius: 24px;
+  --window-border-width: 2px;
+  --window-gap-inner: 8px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: transparent;
+}

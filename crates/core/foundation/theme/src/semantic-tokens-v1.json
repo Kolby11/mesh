@@ -1202,6 +1202,62 @@
       "css": "--typography-weight-semibold",
       "kind": "number",
       "source": "theme"
+    },
+    {
+      "css": "--window-blur",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--effect-backdrop-blur-surface-radius)"
+    },
+    {
+      "css": "--window-border-active",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.2",
+      "default": "color-mix(in srgb, var(--color-primary) 80%, transparent)"
+    },
+    {
+      "css": "--window-border-inactive",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.2",
+      "default": "color-mix(in srgb, var(--color-outline-variant) 50%, transparent)"
+    },
+    {
+      "css": "--window-border-width",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--border-width-thin)"
+    },
+    {
+      "css": "--window-gap-inner",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--spacing-xs)"
+    },
+    {
+      "css": "--window-gap-outer",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--spacing-sm)"
+    },
+    {
+      "css": "--window-radius",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--radius-lg)"
+    },
+    {
+      "css": "--window-shadow",
+      "kind": "shadow",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--shadow-umbra-lg)"
     }
   ]
 }

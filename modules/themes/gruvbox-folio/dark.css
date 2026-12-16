@@ -185,3 +185,14 @@ input {
     --footnote-hover: #3c3836;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square magazine columns with the theme's hard offset shadow; no blur. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline);
+  --window-blur: 0px;
+}

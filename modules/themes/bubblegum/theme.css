@@ -156,3 +156,14 @@ input {
     --navigation-frame-shadow: 3px 3px 0 #34173f;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Chunky rounded windows with a plum outline and the theme's hard offset shadow. */
+:root {
+  --window-radius: 22px;
+  --window-border-width: 3px;
+  --window-gap-inner: 8px;
+  --window-gap-outer: 16px;
+  --window-border-active: var(--color-outline);
+  --window-border-inactive: var(--color-outline-variant);
+  --window-blur: 0px;
+}

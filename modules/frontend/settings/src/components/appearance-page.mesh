@@ -118,6 +118,7 @@
         </column>
 
         <PrefsPage page="appearance_motion" />
+        <PrefsPage page="appearance_windows" />
 
         <column class="settings-group">
             <row class="settings-group-row">

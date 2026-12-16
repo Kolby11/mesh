@@ -48,6 +48,10 @@
           "fonts": {
             "ui_family": "TeX Gyre Bonum"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {

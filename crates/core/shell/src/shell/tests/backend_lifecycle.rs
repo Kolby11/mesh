@@ -64,6 +64,44 @@ fn theme_tokens_reach_only_backends_granted_theme_read() {
 }
 
 #[test]
+fn activation_candidates_receive_the_candidate_theme_tokens() {
+    let candidate = |capabilities: &[&str]| BackendLaunchCandidate {
+        module_id: "@test/compositor".to_string(),
+        interface: "mesh.compositor".to_string(),
+        service_name: "compositor".to_string(),
+        entrypoint_path: std::path::PathBuf::from("src/main.luau"),
+        script_name: "@test/compositor/main.luau".to_string(),
+        script_source: String::new(),
+        capabilities: mesh_core_capability::CapabilitySet::from_ids(
+            capabilities.iter().map(|id| id.to_string()),
+        ),
+        settings: serde_json::json!({}),
+        command_registry: None,
+        event_registry: None,
+        demand: Default::default(),
+    };
+    let mut engine = mesh_core_theme::ThemeEngine::new(mesh_core_theme::default_theme());
+    engine.update_active(|active| {
+        active.id = "@test/square:square".into();
+        active.tokens_mut().insert(
+            "window.radius".into(),
+            mesh_core_theme::TokenValue::String("0px".into()),
+        );
+    });
+
+    let mut reader = candidate(&["theme.read"]);
+    Shell::apply_ambient_settings(&mut reader, &engine, "sk");
+    let ambient = &reader.settings["__shell"];
+    assert_eq!(ambient["theme"], "@test/square:square");
+    assert_eq!(ambient["locale"], "sk");
+    assert_eq!(ambient["theme_tokens"]["window.radius"], "0px");
+
+    let mut other = candidate(&[]);
+    Shell::apply_ambient_settings(&mut other, &engine, "sk");
+    assert!(other.settings["__shell"].get("theme_tokens").is_none());
+}
+
+#[test]
 fn refreshed_ambient_context_keeps_each_generation_token_projection() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

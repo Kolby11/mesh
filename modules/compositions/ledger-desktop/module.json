@@ -59,6 +59,10 @@
           "fonts": {
             "ui_family": "TeX Gyre Schola"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {

@@ -149,3 +149,15 @@ tooltip {
   font-family: Gabarito;
   font-size: 12px;
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square sheets inked on the cutting mat, lying flat with a low shadow. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-on-surface);
+  --window-border-inactive: var(--color-outline);
+  --window-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  --window-blur: 0px;
+}

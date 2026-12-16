@@ -2245,14 +2245,13 @@ impl Shell {
                 super::discovery::apply_font_registry_tokens(active, &resources.font_registry);
             });
         }
-        let candidate_theme_id = prepared_theme
+        let candidate_theme = prepared_theme
             .as_ref()
-            .map(|prepared| prepared.engine.active().id.clone())
-            .unwrap_or_else(|| self.theme.active().id.clone());
+            .map_or(&self.theme, |prepared| &prepared.engine);
         for candidate in &mut candidates {
-            Self::apply_runtime_settings(
+            Self::apply_ambient_settings(
                 candidate,
-                &candidate_theme_id,
+                candidate_theme,
                 &resolved_shell_settings.i18n.locale,
             );
         }

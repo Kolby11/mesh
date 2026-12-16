@@ -179,3 +179,15 @@ tooltip {
   font-family: FantasqueSansM Nerd Font;
   font-size: 13px;
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square sketchbook cards outlined in graphite: no shadow, no blur. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-on-surface);
+  --window-border-inactive: var(--color-outline);
+  --window-shadow: none;
+  --window-blur: 0px;
+}

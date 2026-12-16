@@ -105,3 +105,13 @@ input {
     --wallpaper-glow-secondary: none;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Touch deck: rounded windows, wide gaps, a clear amber edge. */
+:root {
+  --window-radius: 16px;
+  --window-border-width: 2px;
+  --window-gap-inner: 8px;
+  --window-gap-outer: 16px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+}

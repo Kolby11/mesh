@@ -5,6 +5,31 @@ use super::{BackendLaunchCandidate, BackendRuntimeStatus};
 /// `__shell` key holding the resolved theme tokens for `theme.read` providers.
 const AMBIENT_THEME_TOKENS: &str = "theme_tokens";
 
+/// The theme and locale every backend sees as `__shell`, with the token map
+/// only for `theme.read` providers.
+fn ambient_shell_context(
+    theme: &mesh_core_theme::ThemeEngine,
+    locale: &str,
+    reads_theme: bool,
+) -> serde_json::Value {
+    let snapshot = theme.active_snapshot();
+    // Keep the ambient context generic and scalar. Providers receive the same
+    // explicit render metadata as the renderer, without being allowed to
+    // author the committed theme snapshot.
+    let mut ambient = serde_json::json!({
+        "theme": theme.active().id,
+        "locale": locale,
+        "theme_mode": snapshot.mode,
+        "theme_color_scheme": snapshot.color_scheme,
+        "theme_contrast": snapshot.contrast,
+        "theme_is_dark": snapshot.color_scheme.eq_ignore_ascii_case("dark"),
+    });
+    if reads_theme && let Some(fields) = ambient.as_object_mut() {
+        fields.insert(AMBIENT_THEME_TOKENS.into(), serde_json::json!(snapshot.tokens));
+    }
+    ambient
+}
+
 impl Shell {
     pub(in crate::shell) fn next_backend_identity(
         &mut self,
@@ -103,10 +128,20 @@ impl Shell {
         &self,
         candidate: &mut BackendLaunchCandidate,
     ) {
+        Self::apply_ambient_settings(candidate, &self.theme, self.locale.current());
+    }
+
+    /// [`Self::apply_shell_runtime_settings`] for a candidate activation,
+    /// whose theme and locale are not committed yet.
+    pub(in crate::shell) fn apply_ambient_settings(
+        candidate: &mut BackendLaunchCandidate,
+        theme: &mesh_core_theme::ThemeEngine,
+        locale: &str,
+    ) {
         let reads_theme = candidate
             .capabilities
             .is_granted(&mesh_core_capability::Capability::new("theme.read"));
-        let ambient = self.ambient_shell_context_for(reads_theme);
+        let ambient = ambient_shell_context(theme, locale, reads_theme);
         if let Some(settings) = candidate.settings.as_object_mut() {
             settings.insert("__shell".to_string(), ambient);
         } else {
@@ -114,39 +149,13 @@ impl Shell {
         }
     }
 
-    /// The committed theme and locale every backend sees as `__shell`.
-    fn ambient_shell_context(&self) -> serde_json::Value {
-        let snapshot = self.theme.active_snapshot();
-        // Keep the ambient context generic and scalar. Providers receive
-        // the same explicit render metadata as the renderer, without
-        // being allowed to author the committed theme snapshot.
-        serde_json::json!({
-            "theme": self.theme.active().id,
-            "locale": self.locale.current(),
-            "theme_mode": snapshot.mode,
-            "theme_color_scheme": snapshot.color_scheme,
-            "theme_contrast": snapshot.contrast,
-            "theme_is_dark": snapshot.color_scheme.eq_ignore_ascii_case("dark"),
-        })
-    }
-
-    fn ambient_shell_context_for(&self, reads_theme: bool) -> serde_json::Value {
-        let mut ambient = self.ambient_shell_context();
-        if reads_theme && let Some(fields) = ambient.as_object_mut() {
-            fields.insert(
-                AMBIENT_THEME_TOKENS.into(),
-                serde_json::json!(self.theme.active_snapshot().tokens),
-            );
-        }
-        ambient
-    }
-
     /// Hands running backends the committed ambient context after a profile
     /// switch kept them or the theme changed. A generation keeps the token
     /// projection it was granted at launch.
     pub(in crate::shell) fn refresh_backend_ambient_context(&self) {
-        let base = self.ambient_shell_context();
-        let with_tokens = self.ambient_shell_context_for(true);
+        let locale = self.locale.current();
+        let base = ambient_shell_context(&self.theme, locale, false);
+        let with_tokens = ambient_shell_context(&self.theme, locale, true);
         for slot in self.backend_runtimes.values() {
             slot.settings_tx.send_if_modified(|current| {
                 let reads_theme = current
@@ -164,22 +173,6 @@ impl Shell {
                 }
                 true
             });
-        }
-    }
-
-    pub(in crate::shell) fn apply_runtime_settings(
-        candidate: &mut BackendLaunchCandidate,
-        theme: &str,
-        locale: &str,
-    ) {
-        let shell_context = serde_json::json!({
-            "theme": theme,
-            "locale": locale,
-        });
-        if let Some(settings) = candidate.settings.as_object_mut() {
-            settings.insert("__shell".to_string(), shell_context);
-        } else {
-            candidate.settings = serde_json::json!({ "__shell": shell_context });
         }
     }
 
