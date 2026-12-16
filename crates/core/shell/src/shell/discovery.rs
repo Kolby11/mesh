@@ -1686,7 +1686,7 @@ pub(in crate::shell) fn resolve_profile(
 ) -> Result<ShellProfile, mesh_core_module::package::ModuleManifestError> {
     let mut resolved = mesh_core_module::package::resolve_composition(
         profile,
-        graph.modules().into_iter().map(|node| &node.manifest),
+        graph.modules().into_iter().map(|node| &*node.manifest),
     )?
     .to_profile();
     resolved.revision = profile.revision;
@@ -2905,11 +2905,11 @@ pub(in crate::shell) fn graph_module_instances(
             tracing::error!(module_id = %node.id, "graph module manifest has no parent directory");
             continue;
         };
-        let manifest = node.manifest.clone().into_runtime_manifest();
+        let manifest = (*node.manifest).clone().into_runtime_manifest();
         let instance = match current.get(&node.id) {
             Some(existing) if existing.path == module_dir => {
                 let mut instance = existing.clone();
-                instance.manifest = manifest;
+                instance.manifest = Arc::new(manifest);
                 instance.manifest_path = node.manifest_path.clone();
                 instance
             }

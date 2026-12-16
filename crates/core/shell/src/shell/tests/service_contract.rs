@@ -127,7 +127,8 @@ fn backend_lifecycle_accepts_valid_provider_with_contract() {
         ],
     );
     let (_dir, mut module) = module_instance("@mesh/backend", Some("src/main.luau"));
-    module.manifest.capabilities.required = vec!["exec.argv:example:*".to_string()];
+    let manifest = std::sync::Arc::make_mut(&mut module.manifest);
+    manifest.capabilities.required = vec!["exec.argv:example:*".to_string()];
     let modules = HashMap::from([("@mesh/backend".to_string(), module)]);
     let interfaces = ResolvedServiceCatalogHandle::new();
     let mut contract = test_contract("mesh.example");
@@ -184,8 +185,9 @@ fn backend_lifecycle_rejects_provider_without_activation_resolved_capabilities()
         ],
     );
     let (_dir, mut module) = module_instance("@mesh/backend", Some("src/main.luau"));
-    module.manifest.capabilities.required = vec!["exec.argv:example:*".to_string()];
-    module.manifest.capabilities.optional = vec!["service.example.read".to_string()];
+    let manifest = std::sync::Arc::make_mut(&mut module.manifest);
+    manifest.capabilities.required = vec!["exec.argv:example:*".to_string()];
+    manifest.capabilities.optional = vec!["service.example.read".to_string()];
     let modules = HashMap::from([("@mesh/backend".to_string(), module)]);
     let interfaces = ResolvedServiceCatalogHandle::new();
     interfaces.register_contract(test_contract("mesh.example"));

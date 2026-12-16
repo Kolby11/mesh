@@ -115,7 +115,7 @@ impl ProfileSettings {
             match &graph {
                 Some(graph) => Ok(resolve_composition(
                     profile,
-                    graph.modules().into_iter().map(|node| &node.manifest),
+                    graph.modules().into_iter().map(|node| &*node.manifest),
                 )?
                 .to_profile()),
                 None => Ok(profile.clone()),

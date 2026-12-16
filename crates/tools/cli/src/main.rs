@@ -99,7 +99,7 @@ fn cmd_list() {
     let graph = load_authoring_snapshot();
     let mut count = 0;
     for module in graph.modules() {
-        let manifest = module.manifest.clone().into_runtime_manifest();
+        let manifest = (*module.manifest).clone().into_runtime_manifest();
         let id = &module.id;
         let kind = manifest.package.module_type;
         match (&kind, manifest.primary_service()) {
@@ -129,7 +129,7 @@ fn cmd_services() {
         std::collections::HashMap::new();
 
     for module in graph.modules() {
-        let manifest = module.manifest.clone().into_runtime_manifest();
+        let manifest = (*module.manifest).clone().into_runtime_manifest();
         if manifest.package.module_type == ModuleType::Backend {
             if let Some(svc) = manifest.primary_service() {
                 by_service.entry(svc.provides.clone()).or_default().push((
@@ -1075,7 +1075,7 @@ fn cmd_profile(args: &[String]) {
             let manifests = graph
                 .modules()
                 .into_iter()
-                .map(|module| module.manifest.clone())
+                .map(|module| (*module.manifest).clone())
                 .collect::<Vec<_>>();
             let resolved =
                 mesh_core_module::package::resolve_composition(&profile, manifests.iter())
@@ -1109,7 +1109,7 @@ fn profile_inherited_roots(
     let manifests = graph
         .modules()
         .into_iter()
-        .map(|module| module.manifest.clone())
+        .map(|module| (*module.manifest).clone())
         .collect::<Vec<_>>();
     mesh_core_module::package::inherited_roots(profile, manifests.iter())
         .unwrap_or_else(|error| exit_error(error))
@@ -1318,7 +1318,7 @@ fn cmd_module_fork(args: &[String]) {
     let manifests = graph
         .modules()
         .into_iter()
-        .map(|node| &node.manifest)
+        .map(|node| &*node.manifest)
         .collect::<Vec<_>>();
     let effective =
         mesh_core_module::package::resolve_composition(&profile, manifests.iter().copied())
@@ -1518,7 +1518,7 @@ fn installed_manifests(
             graph
                 .modules()
                 .into_iter()
-                .map(|module| (module.id.clone(), module.manifest.clone()))
+                .map(|module| (module.id.clone(), (*module.manifest).clone()))
                 .collect()
         })
         .unwrap_or_default()
@@ -1945,7 +1945,7 @@ fn cmd_config_doctor() {
             continue;
         };
 
-        let manifest = module.manifest.clone().into_runtime_manifest();
+        let manifest = (*module.manifest).clone().into_runtime_manifest();
         let module_path = module
             .manifest_path
             .parent()
@@ -2076,7 +2076,7 @@ fn cmd_config_eject(module_id: &str) {
 
     let mut preferences = load_profile_settings();
     let store = preferences.effective();
-    let manifest = module.manifest.clone().into_runtime_manifest();
+    let manifest = (*module.manifest).clone().into_runtime_manifest();
     let module_path = module
         .manifest_path
         .parent()

@@ -20,6 +20,9 @@ const GUTTER: u32 = 1;
 pub(super) const MAX_PAGED_GLYPH: u32 = 128;
 const MAX_MASK_PAGES: usize = 4;
 const MAX_COLOR_PAGES: usize = 2;
+/// Pages allocate their rows as shelves reach them, starting with this many
+/// and doubling, so a page holding a few icons or one font size stays small.
+const INITIAL_PAGE_ROWS: u32 = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PageSlot {
@@ -50,7 +53,7 @@ impl GlyphPage {
     fn new(color: bool) -> Self {
         Self {
             color,
-            pixels: vec![0; (PAGE_SIZE * PAGE_SIZE * bytes_per_pixel(color)) as usize],
+            pixels: Vec::new(),
             cursor_x: 0,
             cursor_y: 0,
             row_height: 0,
@@ -72,6 +75,7 @@ impl GlyphPage {
         if y + cell_height > PAGE_SIZE {
             return None;
         }
+        self.ensure_rows(y + cell_height);
         self.cursor_x = x + cell_width;
         self.cursor_y = y;
         self.row_height = if wrap {
@@ -80,6 +84,19 @@ impl GlyphPage {
             self.row_height.max(cell_height)
         };
         Some((x, y))
+    }
+
+    fn ensure_rows(&mut self, rows: u32) {
+        let row_bytes = (PAGE_SIZE * bytes_per_pixel(self.color)) as usize;
+        let allocated = (self.pixels.len() / row_bytes) as u32;
+        if rows <= allocated {
+            return;
+        }
+        let grown = rows
+            .max(allocated * 2)
+            .max(INITIAL_PAGE_ROWS)
+            .min(PAGE_SIZE);
+        self.pixels.resize(grown as usize * row_bytes, 0);
     }
 
     fn snapshot_if_stale(&mut self) -> bool {
@@ -474,5 +491,31 @@ mod tests {
             pages.bytes(),
             MAX_MASK_PAGES * (PAGE_SIZE * PAGE_SIZE) as usize
         );
+    }
+
+    #[test]
+    fn pages_allocate_rows_as_shelves_reach_them() {
+        let mut pages = GlyphPages::default();
+        assert_eq!(pages.bytes(), 0);
+        let icon = vec![7; 24 * 24 * 4];
+        let first = pages.place(true, 24, 24, &icon).unwrap();
+        let row = (PAGE_SIZE * 4) as usize;
+        assert_eq!(pages.bytes(), INITIAL_PAGE_ROWS as usize * row);
+        // Fill past the first allocation: the page grows, earlier cells keep
+        // their pixels and a fresh snapshot still reads them.
+        let mut last = first;
+        for _ in 0..(PAGE_SIZE / 25) * 4 {
+            last = pages.place(true, 24, 24, &icon).unwrap();
+        }
+        assert!(pages.bytes() > INITIAL_PAGE_ROWS as usize * row);
+        assert!(pages.bytes() < (PAGE_SIZE * PAGE_SIZE * 4) as usize);
+        pages.refresh();
+        for slot in [first, last] {
+            let (image, src) = pages.image(slot).unwrap();
+            let pixmap = image.peek_pixels().unwrap();
+            let bytes = pixmap.bytes().unwrap();
+            let at = (src.bottom as usize - 1) * pixmap.row_bytes() + 4 * src.left as usize;
+            assert_eq!(bytes[at], 7);
+        }
     }
 }

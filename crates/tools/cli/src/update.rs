@@ -468,7 +468,7 @@ pub fn plan_update_from_staged_graph(
                 )
             })?;
         candidate.candidate_version = module.manifest.version.clone();
-        candidate.candidate_manifest = module.manifest.clone();
+        candidate.candidate_manifest = (*module.manifest).clone();
     }
 
     classify_contract_changes(&mut plan, installed);
@@ -1599,7 +1599,7 @@ mod tests {
         let installed_manifests = installed_graph
             .modules()
             .into_iter()
-            .map(|module| (module.id.clone(), module.manifest.clone()))
+            .map(|module| (module.id.clone(), (*module.manifest).clone()))
             .collect();
         (workspace, root_path, installed, lock, installed_manifests)
     }
@@ -1784,7 +1784,7 @@ mod tests {
         let installed_manifests = installed_graph
             .modules()
             .into_iter()
-            .map(|module| (module.id.clone(), module.manifest.clone()))
+            .map(|module| (module.id.clone(), (*module.manifest).clone()))
             .collect::<BTreeMap<_, _>>();
         std::fs::write(installed.join("local-only.txt"), "discard me").unwrap();
 

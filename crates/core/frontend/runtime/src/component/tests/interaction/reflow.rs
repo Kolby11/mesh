@@ -1213,7 +1213,7 @@ pub(super) fn component_with_embedded_popover(
     let parent = CompiledFrontendModule {
         manifest: parent_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(parent_src).unwrap(),
+        component: parse_component(parent_src).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::from([(
@@ -1226,7 +1226,7 @@ pub(super) fn component_with_embedded_popover(
     let popover = CompiledFrontendModule {
         manifest: popover_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(popover_src).unwrap(),
+        component: parse_component(popover_src).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),

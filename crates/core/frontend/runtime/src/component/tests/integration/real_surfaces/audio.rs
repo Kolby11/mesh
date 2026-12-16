@@ -210,9 +210,9 @@ end
     let root_compiled = CompiledFrontendModule {
         manifest: root_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: root_component,
+        component: root_component.into(),
         public_props: Default::default(),
-        local_components: HashMap::from([("VolumeButton".into(), button_component)]),
+        local_components: HashMap::from([("VolumeButton".into(), button_component.into())]),
         module_component_imports: HashMap::from([(
             "AudioPopover".into(),
             "@mesh/audio-popover".into(),
@@ -223,7 +223,7 @@ end
     let popover_compiled = CompiledFrontendModule {
         manifest: popover_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: popover_component,
+        component: popover_component.into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),

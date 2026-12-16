@@ -1657,7 +1657,7 @@ impl FrontendCatalog {
         compiled: &CompiledFrontendModule,
     ) -> Result<(), FrontendCatalogError> {
         let mut owners = Vec::with_capacity(compiled.local_component_sources().len() + 1);
-        owners.push((compiled.source_path.clone(), &compiled.component));
+        owners.push((compiled.source_path.clone(), &*compiled.component));
         owners.extend(compiled.local_component_sources());
 
         for (owner_path, component) in owners {
@@ -2170,7 +2170,7 @@ local Settings = require("@mesh/settings")
                 std::fs::write(path, source).unwrap();
             }
         }
-        let mut manifest = navigation.manifest;
+        let mut manifest = (*navigation.manifest).clone();
         if manifest.entrypoints.main.as_deref() == Some(entry_path) {
             // Keep the module root compilable while its contribution fails.
             std::fs::write(

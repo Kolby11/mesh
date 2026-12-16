@@ -145,7 +145,7 @@ impl UninstallPlan {
         let manifests = graph
             .modules()
             .into_iter()
-            .map(|node| &node.manifest)
+            .map(|node| &*node.manifest)
             .collect::<Vec<_>>();
         let mut dependents = lock
             .modules
@@ -660,7 +660,7 @@ mod tests {
         let manifests = graph
             .modules()
             .into_iter()
-            .map(|node| node.manifest.clone())
+            .map(|node| (*node.manifest).clone())
             .collect::<Vec<_>>();
         let root = RootModuleGraphManifest::from_path(&fixture.0.join("module.json")).unwrap();
         let plan = InstallPlan::prepare(
@@ -790,7 +790,7 @@ impl PackageTransaction {
         let manifests = graph
             .modules()
             .into_iter()
-            .map(|node| node.manifest.clone())
+            .map(|node| (*node.manifest).clone())
             .collect::<Vec<_>>();
         let paths = ProfilePaths::from_root_graph(root_path)?;
         let plan = InstallPlan::prepare(
@@ -869,7 +869,7 @@ impl PackageTransaction {
                 .modules()
                 .into_iter()
                 .filter(|node| node.id != module_id)
-                .map(|node| &node.manifest),
+                .map(|node| &*node.manifest),
         );
         if changed || lock_path.exists() {
             self.save_lock(&mut lock, &plan.root, &modules_dir)?;

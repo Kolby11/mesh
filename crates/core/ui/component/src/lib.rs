@@ -22,8 +22,8 @@ pub use token_usage::{ThemeTokenRead, unknown_theme_token_reads};
 pub mod template;
 
 pub use parser::{
-    ParseError, parse_component, parse_inline_style, parse_luau_script, parse_prop_declarations,
-    referenced_identifiers,
+    ParseError, parse_component, parse_component_shared, parse_inline_style, parse_luau_script,
+    parse_prop_declarations, referenced_identifiers,
 };
 pub use style::*;
 pub use template::*;

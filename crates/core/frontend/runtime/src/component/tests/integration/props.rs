@@ -518,7 +518,7 @@ fn cross_module_component(parent_source: &str, child_source: &str) -> FrontendSu
         |manifest, source: &str, imports: HashMap<String, String>| CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("src/main.mesh"),
-            component: mesh_core_component::parse_component(source).unwrap(),
+            component: mesh_core_component::parse_component(source).unwrap().into(),
             public_props: Default::default(),
             local_components: HashMap::new(),
             module_component_imports: imports,

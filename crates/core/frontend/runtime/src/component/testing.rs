@@ -728,11 +728,11 @@ pub fn test_frontend_component_with_local_components(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: local_components
             .iter()
-            .map(|(name, source)| ((*name).to_string(), parse_component(source).unwrap()))
+            .map(|(name, source)| ((*name).to_string(), parse_component(source).unwrap().into()))
             .collect(),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -780,7 +780,7 @@ pub fn test_frontend_component_with_manifest(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -909,7 +909,7 @@ pub fn test_frontend_component_with_required_icons(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -956,7 +956,7 @@ pub fn test_frontend_component_with_catalog(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1052,7 +1052,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/navigation-bar/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1066,7 +1067,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/audio-popover/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1080,7 +1082,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/language-popover/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::from([(
             "BubbleOptions".into(),
@@ -1088,7 +1091,8 @@ pub fn real_frontend_module_component(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../../modules/frontend/shared/components/bubble-options.mesh"
             )))
-            .unwrap(),
+            .unwrap()
+            .into(),
         )]),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -1101,7 +1105,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/theme-selector/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::from([(
             "BubbleOptions".into(),
@@ -1109,7 +1114,8 @@ pub fn real_frontend_module_component(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../../modules/frontend/shared/components/bubble-options.mesh"
             )))
-            .unwrap(),
+            .unwrap()
+            .into(),
         )]),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -1122,7 +1128,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/quick-settings/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1136,7 +1143,7 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/debug-inspector/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::from([
             (
@@ -1145,7 +1152,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/elements-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "ViewTabs".into(),
@@ -1153,7 +1160,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/view-tabs.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "OverviewView".into(),
@@ -1161,7 +1168,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/overview-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "ModulesView".into(),
@@ -1169,7 +1176,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/modules-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "SurfacesView".into(),
@@ -1177,7 +1184,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/surfaces-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "BackendServicesView".into(),
@@ -1185,7 +1192,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/backend-services-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "BenchmarkView".into(),
@@ -1193,7 +1200,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/benchmark-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
         ]),
         module_component_imports: HashMap::new(),

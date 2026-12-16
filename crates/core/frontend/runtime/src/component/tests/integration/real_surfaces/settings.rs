@@ -50,7 +50,7 @@ fn settings_audio_static_import_keeps_unrelated_page_generations_stable() {
         .unwrap()
         .compiled
         .local_components
-        .insert("AudioPage".into(), parse_component(&direct).unwrap());
+        .insert("AudioPage".into(), parse_component(&direct).unwrap().into());
     let extent = SurfaceExtent::unpadded(920, 900);
     let mut buffer = PixelBuffer::new(920, 900);
     // Only the showing page is built, so the Audio page has to be the one showing

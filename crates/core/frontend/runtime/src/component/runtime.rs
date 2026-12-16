@@ -131,6 +131,7 @@ fn forked_library_uses_authored_namespace_and_profile_selection() {
             .module("@alice/host")
             .unwrap()
             .manifest
+            .as_ref()
             .clone()
             .into_runtime_manifest();
         let mut context =

@@ -600,7 +600,7 @@ impl InstalledModuleGraph {
                 trust: assessment.tier,
                 manifest_path: loaded.path.clone(),
                 manifest_source: loaded.source,
-                manifest: loaded.manifest.clone(),
+                manifest: Arc::new(loaded.manifest.clone()),
                 source_digest: loaded
                     .path
                     .parent()
@@ -648,7 +648,7 @@ impl InstalledModuleGraph {
             }
             let resolution = super::super::resolution::resolve_closure_with_ineligible(
                 enabled_ids.iter().map(String::as_str),
-                graph_modules.values().map(|module| &module.manifest),
+                graph_modules.values().map(|module| &*module.manifest),
                 &composition.dependency_forks,
                 &ineligible,
             );
@@ -1299,7 +1299,7 @@ impl InstalledModuleGraph {
         };
         scan_mesh_files_recursive(dir)
             .into_iter()
-            .filter_map(|(_, source)| mesh_core_component::parse_component(&source).ok())
+            .filter_map(|(_, source)| mesh_core_component::parse_component_shared(&source).ok())
             .flat_map(|component| mesh_core_component::style_parts(&component))
             .collect()
     }
@@ -1960,7 +1960,7 @@ impl InstalledModuleGraph {
             .files
             .into_iter()
             .filter_map(|(path, content)| {
-                mesh_core_component::parse_component(&content)
+                mesh_core_component::parse_component_shared(&content)
                     .err()
                     .map(|error| (path, error.to_string()))
             })
@@ -2213,7 +2213,9 @@ pub struct InstalledModuleNode {
     pub trust: TrustTier,
     pub manifest_path: PathBuf,
     pub manifest_source: ModuleManifestSource,
-    pub manifest: ModuleManifest,
+    /// Boxed behind a shared pointer so graph tables hold small nodes and
+    /// later graph generations can reuse an unchanged manifest.
+    pub manifest: Arc<ModuleManifest>,
     pub(crate) source_digest: Option<String>,
 }
 
