@@ -669,3 +669,129 @@ fn shipped_modules_leave_the_focus_ring_to_the_platform_outline() {
     }
     assert!(duplicates.is_empty(), "{duplicates:#?}");
 }
+
+fn extends_theme(
+    root: &std::path::Path,
+    name: &str,
+    extends: Option<&str>,
+    uses: &[&str],
+    css: &str,
+) -> LoadedModuleManifest {
+    let dir = root.join(name.trim_start_matches('@').replace('/', "-"));
+    fs::create_dir_all(&dir).unwrap();
+    let local = name.rsplit('/').next().unwrap();
+    let mut theme = serde_json::json!({
+        "id": local, "tokenContract": "1.0", "modes": {"dark": "theme.css"}, "default_mode": "dark"
+    });
+    if let Some(parent) = extends {
+        theme["extends"] = parent.into();
+    }
+    let uses = uses
+        .iter()
+        .map(|module| (module.to_string(), serde_json::json!("*")))
+        .collect::<serde_json::Map<_, _>>();
+    fs::write(
+        dir.join("module.json"),
+        serde_json::json!({
+            "name": name, "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "theme", "uses": {"modules": uses},
+                     "contributes": {"themes": [theme]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(dir.join("theme.css"), css).unwrap();
+    load_module_manifest(&dir).unwrap()
+}
+
+fn extends_graph(modules: Vec<LoadedModuleManifest>) -> InstalledModuleGraph {
+    let ids = modules
+        .iter()
+        .map(|module| (module.manifest.name.clone(), ModuleKind::Theme))
+        .collect::<Vec<_>>();
+    let ids = ids
+        .iter()
+        .map(|(id, kind)| (id.as_str(), *kind))
+        .collect::<Vec<_>>();
+    InstalledModuleGraph::from_parts(root_with_modules(&ids, &[], None), modules).unwrap()
+}
+
+#[test]
+fn an_extending_theme_is_complete_through_its_base() {
+    let root = temp_dir("theme-extends");
+    let complete = mesh_core_theme::semantic_token_contract()
+        .tokens
+        .iter()
+        .map(|token| format!("{}: 0;", token.css))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let graph = extends_graph(vec![
+        extends_theme(
+            &root,
+            "@alice/base",
+            None,
+            &[],
+            &format!(":root {{ {complete} --palette-accent: #123456; }}"),
+        ),
+        extends_theme(
+            &root,
+            "@alice/nord",
+            Some("@alice/base:base"),
+            &["@alice/base"],
+            ":root { --color-primary: #88c0d0; } button { background: var(--palette-accent); }",
+        ),
+        extends_theme(
+            &root,
+            "@alice/loose",
+            Some("@alice/base:base"),
+            &[],
+            ":root { --color-primary: #000000; }",
+        ),
+        extends_theme(&root, "@alice/orphan", Some("@alice/gone:gone"), &[], ""),
+        extends_theme(&root, "@alice/ping", Some("@alice/pong:pong"), &["@alice/pong"], ""),
+        extends_theme(&root, "@alice/pong", Some("@alice/ping:ping"), &["@alice/ping"], ""),
+    ]);
+    let mut diagnostics = graph.authoring_diagnostics();
+    diagnostics.extend(graph.diagnostics().iter().cloned());
+    let statuses = |module: &str| {
+        diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.module_id == module)
+            .map(|diagnostic| diagnostic.status.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert!(statuses("@alice/nord").is_empty(), "{diagnostics:#?}");
+    assert_eq!(statuses("@alice/loose"), ["theme_extends_undeclared_module"]);
+    assert!(statuses("@alice/orphan").contains(&"theme_extends_missing"));
+    assert!(statuses("@alice/ping").contains(&"theme_extends_cycle"));
+    assert!(statuses("@alice/pong").contains(&"theme_extends_cycle"));
+
+    let catalog = graph.theme_catalog();
+    let pack = catalog.load_pack("@alice/nord:nord", "dark").unwrap();
+    assert_eq!(
+        pack.token("color.primary"),
+        Some(&mesh_core_theme::TokenValue::String("#88c0d0".into()))
+    );
+    assert_eq!(
+        pack.token("palette.accent"),
+        Some(&mesh_core_theme::TokenValue::String("#123456".into()))
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_malformed_theme_base_is_a_manifest_error() {
+    let root = temp_dir("theme-extends-malformed");
+    let dir = root.join("theme");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("module.json"),
+        r#"{"name":"@alice/theme","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"theme",
+            "contributes":{"themes":[{"id":"t","modes":{"dark":"theme.css"},"extends":"material"}]}}}"#,
+    )
+    .unwrap();
+    fs::write(dir.join("theme.css"), "").unwrap();
+    let error = load_module_manifest(&dir).unwrap_err().to_string();
+    assert!(error.contains("<module>:<theme>"), "{error}");
+    fs::remove_dir_all(root).unwrap();
+}

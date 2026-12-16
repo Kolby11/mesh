@@ -1812,6 +1812,14 @@ impl MeshContributes {
             for path in contribution.modes.values() {
                 validate_relative_path("theme mode", path)?;
             }
+            if let Some(parent) = &contribution.extends
+                && mesh_core_theme::parse_scoped_theme_id(parent).is_none()
+            {
+                return Err(ModuleManifestError::Validation(format!(
+                    "theme '{}' extends '{parent}'; name the base as <module>:<theme>, for example @mesh/base-theme:base",
+                    contribution.id
+                )));
+            }
         }
         for contribution in &self.icons {
             match contribution {
@@ -1980,6 +1988,10 @@ pub struct ThemeContribution {
     /// Fonts and icon themes adopted when this theme is selected.
     #[serde(default, skip_serializing_if = "mesh_core_theme::ThemeRecommendations::is_empty")]
     pub recommends: mesh_core_theme::ThemeRecommendations,
+    /// Scoped id (`<module>:<theme>`) of the theme this one extends. Its CSS
+    /// loads first; this theme supplies only what differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extends: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]

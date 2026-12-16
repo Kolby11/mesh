@@ -988,6 +988,14 @@ fn mesh_contributes(doc: &'static str) -> Node {
                             field("default_mode", false, scalar("Default mode id.", "string")),
                             field("modes", false, dependency_map("Mode id → token-set path.")),
                             field(
+                                "extends",
+                                false,
+                                scalar(
+                                    "Scoped id of the theme this one extends, e.g. `@mesh/material:material`; its CSS loads first and this theme's CSS overrides it. List its module in `mesh.uses.modules`.",
+                                    "string",
+                                ),
+                            ),
+                            field(
                                 "mode_metadata",
                                 false,
                                 node(

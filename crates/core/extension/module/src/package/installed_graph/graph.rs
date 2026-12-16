@@ -1063,11 +1063,13 @@ impl InstalledModuleGraph {
                     ))
                 })
                 .and_then(|descriptor| descriptor.with_recommendations(theme.recommends.clone()))
+                .and_then(|descriptor| descriptor.with_extends(theme.extends.clone()))
                 .map_err(ModuleManifestError::Validation)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let theme_catalog = ThemeCatalog::from_descriptors(theme_descriptors)
             .map_err(ModuleManifestError::Validation)?;
+        manual_diagnostics.extend(theme_extends_diagnostics(&theme_catalog, &graph_modules));
 
         let layout_entrypoint = match root.layout {
             Some(layout) => {
@@ -1374,10 +1376,12 @@ impl InstalledModuleGraph {
     /// How completely the catalogued theme `theme_id` tunes the enabled
     /// modules' styling hooks, or `None` when the catalog has no such theme.
     pub fn theme_coverage(&self, theme_id: &str) -> Option<super::ThemeCoverage> {
-        let descriptor = self.inventory.theme_catalog.get(theme_id)?;
+        let catalog = &self.inventory.theme_catalog;
+        let descriptor = catalog.get(theme_id)?;
         Some(super::token_diagnostics::theme_coverage(
             &self.inventory.modules,
             descriptor,
+            &catalog.lineage(&descriptor.id),
         ))
     }
 
@@ -2365,4 +2369,68 @@ fn build_interface_guidance(
             .then_with(|| a.module_id.cmp(&b.module_id))
     });
     guidance
+}
+
+/// Diagnostics for theme `extends` chains: a base that is not installed, a
+/// cycle, and a base in another module the theme module does not list in
+/// `mesh.uses.modules`. Each theme still loads with the part of its chain
+/// that resolves.
+fn theme_extends_diagnostics(
+    catalog: &ThemeCatalog,
+    modules: &HashMap<String, InstalledModuleNode>,
+) -> Vec<ModuleGraphDiagnostic> {
+    let mut diagnostics = Vec::new();
+    for descriptor in catalog.iter() {
+        let Some(parent) = &descriptor.extends else {
+            continue;
+        };
+        let diagnostic = |status: &str, message: String| ModuleGraphDiagnostic {
+            module_id: descriptor.owner_module.clone(),
+            contribution_id: Some(descriptor.id.clone()),
+            status: status.into(),
+            message,
+        };
+        let Some(base) = catalog.get(parent).filter(|base| &base.id == parent) else {
+            diagnostics.push(diagnostic(
+                "theme_extends_missing",
+                format!(
+                    "theme {} extends {parent}, which is not installed; it loads without that base",
+                    descriptor.id
+                ),
+            ));
+            continue;
+        };
+        let lineage = catalog.lineage(&descriptor.id);
+        if lineage.first().and_then(|root| root.extends.as_ref()).is_some_and(|root_parent| {
+            lineage.iter().any(|member| &member.id == root_parent)
+        }) {
+            let chain = lineage
+                .iter()
+                .rev()
+                .map(|member| member.id.as_str())
+                .collect::<Vec<_>>()
+                .join(" -> ");
+            diagnostics.push(diagnostic(
+                "theme_extends_cycle",
+                format!("theme {} is part of an extends cycle: {chain} -> {}", descriptor.id, descriptor.id),
+            ));
+            continue;
+        }
+        if base.owner_module != descriptor.owner_module
+            && !modules.get(&descriptor.owner_module).is_some_and(|owner| {
+                let mesh = &owner.manifest.mesh;
+                mesh.uses.modules.contains_key(&base.owner_module)
+                    || mesh.dependencies.modules.contains_key(&base.owner_module)
+            })
+        {
+            diagnostics.push(diagnostic(
+                "theme_extends_undeclared_module",
+                format!(
+                    "theme {} extends {parent}; add \"{}\" to mesh.uses.modules of {} so installs and removals see the dependency",
+                    descriptor.id, base.owner_module, descriptor.owner_module
+                ),
+            ));
+        }
+    }
+    diagnostics
 }

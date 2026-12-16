@@ -217,6 +217,21 @@
   --typography-weight-medium: 500;
   --typography-weight-regular: 400;
   --typography-weight-semibold: 600;
+  --material-surface-pill: linear-gradient(#1a5288, #1a5288);
+  --material-surface-dock: linear-gradient(#1a5288, #1a5288);
+  --material-surface-flare: linear-gradient(#215d96, #215d96);
+  --material-surface-lens: linear-gradient(#215d96, #215d96);
+  --material-surface-panel: linear-gradient(#14467a, #14467a);
+  --material-surface-control: linear-gradient(#1a5288, #1a5288);
+  --material-rim-inset: #a9cbe8;
+  --material-backdrop-pill: none;
+  --material-backdrop-card: none;
+  --material-backdrop-dock: none;
+  --material-backdrop-panel: none;
+  --material-backdrop-flare: none;
+  --material-backdrop-lens: none;
+  --material-shadow-pill: none;
+  --material-shadow-lens: none;
 }
 
 row {
@@ -360,18 +375,12 @@ tooltip {
 
 @module "@mesh/glass-material" {
   :root {
-    --glass-surface-pill: linear-gradient(#1a5288, #1a5288);
     --glass-surface-recording: linear-gradient(#7a2f3a, #7a2f3a);
     --glass-surface-weather: linear-gradient(#14467a, #14467a);
     --glass-surface-media: linear-gradient(#1a5288, #1a5288);
-    --glass-surface-dock: linear-gradient(#1a5288, #1a5288);
-    --glass-surface-flare: linear-gradient(#215d96, #215d96);
-    --glass-surface-lens: linear-gradient(#215d96, #215d96);
-    --glass-surface-panel: linear-gradient(#14467a, #14467a);
     --glass-surface-focused: linear-gradient(#215d96, #215d96);
     --glass-surface-battery: linear-gradient(#215d96, #215d96);
     --glass-surface-battery-low: linear-gradient(#7a2f3a, #7a2f3a);
-    --glass-surface-control: linear-gradient(#1a5288, #1a5288);
     --glass-surface-active: linear-gradient(#215d96, #215d96);
     --glass-fill-subtle: #215d96;
     --glass-fill-occupied: #1a5288;
@@ -385,15 +394,6 @@ tooltip {
     --glass-control-fill-primary: linear-gradient(#215d96, #215d96);
     --glass-control-fill-danger: linear-gradient(#7a2f3a, #7a2f3a);
     --glass-text: #eef6ff;
-    --glass-rim-inset: #a9cbe8;
-    --glass-backdrop-pill: none;
-    --glass-backdrop-card: none;
-    --glass-backdrop-dock: none;
-    --glass-backdrop-panel: none;
-    --glass-backdrop-flare: none;
-    --glass-backdrop-lens: none;
-    --glass-shadow-pill: none;
-    --glass-shadow-lens: none;
   }
 }
 

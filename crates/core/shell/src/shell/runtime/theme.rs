@@ -259,18 +259,13 @@ pub(super) fn theme_source_fingerprint_for(
         .get(&settings.theme.active)
         .ok_or_else(|| mesh_core_theme::ThemeError::NotFound(settings.theme.active.clone()))?;
     let mode = selected_theme_mode(settings, descriptor)?;
-    let source = descriptor.mode(&mode).ok_or_else(|| {
-        mesh_core_theme::ThemeError::Composition(format!(
-            "theme '{}' has no mode '{mode}'", descriptor.id
-        ))
-    })?;
-    source
-        .source
-        .fingerprint()
-        .map_err(|error| mesh_core_theme::ThemeError::Source {
-            path: source.source.candidate_path(),
-            message: error.to_string(),
-        })
+    if descriptor.mode(&mode).is_none() {
+        return Err(mesh_core_theme::ThemeError::Composition(format!(
+            "theme '{}' has no mode '{mode}'",
+            descriptor.id
+        )));
+    }
+    graph.theme_catalog().pack_fingerprint(&descriptor.id, &mode)
 }
 
 fn theme_source_fingerprint(shell: &Shell) -> Result<u64, mesh_core_theme::ThemeError> {

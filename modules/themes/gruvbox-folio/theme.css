@@ -217,6 +217,25 @@
   --typography-weight-medium: 500;
   --typography-weight-regular: 400;
   --typography-weight-semibold: 600;
+  --material-surface-pill: linear-gradient(#f9eec0, #f9eec0);
+  --material-surface-dock: linear-gradient(#f9eec0, #f9eec0);
+  --material-surface-flare: linear-gradient(#ebdbb2, #ebdbb2);
+  --material-surface-lens: linear-gradient(#ebdbb2, #ebdbb2);
+  --material-surface-panel: linear-gradient(#fdf6d8, #fdf6d8);
+  --material-surface-control: linear-gradient(#e2d0a2, #e2d0a2);
+  --material-rim-inset: #bdae93;
+  --material-backdrop-pill: none;
+  --material-backdrop-card: none;
+  --material-backdrop-dock: none;
+  --material-backdrop-panel: none;
+  --material-backdrop-flare: none;
+  --material-backdrop-lens: none;
+  --material-shadow-pill: none;
+  --material-shadow-lens: none;
+  --material-shadow-card: 5px 5px 0 #282828;
+  --material-shadow-pill: none;
+  --material-rim: #282828;
+  --material-rim-inset: #282828;
 }
 
 row {
@@ -361,18 +380,12 @@ tooltip {
    blur region. */
 @module "@mesh/glass-material" {
   :root {
-    --glass-surface-pill: linear-gradient(#f9eec0, #f9eec0);
     --glass-surface-recording: linear-gradient(#f5c6bf, #f5c6bf);
     --glass-surface-weather: linear-gradient(#f9eec0, #f9eec0);
     --glass-surface-media: linear-gradient(#f9eec0, #f9eec0);
-    --glass-surface-dock: linear-gradient(#f9eec0, #f9eec0);
-    --glass-surface-flare: linear-gradient(#ebdbb2, #ebdbb2);
-    --glass-surface-lens: linear-gradient(#ebdbb2, #ebdbb2);
-    --glass-surface-panel: linear-gradient(#fdf6d8, #fdf6d8);
     --glass-surface-focused: linear-gradient(#f6d1a4, #f6d1a4);
     --glass-surface-battery: linear-gradient(#f6d1a4, #f6d1a4);
     --glass-surface-battery-low: linear-gradient(#f5c6bf, #f5c6bf);
-    --glass-surface-control: linear-gradient(#e2d0a2, #e2d0a2);
     --glass-surface-active: linear-gradient(#af3a03, #af3a03);
     --glass-fill-subtle: #ebdbb2;
     --glass-fill-occupied: #e2d0a2;
@@ -386,24 +399,11 @@ tooltip {
     --glass-control-fill-primary: linear-gradient(#af3a03, #af3a03);
     --glass-control-fill-danger: linear-gradient(#f5c6bf, #f5c6bf);
     --glass-text: #282828;
-    --glass-rim-inset: #bdae93;
-    --glass-backdrop-pill: none;
-    --glass-backdrop-card: none;
-    --glass-backdrop-dock: none;
-    --glass-backdrop-panel: none;
-    --glass-backdrop-flare: none;
-    --glass-backdrop-lens: none;
-    --glass-shadow-pill: none;
-    --glass-shadow-lens: none;
-    --glass-shadow-card: 5px 5px 0 #282828;
-    --glass-shadow-pill: none;
     --glass-shadow-artwork: 4px 4px 0 #d65d0e;
     --glass-radius-card: 0px;
     --glass-radius-control: 0px;
     --glass-radius-window: 0px;
     --glass-radius-switch: 0px;
-    --glass-rim: #282828;
-    --glass-rim-inset: #282828;
     --glass-rim-control: #bdae93;
     --glass-hover: #ebdbb2;
     --glass-radius-round: 0px;

@@ -749,6 +749,7 @@ fn manifest_driven_extension_graph_indexes_provider_library_resource_and_fronten
                 default_mode: Some("dark".into()),
                 mode_metadata: HashMap::new(),
                 recommends: Default::default(),
+                extends: None,
             }],
             ..MeshContributes::default()
         },

@@ -218,6 +218,21 @@
   --typography-weight-medium: 500;
   --typography-weight-regular: 400;
   --typography-weight-semibold: 600;
+  --material-surface-pill: linear-gradient(#2f334d, #2f334d);
+  --material-surface-dock: linear-gradient(#2f334d, #2f334d);
+  --material-surface-flare: linear-gradient(#414868, #414868);
+  --material-surface-lens: linear-gradient(#414868, #414868);
+  --material-surface-panel: linear-gradient(#24283b, #24283b);
+  --material-surface-control: linear-gradient(#394669, #394669);
+  --material-rim-inset: #414868;
+  --material-backdrop-pill: none;
+  --material-backdrop-card: none;
+  --material-backdrop-dock: none;
+  --material-backdrop-panel: none;
+  --material-backdrop-flare: none;
+  --material-backdrop-lens: none;
+  --material-shadow-pill: none;
+  --material-shadow-lens: none;
 }
 
 row {
@@ -373,18 +388,12 @@ tooltip {
    blur region. */
 @module "@mesh/glass-material" {
   :root {
-    --glass-surface-pill: linear-gradient(#2f334d, #2f334d);
     --glass-surface-recording: linear-gradient(#613847, #613847);
     --glass-surface-weather: linear-gradient(#24283b, #24283b);
     --glass-surface-media: linear-gradient(#2f334d, #2f334d);
-    --glass-surface-dock: linear-gradient(#2f334d, #2f334d);
-    --glass-surface-flare: linear-gradient(#414868, #414868);
-    --glass-surface-lens: linear-gradient(#414868, #414868);
-    --glass-surface-panel: linear-gradient(#24283b, #24283b);
     --glass-surface-focused: linear-gradient(#594a3b, #594a3b);
     --glass-surface-battery: linear-gradient(#594a3b, #594a3b);
     --glass-surface-battery-low: linear-gradient(#613847, #613847);
-    --glass-surface-control: linear-gradient(#394669, #394669);
     --glass-surface-active: linear-gradient(#e0af68, #e0af68);
     --glass-fill-subtle: #414868;
     --glass-fill-occupied: #394669;
@@ -398,14 +407,5 @@ tooltip {
     --glass-control-fill-primary: linear-gradient(#e0af68, #e0af68);
     --glass-control-fill-danger: linear-gradient(#613847, #613847);
     --glass-text: #c0caf5;
-    --glass-rim-inset: #414868;
-    --glass-backdrop-pill: none;
-    --glass-backdrop-card: none;
-    --glass-backdrop-dock: none;
-    --glass-backdrop-panel: none;
-    --glass-backdrop-flare: none;
-    --glass-backdrop-lens: none;
-    --glass-shadow-pill: none;
-    --glass-shadow-lens: none;
   }
 }
