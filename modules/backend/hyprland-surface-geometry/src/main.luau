@@ -107,7 +107,10 @@ end
 
 function start(self)
     directory = socket_directory()
-    if not directory then return end
+    if not directory then
+        mesh.service.set_poll_interval(0)
+        return
+    end
     on_poll(self)
 end
 

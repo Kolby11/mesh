@@ -12795,3 +12795,46 @@ processes per side, HEAD `bbb4aff5` vs this change: run mean 1.880–2.333 →
 there is no full-surface restyle gate. `navigation_hover_profile` no longer
 runs: it asserts four popover triggers and the navigation bar now has five
 (brightness), so it fails on HEAD as well.
+
+## 2026-12-16 — Hyprland providers stop polling outside Hyprland; audio-device retries back off
+
+area: backend providers (Luau). `hyprctl` cannot reach a compositor without
+`HYPRLAND_INSTANCE_SIGNATURE` (its own error: "can't send: no
+HYPRLAND_INSTANCE_SIGNATURE"), yet outside Hyprland `hyprland-display` kept its
+3 s poll with two `hyprctl` launches per tick while its interface had
+consumers (both profiles), and `hyprland-apps` retried `hyprctl clients` every 1–30 s forever.
+`hyprland-display`, `hyprland-input`, `hyprland-apps`, `hyprland-wm` and
+`hyprland-surface-geometry` now read the signature once in `start`; without it
+they report unavailable, set the poll interval to 0 and start no `hyprctl`
+(`hyprland-wm` still follows ext-workspace records, and no longer falls back to
+`hyprctl activewindow` without an instance, which would have run every 500 ms
+under a compositor that offers ext-workspace). `wpctl-audio-devices` without
+PipeWire re-subscribed and ran a failing `wpctl status` every 3 s; its retries
+now double from 3 s to 60 s until a read succeeds. `wf-recorder`'s check for a
+recorder started outside MESH runs `pgrep` every 30 s instead of 10 s. In a
+Hyprland session nothing else changes: the providers keep their event sockets,
+safety polls and command paths.
+
+Release build (same binary before and after; only Luau changed), base
+70565ffb, `tools/headless-shell` 1920×1080 headless sway (no Hyprland,
+PipeWire, UPower or NetworkManager; the session's `hyprctl` guard blocks every
+call and runs `bash` + `date`), each session 30 s after wait-idle, then 60 s.
+CPU is `/proc/<pid>/stat` utime+stime of mesh-shell plus reaped children
+(cutime+cstime), 3 sessions per profile; exec counts are successful `execve`
+calls under `strace -f --seccomp-bpf`, one separate session per profile.
+
+| Profile | CPU total before | after | children before | after | execs/min before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Glass | 8.30–10.86% | 6.33–9.23% | 1.87–2.93% | 0.35–0.57% | 254 | 29 |
+| Desk | 1.95–2.53% | 0.18–0.90% | 1.50–1.98% | 0.10–0.13% | 215 | 15 |
+
+Glass's own-thread CPU (6–9%) is the shell's frame work and varies with host
+load from a parallel build; the reaped-children share is the measured effect.
+Before, 39 of Glass's 48 helper launches per minute were `hyprland-display`
+(`hyprctl monitors -j`, `hyprctl hyprsunset temperature`), plus 6 `pgrep` and
+4 `hyprctl clients`; after, 2 `pgrep`, 2 `df` (proc-system), 2 `wpctl`
+(pipewire-audio's 30 s unavailable poll), the `hyprland-keybinds` 60 s re-read
+(`sh` + 3 `cat`), `brightnessctl`, `playerctl` and the wallpaper listing
+remain. In Hyprland the idle spawns were already event-driven except that
+`pgrep` (now 2/min instead of 6) and the 60 s hyprsunset read; the rest is
+backlogged.

@@ -1605,7 +1605,11 @@ fn bundled_hyprland_input_preserves_signed_pointer_speed_steps() {
         .load(
             r#"
 sensitivity = -0.5
+mesh.socket_stream = function() return nil end
 mesh.exec = function(program, args)
+    if program == "sh" then
+        return { success = true, stdout = "instance" }
+    end
     if program == "hyprctl" and args[2] == "input:sensitivity" then
         return { success = true, stdout = string.format('{"float":%f}', sensitivity) }
     end
@@ -1816,9 +1820,11 @@ mesh.exec = function(program, args)
     if args[2]:find("ls ", 1, true) then
         task.sleep(0)
         output = "viewer.desktop\neditor.desktop"
-    elseif args[2]:find("XDG_DATA_HOME", 1, true) then output = "/share" end
+    elseif args[2]:find("XDG_DATA_HOME", 1, true) then output = "/share"
+    elseif args[2]:find("HYPRLAND_INSTANCE_SIGNATURE", 1, true) then output = "instance" end
     return { success = true, stdout = output }
 end
+mesh.socket_stream = function() return nil end
 mesh.launch_app = function(id)
     last_action = "launch " .. id
     return { ok = true }
@@ -5790,6 +5796,50 @@ fn bundled_demand_sources_close_and_reopen_without_accepting_stale_events() {
             assert_eq!(count("closes"), cycle * sources, "{directory}");
             previous = Some(stream);
         }
+        drop(ctx);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn bundled_hyprland_providers_stay_idle_outside_hyprland() {
+    for directory in [
+        "hyprland-wm",
+        "hyprland-apps",
+        "hyprland-display",
+        "hyprland-input",
+        "hyprland-surface-geometry",
+    ] {
+        let root = temp_storage_root(directory);
+        let mut ctx = BackendScriptContext::new_with_storage_root(format!("@mesh/{directory}"), &root);
+        ctx.load_script(&bundled_backend_script(&format!(
+            "../../../../modules/backend/{directory}/src/main.luau"
+        )))
+        .unwrap();
+        ctx.ensure_lua()
+            .unwrap()
+            .load(
+                r#"
+            spawned = {}
+            mesh.socket_stream = function() return nil end
+            mesh.wayland_subscribe = function() return nil end
+            mesh.exec = function(program, args)
+                if program == "sh" then return { success = true, stdout = "" } end
+                -- hyprland-wm looks for an instance once when the variable is unset.
+                if args[1] == "instances" then return { success = true, stdout = "[]" } end
+                spawned[#spawned + 1] = program .. " " .. table.concat(args, " ")
+                return { success = false, stdout = "", stderr = "" }
+            end
+        "#,
+            )
+            .exec()
+            .unwrap();
+        ctx.call_init().unwrap();
+        assert!(!ctx.start_pending(), "{directory}");
+        ctx.run_poll().unwrap();
+        let spawned = ctx.ensure_lua().unwrap().globals().get::<Table>("spawned").unwrap();
+        assert_eq!(spawned.raw_len(), 0, "{directory} spawned {:?}", spawned.get::<String>(1));
+        assert_eq!(ctx.poll_interval_ms(), 0, "{directory}");
         drop(ctx);
         let _ = std::fs::remove_dir_all(root);
     }
