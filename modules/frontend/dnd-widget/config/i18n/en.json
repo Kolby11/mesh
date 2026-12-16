@@ -1,0 +1,8 @@
+{
+  "dnd.on": "Do not disturb is on: popups are held",
+  "dnd.off": "Notifications on",
+  "dnd.waiting": "{count} waiting",
+  "dnd.toggle_on": "Turn on do not disturb",
+  "dnd.toggle_off": "Turn off do not disturb",
+  "dnd.unavailable": "Notifications unavailable"
+}

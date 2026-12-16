@@ -1,0 +1,53 @@
+{
+  "name": "@mesh/dnd-widget",
+  "version": "0.1.0",
+  "description": "Do-not-disturb toggle for any bar: a bell that shows whether notification popups are on, how many notifications are waiting, and switches do-not-disturb.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.notifications": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "service.notifications.read",
+        "service.notifications.control",
+        "locale.read"
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "iconRequirements": {
+      "required": [
+        "notifications",
+        "notifications-disabled"
+      ]
+    },
+    "entry": "src/main.mesh",
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    },
+    "provides": {
+      "extensionPoints": {
+        "mesh.navigation.item": [
+          {
+            "id": "dnd",
+            "entry": "src/main.mesh"
+          }
+        ]
+      }
+    },
+    "accessibility": {
+      "role": "button"
+    }
+  }
+}

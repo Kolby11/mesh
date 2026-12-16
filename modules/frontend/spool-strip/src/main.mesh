@@ -71,6 +71,12 @@
         </button>
 
         <column class="strip-tail">
+            <box class="strip-slot"><VolumeControl side="bottom" ink="var(--color-on-surface)" /></box>
+            <box class="strip-slot"><BrightnessControl side="bottom" ink="var(--color-on-surface)" /></box>
+            <box class="strip-slot"><DndControl ink="var(--color-on-surface)" /></box>
+        </column>
+
+        <column class="strip-tail">
             <button class="strip-key" onclick={onSettings} title={t("strip.settings")} aria-label={t("strip.settings")}>
                 <icon class="strip-key-glyph" name="settings" size="15" />
             </button>
@@ -88,6 +94,9 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeControl = require("@mesh/volume-widget")
+local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
 local EndCard = require("./components/end-card.mesh")
 local t = import("mesh.i18n", "t")
 
@@ -213,7 +222,7 @@ effect(function()
     if audio ~= nil and audio.available == true then
         parts[#parts + 1] = audio.muted and "VOL MUTE" or ("VOL " .. tostring(math.floor((audio.percent or 0) + 0.5)))
     else
-        parts[#parts + 1] = "VOL --"
+        parts[#parts + 1] = "NO AUDIO"
     end
     edge_top = "MESH 500T  ▸  " .. table.concat(parts, "  ▸  ")
 end)
@@ -567,6 +576,7 @@ end
         transition: background-color 150ms ease-out, color 150ms ease-out;
     }
 
+    .strip-slot { width: 30px; height: 30px; border-radius: 4px; background: rgba(255, 255, 255, 0.05); }
     .strip-key:hover { background: var(--film-edge); color: var(--film-frame-ink); }
     .strip-key:expanded { background: var(--film-edge); color: var(--film-frame-ink); }
     .strip-key-glyph { width: 15px; height: 15px; color: inherit; }

@@ -40,6 +40,8 @@
                     <text class="moon-stat-text">{volume_text}</text>
                     <AudioPopover side="left" blur_background="var(--moon-panel-solid)" />
                 </button>
+                <box class="moon-stat-slot"><BrightnessControl side="left" ink="var(--color-on-surface)" /></box>
+                <box class="moon-stat-slot"><DndControl ink="var(--color-on-surface)" /></box>
                 <row class="moon-stat" title={notes_label} aria-label={notes_label} hidden={note_count == 0}>
                     <box class="moon-note-dot" />
                     <text class="moon-stat-text">{note_count_text}</text>
@@ -67,6 +69,8 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local NightPanel = require("./components/night-panel.mesh")
 local AudioPopover = require("@mesh/audio-popover")
+local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 
 local function optional(name)
@@ -386,6 +390,7 @@ end
     never cover the actions. */
     .moon-stat { gap: 4px; align-items: center; tooltip-anchor: top; }
     .moon-stat-glyph { width: 18px; height: 18px; color: var(--moon-ink); }
+    .moon-stat-slot { width: 28px; height: 28px; }
 
     .moon-stat-key {
         height: 28px;

@@ -930,6 +930,11 @@
         "service.audio.control",
         "service.audio.read"
       ],
+      "@mesh/dnd-widget": [
+        "locale.read",
+        "service.notifications.control",
+        "service.notifications.read"
+      ],
       "@mesh/systemd-session": [
         "exec.argv:systemctl:[\"poweroff\"]",
         "exec.argv:systemctl:[\"reboot\"]",
