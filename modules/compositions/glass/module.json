@@ -110,20 +110,14 @@
       },
       "providers": {
         "mesh.device": "@mesh/device-info",
-        "mesh.surface-geometry": "@mesh/hyprland-surface-geometry",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.media": "@mesh/mpris-media",
         "mesh.weather": "@mesh/open-meteo-weather",
         "mesh.network": "@mesh/networkmanager-network",
-        "mesh.apps": "@mesh/hyprland-apps",
         "mesh.recorder": "@mesh/wf-recorder",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.system": "@mesh/proc-system",
-        "mesh.visualizer": "@mesh/cava-visualizer",
-        "mesh.wallpapers": "@mesh/wallpaper-directory",
-        "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
-        "mesh.session": "@mesh/systemd-session"
+        "mesh.visualizer": "@mesh/cava-visualizer"
       },
       "resources": {
         "theme": "@mesh/liquid-glass",

@@ -71,10 +71,7 @@
         "mesh.system": "@mesh/proc-system",
         "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
-        "mesh.display": "@mesh/hyprland-display",
         "mesh.session": "@mesh/systemd-session",
-        "mesh.wallpapers": "@mesh/wallpaper-directory",
         "mesh.visualizer": "@mesh/cava-visualizer"
       },
       "resources": {

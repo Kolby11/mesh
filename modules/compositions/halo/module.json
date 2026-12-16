@@ -56,7 +56,6 @@
       },
       "providers": {
         "mesh.device": "@mesh/device-info",
-        "mesh.apps": "@mesh/hyprland-apps",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.audio": "@mesh/pipewire-audio"
