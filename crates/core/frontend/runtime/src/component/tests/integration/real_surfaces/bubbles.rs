@@ -41,9 +41,12 @@ fn shipped_theme_controls_show_coverage_and_write_explicit_pin_scope() {
                 .paint_raster(&theme, extent, &mut buffer, 1.0)
                 .unwrap();
             let text = rendered_text(&component);
+            // Independent modules and warnings (internal selectors plus
+            // absent targets) stay visible alongside the tuned/default counts.
             assert!(
                 text.iter().any(|value| value
-                    == "2 tuned · 3 using defaults · 1 independent · 3 compatibility warnings"),
+                    == "Custom styles for this shell: 2 parts. Default look: 3. \
+                        Parts that keep their own look: 1. Compatibility warnings: 3."),
                 "{module}: {text:?}"
             );
             let expected = if scope == "profile" {
