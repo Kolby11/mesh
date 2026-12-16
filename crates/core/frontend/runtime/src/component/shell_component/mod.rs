@@ -2039,6 +2039,20 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.last_surface_size
     }
 
+    fn pointer_input_rect(&self) -> Option<DamageRect> {
+        let bounds = mesh_core_interaction::pointer_input_bounds(self.last_tree.as_ref()?)?;
+        let left = bounds.x.max(0.0).floor();
+        let top = bounds.y.max(0.0).floor();
+        let right = (bounds.x + bounds.width).max(left).ceil();
+        let bottom = (bounds.y + bounds.height).max(top).ceil();
+        Some(DamageRect {
+            x: left as u32,
+            y: top as u32,
+            width: (right - left) as u32,
+            height: (bottom - top) as u32,
+        })
+    }
+
     fn paint_overflow(&self) -> PaintOverflow {
         self.paint_overflow
     }

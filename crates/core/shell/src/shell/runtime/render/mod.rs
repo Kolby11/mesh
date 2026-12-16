@@ -1402,6 +1402,11 @@ impl Shell {
         let is_parent = matches!(target, TargetRef::Parent);
 
         if visible && is_parent {
+            // Outside the region cache below: a recreated compositor object
+            // starts with no restriction and must get it back on this commit.
+            let pointer_rect = self.components[index].component.pointer_input_rect();
+            self.presentation_engine
+                .update_pointer_input_rect(&surface_id, pointer_rect);
             let generation = self.components[index].component.display_list_generation();
             let surface_size = self.components[index].target(target).known_surface_size;
             let content_size = self.components[index].component.content_input_size();

@@ -709,6 +709,14 @@ that sets `pointer-events: auto` is a target again: an overlay can let clicks
 through while its edit handles stay interactive. Clipping still applies to the
 element's descendants; keyboard focus and semantics are unaffected.
 
+When a surface's component root is `pointer-events: none`, the compositor
+input region shrinks to the bounding box of the nodes that are still pointer
+targets, from final layout and transforms; with none it is empty. Clicks
+elsewhere then reach the windows below rather than a transparent buffer. The
+region follows every presented frame. A surface whose root sets this can be
+sized for its largest state while a smaller interactive box inside it changes
+shape, as a dynamic island does.
+
 `cursor` takes the CSS keywords (`default`, `pointer`, `text`, `move`, `grab`,
 `grabbing`, `not-allowed`, the `*-resize` family, `zoom-in`, …) and is
 inherited. Over a pointer target, the shell shows the cursor the target or its

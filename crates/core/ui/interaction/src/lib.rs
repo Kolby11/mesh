@@ -34,7 +34,7 @@ pub use hit_test::{
     find_tooltip_text_by_key, inspect_hit_test, is_editable_input_key, is_input_key, is_slider_key,
     namespace_event_handlers, node_is_source, pointer_event_handler_hit,
     pointer_event_handler_hit_pruned, pointer_hit_test, pointer_hit_test_pruned,
-    pointer_cursor_at, pointer_press_hit, pointer_press_hit_pruned, retain_hover_path,
+    pointer_cursor_at, pointer_input_bounds, pointer_press_hit, pointer_press_hit_pruned, retain_hover_path,
     source_element_tag,
 };
 pub use mesh_core_elements::node_can_receive_target;
