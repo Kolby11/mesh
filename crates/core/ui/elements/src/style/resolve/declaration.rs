@@ -1037,6 +1037,21 @@ fn apply_declaration_with_context(
         "outline-style" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_outline_style(style, resolved)
         }),
+        "scroll-margin" => {
+            style.scroll_margin = resolver
+                .with_resolved_str(value, variables, |resolved| parse_edges_shorthand(resolved))
+        }
+        "scroll-margin-top" | "scroll-margin-right" | "scroll-margin-bottom"
+            | "scroll-margin-left" => {
+            let length = resolver.resolve_number_with_variables(value, variables);
+            let margin = &mut style.scroll_margin;
+            *match property {
+                "scroll-margin-top" => &mut margin.top,
+                "scroll-margin-right" => &mut margin.right,
+                "scroll-margin-bottom" => &mut margin.bottom,
+                _ => &mut margin.left,
+            } = length;
+        }
         "box-shadow" => {
             let (mut shadows, current) =
                 resolver.with_resolved_str(value, variables, parse_box_shadows_with_current_color);

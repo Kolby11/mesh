@@ -3,6 +3,7 @@ use super::*;
 mod deferred_focus;
 mod focus;
 pub(in crate::component) use deferred_focus::DeferredScriptFocus;
+pub(in crate::component) use focus::FocusReveal;
 mod keyboard;
 pub(in crate::component) use keyboard::KeyHintState;
 mod widgets;

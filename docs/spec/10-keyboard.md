@@ -16,9 +16,10 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
   vertical centre lies within the other, so a full-height edge control is a
   row of its own rather than pulling its neighbours into one band. Controls
   scrolled outside a scroll container's viewport stay in the order, and
-  focusing one scrolls each scrollable ancestor just enough to show it
-  (smoothly, unless reduced motion is on). Content clipped by `overflow: hidden`
-  is not reachable.
+  focusing one scrolls each scrollable ancestor just enough to show it with
+  its `scroll-margin` and focus ring ([04 §12](04-styling.md)), checked again
+  once the frame that styles the ring has painted (smoothly, unless reduced
+  motion is on). Content clipped by `overflow: hidden` is not reachable.
   `tabindex` overrides: `0` = normal order, positive sorts earlier, `-1` =
   pointer/script-focusable but skipped by Tab.
 - A `tabs` group is one Tab stop: the focused tab while focus is inside the

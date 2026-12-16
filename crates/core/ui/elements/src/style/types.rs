@@ -703,6 +703,31 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "scroll-margin",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-top",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-right",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-bottom",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-left",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "filter",
         category: "filter",
         status: StyleProfileStatus::Implemented,
@@ -1006,6 +1031,9 @@ pub struct ComputedStyle {
     /// Shadows after the first, in CSS front-to-back order.
     pub additional_box_shadows: Vec<BoxShadow>,
     pub outline: Outline,
+    /// `scroll-margin`: how far beyond the border box scrolling an element
+    /// into view keeps clear of the viewport edge.
+    pub scroll_margin: Edges,
     pub filter: VisualFilter,
     pub backdrop_filter: VisualFilter,
     pub mix_blend_mode: BlendMode,
@@ -1211,6 +1239,7 @@ impl ComputedStyle {
         probe.additional_box_shadows = self.additional_box_shadows.clone();
         probe.text_shadows = self.text_shadows.clone();
         probe.outline = self.outline;
+        probe.scroll_margin = self.scroll_margin;
         probe.filter = self.filter.clone();
         probe.backdrop_filter = self.backdrop_filter.clone();
         probe.mix_blend_mode = self.mix_blend_mode;
@@ -1270,6 +1299,7 @@ impl Default for ComputedStyle {
             box_shadow: BoxShadow::NONE,
             additional_box_shadows: Vec::new(),
             outline: Outline::NONE,
+            scroll_margin: Edges::zero(),
             filter: VisualFilter::NONE,
             backdrop_filter: VisualFilter::NONE,
             mix_blend_mode: BlendMode::Normal,

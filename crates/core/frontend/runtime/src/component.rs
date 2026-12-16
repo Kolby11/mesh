@@ -45,7 +45,7 @@ pub(crate) use catalog::{
 use disclosure::DisclosureRegistry;
 #[cfg(test)]
 pub(crate) use input::KeybindResolutionSource;
-use input::{DeferredScriptFocus, ResolvedSurfaceShortcut};
+use input::{DeferredScriptFocus, FocusReveal, ResolvedSurfaceShortcut};
 use mesh_core_animation::{AnimationInstanceId, MotionPolicy, transition::TransitionAnimator};
 pub(crate) use mesh_core_interaction::ScrollOffsetState;
 #[cfg(test)]
@@ -902,6 +902,7 @@ pub struct FrontendSurfaceComponent {
     /// surface's leading control is a stop of its own.
     unshown_auto_focus: Option<String>,
     deferred_script_focus: Option<DeferredScriptFocus>,
+    focus_reveal_after_frame: Option<FocusReveal>,
     /// Set while a key press is being dispatched, including the element
     /// actions its handlers queued.
     dispatching_key_press: bool,
@@ -1584,6 +1585,7 @@ impl FrontendSurfaceComponent {
                 && settings_state.layout.keyboard_mode != KeyboardMode::None,
             unshown_auto_focus: None,
             deferred_script_focus: None,
+            focus_reveal_after_frame: None,
             dispatching_key_press: false,
             pending_embedded_popover_focus: None,
             embedded_popover_return_focus: None,

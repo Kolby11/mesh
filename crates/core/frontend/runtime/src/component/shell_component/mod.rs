@@ -399,6 +399,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                     self.pending_auto_focus = false;
                     self.unshown_auto_focus = None;
                     self.deferred_script_focus = None;
+                    self.focus_reveal_after_frame = None;
                     self.pending_embedded_popover_focus = None;
                     self.embedded_popover_return_focus = None;
                     self.pending_embedded_popover_focus_restore = None;
@@ -816,6 +817,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             || !self.pending_surface_states.borrow().is_empty()
             || self.animation_hold.is_some()
             || self.deferred_script_focus.is_some()
+            || self.focus_reveal_due()
     }
 
     fn next_tick_deadline(&self) -> Option<std::time::Instant> {
@@ -828,6 +830,8 @@ impl ShellComponent for FrontendSurfaceComponent {
             self.disclosures.next_deadline(),
             self.animation_hold.map(|(until, _)| until),
             self.deferred_script_focus_deadline(),
+            self.focus_reveal_due()
+                .then(mesh_core_scripting::clock::now),
         ]
         .into_iter()
         .flatten()
@@ -869,6 +873,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.wake_due_animation_hold(now);
         let mut requests = self.run_due_script_tasks(now)?;
         requests.extend(self.settle_deferred_script_focus(now)?);
+        self.settle_focus_reveal(now);
 
         if self
             .disclosures
@@ -2596,6 +2601,7 @@ impl FrontendSurfaceComponent {
         self.apply_pending_auto_focus(&tree);
         self.apply_pending_embedded_popover_focus(&tree);
         self.deferred_script_focus_frame_painted();
+        self.focus_reveal_frame_painted();
         let stable_interaction_inputs = !structure_rebuilt
             && bindings_patched
             && self

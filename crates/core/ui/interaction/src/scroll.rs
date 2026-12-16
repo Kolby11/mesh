@@ -115,7 +115,8 @@ fn path_screen_transforms(
 /// The math mirrors the wheel handler so results compose with manual scrolling.
 /// Containers settle deepest-first: adjusting an inner region moves the target,
 /// then outer regions re-evaluate. Implements the CSS `scroll-into-view`
-/// "nearest" rule — reveal the leading edge, then the trailing one.
+/// "nearest" rule — reveal the leading edge, then the trailing one — for the
+/// target's border box grown by its scroll margin and outline.
 pub fn scroll_into_view_offsets(
     root: &WidgetNode,
     target_key: &str,
@@ -157,7 +158,10 @@ pub fn scroll_into_view_offsets(
         // a scaled or rotated container would otherwise turn screen distances
         // into overshoot or movement along the wrong axis.
         let (target_w, target_h) = (target.layout.width.max(0.0), target.layout.height.max(0.0));
-        let corners = [(0.0, 0.0), (target_w, 0.0), (0.0, target_h), (target_w, target_h)]
+        let margin = reveal_margin(target);
+        let (left, top) = (-margin.left, -margin.top);
+        let (right, bottom) = (target_w + margin.right, target_h + margin.bottom);
+        let corners = [(left, top), (right, top), (left, bottom), (right, bottom)]
             .map(|(x, y)| {
                 let (screen_x, screen_y) = target_transform.transform_point(x, y);
                 to_container.transform_point(screen_x, screen_y)
@@ -189,6 +193,27 @@ pub fn scroll_into_view_offsets(
     }
 
     changed
+}
+
+/// The area beyond the border box kept in view: `scroll-margin`, and at least
+/// the extent of a drawn outline, so a focus ring is not clipped.
+fn reveal_margin(node: &WidgetNode) -> mesh_core_elements::style::Edges {
+    let style = &node.computed_style;
+    let ring = if style.outline.width > 0.0 {
+        (style.outline.width + style.outline.offset).max(0.0)
+    } else {
+        0.0
+    };
+    let mut margin = style.scroll_margin;
+    for side in [
+        &mut margin.top,
+        &mut margin.right,
+        &mut margin.bottom,
+        &mut margin.left,
+    ] {
+        *side = side.max(ring);
+    }
+    margin
 }
 
 /// Minimal delta along one axis: `lead` is negative when the target sits before
@@ -608,6 +633,28 @@ mod scroll_into_view_tests {
         assert_eq!(*node_id, tree.children[0].id);
         assert!((offset.y - 250.0).abs() < 0.01, "got {}", offset.y);
         assert_eq!(offset.x, 0.0);
+    }
+
+    /// `scroll-margin` keeps clear space below the item; a drawn outline
+    /// is kept in view even where no margin is set.
+    #[test]
+    fn reveal_keeps_scroll_margin_and_outline_in_view() {
+        let mut tree = list_tree();
+        tree.children[0].children[0].computed_style.scroll_margin.bottom = 12.0;
+        let updates = scroll_into_view_offsets(&tree, "root/0/0", &HashMap::new());
+        assert!((updates[0].1.y - 262.0).abs() < 0.01, "got {}", updates[0].1.y);
+
+        let mut tree = list_tree();
+        let item = &mut tree.children[0].children[0];
+        item.computed_style.outline.width = 2.0;
+        item.computed_style.outline.offset = 2.0;
+        let updates = scroll_into_view_offsets(&tree, "root/0/0", &HashMap::new());
+        assert!((updates[0].1.y - 254.0).abs() < 0.01, "got {}", updates[0].1.y);
+
+        let mut current = HashMap::new();
+        current.insert(tree.children[0].id, ScrollOffsetState { x: 0.0, y: 500.0 });
+        let updates = scroll_into_view_offsets(&tree, "root/0/0", &current);
+        assert!((updates[0].1.y - 396.0).abs() < 0.01, "got {}", updates[0].1.y);
     }
 
     #[test]

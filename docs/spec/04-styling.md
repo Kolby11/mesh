@@ -1229,6 +1229,14 @@ so keyboard focus is visible on every element without styling. Later rules win
 as usual; `outline: none` in a `:focus-visible` rule removes the ring for a
 control that draws its own indicator.
 
+**Scroll margin.** `scroll-margin` (one to four lengths, as `margin`) and its
+`scroll-margin-top|right|bottom|left` longhands grow the area that scrolling an
+element into view keeps inside its scroll containers: keyboard focus moves,
+managed-popup navigation and `refs.x:scroll_into_view()`. Each side keeps at
+least the element's drawn outline extent (`outline-width` + `outline-offset`),
+so a focus ring is not clipped at the viewport edge; transforms apply as for
+the box itself. It never affects layout or paint.
+
 ## 12.1 Corner shapes (`corner-shape`)
 
 **Status: shipped (subset).** `corner-shape` selects the curve drawn for each

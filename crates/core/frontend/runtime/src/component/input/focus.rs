@@ -2,6 +2,19 @@ use super::super::*;
 use mesh_core_elements::Prop;
 use mesh_core_elements::style::{Overflow, TextAlign, TextDirection, TextOverflow};
 
+/// How long a keyboard reveal keeps following the focused control's focus
+/// transitions; it stops there so an endless animation cannot pin the scroll.
+const FOCUS_REVEAL_SETTLE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// A keyboard-focused control to scroll into view again once the frame that
+/// styles its focus ring has painted.
+#[derive(Debug)]
+pub(in crate::component) struct FocusReveal {
+    key: String,
+    started: std::time::Instant,
+    awaiting_frame: bool,
+}
+
 impl FrontendSurfaceComponent {
     pub(in crate::component) fn set_focus_target(
         &mut self,
@@ -112,13 +125,30 @@ impl FrontendSurfaceComponent {
     }
 
     /// Scroll each scrollable ancestor just enough to show a control that
-    /// keyboard traversal reached outside its viewport.
+    /// keyboard traversal reached outside its viewport, with its focus ring.
     pub(in crate::component) fn reveal_keyboard_focus(&mut self, tree: &WidgetNode, key: &str) {
+        self.scroll_focus_into_view(tree, key);
+        self.focus_reveal_after_frame = Some(FocusReveal {
+            key: key.to_owned(),
+            started: mesh_core_scripting::clock::now(),
+            awaiting_frame: true,
+        });
+    }
+
+    fn scroll_focus_into_view(&mut self, tree: &WidgetNode, key: &str) {
         let options = serde_json::json!({ "smooth": true, "duration": 160 });
         let mut moved = false;
         // The parent surface can clip the entire child popup.
         let root = self.disclosures.open_popup_for(tree, key).unwrap_or(tree);
-        for (container, target) in scroll_into_view_offsets(root, key, &self.scroll_offsets) {
+        // Measure from where running scroll animations will settle, so a
+        // later reveal neither restarts nor cancels one already on its way.
+        let mut settled = self.scroll_offsets.clone();
+        settled.extend(
+            self.scroll_animations
+                .iter()
+                .map(|(container, animation)| (*container, animation.target)),
+        );
+        for (container, target) in scroll_into_view_offsets(root, key, &settled) {
             let current = self
                 .scroll_offsets
                 .get(&container)
@@ -128,6 +158,43 @@ impl FrontendSurfaceComponent {
         }
         if moved {
             self.invalidate(ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS);
+        }
+    }
+
+    pub(in crate::component) fn focus_reveal_frame_painted(&mut self) {
+        if let Some(reveal) = self.focus_reveal_after_frame.as_mut() {
+            reveal.awaiting_frame = false;
+        }
+    }
+
+    pub(in crate::component) fn focus_reveal_due(&self) -> bool {
+        self.focus_reveal_after_frame
+            .as_ref()
+            .is_some_and(|reveal| !reveal.awaiting_frame)
+    }
+
+    /// Repeat the reveal against the painted tree, whose focused control now
+    /// carries its focus-visible outline, and again after each frame while
+    /// its focus transitions (a hover scale, say) are still growing it.
+    pub(in crate::component) fn settle_focus_reveal(&mut self, now: std::time::Instant) {
+        if !self.focus_reveal_due() {
+            return;
+        }
+        let Some(mut reveal) = self.focus_reveal_after_frame.take() else {
+            return;
+        };
+        if self.focused_key.as_deref() != Some(reveal.key.as_str()) {
+            return;
+        }
+        if let Some(tree) = self.last_tree.take() {
+            self.scroll_focus_into_view(&tree, &reveal.key);
+            self.last_tree = Some(tree);
+        }
+        if self.transitions.has_active(now)
+            && now.saturating_duration_since(reveal.started) < FOCUS_REVEAL_SETTLE
+        {
+            reveal.awaiting_frame = true;
+            self.focus_reveal_after_frame = Some(reveal);
         }
     }
 

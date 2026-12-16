@@ -282,6 +282,52 @@ button { height: 30px; }
     assert!(animation.target.y > 100.0, "{:?}", animation.target);
 }
 
+/// The focus ring is styled by the frame that paints the new focus; once it
+/// has painted, the reveal grows to keep the ring inside the viewport too.
+#[test]
+fn tab_reveal_keeps_the_painted_focus_ring_in_view() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+scroll { width: 160px; height: 60px; overflow-y: auto; }
+.content { height: 260px; flex-shrink: 0; }
+.spacer { height: 180px; flex-shrink: 0; }
+.tail { height: 20px; flex-shrink: 0; }
+button { height: 30px; flex-shrink: 0; }
+button:focus-visible { outline: 2px solid #ff0000; outline-offset: 2px; }
+</style>
+<template>
+    <scroll>
+        <column class="content">
+            <button>First</button>
+            <box class="spacer" />
+            <button>Last</button>
+            <box class="tail" />
+        </column>
+    </scroll>
+</template>
+"#,
+    );
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(160, 120).bound_by_compositor(true);
+    let mut buffer = PixelBuffer::new(160, 120);
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    let tab = ComponentInput::KeyPressed {
+        key: "Tab".into(),
+        modifiers: KeyModifiers::default(),
+    };
+    component.handle_input(&theme, 160, 120, tab.clone()).unwrap();
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    component.handle_input(&theme, 160, 120, tab).unwrap();
+    let container = runtime_node_id_for_key("root/0");
+    let border_box = component.scroll_animations[&container].target.y;
+
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    component.tick().unwrap();
+    let with_ring = component.scroll_animations[&container].target.y;
+    assert!((with_ring - border_box - 4.0).abs() < 0.5, "{border_box} -> {with_ring}");
+}
+
 #[test]
 fn refs_scroll_into_view_smoothly_scrolls_the_container_to_reveal_the_target() {
     // A script calling `refs.<name>:scroll_into_view()` enqueues an element action
