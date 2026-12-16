@@ -37,6 +37,22 @@ function model.icon(percent, muted)
     return "audio-volume-high"
 end
 
+-- The level this consumer last wrote, and the service level it wrote over.
+-- Steps arrive faster than a service that has not confirmed the last one, so
+-- they build on the written level until the service level moves.
+local written, written_over
+
+-- The level a step starts from; forgets the written level once the service
+-- has moved.
+local function base_level()
+    local current = audio.percent
+    if written ~= nil and current == written_over then
+        return written
+    end
+    written = nil
+    return current
+end
+
 -- The default output.
 --   available  whether an audio service is serving it
 --   percent    whole level, 0..100
@@ -58,6 +74,7 @@ function model.volume()
         }
     end
     local percent = model.percent(audio.percent)
+    base_level()
     local muted = audio.muted == true
     return {
         available = true,
@@ -77,7 +94,9 @@ function model.set(percent)
     if not ready() then
         return false
     end
-    audio.set_volume("default", model.percent(percent))
+    local level = model.percent(percent)
+    written, written_over = level, audio.percent
+    audio.set_volume("default", level)
     return true
 end
 
@@ -86,7 +105,7 @@ function model.nudge(delta)
     if not ready() then
         return false
     end
-    return model.set(audio.percent + (tonumber(delta) or 0))
+    return model.set(base_level() + (tonumber(delta) or 0))
 end
 
 -- One scroll step of `amount` percent points: a positive `dy` raises the
