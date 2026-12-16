@@ -13046,3 +13046,115 @@ failure seen on `0105e97d` no longer reproduces); module 399, presentation 125
 deadline adoption path: shell tests suppress backends, and it was checked in
 the headless harness (no ignored messages from adopted providers after the two
 fixes above; services populated in a screenshot after the switch).
+
+## 2026-12-16 — Input-to-commit latency: popups present on configure, accessibility walks once
+
+**Tracer.** `MESH_INPUT_LATENCY=1` (commit `57913311`) logs each press, scroll,
+motion and key press with the profiling stages that follow it and every
+surface's first commit with its `wp_presentation` verdict
+([guide](../../docs/performance-profiling.md#input-to-commit-latency)). All
+numbers below are click (or scroll) → first commit of the opened surface, and
+→ presented.
+
+**What a popup open cost.** A warm Glass dock-launcher open (one sample,
+before) took 104 ms to commit: press frame 11.7 ms after waiting for the dock's
+frame callback; the creation frame 33 ms; the popup painted (7.2 ms) before its
+first configure arrived, so the present returned `NotReady`; that requested a
+parent repaint, which waited for the dock's next frame callback, rendered the
+shared tree again (21.8 ms) and repainted the popup (6.5 ms) before it
+committed. Desk's launcher and Glass's calendar showed the same pattern. In
+`perf` (12 Desk launcher opens) `normalize_accessibility_dirty` and
+`capture_dirty_split` were 25% and 7% of `paint_pass`: both walked from the
+root for every affected index, recomputing `NodeEligibility` along the way
+(O(N·depth) over the entering popover subtree).
+
+**Changes.**
+
+1. A child popup whose present returns `NotReady` keeps its painted canvas and
+   is flagged `present_deferred`; each render turn presents flagged popups that
+   are configured and unblocked without painting anything
+   (`present_deferred_child_frames`). The parent is no longer repainted.
+2. A parent with an entering popover whose popup is not yet created ignores its
+   own frame callback (buffer release and in-flight GPU scenes still gate it),
+   so the creation frame follows the press frame directly.
+3. `FrameSnapshot` resolves live eligibility once per affected index from its
+   parent's (`live_policies`, preorder) and only walks paths to fetch nodes.
+   Afterwards the two functions are 12% and 4.5% of `paint_pass`; the old
+   `live_node` (51% of the accessibility pass) is gone.
+
+**Measurement.** Profiling build (release + debuginfo), headless sway
+1920×1080 scale 1, GPU path, on a machine shared with other agents' builds
+(load 8–12). Two sessions ran at once, base (`57913311`, tracer only) and new,
+and every open alternated between them: 3 cold opens (first after restart)
+and 10 warm per popup and build. Median [range], ms; "AB" is an earlier paired
+run of changes 1–2 alone (warm medians, presented).
+
+| popup | | base commit | new commit | base presented | new presented | AB presented |
+| --- | --- | --- | --- | --- | --- | --- |
+| Glass dock launcher | warm | 51.3 [26.6–79.0] | 18.4 [13.6–31.2] | 68.0 [43.3–93.6] | 21.3 [19.5–37.2] | 65.8 → 30.2 |
+| | cold | 54.6 [44.7–62.8] | 17.1 [16.4–32.4] | 63.9 [54.9–71.3] | 20.2 [20.0–40.0] | |
+| Glass calendar | warm | 103.1 [42.6–175.3] | 64.1 [43.5–125.6] | 119.6 [59.4–180.1] | 72.7 [44.6–130.3] | 69.6 → 44.8 |
+| | cold | 50.5 [42.0–74.2] | 36.1 [36.0–36.2] | 58.5 [57.6–76.7] | 44.2 [39.6–45.0] | |
+| Glass control center | warm | 34.5 [17.8–42.3] | 29.4 [9.9–35.0] | 50.9 [24.8–58.8] | 30.9 [21.3–36.6] | 53.1 → 29.7 |
+| Glass dashboard (layer) | warm | 14.6 [10.0–27.5] | 19.4 [10.3–34.1] | 19.2 [18.5–44.8] | 31.2 [15.4–51.1] | 19.1 → 22.5 |
+| Glass radial (layer) | warm | 6.8 [5.5–16.1] | 9.5 [5.8–23.3] | 18.9 [14.2–33.2] | 19.2 [11.2–37.0] | 36.0 → 28.1 |
+| Glass Settings window | warm | 14.1 [9.7–24.4] | 12.4 [11.1–15.8] | 18.7 [11.9–35.6] | 18.5 [18.2–28.5] | 18.8 → 18.7 |
+| | cold | 61.9 [53.4–72.4] | 59.8 [54.0–82.1] | 63.0 [62.7–73.4] | 63.7 [60.8–83.4] | |
+| Desk launcher | warm | 37.0 [31.4–45.8] | 30.2 [22.1–34.1] | 53.7 [48.1–62.8] | 30.8 [22.8–34.8] | 117.8 → 72.3 |
+| | cold | 66.4 [45.9–81.7] | 37.2 [34.6–42.6] | 82.8 [62.2–97.8] | 38.0 [35.5–43.3] | |
+| Desk profile switcher | warm | 16.6 [14.4–20.2] | 14.0 [11.4–18.2] | 22.4 [21.7–23.8] | 22.7 [21.9–23.5] | 22.7 → 23.0 |
+| Desk Settings window | warm | 32.1 [16.9–75.6] | 30.5 [12.7–53.3] | 42.7 [20.3–77.9] | 48.4 [20.1–62.3] | 20.6 → 20.6 |
+| | cold | 100.1 [69.8–137.8] | 67.2 [65.8–80.9] | 106.9 [70.7–140.4] | 78.3 [74.4–82.5] | |
+
+Renders before the commit dropped by one for every promoted popup (Glass dock
+launcher 5 → 3–4, calendar and control center 5 → 4, Desk launcher and switcher
+5 → 4). The dashboard and radial are layer surfaces the changes do not touch;
+the dashboard's own render CPU per open is unchanged (168 ms summed over the
+2 s window either way) and the difference is within its spread. The switcher
+was already presented on the vblank after its commit, so committing earlier
+does not move its presented time.
+
+Scroll and hover (input → first commit of the surface under the pointer,
+2 paired runs, 12–32 samples each, p50 commit / presented): Glass Settings
+scroll 10.4 / 11.6 and 6.5 / 11.4 before, 14.6 / 23.4 and 11.2 / 18.3 after;
+dock-launcher scroll 6.2 / 12.6 and 4.9 / 11.9 before, 9.6 / 17.7 and
+6.1 / 16.5 after; Glass bar hover 4.6 / 15.1 and 3.5 / 14.0 before,
+3.2 / 13.9 and 1.9 / 13.1 after; Desk launcher and Settings scroll within
+1 ms. The Settings scroll medians are worse in both runs, but the Settings
+surface's render CPU per scroll interaction is lower after (`total_surface_render`
+summed per interaction: median 39.5 → 34.9 ms; paint traversal 8.7 → 7.7) and
+neither change runs on a toplevel without popups, so this reads as frame-phase
+noise; it needs a quiet-machine rerun before anyone builds on it.
+
+**Not done, and why.**
+
+- Reusing a hidden popup's `xdg_popup` across opens (Qt Quick keeps popup
+  windows): an `xdg_popup` grab can only be requested before its first
+  commit, and hiding destroys the role rather than detaching a buffer, so a reused
+  popup would open without a grab. Not attempted.
+- Prewarming the Settings window: already rejected for memory (+45 MiB heap,
+  see the earlier entry); warm Settings opens commit in 12–14 ms anyway.
+- The cold Glass Settings open measured 127 → 312 ms in one early sample
+  (render done at 127 ms); the paired cold runs commit at 54–82 ms and it did
+  not reproduce.
+
+**Remaining cost.** The creation frame: Desk launcher warm, the navigation
+bar's frame that rebuilds with the entering class takes ~41 ms (restyle 4.3,
+layout 7.2, the rest `finalize_tree` and the display-list update), then the
+popup paints in 4.5 ms and commits as its configure arrives. Backlog items
+filed for that and for tooltip `paint_generation` formatting.
+
+**Compositor caveat.** Change 1 waits on the compositor's first configure for
+the popup; sway answers within the same turn. Change 2 commits an extra
+parent buffer before the parent's frame callback. Both were measured only on
+headless sway and need a Hyprland check.
+
+Tests: shell lib 526 pass (new
+`popup_frame_painted_before_its_configure_presents_without_repainting`);
+elements 418; presentation 125; render lib 512; frontend-runtime 873 / 18
+failing, all in the known baseline list, and its other test targets pass.
+`closed_popover_subtree_is_skipped_until_it_opens_or_exits` still fails, at its
+first assertion: pressing `glassLauncher` in that fixture yields no child
+request at all (also with a paint before the apps update, and after ten more
+paints 60 ms apart), so it is a fixture or dock-launcher activation drift, not
+the dormant-subtree gap these changes touch.

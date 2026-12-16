@@ -138,6 +138,10 @@ pub(super) struct ChildSurface {
     /// retained raster. Legacy child painters leave this empty and request a
     /// full present through `target.force_full_present` instead.
     pub(super) pending_present_damage: Vec<mesh_core_render::DamageRect>,
+    /// The canvas holds a frame the compositor was not ready for (the popup
+    /// still awaits its first configure, or its buffers are busy). It is
+    /// presented as soon as the surface is ready, without painting again.
+    pub(super) present_deferred: bool,
 }
 
 pub(super) struct ComponentRuntime {

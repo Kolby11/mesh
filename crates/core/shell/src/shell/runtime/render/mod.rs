@@ -97,6 +97,7 @@ impl Shell {
             }
         }
         self.drain_surface_lifecycle_events()?;
+        self.present_deferred_child_frames()?;
         self.reconcile_scene_completions();
         self.record_presentation_latency();
         self.drain_window_close_requests()?;
@@ -241,13 +242,26 @@ impl Shell {
                         .surface_waiting_for_buffer_release(id)
                     && self.presentation_engine.surface_ready_to_present(id)
             });
+            let creating_child =
+                self.components[index]
+                    .entering_child_node_keys
+                    .iter()
+                    .any(|key| {
+                        !self.components[index]
+                            .children
+                            .iter()
+                            .any(|child| &child.node_key == key)
+                    });
             // One VM advances every target; a ready popup must not wait for
-            // its parent's frame callback or buffer release.
+            // its parent's frame callback or buffer release. A popup still to
+            // be created waits only for the parent's buffers: a frame still
+            // being rastered commits sooner without another render competing.
             if visible
                 && !child_ready
-                && (self
-                    .presentation_engine
-                    .surface_waiting_for_frame_callback(&surface_id)
+                && ((!creating_child
+                    && self
+                        .presentation_engine
+                        .surface_waiting_for_frame_callback(&surface_id))
                     || self
                         .presentation_engine
                         .surface_waiting_for_buffer_release(&surface_id))
@@ -1209,6 +1223,64 @@ impl Shell {
         }
     }
 
+    /// Presents popup frames painted before the compositor could take them,
+    /// typically a new popup's first frame painted while its first configure
+    /// was in flight. Without this the retry waits for the parent's next
+    /// frame and paints the shared tree and the popup again.
+    fn present_deferred_child_frames(&mut self) -> Result<(), ShellRunError> {
+        for index in 0..self.components.len() {
+            let mut child_index = 0;
+            while child_index < self.components[index].children.len() {
+                let child = &self.components[index].children[child_index];
+                let surface_id = child.target.surface_id.as_str();
+                let ready = child.present_deferred
+                    && child.target.popup_config.is_some()
+                    && self
+                        .presentation_engine
+                        .surface_ready_to_present(surface_id)
+                    && !self
+                        .presentation_engine
+                        .surface_waiting_for_frame_callback(surface_id)
+                    && !self
+                        .presentation_engine
+                        .surface_waiting_for_buffer_release(surface_id);
+                let Some((width, height)) = child.target.known_surface_size.filter(|_| ready)
+                else {
+                    child_index += 1;
+                    continue;
+                };
+                let scale = match self.presentation_engine.surface_scale(surface_id) {
+                    scale if scale > 0.0 => scale,
+                    _ => self
+                        .presentation_engine
+                        .surface_scale(&self.components[index].surface_id),
+                };
+                let component_id = self.components[index].surface_id.clone();
+                self.components[index].children[child_index].present_deferred = false;
+                match self.present_surface_target(
+                    index,
+                    TargetRef::Child(child_index),
+                    &component_id,
+                    width,
+                    height,
+                    scale,
+                    None,
+                    None,
+                ) {
+                    Ok(_) => child_index += 1,
+                    Err(ShellRunError::Presentation(error)) => {
+                        tracing::warn!(
+                            "presenting deferred popup frame for {component_id} failed; destroying popup: {error}"
+                        );
+                        self.destroy_child_surface_at(index, child_index);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn reconcile_scene_completions(&mut self) {
         for completion in self.presentation_engine.take_scene_completions() {
             #[cfg(test)]
@@ -1627,7 +1699,14 @@ impl Shell {
                     self.components[index]
                         .target_mut(target)
                         .pending_present_damage = present_damage;
-                    self.components[index].component.request_paint();
+                    match target {
+                        // The painted canvas stays valid; repainting the
+                        // shared tree to retry would cost a parent frame.
+                        TargetRef::Child(child_index) => {
+                            self.components[index].children[child_index].present_deferred = true;
+                        }
+                        TargetRef::Parent => self.components[index].component.request_paint(),
+                    }
                 }
                 Ok(PresentStatus::SurfaceMissing) => {
                     let target = self.components[index].target_mut(target);
@@ -1684,6 +1763,9 @@ impl Shell {
                     return Err(ShellRunError::Presentation(error));
                 }
             }
+        }
+        if presented && let TargetRef::Child(child_index) = target {
+            self.components[index].children[child_index].present_deferred = false;
         }
         let allocation_counters = allocation_started
             .map(|started| mesh_core_debug::allocation::snapshot().saturating_delta(started));

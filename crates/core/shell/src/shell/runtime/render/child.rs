@@ -204,6 +204,7 @@ impl Shell {
                     last_paint_scale_bits: None,
                     last_paint_content_offset: None,
                     pending_present_damage: Vec::new(),
+                    present_deferred: false,
                 });
                 self.invalidate_debug_snapshot_cache();
                 self.rebuild_component_surface_index();
