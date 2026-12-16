@@ -44,8 +44,8 @@
                     <text class="ledger-entry">{t("entry.time")}</text>
                 </column>
                 <text class="ledger-c-ref ledger-ref">{t("ref.time")}</text>
-                <text class="ledger-c-amt ledger-figure">{hour}</text>
-                <text class="ledger-c-sub ledger-figure-sub">{minute}</text>
+                <text class="ledger-c-amt ledger-figure">{hour .. ":" .. minute}</text>
+                <box class="ledger-c-sub" />
             </row>
 
             <row class="ledger-row" hidden={not battery_present} title={battery_detail}>
@@ -59,7 +59,7 @@
                 <text class="ledger-c-sub ledger-figure-sub">%</text>
             </row>
 
-            <button class="ledger-row ledger-row-action" onclick={onMute} onscroll={onVolumeScroll}
+            <button class="ledger-row ledger-row-action" ref="volumeButton" aria-haspopup="true" onclick={onMute} onscroll={onVolumeScroll}
                 title={t("entry.volume_hint")} aria-label={volume_aria} aria-pressed={volume_muted}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
@@ -73,9 +73,10 @@
                 <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={volume_muted}>{t("ref.volume")}</text>
                 <text class="ledger-c-amt ledger-figure" class:ledger-figure-void={volume_muted}>{volume_value}</text>
                 <text class="ledger-c-sub ledger-figure-sub">{volume_muted and t("void") or "%"}</text>
+                <AudioPopover side="right" blur_background="var(--ledger-paper)" />
             </button>
 
-            <row class="ledger-row" title={network_detail}>
+            <button class="ledger-row ledger-row-action" onclick={onSettings} title={t("entry.network_hint")} aria-label={t("entry.network") .. ", " .. network_detail .. ". " .. t("entry.network_hint")}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.network")}</text>
@@ -84,7 +85,7 @@
                 <text class="ledger-c-ref ledger-ref">{t("ref.network")}</text>
                 <text class="ledger-c-amt ledger-figure">{network_value}</text>
                 <text class="ledger-c-sub ledger-figure-sub">{network_unit}</text>
-            </row>
+            </button>
 
             <row class="ledger-row" hidden={not system_present}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
@@ -180,8 +181,8 @@
                     <text class="ledger-entry ledger-balance-text">{t("entry.balance")}</text>
                 </column>
                 <text class="ledger-c-ref ledger-cd">{t("cd")}</text>
-                <text class="ledger-c-amt ledger-figure ledger-figure-total">{uptime_hours}</text>
-                <text class="ledger-c-sub ledger-figure-sub ledger-figure-total">{uptime_minutes}</text>
+                <text class="ledger-c-amt ledger-figure ledger-figure-total">{uptime_hours .. ":" .. uptime_minutes}</text>
+                <text class="ledger-c-sub ledger-figure-sub ledger-figure-total">{t("unit.hours")}</text>
             </row>
 
             <row class="ledger-stamp-line">
@@ -229,6 +230,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 
@@ -284,7 +286,7 @@ memory_value = "—"
 memory_detail = ""
 
 uptime_hours = "—"
-uptime_minutes = "—"
+uptime_minutes = "——"
 
 media_present = false
 media_playing = false
