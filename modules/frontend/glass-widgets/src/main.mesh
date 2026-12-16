@@ -243,26 +243,70 @@ local function board_width()
     return width > 0 and width or 1920
 end
 
+-- The widget the user last moved, resized or added keeps its place; the
+-- others make room for it.
+local active_id = nil
+
+-- Cards never overlap and never leave the board's sides, whatever the
+-- stored positions and the output's width: an overlapping card moves beside
+-- the one it meets when the row has room, otherwise below it, and a card
+-- past an edge slides back. Only the drawn place changes; the stored board
+-- is rewritten when the user next edits it.
+local function separate(list, width)
+    local order = {}
+    for _, item in list do
+        if item.id == active_id then table.insert(order, 1, item) else order[#order + 1] = item end
+    end
+    local taken = {}
+    local bottom = 0
+    for _, item in order do
+        local home = item.home and home_position(item, width) or nil
+        local x = home and home[1] + item.dx or item.left
+        local y = home and home[2] + item.dy or item.top
+        local w, h = item.width, item.extent
+        x = math.clamp(x, 0, math.max(0, width - w))
+        for _ = 1, #taken + 1 do
+            local moved = false
+            for _, rect in taken do
+                if x < rect[3] + GAP / 2 and rect[1] < x + w + GAP / 2 and y < rect[4] + GAP / 2 and rect[2] < y + h + GAP / 2 then
+                    if rect[3] + GAP + w <= width then
+                        x = rect[3] + GAP
+                    else
+                        y = rect[4] + GAP
+                    end
+                    moved = true
+                end
+            end
+            if not moved then break end
+        end
+        taken[#taken + 1] = { x, y, x + w, y + h }
+        bottom = math.max(bottom, y + h)
+        if home then
+            item.dx = math.floor(x - home[1] + 0.5)
+            item.dy = math.floor(y - home[2] + 0.5)
+            item.move_x, item.move_y = item.dx, item.dy
+        else
+            item.left, item.top = math.floor(x + 0.5), math.floor(y + 0.5)
+            item.move_x, item.move_y = item.left, item.top
+        end
+    end
+    return bottom
+end
+
 -- Derived state is recomputed by the handlers that change the board, not
 -- only by effects: a handler invoked from outside the surface (automation,
 -- tests) wrote `widgets` without re-running the effects that read it.
 -- Placed widgets set the board's height; while editing it fills the output.
 refresh_board = function()
     home_top = offset(props.top_offset) or 180
-    placed = layout(widgets)
-    board_empty = #placed == 0
-    local bottom = board_empty and home_top + 40 or 0
+    local list = layout(widgets)
+    board_empty = #list == 0
     local home = false
-    local width = board_width()
-    for _, item in placed do
-        if item.home then
-            home = true
-            local place = home_position(item, width)
-            bottom = math.max(bottom, place[2] + item.dy + item.extent)
-        else
-            bottom = math.max(bottom, item.top + item.extent)
-        end
+    for _, item in list do
+        if item.home then home = true end
     end
+    local bottom = math.max(board_empty and home_top + 40 or 0, separate(list, board_width()))
+    placed = list
     -- The stylesheet places widgets at home; `home_position` mirrors it so
     -- the board is tall enough for them, offsets and resized cards included.
     board_height = home and math.max(bottom, home_top + 320) or bottom
@@ -390,6 +434,7 @@ function onDone()
 end
 
 function onMove(id, x, y, done)
+    active_id = id
     local list = pinned()
     local index = index_of(list, id)
     if not index then return end
@@ -446,6 +491,7 @@ local function keep_above_bottom(widget, list)
 end
 
 function onResize(id, width, height, done)
+    active_id = id
     local list = pinned()
     local index = index_of(list, id)
     if not index then return end
@@ -463,6 +509,7 @@ function onResize(id, width, height, done)
 end
 
 function onPreset(id, name)
+    active_id = id
     local list = pinned()
     local index = index_of(list, id)
     if not index then return end
@@ -502,6 +549,7 @@ function onAdd(kind)
     while index_of(list, kind .. "-" .. tostring(serial)) do serial += 1 end
     local x, y = free_spot(list, spec.medium[1], spec.medium[2] + (spec.extra or 0))
     list[#list + 1] = { id = kind .. "-" .. tostring(serial), kind = kind, x = x, y = y, notes = kind == "notes" and {} or nil }
+    active_id = list[#list].id
     set_widgets(list)
     persist()
     reserve(list)
