@@ -79,6 +79,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local Line = require("./components/line.mesh")
 local Note = require("./components/note.mesh")
 local HoverNote = require("./components/hover-note.mesh")
@@ -293,11 +294,10 @@ end
 task.every(60000, function() clock = os.time() end, { align = "minute" })
 
 local function sentence_time()
-    local now = clock
-    local parts = os.date("*t", now)
+    local parts = clock_model.parts(clock)
     return expand("time", t("time.sentence"), {
-        time = { text = mesh.locale.format_time(now), hint = t("hint.time"), popup = true },
-        day = { text = t("day." .. parts.wday), hint = t("hint.day"), popup = true },
+        time = { text = parts.time, hint = t("hint.time"), popup = true },
+        day = { text = t("day." .. parts.weekday), hint = t("hint.day"), popup = true },
     })
 end
 

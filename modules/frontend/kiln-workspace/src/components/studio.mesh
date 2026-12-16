@@ -67,6 +67,7 @@
 <script lang="luau">
 local Dial = require("./dial.mesh")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local system = require("mesh.system")
 local media = require("mesh.media")
 local weather_ok, weather = pcall(require, "mesh.weather")
@@ -91,10 +92,10 @@ date_label = ""
 clock_label = ""
 
 local function tick()
-    local now = os.time()
-    clock = mesh.locale.format_time(now)
-    weekday = t("day." .. tostring(os.date("*t", now).wday))
-    date_label = mesh.locale.format_date(now, "long")
+    local parts = clock_model.parts()
+    clock = parts.time
+    weekday = t("day." .. tostring(parts.weekday))
+    date_label = mesh.locale.format_date(parts.now, "long")
     clock_label = clock .. ", " .. date_label
 end
 tick()

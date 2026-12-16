@@ -19,6 +19,7 @@
         "mesh.apps": ">=1.0"
       },
       "modules": {
+        "@mesh/clock": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",

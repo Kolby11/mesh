@@ -10,11 +10,11 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local function update()
-    local now = os.date("*t")
-    local leap = now.year % 4 == 0 and (now.year % 100 ~= 0 or now.year % 400 == 0)
-    day = (now.hour * 60 + now.min) / 14.4
-    year = (now.yday - 1 + day / 100) * 100 / (leap and 366 or 365)
+    local now = clock_model.parts()
+    day = (now.hour24 * 60 + now.minute) / 14.4
+    year = (now.yearday - 1 + day / 100) * 100 / now.days_in_year
     day_label = mesh.locale.format_percent(math.floor(day))
     year_label = mesh.locale.format_percent(math.floor(year))
 end

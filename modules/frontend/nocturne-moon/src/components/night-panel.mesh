@@ -106,6 +106,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
     local ok, service = pcall(require, name)
@@ -140,11 +141,8 @@ confirm = ""
 confirm_label = ""
 
 effect(function()
-    local hour = tonumber(os.date("%H")) or 0
-    greeting = (hour >= 5 and hour < 12) and t("night.morning")
-        or (hour >= 12 and hour < 18) and t("night.afternoon")
-        or (hour >= 18 and hour < 22) and t("night.evening")
-        or t("night.late")
+    local part = clock_model.parts().day_part
+    greeting = t("night." .. (part == "night" and "late" or part))
     if not open then confirm = "" end
 end)
 

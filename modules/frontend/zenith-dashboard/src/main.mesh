@@ -153,6 +153,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local system = require("mesh.system")
 local media = require("mesh.media")
 local weather = require("mesh.weather")
@@ -237,17 +238,12 @@ local function build_calendar(now)
 end
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    local h = ok and parts.hour or 12
-    hour = string.format("%02d", h)
-    minute = string.format("%02d", ok and parts.min or 0)
-    greeting = h < 5 and t("dashboard.night")
-        or h < 12 and t("dashboard.morning")
-        or h < 18 and t("dashboard.afternoon")
-        or t("dashboard.evening")
-    short_date = mesh.locale.format_date(now, "month_day")
-    if ok then build_calendar(now) end
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    greeting = t("dashboard." .. (parts.day_part == "late" and "evening" or parts.day_part))
+    short_date = mesh.locale.format_date(parts.now, "month_day")
+    build_calendar(parts.now)
 end
 
 local names = {}
