@@ -14,13 +14,13 @@ use mesh_core_elements::lru::ByteLruCache;
 use mesh_core_elements::style::Color;
 use mesh_core_icon::SupportedAxes;
 use mesh_core_resources::{
-    ResourceByteReservation, ResourceFingerprint, resource_fingerprint, resource_revision,
+    ResourceByteReservation, ResourceFingerprint, SharedBytes, resource_fingerprint,
+    resource_revision,
 };
 use skia_safe::{
     AlphaType, Canvas, ColorType, Data, ImageInfo, Paint, Rect, SamplingOptions, images,
 };
 use std::cell::RefCell;
-use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -180,7 +180,7 @@ pub fn glyph_raster_jobs_pending() -> bool {
 fn schedule_glyph_raster_job(
     key: GlyphCacheKey,
     font_path: &Path,
-    font_bytes: Option<Arc<[u8]>>,
+    font_bytes: Option<SharedBytes>,
     codepoint: u32,
     px: u32,
     axes: GlyphAxes,
@@ -261,7 +261,7 @@ struct FontBytesCacheKey {
     fingerprint: ResourceFingerprint,
 }
 
-type FontBytesCache = Mutex<ByteLruCache<FontBytesCacheKey, Arc<[u8]>>>;
+type FontBytesCache = Mutex<ByteLruCache<FontBytesCacheKey, SharedBytes>>;
 
 static FONT_BYTES: OnceLock<FontBytesCache> = OnceLock::new();
 static GLYPH_CACHE: OnceLock<Mutex<ByteLruCache<GlyphCacheKey, Option<CachedGlyph>>>> =
@@ -334,7 +334,7 @@ fn glyph_cache() -> &'static Mutex<ByteLruCache<GlyphCacheKey, Option<CachedGlyp
     })
 }
 
-fn font_bytes(path: &Path) -> Option<Arc<[u8]>> {
+fn font_bytes(path: &Path) -> Option<SharedBytes> {
     let revision = resource_revision();
     let fingerprint = resource_fingerprint(path)?;
     let key = FontBytesCacheKey {
@@ -348,7 +348,7 @@ fn font_bytes(path: &Path) -> Option<Arc<[u8]>> {
             let entries = guard.len();
             if let Some(bytes) = guard.get(&key) {
                 profiling::record_font_bytes_cache_lookup(true, entries, FONT_BYTES_CACHE_CAPACITY);
-                return Some(Arc::clone(bytes));
+                return Some(bytes.clone());
             }
             entries
         }
@@ -357,28 +357,20 @@ fn font_bytes(path: &Path) -> Option<Arc<[u8]>> {
     profiling::record_font_bytes_cache_lookup(false, entries, FONT_BYTES_CACHE_CAPACITY);
     let bytes = read_font_bytes(path)?;
     if let Ok(mut guard) = cache.lock() {
-        guard.insert(key, Arc::clone(&bytes), bytes.len());
+        guard.insert(key, bytes.clone(), bytes.len());
         profiling::update_font_bytes_cache_entries(guard.len(), FONT_BYTES_CACHE_CAPACITY);
     }
     Some(bytes)
 }
 
-fn read_font_bytes(path: &Path) -> Option<Arc<[u8]>> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut bytes = Vec::new();
-    file.by_ref()
-        .take((FONT_BYTES_CACHE_MAX_BYTES.saturating_add(1)) as u64)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() > FONT_BYTES_CACHE_MAX_BYTES {
-        return None;
-    }
-    Some(bytes.into())
+fn read_font_bytes(path: &Path) -> Option<SharedBytes> {
+    let file = std::fs::File::open(path).ok()?;
+    SharedBytes::map_file(&file, FONT_BYTES_CACHE_MAX_BYTES).ok()
 }
 
 fn rasterize(
     font_path: &Path,
-    prepared_bytes: Option<Arc<[u8]>>,
+    prepared_bytes: Option<SharedBytes>,
     codepoint: u32,
     px: u32,
     axes: GlyphAxes,
@@ -590,7 +582,7 @@ pub fn draw_font_glyph(
 pub fn draw_font_glyph_on_canvas(
     canvas: &Canvas,
     font_path: &Path,
-    prepared_bytes: Option<&Arc<[u8]>>,
+    prepared_bytes: Option<&SharedBytes>,
     font_fingerprint: Option<ResourceFingerprint>,
     codepoint: u32,
     supported_axes: SupportedAxes,
@@ -753,7 +745,7 @@ pub fn draw_font_glyph_on_canvas(
 fn rasterize_on_render_thread(
     key: GlyphCacheKey,
     font_path: &Path,
-    prepared_bytes: Option<&Arc<[u8]>>,
+    prepared_bytes: Option<&SharedBytes>,
     codepoint: u32,
     px: u32,
     axes: GlyphAxes,
@@ -897,7 +889,7 @@ mod tests {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(
             "../../../../modules/icon-packs/material-symbols/assets/MaterialSymbolsRounded.ttf",
         );
-        let bytes: Arc<[u8]> = std::fs::read(&source).unwrap().into();
+        let bytes = SharedBytes::from(std::fs::read(&source).unwrap());
         let temp = tempfile::tempdir().unwrap();
         let replaced = temp.path().join("icons.ttf");
         std::fs::write(&replaced, &bytes).unwrap();
@@ -920,7 +912,11 @@ mod tests {
         let font_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
             "../../../../modules/icon-packs/material-symbols/assets/MaterialSymbolsRounded.ttf",
         );
-        let bytes: Arc<[u8]> = std::fs::read(&font_path).unwrap().into();
+        let bytes = SharedBytes::map_file(
+            &std::fs::File::open(&font_path).unwrap(),
+            FONT_BYTES_CACHE_MAX_BYTES,
+        )
+        .unwrap();
         let supported = SupportedAxes {
             fill: true,
             weight: true,

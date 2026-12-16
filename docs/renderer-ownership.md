@@ -65,6 +65,11 @@ terminal missing fallback is ready. Queue-pressure retries keep consumer
 subscriptions; the no-worker/no-completion path retains synchronous fallback.
 Prepared font bytes remain owned by bindings; result-cache limits charge the
 cached target metadata rather than charging shared font data once per glyph.
+Icon-pack fonts are private read-only mappings of the validated file, so only
+the pages glyph rasterization touches become resident. A mapping keeps the
+inode it opened when the file is replaced by rename; re-preparation of the
+unchanged file (same device, inode, size, mtime and ctime) keeps the live
+mapping.
 
 Icon content applies its resolved node clip to file, glyph and fallback drawing,
 including when hovered transforms move a scroll subtree onto the affine path.
