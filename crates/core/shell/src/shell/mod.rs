@@ -150,6 +150,7 @@ impl WakeHandle {
     }
 }
 pub use profile::{ActiveSnapshot, CandidatePreview, CandidatePreviewSurface};
+pub use surface_layout::compose_theme_for_inspection;
 pub use types::{
     ChildSurfaceDiagnostic, ComponentContext, ComponentError, ComponentInput, CoreEvent,
     CoreRequest, FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameError,

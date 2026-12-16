@@ -56,6 +56,7 @@ mesh list                        # installed modules, kinds, versions, health
 mesh providers [<interface>]     # implementers + active provider; set with:
 mesh providers <profile> <interface> <module-id>
 mesh doctor                      # full health + dependency report (§5)
+mesh doctor --grain [--json]     # how modules are cut and shared (§5.1)
 mesh new <kind> <name>           # scaffold a module from a kind template
 ```
 
@@ -377,6 +378,22 @@ proxy whose `available` reads `false`, whose fields read their contract
 `default` (or nil), and which has no event deliveries. Check
 `svc.available == false` instead of wrapping `require` in `pcall`. A required
 interface whose provider is missing still raises from `require`.
+
+### 5.1 Grain report
+
+**Status: shipped** as `mesh-shell doctor --grain [--json]`; the rest of
+`doctor` above remains target. The report reads every installed module's
+manifest, enabled or not, and prints four measures of how the tree is cut:
+
+| Section | What it counts |
+| --- | --- |
+| Modules with one consumer | UI, library and interface modules that exactly one other module imports (`mesh.uses.modules`) or, for an interface module, reads through its contract. Compositions are not counted as consumers; a module only one shell mounts appears in the next section. |
+| UI modules by rooting compositions | For each UI module, the compositions whose `compose.roots` mount it, grouped by count with the lines of text in each group. Roots reached only through `extends`, slots or imports count as zero. |
+| Capabilities | Median and maximum `uses.capabilities` of UI modules rooted by exactly one composition, and the ten widest requesters. |
+| Domain interfaces read without the domain model | For each interface contract, the UI modules that declare it in `uses.interfaces` or `optionalInterfaces`, and how many of them do not import a module exporting that domain's `model` library (a library whose directory holds `model.luau`). |
+
+The report is advisory and always exits 0. `--json` prints the same data for
+scripts that compare runs.
 
 ## 6. Future: registry and archives; signing integration
 

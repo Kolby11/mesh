@@ -192,8 +192,8 @@ models shared across shells, host presets, theme `extends`.
 [Design](../.planning/todos/pending/2026-12-16-module-system-rethink.md) (§7
 migration plan, §8 open questions for the owner).
 
-- [ ] Steps needing no new concept first: `doctor --grain` report (step 1), domain models
-      for clock/audio/power/workspaces/media/network (step 4), theme `extends` and
+- [ ] Steps needing no new concept first: domain models for
+      clock/audio/power/workspaces/media/network (step 4), theme `extends` and
       the contract 1.2 material group (step 8).
 - [ ] Step 2 is partial (75 of 327 bindings removed): sole-provider inference covers only required `uses.interfaces`, and most shell UI declares domain interfaces optional, so 226 bindings are the only thing that starts their providers. Either let activation start a sole provider for optional interfaces (spec 01 §5) or move them to step 3's host preset.
 - [ ] Owner decisions in §8 (bundle name and file, host preset, theme binding,

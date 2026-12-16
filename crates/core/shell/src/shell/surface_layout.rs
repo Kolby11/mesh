@@ -177,6 +177,20 @@ pub(super) fn prepare_theme_for_graph(
     ))
 }
 
+/// Compose one installed theme mode exactly as the shell would with default
+/// settings: no user token overrides, font choice or stylesheet. Tooling uses
+/// it to print the effective token set.
+pub fn compose_theme_for_inspection(
+    graph: &InstalledModuleGraph,
+    theme: &str,
+    mode: Option<&str>,
+) -> Result<Theme, ThemeError> {
+    let mut settings = ShellSettings::default();
+    settings.theme.active = theme.to_string();
+    settings.theme.mode = mode.map(str::to_owned);
+    prepare_theme_for_graph(&settings, graph).map(|(theme, _)| theme)
+}
+
 /// Prepare the graph-authorized theme catalog and selected snapshot together.
 ///
 /// A descriptor is enough to advertise a theme in the catalog even when an

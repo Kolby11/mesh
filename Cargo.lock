@@ -2710,6 +2710,7 @@ dependencies = [
  "mesh-core-service",
  "mesh-core-shell",
  "mesh-core-surface-config",
+ "mesh-core-theme",
  "serde",
  "serde_json",
  "tokio",

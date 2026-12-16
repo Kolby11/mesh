@@ -53,6 +53,7 @@ fn main() {
         Some("module") => cmd_module(&args[2..]),
         Some("lock") => cmd_lock(&args[2..]),
         Some("status") => cmd_status(),
+        Some("doctor") => cmd_doctor(&args[2..]),
         Some("locale") => cmd_locale(&args[2..]),
         Some("resources") => cmd_resources(&args[2..]),
         Some("theme") => cmd_theme(&args[2..]),
@@ -370,11 +371,73 @@ fn cmd_theme(args: &[String]) {
                 serde_json::to_string_pretty(&coverage).expect("theme coverage serialization")
             );
         }
+        Some("tokens") => {
+            let (theme_id, mode) = match &args[1..] {
+                [theme] => (theme.as_str(), None),
+                [theme, flag, mode] if flag == "--mode" => (theme.as_str(), Some(mode.as_str())),
+                _ => exit_error("usage: mesh-shell theme tokens <theme-id> [--mode <mode>]"),
+            };
+            let graph = load_authoring_snapshot();
+            let theme = mesh_core_shell::compose_theme_for_inspection(&graph, theme_id, mode)
+                .unwrap_or_else(|error| exit_error(format!("theme '{theme_id}': {error}")));
+            print!("{}", format_composed_theme(&theme));
+        }
         other => exit_error(format!(
-            "unknown theme subcommand: {}\nsubcommands: coverage [<theme-id>]",
+            "unknown theme subcommand: {}\nsubcommands: coverage [<theme-id>], tokens <theme-id> [--mode <mode>]",
             other.unwrap_or("(none)")
         )),
     }
+}
+
+/// Every effective value of a composed theme, one per line and sorted:
+/// tokens (root and module-scoped) and global element defaults with their
+/// `var()` references resolved, module element defaults, style rules and
+/// keyframes as authored.
+fn format_composed_theme(theme: &mesh_core_theme::Theme) -> String {
+    let resolve = |raw: &str| {
+        theme
+            .resolve_token_references(raw)
+            .unwrap_or_else(|error| format!("{raw} !{error}"))
+    };
+    let mut lines = Vec::new();
+    for name in theme.tokens().keys() {
+        let value = match theme.resolve_token_value(name) {
+            Ok(Some(value)) => value.to_string(),
+            Ok(None) => "!missing".into(),
+            Err(error) => format!("!{error}"),
+        };
+        lines.push(format!("token {name} = {value}"));
+    }
+    for (component, defaults) in &theme.defaults().components {
+        for (property, value) in defaults {
+            lines.push(format!("default {component} {property} = {}", resolve(value)));
+        }
+    }
+    for (module_id, module) in theme.modules().iter() {
+        for (component, defaults) in &module.defaults.components {
+            for (property, value) in defaults {
+                lines.push(format!("module {module_id} default {component} {property} = {value}"));
+            }
+        }
+        for rule in &module.rules {
+            for (property, value) in &rule.declarations {
+                lines.push(format!("module {module_id} rule {:?} {property} = {value}", rule.selector));
+            }
+        }
+    }
+    for rule in theme.style_rules() {
+        for (property, value) in &rule.declarations {
+            lines.push(format!("rule {:?} {property} = {}", rule.selector, resolve(value)));
+        }
+    }
+    for (name, stops) in &theme.keyframes {
+        lines.push(format!("keyframes {name} = {stops:?}"));
+    }
+    lines.sort();
+    lines.dedup();
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
 }
 
 fn locale_read_model() -> (
@@ -2137,6 +2200,111 @@ fn cmd_config_reset(namespace: &str) {
     println!("cleared overrides for {namespace}; declared defaults apply again");
 }
 
+fn cmd_doctor(args: &[String]) {
+    let mut grain = false;
+    let mut json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--grain" => grain = true,
+            "--json" => json = true,
+            other => exit_error(format!(
+                "unknown doctor option: {other}\nusage: mesh-shell doctor --grain [--json]"
+            )),
+        }
+    }
+    if !grain {
+        exit_error("usage: mesh-shell doctor --grain [--json]");
+    }
+    let report = load_authoring_snapshot().grain_report();
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).expect("grain report serializes")
+        );
+    } else {
+        print!("{}", format_grain_report(&report));
+    }
+}
+
+fn format_grain_report(report: &mesh_core_module::package::GrainReport) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let kinds = report
+        .kinds
+        .iter()
+        .map(|(kind, count)| format!("{count} {kind}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = writeln!(out, "{} modules: {kinds}", report.modules);
+
+    let _ = writeln!(
+        out,
+        "\nModules with one consumer ({}): candidates to fold into that consumer",
+        report.single_consumer.len()
+    );
+    for entry in &report.single_consumer {
+        let _ = writeln!(out, "  {:<40} {:<10} used only by {}", entry.module, entry.kind, entry.consumer);
+    }
+
+    let ui_lines: usize = report.ui_rooting.iter().map(|module| module.lines).sum();
+    let _ = writeln!(out, "\nUI modules by rooting compositions ({ui_lines} lines in all):");
+    for (count, modules, lines) in report.rooting_histogram() {
+        let share = if ui_lines == 0 { 0.0 } else { lines as f64 * 100.0 / ui_lines as f64 };
+        let _ = writeln!(
+            out,
+            "  rooted by {count:<2} {modules:>4} modules {lines:>7} lines ({share:.0}%)"
+        );
+    }
+    if let Some((median, max)) = report.single_shell_capabilities() {
+        let _ = writeln!(
+            out,
+            "\nCapabilities requested by single-shell UI modules: median {median}, max {max}"
+        );
+    }
+    let mut widest = report
+        .ui_rooting
+        .iter()
+        .filter(|module| module.capabilities > 0)
+        .collect::<Vec<_>>();
+    widest.sort_by(|left, right| {
+        right.capabilities.cmp(&left.capabilities).then_with(|| left.module.cmp(&right.module))
+    });
+    for module in widest.iter().take(10) {
+        let _ = writeln!(
+            out,
+            "  {:<40} {:>3} capabilities, rooted by {}",
+            module.module,
+            module.capabilities,
+            module.compositions.len()
+        );
+    }
+
+    let _ = writeln!(out, "\nDomain interfaces read without the domain model:");
+    let mut domains = report.domains.iter().collect::<Vec<_>>();
+    domains.sort_by(|left, right| {
+        right
+            .without_model
+            .len()
+            .cmp(&left.without_model.len())
+            .then_with(|| left.interface.cmp(&right.interface))
+    });
+    for domain in domains {
+        let model = if domain.models.is_empty() {
+            "no model".to_string()
+        } else {
+            format!("model {}", domain.models.join(", "))
+        };
+        let _ = writeln!(
+            out,
+            "  {:<28} {:>3} of {:>3} UI readers ({model})",
+            domain.interface,
+            domain.without_model.len(),
+            domain.readers.len()
+        );
+    }
+    out
+}
+
 fn cmd_help() {
     println!("mesh-shell - MESH shell framework");
     println!();
@@ -2199,6 +2367,9 @@ fn cmd_help() {
     );
     println!("            flags: --available-only, --profile <id>, --allow-elevated, --allow-high");
     println!("  status    Show shell status");
+    println!("  doctor --grain [--json]  Report how modules are cut: single-consumer modules,");
+    println!("            UI modules by rooting compositions, capability counts, and");
+    println!("            domain interfaces read without a shared model");
     println!("  resources Inspect the effective host/module resource snapshot");
     println!("            show                 print the complete snapshot (default)");
     println!("            icons|fonts          print one resource chain");
@@ -2209,6 +2380,8 @@ fn cmd_help() {
     println!("  theme     Inspect how themes reach installed modules");
     println!("            coverage [<theme>]   modules the theme tunes, leaves at defaults,");
     println!("                                 or styles through internals (default: active)");
+    println!("            tokens <theme> [--mode <mode>]  every composed token, element");
+    println!("                                 default, rule and keyframe, resolved");
     println!("  locale    Inspect graph-backed catalogs");
     println!("            list                 list available locales");
     println!("            active               show locale and fallback chain");
@@ -2225,6 +2398,38 @@ fn cmd_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grain_report_text_names_each_section() {
+        use mesh_core_module::package::{GrainConsumer, GrainDomain, GrainReport, GrainUiModule};
+        let report = GrainReport {
+            modules: 3,
+            kinds: [("ui".to_string(), 2), ("interface".to_string(), 1)].into(),
+            single_consumer: vec![GrainConsumer {
+                module: "@t/clock-widget".into(),
+                kind: "ui".into(),
+                consumer: "@t/bar".into(),
+            }],
+            ui_rooting: vec![GrainUiModule {
+                module: "@t/bar".into(),
+                compositions: vec!["@t/desk".into()],
+                lines: 120,
+                capabilities: 4,
+            }],
+            domains: vec![GrainDomain {
+                interface: "t.audio".into(),
+                models: Vec::new(),
+                readers: vec!["@t/bar".into()],
+                without_model: vec!["@t/bar".into()],
+            }],
+        };
+        let text = format_grain_report(&report);
+        assert!(text.contains("3 modules: 1 interface, 2 ui"));
+        assert!(text.contains("@t/clock-widget") && text.contains("used only by @t/bar"));
+        assert!(text.contains("rooted by 1     1 modules     120 lines (100%)"));
+        assert!(text.contains("median 4, max 4"));
+        assert!(text.contains("t.audio") && text.contains("1 of   1 UI readers (no model)"));
+    }
 
     #[test]
     fn surface_subcommands_map_to_surface_ipc_commands() {
