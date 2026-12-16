@@ -21,6 +21,7 @@
   "deck.volume_value": "Hlasitosť {value} %, kliknutím stlmíte",
   "deck.volume_muted": "Stlmené pri {value} %, kliknutím zapnete",
   "deck.volume_unavailable": "Zvuk nie je dostupný",
+  "deck.volume_none": "BEZ ZVUKU",
   "deck.battery": "BATÉRIA",
   "deck.battery_value": "Batéria {value} %",
   "deck.battery_charging": "Nabíja sa, {value} %",

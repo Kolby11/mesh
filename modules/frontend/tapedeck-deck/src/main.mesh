@@ -145,7 +145,7 @@
 
             <row class="deck-section deck-meters">
                 <column class="deck-meter-col">
-                    <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} title={volume_label} aria-label={volume_label} aria-pressed={muted}>
+                    <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_present} title={volume_label} aria-label={volume_label} aria-pressed={muted}>
                         <stack class="deck-meter-face">
                             <shape class="deck-meter-arc" type="arc" start="-50" end="30" aria-hidden="true" />
                             <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="30" end="50" aria-hidden="true" />
@@ -160,11 +160,11 @@
                     <row class="deck-meter-foot">
                         <text class="deck-meter-name">{t("deck.volume")}</text>
                         <box class="deck-lamp deck-lamp-small" class:deck-lamp-red={muted} aria-hidden="true" />
-                        <text class="deck-meter-value deck-level-value">{volume_value}</text>
-                        <button class="deck-rocker" onclick={onVolumeDown} disabled={not audio_present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
+                        <text class="deck-meter-value deck-level-value" class:deck-level-none={not audio_present}>{volume_value}</text>
+                        <button class="deck-rocker" onclick={onVolumeDown} hidden={not audio_present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
                             <text class="deck-rocker-text">−</text>
                         </button>
-                        <button class="deck-rocker" onclick={onVolumeUp} disabled={not audio_present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
+                        <button class="deck-rocker" onclick={onVolumeUp} hidden={not audio_present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
                             <text class="deck-rocker-text">+</text>
                         </button>
                     </row>
@@ -321,7 +321,7 @@ effect(function()
     muted = audio_present and audio.muted == true
     local percent = audio_present and math.floor((audio.percent or 0) + 0.5) or 0
     volume_needle = needle(muted and 0 or percent / 100)
-    volume_value = not audio_present and "--" or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%")
+    volume_value = not audio_present and t("deck.volume_none") or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%")
     if not audio_present then
         volume_label = t("deck.volume_unavailable")
     elseif muted then
@@ -1227,6 +1227,7 @@ end
 
     .deck-meter-value { font-family: "DejaVu Sans Mono"; letter-spacing: 0; color: var(--deck-ink); }
     .deck-level-value { width: 34px; text-align: center; }
+    .deck-level-none { width: auto; color: var(--deck-meter-red); }
 
     .deck-rocker {
         width: 30px;

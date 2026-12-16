@@ -21,6 +21,7 @@
   "deck.volume_value": "Volume {value}%, click to mute",
   "deck.volume_muted": "Muted at {value}%, click to unmute",
   "deck.volume_unavailable": "Audio unavailable",
+  "deck.volume_none": "NO AUDIO",
   "deck.battery": "BATTERY",
   "deck.battery_value": "Battery {value}%",
   "deck.battery_charging": "Charging, {value}%",
