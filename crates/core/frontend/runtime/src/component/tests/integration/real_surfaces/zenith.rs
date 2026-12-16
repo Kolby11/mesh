@@ -360,7 +360,7 @@ fn zenith_surfaces_mount_and_render_the_framed_desktop() {
                 &catalog,
                 "glass-notifications",
                 "@mesh/glass-notifications#default",
-                serde_json::json!({"right_aligned":true,"right_inset":"12px"}),
+                serde_json::json!({"side_inset":"12px"}),
             );
             let mut osd = mount(&catalog, "zenith-osd", "@mesh/zenith-osd#default", serde_json::Value::Null);
             update(&mut osd, "mesh.audio", serde_json::json!({"available":true,"percent":72,"muted":false}));
