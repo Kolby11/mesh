@@ -446,7 +446,8 @@ local function profile_preview(index, profile_id)
         local value = palette[key]
         preview[key] = (type(value) == "string" and value ~= "" and value ~= "transparent" and value ~= "currentcolor") and value or fallback
     end
-    return preview, source and tostring(source.label or theme_short_name(source.id)) or t("pref.profile_theme_yours")
+    if source == nil then return preview, t("pref.profile_theme_yours") end
+    return preview, t("pref.profile_theme", { theme = tostring(source.label or theme_short_name(source.id)) })
 end
 
 local function action(id, action_label, run, extra)
@@ -1696,7 +1697,6 @@ local function build_view(page)
             if def.profile_id then
                 profile_themes = profile_themes or profile_theme_index()
                 row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id)
-                if string.lower(row.theme_text) == string.lower(def.label_text or "") then row.theme_text = "" end
             end
             if def.kind == "stepper" then
                 row.value_text = format_value(def, value)

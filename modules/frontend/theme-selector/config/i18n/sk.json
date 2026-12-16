@@ -1,10 +1,10 @@
 {
-  "theme.pinned": "Téma pripnutá k tomuto prostrediu",
-  "theme.shared": "Téma používa vaše spoločné nastavenie",
-  "theme.pin": "Pripnúť k tomuto prostrediu",
-  "theme.unpin": "Použiť vo všetkých prostrediach",
+  "theme.pinned": "Tento shell má vlastnú tému",
+  "theme.shared": "Túto tému používajú všetky vaše shelly",
+  "theme.pin": "Ponechať len pre tento shell",
+  "theme.unpin": "Použiť vo všetkých shelloch",
   "theme.current": "Téma: {name}",
-  "coverage.summary": "Vlastné štýly pre tento shell: {tuned} častí. Predvolený vzhľad: {defaults}.",
+  "coverage.summary": "Mení vzhľad {tuned} častí tohto shellu. Ďalších {defaults} má štandardný vzhľad.",
   "coverage.independent": "Časti s vlastným vzhľadom: {count}.",
-  "coverage.warnings": "Upozornenia na kompatibilitu: {count}."
+  "coverage.warnings": "Časti, ktoré nemusia vyzerať správne: {count}."
 }

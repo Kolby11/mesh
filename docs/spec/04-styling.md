@@ -740,9 +740,10 @@ compatibility warnings (internal selectors and absent targets) when the theme
 has any. These counts describe additional theme
 tuning; modules using defaults still inherit the semantic theme contract. The
 selectors show whether the theme follows the shared preference or is pinned to
-the active shell profile. With an active profile, **Pin to this shell** writes a
-profile preference; **Use for all shells** releases that pin and writes the current
-theme to the shared preference.
+the active shell profile, in plain words ("This shell keeps its own theme",
+"Restyles 2 parts of this shell"). With an active profile, **Keep for this shell
+only** writes a profile preference; **Use in all shells** releases that pin and
+writes the current theme to the shared preference.
 
 ## 9. Element blur (`filter`)
 
