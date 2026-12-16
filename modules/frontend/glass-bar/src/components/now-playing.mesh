@@ -24,14 +24,14 @@ title = ""
 art = ""
 
 effect(function()
-    local text = media.title or ""
-    has_track = media.available == true and text ~= ""
+    local text = media.title
+    has_track = media.available and text ~= ""
     playing = has_track and media.playback_state == "playing"
     title = text
     if (utf8.len(text) or #text) > 26 then
         title = string.sub(text, 1, (utf8.offset(text, 26) or 26) - 1) .. "…"
     end
-    art = media.art_path or ""
+    art = media.art_path
 end)
 
 function onToggle()

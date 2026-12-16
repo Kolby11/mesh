@@ -75,7 +75,7 @@ effect(function()
         last_volume, last_mute = nil, nil
         return
     end
-    local level, mute = volume.percent(audio.percent), audio.muted == true
+    local level, mute = volume.percent(audio.percent), audio.muted
     volume_level = mute and 0 or level
     volume_scale = scale(volume_level)
     volume_glyph = volume.icon(level, mute)
@@ -88,12 +88,12 @@ effect(function()
 end)
 
 effect(function()
-    brightness_present = brightness ~= nil and brightness.available == true
+    brightness_present = brightness ~= nil and brightness.available
     if not brightness_present then
         last_brightness = nil
         return
     end
-    local level = math.clamp(math.round(brightness.level or 0), 0, 100)
+    local level = math.round(brightness.level)
     brightness_level = level
     brightness_scale = scale(level)
     brightness_text = tostring(level)

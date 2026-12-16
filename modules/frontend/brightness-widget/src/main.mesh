@@ -56,7 +56,7 @@ local function normalized_scroll_sensitivity()
 end
 
 local function update_brightness_copy(level)
-    local safe = math.floor(math.clamp(tonumber(level) or 0, 0, 100))
+    local safe = math.floor(level)
     brightness_level = safe
     brightness_label = mesh.locale.format_percent(safe)
 
@@ -72,7 +72,7 @@ local function update_brightness_copy(level)
 end
 
 effect(function(self)
-    brightness_available = brightness.available ~= false and type(brightness.level) == "number"
+    brightness_available = brightness.available
     if brightness_available then
         update_brightness_copy(brightness.level)
     else
@@ -80,16 +80,14 @@ effect(function(self)
     end
 end)
 
-local last_sent = nil
-
+-- `brightness.set` declares a state binding, so the slider follows each step
+-- through `brightness.level`.
 function onBrightnessSlide(value)
     if not brightness_available then
         return
     end
     local level = math.clamp(math.floor((tonumber(value) or brightness_level) + 0.5), 1, 100)
-    update_brightness_copy(level)
-    if last_sent ~= level then
-        last_sent = level
+    if level ~= brightness_level then
         brightness.set(level)
     end
 end

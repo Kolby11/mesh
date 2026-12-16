@@ -38,7 +38,7 @@ effect(function()
         last_volume, last_mute = nil, nil
         return
     end
-    local value, mute = volume.percent(audio.percent), audio.muted == true
+    local value, mute = volume.percent(audio.percent), audio.muted
     if last_volume ~= nil and (last_volume ~= value or last_mute ~= mute) then
         show("volume", volume.icon(value, mute), value, mute)
     end
@@ -50,7 +50,7 @@ effect(function()
         last_brightness = nil
         return
     end
-    local value = math.clamp(math.round(brightness.level or 0), 0, 100)
+    local value = math.round(brightness.level)
     if last_brightness ~= nil and last_brightness ~= value then
         show("brightness", "display-brightness-high", value, false)
     end

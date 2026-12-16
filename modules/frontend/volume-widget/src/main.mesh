@@ -68,7 +68,7 @@ audio.VolumeChanged:on(function(event)
 end)
 
 effect(function(self)
-    audio_ready = audio.available ~= false
+    audio_ready = audio.available
     if not audio_ready then
         icon_name = "audio-volume-muted"
         audio_tooltip_key = "nav.audio_service_unavailable"
@@ -81,14 +81,8 @@ effect(function(self)
 end)
 
 function onAudioToggle()
-    if audio.available == false then
-        return
-    end
-
-    if type(audio.set_muted) == "function" then
-        audio.set_muted("default", not (audio.muted or false))
-    elseif type(audio.toggle_mute) == "function" then
-        audio.toggle_mute()
+    if audio.available then
+        audio.set_muted("default", not audio.muted)
     end
 end
 
@@ -97,7 +91,7 @@ function onMuteKeybind()
 end
 
 function onVolumeScroll(event)
-    if audio.available == false or type(audio.set_volume) ~= "function" then
+    if not audio.available then
         return
     end
 
