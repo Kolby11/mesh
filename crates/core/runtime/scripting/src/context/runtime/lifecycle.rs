@@ -59,6 +59,7 @@ impl ScriptContext {
             live_binding_wrapper(lua, Arc::clone(&child_external_accessed)).map_err(lua_err)?;
         let index_parent_accessed = Arc::clone(&parent_external_accessed);
         let index_channel_wrappers = event_channel_wrappers;
+        let index_computeds = child.computeds.clone();
         meta.set(
             "__index",
             lua.create_function(move |lua, (_proxy, key): (Table, String)| {
@@ -70,6 +71,12 @@ impl ScriptContext {
                 let mut raw = index_env.raw_get::<LuaValue>(key.as_str())?;
                 if matches!(raw, LuaValue::Nil) {
                     raw = index_scalars.raw_get::<LuaValue>(key.as_str())?;
+                }
+                if matches!(raw, LuaValue::Nil)
+                    && let Some(computeds) = &index_computeds
+                    && let Some(id) = computeds.global(&key)
+                {
+                    raw = computeds.read(lua, id)?;
                 }
                 if matches!(raw, LuaValue::Function(_) | LuaValue::Table(_)) {
                     return index_wrap.call::<LuaValue>(raw);

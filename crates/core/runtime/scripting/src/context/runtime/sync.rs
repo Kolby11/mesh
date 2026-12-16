@@ -1,4 +1,5 @@
 use super::*;
+use crate::ScriptError;
 use mesh_core_elements::VariableStore;
 use mlua::{LuaSerdeExt, Value as LuaValue};
 use serde_json::Value;
@@ -41,7 +42,7 @@ pub(super) fn record_changed_items(
 
 /// The indices at which two equal-length arrays differ; `None` for any other
 /// pair of values.
-fn array_item_delta(previous: &Value, next: &Value) -> Option<Vec<usize>> {
+pub(super) fn array_item_delta(previous: &Value, next: &Value) -> Option<Vec<usize>> {
     let (Value::Array(previous), Value::Array(next)) = (previous, next) else {
         return None;
     };
@@ -300,6 +301,14 @@ fn record_fields(row: &mlua::Table, lists: Option<&mlua::Lua>) -> Option<Value> 
 }
 
 impl ScriptContext {
+    /// Record a written public member for template patching and mark the
+    /// computeds that read it.
+    pub(super) fn record_member_change(&mut self, name: &str, delta: Option<Vec<usize>>) {
+        record_changed_public_member(&mut self.changed_public_members, name);
+        record_changed_items(&mut self.changed_list_items, name, delta);
+        self.invalidate_computed_readers(name);
+    }
+
     /// Sync Lua globals back into ScriptState.
     ///
     /// Any global assigned by the script (i.e. not in the builtin snapshot,
@@ -324,6 +333,9 @@ impl ScriptContext {
                 })
                 .collect();
             for (name, lua_value) in user_globals {
+                if self.adopt_raw_computed(&name, &lua_value) {
+                    continue;
+                }
                 let proxy_value = is_proxyable_lua_scalar(&lua_value).then(|| lua_value.clone());
                 if let Ok(value) = self.lua().from_value::<Value>(lua_value) {
                     self.state.set(name.clone(), value);
@@ -343,8 +355,21 @@ impl ScriptContext {
             // mutated in place. Scalars are absent from the raw table and only
             // need a read when `__newindex` records an assignment.
             let mut newly_proxyable = Vec::new();
+            let mut adopted = Vec::new();
             for key in &self.user_global_keys {
-                if self.proxied_scalar_global_keys.contains(key) {
+                if self.proxied_scalar_global_keys.contains(key)
+                    || self.computed_global_names.contains(key)
+                {
+                    continue;
+                }
+                if let Ok(lua_value) = self.env().raw_get::<LuaValue>(key.as_str())
+                    && self
+                        .computeds
+                        .as_ref()
+                        .and_then(|computeds| computeds.handle_id(&lua_value))
+                        .is_some()
+                {
+                    adopted.push((key.clone(), lua_value));
                     continue;
                 }
                 if let Ok(lua_value) = self.env().get::<LuaValue>(key.as_str()) {
@@ -352,6 +377,9 @@ impl ScriptContext {
                         if self.state.remove(key) {
                             record_changed_public_member(&mut self.changed_public_members, key);
                             record_changed_items(&mut self.changed_list_items, key, None);
+                            if let Some(computeds) = &self.computeds {
+                                computeds.invalidate_member(key);
+                            }
                         }
                         continue;
                     }
@@ -447,6 +475,9 @@ impl ScriptContext {
                         if self.state.mutation_generation() != generation {
                             record_changed_public_member(&mut self.changed_public_members, key);
                             record_changed_items(&mut self.changed_list_items, key, delta);
+                            if let Some(computeds) = &self.computeds {
+                                computeds.invalidate_member(key);
+                            }
                         }
                         if let Some(fingerprint) = fingerprint
                             && let Some(value) = self.state.variables.get(key)
@@ -465,6 +496,9 @@ impl ScriptContext {
             for (name, value) in newly_proxyable {
                 let _ = self.proxy_scalar_global(&name, value);
             }
+            for (name, value) in adopted {
+                self.adopt_raw_computed(&name, &value);
+            }
             if self
                 .pending_assigned_global_keys
                 .swap(false, Ordering::AcqRel)
@@ -474,7 +508,13 @@ impl ScriptContext {
                     assigned.drain().collect::<Vec<_>>()
                 };
                 for name in assigned_keys {
-                    if name.starts_with("__") || self.builtin_globals.contains(&name) {
+                    if name.starts_with("__")
+                        || self.builtin_globals.contains(&name)
+                        || self
+                            .computeds
+                            .as_ref()
+                            .is_some_and(|computeds| computeds.global(&name).is_some())
+                    {
                         continue;
                     }
                     if self.user_global_key_set.contains(&name) {
@@ -488,11 +528,7 @@ impl ScriptContext {
                                     let _ = self.unproxy_scalar_global(&name, lua_value.clone());
                                 }
                                 if self.state.remove(&name) {
-                                    record_changed_public_member(
-                                        &mut self.changed_public_members,
-                                        &name,
-                                    );
-                                    record_changed_items(&mut self.changed_list_items, &name, None);
+                                    self.record_member_change(&name, None);
                                 }
                             } else if is_proxyable_lua_scalar(&lua_value) {
                                 if !self.state.get_ref(&name).is_some_and(|current| {
@@ -500,11 +536,7 @@ impl ScriptContext {
                                 }) && let Ok(value) = self.lua().from_value::<Value>(lua_value)
                                 {
                                     self.state.set(name.clone(), value);
-                                    record_changed_public_member(
-                                        &mut self.changed_public_members,
-                                        &name,
-                                    );
-                                    record_changed_items(&mut self.changed_list_items, &name, None);
+                                    self.record_member_change(&name, None);
                                 }
                             } else {
                                 let value_for_env = lua_value.clone();
@@ -513,11 +545,7 @@ impl ScriptContext {
                                     && let Ok(value) = self.lua().from_value::<Value>(lua_value)
                                 {
                                     self.state.set(name.clone(), value);
-                                    record_changed_public_member(
-                                        &mut self.changed_public_members,
-                                        &name,
-                                    );
-                                    record_changed_items(&mut self.changed_list_items, &name, None);
+                                    self.record_member_change(&name, None);
                                 }
                             }
                         }
@@ -530,8 +558,7 @@ impl ScriptContext {
                         && let Ok(value) = self.lua().from_value::<Value>(lua_value.clone())
                     {
                         self.state.set(name.clone(), value);
-                        record_changed_public_member(&mut self.changed_public_members, &name);
-                        record_changed_items(&mut self.changed_list_items, &name, None);
+                        self.record_member_change(&name, None);
                         if is_proxyable_lua_scalar(&lua_value) {
                             let _ = self.proxy_scalar_global(&name, lua_value);
                         }
@@ -545,6 +572,24 @@ impl ScriptContext {
             self.invalidate_reactive_effects();
             self.state.dirty = true;
         }
+        self.publish_computed_globals();
+    }
+
+    /// Register a computed assigned to an existing raw global (a placeholder
+    /// declared earlier in the same chunk) so the global reads as its value.
+    fn adopt_raw_computed(&mut self, name: &str, value: &LuaValue) -> bool {
+        let Some(computeds) = self.computeds.clone() else {
+            return false;
+        };
+        let Some(id) = computeds.handle_id(value) else {
+            return false;
+        };
+        let registered = id.and_then(|id| computeds.register_global(name, id));
+        let _ = self.env().raw_set(name, LuaValue::Nil);
+        if let Err(error) = registered {
+            self.computed_errors.push(ScriptError::LuaError(error.to_string()));
+        }
+        true
     }
 
     pub(super) fn sync_side_channels(&mut self) {

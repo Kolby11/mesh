@@ -13,7 +13,7 @@
         <column class="launcher" class:launcher-grid={grid} style:background-image={props.surface}>
             <row class="heading">
                 <text class="title">{t("launcher.title")}</text>
-                <text class="count">{count_label}</text>
+                <text class="count">{tostring(#filtered)}</text>
                 <box class="heading-spacer" />
                 <button class="view" class:view-on={not grid} onclick={onList} aria-pressed={not grid} aria-label={t("launcher.list")} title={t("launcher.list")}>
                     <icon class="view-glyph" name="view-list" size="16" />
@@ -54,7 +54,7 @@
                     {/for}
                 </column>
                 {/if}
-                <text class="empty" hidden={has_results}>{empty_label}</text>
+                <text class="empty" hidden={#filtered > 0}>{query == "" and t("launcher.empty") or t("launcher.no_match")}</text>
                 </column>
             </scroll>
         </column>
@@ -66,17 +66,9 @@ local apps_service = require("mesh.apps")
 open = false
 query = ""
 grid = true
-filtered = {}
-count_label = ""
-has_results = false
-empty_label = ""
 -- Rows are built once per apps update; typing only filters them, so a
 -- keystroke reads no service fields and formats no labels.
-local catalog = {}
-local revision = 0
-catalog_revision = 0
-
-effect(function()
+local catalog = computed(function()
     local installed = apps_service.installed
     local source = #installed > 0 and installed or apps_service.apps
     local labels = {
@@ -100,26 +92,18 @@ effect(function()
             },
         }
     end
-    catalog = rows
-    -- Written from a local so this effect does not read, and so depend on,
-    -- the member it publishes.
-    revision += 1
-    catalog_revision = revision
+    return rows
 end)
 
-effect(function()
-    local _ = catalog_revision
+filtered = computed(function()
     local needle = string.lower(query)
     local list = {}
-    for _, entry in catalog do
+    for _, entry in catalog() do
         if needle == "" or string.find(entry.key, needle, 1, true) then
             list[#list + 1] = entry.row
         end
     end
-    filtered = list
-    has_results = #list > 0
-    count_label = tostring(#list)
-    empty_label = query == "" and t("launcher.empty") or t("launcher.no_match")
+    return list
 end)
 function onSearch(value) query = tostring(value or "") end
 function onList() grid = false end

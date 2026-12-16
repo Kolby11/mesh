@@ -4,7 +4,6 @@ use super::super::lookup::{lua_err, map_lua_error};
 use super::super::proxy::{
     channel_subscribers, dispatch_event_subscribers, interface_event_channel,
 };
-use super::sync::{record_changed_items, record_changed_public_member};
 use super::*;
 use mesh_core_elements::VariableStore;
 use mlua::{LuaSerdeExt, Value as LuaValue};
@@ -196,8 +195,7 @@ impl ScriptContext {
         let generation = self.state.mutation_generation();
         self.state.set(name.to_string(), value);
         if self.state.mutation_generation() != generation {
-            record_changed_public_member(&mut self.changed_public_members, name);
-            record_changed_items(&mut self.changed_list_items, name, None);
+            self.record_member_change(name, None);
         }
         if name == "props" {
             self.attach_prop_introspection()?;
@@ -286,8 +284,7 @@ impl ScriptContext {
             let generation = self.state.mutation_generation();
             self.state.set(name.clone(), value);
             if self.state.mutation_generation() != generation {
-                record_changed_public_member(&mut self.changed_public_members, &name);
-                record_changed_items(&mut self.changed_list_items, &name, None);
+                self.record_member_change(&name, None);
             }
         }
         if republished_props {

@@ -102,8 +102,16 @@ failed expressions retain the last good tree and use normal failure reporting.
 A service update whose changed fields no evaluated expression reads settles
 effects at delivery; when they write nothing a template reads, no frame is
 scheduled.
-The script body runs once as setup. Templates and lexical helpers derive
-presentation; `effect(fn)` runs reactive side effects with tracked reads of
+The script body runs once as setup. Templates, lexical helpers and
+`computed(fn)` derive presentation. A computed is lazy and cached: it runs when
+read and stale, tracks the globals it reads by name, service fields, props,
+settings, locale, storage and other computeds, and notifies readers only when
+its result changes as data. A `local` computed is a callable handle; a computed
+assigned to a global reads as its value to scripts, templates and `bind:this`
+parents, is published as ordinary state (so its template bindings patch like
+any global's) and rejects assignment. Failures report the computed's name, file
+and line and keep the last value; cycles fail naming their path.
+`effect(fn)` runs reactive side effects with tracked reads of
 public globals (scalar and table) and service fields, conservative prop and
 settings invalidation, per-callback budgets, and bounded settling. A table
 global an effect reads by name re-runs it on replacement or in-place change;

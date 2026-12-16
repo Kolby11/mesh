@@ -110,7 +110,6 @@ desk_note = nil
 lifts = {}
 
 clock = os.time()
-tokens = {}
 
 asking = false
 query = ""
@@ -118,19 +117,6 @@ ask_tokens = {}
 -- The suggestion Enter opens; 0 before Down picks one from the unfiltered list.
 ask_pick = 0
 
-sun_lines = {}
-cal_title = ""
-cal_cells = {}
-cal_lines = {}
-weather_head = ""
-weather_lines = {}
-ws_lines = {}
-media_lines = {}
-sound_lines = {}
-net_lines = {}
-power_lines = {}
-notes_lines = {}
-desk_lines = {}
 confirming = ""
 
 -- A sentence template is ordinary text with `[name]` markers; each marker
@@ -511,8 +497,8 @@ end
 
 -- Built in one effect: a sentence one effect wrote and another concatenated
 -- was not re-read when only that sentence changed.
-effect(function()
-    tokens = concat(sentence_time(), sentence_weather(), sentence_desk(), sentence_apps(), sentence_status(), sentence_notes(), sentence_shell())
+tokens = computed(function()
+    return concat(sentence_time(), sentence_weather(), sentence_desk(), sentence_apps(), sentence_status(), sentence_notes(), sentence_shell())
 end)
 
 local NOTE_ANCHORS = {
@@ -826,7 +812,7 @@ function onPowerToggle(open)
     power_open = open
 end
 
-effect(function()
+sun_lines = computed(function()
     local now = clock
     local lines = {}
     local rise = weather and weather.available and tonumber(weather.sunrise) or nil
@@ -840,7 +826,7 @@ effect(function()
     else
         lines[#lines + 1] = sentence("sun", t("sun.unknown"))
     end
-    sun_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 local function weeks_in_year(year)
@@ -856,10 +842,9 @@ local function iso_week(parts)
     return week
 end
 
-effect(function()
+local calendar = computed(function()
     local now = clock
     local parts = os.date("*t", now)
-    cal_title = mesh.locale.format_date(now, "long")
     local cells = {}
     for index = 1, 7 do
         cells[#cells + 1] = { id = "wd" .. index, text = t("cal.wd." .. index), head = true, weekend = index >= 6, today = false }
@@ -877,18 +862,21 @@ effect(function()
         cells[#cells + 1] = { id = "d" .. day, text = tostring(day), head = false, weekend = column >= 5, today = day == parts.day }
         day += 1
     end
-    cal_cells = cells
-    cal_lines = paragraphs({ sentence("cal", t("cal.week", { day = tostring(parts.yday), week = tostring(iso_week(parts)) })) })
+    return {
+        title = mesh.locale.format_date(now, "long"),
+        cells = cells,
+        lines = paragraphs({ sentence("cal", t("cal.week", { day = tostring(parts.yday), week = tostring(iso_week(parts)) })) }),
+    }
 end)
+cal_title = computed(function() return calendar().title end)
+cal_cells = computed(function() return calendar().cells end)
+cal_lines = computed(function() return calendar().lines end)
 
-effect(function()
+local forecast = computed(function()
     if not weather or weather.available ~= true then
-        weather_head = t("weather.heading")
-        weather_lines = paragraphs({ sentence("wx", t("sun.unknown")) })
-        return
+        return { head = t("weather.heading"), lines = paragraphs({ sentence("wx", t("sun.unknown")) }) }
     end
     local place = weather.location
-    weather_head = place ~= "" and (t("weather.heading") .. " · " .. place) or t("weather.heading")
     local lines = {}
     lines[#lines + 1] = sentence("wx1", t("weather.feels", { feels = degrees(weather.feels_like) }))
     if weather.low and weather.high then
@@ -915,17 +903,21 @@ effect(function()
         }))
     end
     lines[#lines + 1] = sentence("wx6", t("weather.refresh"), { refresh = { text = t("weather.refresh_word"), key = "refresh" } })
-    weather_lines = paragraphs(lines)
+    return {
+        head = place ~= "" and (t("weather.heading") .. " · " .. place) or t("weather.heading"),
+        lines = paragraphs(lines),
+    }
 end)
+weather_head = computed(function() return forecast().head end)
+weather_lines = computed(function() return forecast().lines end)
 
 function onWeatherPick(key)
     if key == "refresh" and weather then weather.refresh() end
 end
 
-effect(function()
+ws_lines = computed(function()
     if not wm or wm.available ~= true then
-        ws_lines = paragraphs({ sentence("ws", t("ws.none")) })
-        return
+        return paragraphs({ sentence("ws", t("ws.none")) })
     end
     local ids = known_workspaces()
     local active = wm.active_workspace
@@ -938,7 +930,7 @@ effect(function()
     local fresh = (ids[#ids] or 0) + 1
     names[#names + 1] = "fresh"
     phrases.fresh = { text = t("ws.fresh"), key = tostring(fresh) }
-    ws_lines = paragraphs({ sentence("ws", t("ws.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
+    return paragraphs({ sentence("ws", t("ws.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
 end)
 
 function onWorkspacePick(key)
@@ -956,11 +948,10 @@ effect(function()
     end
 end)
 
-effect(function()
+media_lines = computed(function()
     local _ = media_tick
     if not media or media.available ~= true or media.title == "" then
-        media_lines = {}
-        return
+        return {}
     end
     local lines = {}
     local title = { text = clip(media.title, 48), key = "toggle", active = media_state() == "playing" }
@@ -980,7 +971,7 @@ effect(function()
         prev = { text = t("media.prev"), key = "prev" },
         next = { text = t("media.next"), key = "next" },
     })
-    media_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 function onMediaPick(key)
@@ -990,7 +981,7 @@ function onMediaPick(key)
     elseif key == "toggle" then media.play_pause() end
 end
 
-effect(function()
+sound_lines = computed(function()
     local level = audio and math.floor(audio.percent + 0.5) or 0
     local muted = audio and audio.muted
     local lines = {
@@ -1007,7 +998,7 @@ effect(function()
         hint[#hint + 1] = word("v3:" .. #hint, chunk, true)
     end
     lines[#lines + 1] = hint
-    sound_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 function onSoundPick(key)
@@ -1023,10 +1014,9 @@ function onSoundPick(key)
     end
 end
 
-effect(function()
+net_lines = computed(function()
     if not network or network.available ~= true then
-        net_lines = paragraphs({ sentence("n0", t("net.offline_long")) })
-        return
+        return paragraphs({ sentence("n0", t("net.offline_long")) })
     end
     local lines = {}
     local kind = network.kind
@@ -1052,7 +1042,7 @@ effect(function()
     lines[#lines + 1] = sentence("n3", t(enabled and "net.wifi_on" or "net.wifi_off"), {
         toggle = { text = t(enabled and "net.turn_off" or "net.turn_on"), key = "wifi" },
     })
-    net_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 function onNetPick(key)
@@ -1069,7 +1059,7 @@ effect(function()
     if not power_open then confirming = "" end
 end)
 
-effect(function()
+power_lines = computed(function()
     local lines = {}
     if has_battery() then
         local level = tostring(math.clamp(math.floor(power.level + 0.5), 0, 100))
@@ -1114,10 +1104,10 @@ effect(function()
             })
         end
     end
-    power_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
-effect(function()
+desk_lines = computed(function()
     local active = packages and packages.active_profile or ""
     local names, phrases = {}, {}
     for _, id in desk_choices() do
@@ -1126,10 +1116,9 @@ effect(function()
         phrases[name] = { text = (string.gsub(id, "[-_]", " ")), key = id, active = id == active }
     end
     if #names == 0 then
-        desk_lines = {}
-        return
+        return {}
     end
-    desk_lines = paragraphs({ sentence("desk", t("desk.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
+    return paragraphs({ sentence("desk", t("desk.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
 end)
 
 function onDeskPick(id)
@@ -1156,7 +1145,7 @@ function onPowerPick(key)
     end
 end
 
-effect(function()
+notes_lines = computed(function()
     local items = {}
     local list = notifications and notifications.notifications or {}
     for index = #list, math.max(1, #list - 4), -1 do
@@ -1182,7 +1171,7 @@ effect(function()
     for _, item in items do lines[#lines + 1] = { id = "n" .. tostring(item.id), tokens = item.tokens } end
     if #items == 0 then lines[#lines + 1] = { id = "empty", tokens = sentence("ne", t("notes.empty")) } end
     lines[#lines + 1] = { id = "footer", tokens = footer }
-    notes_lines = lines
+    return lines
 end)
 
 function onNotePick(key)

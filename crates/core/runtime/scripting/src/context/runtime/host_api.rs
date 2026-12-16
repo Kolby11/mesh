@@ -93,6 +93,7 @@ impl ScriptContext {
         self.install_popover_api(&mesh_popover)?;
         self.install_task_api(globals)?;
         self.install_effect_api(globals)?;
+        self.install_computed_api(globals)?;
         self.install_shell_api(&mesh)?;
 
         mesh.set("service", mesh_core_service).map_err(lua_err)?;
