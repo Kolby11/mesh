@@ -80,6 +80,9 @@ impl Shell {
     pub(in crate::shell) fn dispatch_wayland(&mut self) -> Result<(), ShellRunError> {
         self.dispatch_wayland_inner()?;
         self.process_effects();
+        if let Some(trace) = self.interaction_trace.as_mut() {
+            trace.mark(|| "input effects processed".to_owned());
+        }
         Ok(())
     }
 
@@ -117,6 +120,11 @@ impl Shell {
 
             let input_started = self.profiling_enabled().then(std::time::Instant::now);
             let trigger_kind = profiling_trigger_for_event(&event);
+            if let Some(trace) = self.interaction_trace.as_mut()
+                && let Some((kind, surface_id)) = traced_interaction(&event)
+            {
+                trace.begin(kind, surface_id);
+            }
             tracing::trace!(
                 "[hover] dispatch_wayland: got event {:?}",
                 std::mem::discriminant(&event)
@@ -1198,6 +1206,30 @@ fn split_window_event(event: WindowEvent) -> (std::sync::Arc<str>, RoutedWindowE
         } => (surface_id, RoutedWindowEvent::TouchMove { id, x, y }),
         WindowEvent::TouchUp { surface_id, id } => (surface_id, RoutedWindowEvent::TouchUp { id }),
         WindowEvent::TouchCancel { surface_id } => (surface_id, RoutedWindowEvent::TouchCancel),
+    }
+}
+
+fn traced_interaction(event: &WindowEvent) -> Option<(&'static str, &str)> {
+    match event {
+        WindowEvent::PointerButton {
+            surface_id,
+            pressed: true,
+            ..
+        }
+        | WindowEvent::PointerButtonWithIdentity {
+            surface_id,
+            pressed: true,
+            ..
+        } => Some(("press", surface_id)),
+        WindowEvent::Scroll { surface_id, .. } | WindowEvent::TwoFingerScroll { surface_id, .. } => {
+            Some(("scroll", surface_id))
+        }
+        WindowEvent::PointerMove { surface_id, .. } => Some(("motion", surface_id)),
+        WindowEvent::Key {
+            surface_id,
+            event: mesh_core_presentation::WindowKeyEvent::Pressed(..),
+        } => Some(("key", surface_id)),
+        _ => None,
     }
 }
 

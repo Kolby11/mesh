@@ -131,6 +131,8 @@ pub(super) struct PresentationFeedbackData {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresentationSample {
     pub surface_id: Arc<str>,
+    /// When `wl_surface.commit` was issued.
+    pub committed_at: Instant,
     /// Time from `wl_surface.commit` to the compositor's verdict event.
     pub commit_to_event: std::time::Duration,
     /// Output refresh interval in nanoseconds; zero when unknown or discarded.

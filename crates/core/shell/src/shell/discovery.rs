@@ -1893,7 +1893,11 @@ impl Shell {
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             heap_reclaim_at: None,
             file_watcher_active: false,
-            debug: DebugOverlayState::default(),
+            // Interaction tracing reads the profiling stages.
+            debug: DebugOverlayState {
+                profiling_enabled: std::env::var_os("MESH_INPUT_LATENCY").is_some(),
+                ..DebugOverlayState::default()
+            },
             debug_snapshot_generation: 0,
             debug_snapshot_cache: None,
             debug_overlay: DebugOverlay::new(),
@@ -1923,6 +1927,7 @@ impl Shell {
             backdrop_load,
             pending_mount_checks: Vec::new(),
             switch_timeline: None,
+            interaction_trace: super::timeline::InteractionTracer::from_env(),
             pending_graph_reconciliation: false,
             pending_profile_file_reconciliation: false,
             active_profile_authoring: load_configured_profile(&graph_path)

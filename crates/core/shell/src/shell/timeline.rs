@@ -147,3 +147,103 @@ impl super::Shell {
         }
     }
 }
+
+/// How long after its input an interaction's stages and first commits are
+/// still attributed to it.
+const INTERACTION_WINDOW: Duration = Duration::from_secs(2);
+
+/// Input-to-commit trace of pointer presses, scrolls, motion and key
+/// presses, enabled by `MESH_INPUT_LATENCY`. Each input starts a new
+/// interaction; profiling stages and each surface's first committed frame
+/// within [`INTERACTION_WINDOW`] are logged under `mesh_timeline` relative
+/// to the input's dispatch.
+#[derive(Debug, Default)]
+pub(in crate::shell) struct InteractionTracer {
+    next_seq: u64,
+    active: Option<Interaction>,
+}
+
+#[derive(Debug)]
+struct Interaction {
+    seq: u64,
+    kind: &'static str,
+    origin: Instant,
+    committed: std::collections::HashSet<std::sync::Arc<str>>,
+}
+
+impl InteractionTracer {
+    pub(in crate::shell) fn from_env() -> Option<Self> {
+        std::env::var_os("MESH_INPUT_LATENCY").map(|_| Self::default())
+    }
+
+    pub(in crate::shell) fn begin(&mut self, kind: &'static str, surface_id: &str) {
+        self.next_seq += 1;
+        let interaction = Interaction {
+            seq: self.next_seq,
+            kind,
+            origin: Instant::now(),
+            committed: Default::default(),
+        };
+        tracing::info!(
+            target: "mesh_timeline",
+            "interaction #{} {kind} on {surface_id}",
+            interaction.seq
+        );
+        self.active = Some(interaction);
+    }
+
+    fn live(&mut self) -> Option<&mut Interaction> {
+        self.active
+            .as_mut()
+            .filter(|interaction| interaction.origin.elapsed() < INTERACTION_WINDOW)
+    }
+
+    pub(in crate::shell) fn mark(&mut self, what: impl FnOnce() -> String) {
+        if let Some(interaction) = self.live() {
+            tracing::info!(
+                target: "mesh_timeline",
+                "interaction #{} {}: {} at {:.2} ms",
+                interaction.seq,
+                interaction.kind,
+                what(),
+                interaction.origin.elapsed().as_secs_f64() * 1e3,
+            );
+        }
+    }
+
+    pub(in crate::shell) fn stage(&mut self, surface_id: &str, stage: &str, duration: Duration) {
+        self.mark(|| {
+            format!(
+                "stage {stage} {surface_id} {:.3} ms",
+                duration.as_secs_f64() * 1e3
+            )
+        });
+    }
+
+    /// Logs a surface's first commit after the input, with the compositor's
+    /// verdict.
+    pub(in crate::shell) fn commit(
+        &mut self,
+        sample: &mesh_core_presentation::PresentationSample,
+    ) {
+        let Some(interaction) = self.live() else {
+            return;
+        };
+        let Some(commit) = sample.committed_at.checked_duration_since(interaction.origin) else {
+            return;
+        };
+        if !interaction.committed.insert(sample.surface_id.clone()) {
+            return;
+        }
+        tracing::info!(
+            target: "mesh_timeline",
+            "interaction #{} {}: first commit {} at {:.2} ms, {} at {:.2} ms",
+            interaction.seq,
+            interaction.kind,
+            sample.surface_id,
+            commit.as_secs_f64() * 1e3,
+            if sample.discarded { "discarded" } else { "presented" },
+            (commit + sample.commit_to_event).as_secs_f64() * 1e3,
+        );
+    }
+}

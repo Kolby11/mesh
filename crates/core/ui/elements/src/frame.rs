@@ -709,13 +709,34 @@ impl FrameSnapshot {
         let mut affected = BTreeSet::new();
         let mut changed = BTreeSet::new();
         let mut moved = BTreeSet::new();
+        let mut dirty_indices = Vec::with_capacity(dirty.len());
+        let mut resolved = BTreeSet::new();
         for id in dirty {
             let Some(&index) = previous.0.id_index.get(id) else {
                 return fallback();
             };
-            let Some((live, policy)) = previous.live_node(root, index) else {
-                return fallback();
-            };
+            dirty_indices.push((id, index));
+            let mut next = Some(index);
+            while let Some(index) = next
+                && resolved.insert(index)
+            {
+                next = previous
+                    .0
+                    .nodes
+                    .get(index)
+                    .parent()
+                    .map(|identity| previous.0.index[identity]);
+            }
+        }
+        let mut policies = HashMap::with_capacity(resolved.len());
+        if !previous.live_policies(root, &resolved, &mut policies) {
+            return fallback();
+        }
+        for (id, index) in dirty_indices {
+            let live = previous
+                .live_node_at(root, index)
+                .expect("resolved with its policy");
+            let policy = policies[&index];
             let old = previous.0.nodes.get(index);
             if !same_structure_and_references(live, old)
                 || policy.is_semantically_visible() != old.policy.is_semantically_visible()
@@ -747,11 +768,15 @@ impl FrameSnapshot {
                 parent = previous.0.nodes.get(parent_index).parent();
             }
         }
+        if !previous.live_policies(root, &affected, &mut policies) {
+            return fallback();
+        }
         let mut nodes = previous.0.nodes.clone();
         for &index in affected.iter().rev() {
-            let Some((live, policy)) = previous.live_node(root, index) else {
-                return fallback();
-            };
+            let live = previous
+                .live_node_at(root, index)
+                .expect("resolved with its policy");
+            let policy = policies[&index];
             let old = previous.0.nodes.get(index);
             if !same_structure_and_references(live, old)
                 || policy.is_semantically_visible() != old.policy.is_semantically_visible()
@@ -785,12 +810,12 @@ impl FrameSnapshot {
         for &index in &moved {
             if affected.contains(&index) {
                 // Recomputed above as an ancestor; it still moved.
-                if let Some((live, _)) = previous.live_node(root, index) {
+                if let Some(live) = previous.live_node_at(root, index) {
                     Arc::make_mut(&mut nodes).get_mut(index).layout = live.layout;
                 }
                 continue;
             }
-            let Some((live, _)) = previous.live_node(root, index) else {
+            let Some(live) = previous.live_node_at(root, index) else {
                 return fallback();
             };
             Arc::make_mut(&mut nodes).get_mut(index).layout = live.layout;
@@ -860,46 +885,56 @@ impl FrameSnapshot {
         dirty_nodes: &HashSet<NodeId>,
         dirty_subtrees: &HashSet<NodeId>,
     ) -> Option<HashSet<NodeId>> {
-        let mut affected = BTreeSet::new();
+        let mut dirty = BTreeSet::new();
         for id in dirty_nodes.iter().chain(dirty_subtrees) {
             let Some(&index) = self.0.id_index.get(id) else {
                 crate::normalize_accessibility(root);
                 return None;
             };
-            affected.insert(index);
-            let Some((_, policy)) = self.live_node(root, index) else {
-                crate::normalize_accessibility(root);
-                return None;
-            };
+            dirty.insert(index);
+        }
+        let mut affected = dirty.clone();
+        for &index in &dirty {
+            let mut parent = self.0.nodes.get(index).parent();
+            while let Some(identity) = parent {
+                let index = self.0.index[identity];
+                if !affected.insert(index) {
+                    break;
+                }
+                parent = self.0.nodes.get(index).parent();
+            }
+        }
+        let mut policies = HashMap::with_capacity(affected.len());
+        if !self.live_policies(root, &affected, &mut policies) {
+            crate::normalize_accessibility(root);
+            return None;
+        }
+        for &index in &dirty {
+            let policy = policies[&index];
             let old = self.0.nodes.get(index).policy;
-            if dirty_subtrees.contains(id)
+            if dirty_subtrees.contains(&self.0.nodes.get(index).id)
                 || policy.is_disabled() != old.is_disabled()
                 || policy.is_semantically_visible() != old.is_semantically_visible()
             {
                 self.collect_descendants(index, &mut affected);
             }
         }
-        for index in affected.clone() {
-            let mut parent = self.0.nodes.get(index).parent();
-            while let Some(identity) = parent {
-                let index = self.0.index[identity];
-                affected.insert(index);
-                parent = self.0.nodes.get(index).parent();
-            }
-        }
         // Check every path before writing: a stale structural index must never
         // leave the live tree partially normalized.
-        if affected.iter().any(|&index| {
-            self.live_node(root, index).is_none_or(|(node, _)| {
-                !same_structure_and_references(node, self.0.nodes.get(index))
+        if !self.live_policies(root, &affected, &mut policies)
+            || affected.iter().any(|&index| {
+                self.live_node_at(root, index).is_none_or(|node| {
+                    !same_structure_and_references(node, self.0.nodes.get(index))
+                })
             })
-        }) {
+        {
             crate::normalize_accessibility(root);
             return None;
         }
         let mut text = HashMap::<usize, String>::new();
         for &index in affected.iter().rev() {
-            let (node, policy) = self.live_node(root, index).expect("validated path");
+            let node = self.live_node_at(root, index).expect("validated path");
+            let policy = policies[&index];
             let child_text = self
                 .0
                 .nodes
@@ -935,18 +970,42 @@ impl FrameSnapshot {
         )
     }
 
-    fn live_node<'a>(
-        &self,
-        root: &'a WidgetNode,
-        index: usize,
-    ) -> Option<(&'a WidgetNode, NodeEligibility)> {
+    fn live_node_at<'a>(&self, root: &'a WidgetNode, index: usize) -> Option<&'a WidgetNode> {
         let mut node = root;
-        let mut policy = NodeEligibility::for_root(root);
         for &child in self.0.paths[index].iter() {
             node = node.children.get(child)?;
-            policy = policy.child(node);
         }
-        (node.id == self.0.nodes.get(index).id).then_some((node, policy))
+        (node.id == self.0.nodes.get(index).id).then_some(node)
+    }
+
+    /// Resolves the live eligibility of every index in `indices` that
+    /// `policies` lacks, each from its parent's, so a node's ancestors are
+    /// resolved once rather than once per descendant. `indices` must contain
+    /// the ancestors of each of its members; preorder positions put them
+    /// first. Returns false when a path no longer reaches its node.
+    fn live_policies(
+        &self,
+        root: &WidgetNode,
+        indices: &BTreeSet<usize>,
+        policies: &mut HashMap<usize, NodeEligibility>,
+    ) -> bool {
+        for &index in indices {
+            if policies.contains_key(&index) {
+                continue;
+            }
+            let Some(node) = self.live_node_at(root, index) else {
+                return false;
+            };
+            let policy = match self.0.nodes.get(index).parent() {
+                None => NodeEligibility::for_root(root),
+                Some(identity) => match policies.get(&self.0.index[identity]) {
+                    Some(parent) => parent.child(node),
+                    None => return false,
+                },
+            };
+            policies.insert(index, policy);
+        }
+        true
     }
 
     fn collect_descendants(&self, index: usize, out: &mut BTreeSet<usize>) {

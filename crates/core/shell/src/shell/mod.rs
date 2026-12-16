@@ -834,6 +834,7 @@ pub struct Shell {
     /// Diagnostic checks skipped at mount, waiting for the first frames.
     pending_mount_checks: Vec<Box<dyn FnOnce() + Send>>,
     switch_timeline: Option<timeline::PhaseTimeline>,
+    interaction_trace: Option<timeline::InteractionTracer>,
     pending_graph_reconciliation: bool,
     /// The off-thread read of the on-disk graph a reconcile is waiting for.
     pending_graph_load: Option<profile::PendingGraphLoad>,

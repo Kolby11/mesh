@@ -175,6 +175,10 @@ popup's frame callback or buffer backpressure. Input, script and resource
 changes keep the conservative readiness path. When parent damage is empty,
 painting opens no canvas session and retains the parent's complete GPU scene.
 Only damaged targets record and draw pixels.
+A popover whose popup is still to be created renders its parent without waiting
+for the parent's frame callback. A new popup paints while its first configure is
+in flight; the shell presents that canvas as soon as the configure arrives,
+without painting the parent or the popup again.
 Child-surface requests
 retain dependencies on trigger geometry, ancestor policy and descendant paint
 extents, and refresh from the finalized dirty set. Identity/element validation

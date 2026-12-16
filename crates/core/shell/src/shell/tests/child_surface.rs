@@ -44,6 +44,7 @@ fn component_runtime_resolves_parent_and_child_surface_targets() {
             last_paint_scale_bits: None,
             last_paint_content_offset: None,
             pending_present_damage: Vec::new(),
+            present_deferred: false,
         });
 
     // Both surface ids now map to the same component, each tagged with its
@@ -1212,6 +1213,58 @@ fn child_popup_input_region_excludes_the_shadow_overshoot_ring() {
         (region.x, region.y, region.width, region.height),
         (PADDING.0, PADDING.1, CONTENT.0, CONTENT.1),
         "input stops at the visible popover content, not at the padded buffer"
+    );
+}
+
+#[test]
+fn popup_frame_painted_before_its_configure_presents_without_repainting() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        paint_generation: Some(1),
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    let parent_id = shell.components[0].surface_id.clone();
+    let child_id = format!(
+        "{parent_id}::child::{}",
+        "root/popover"
+            .bytes()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    shell
+        .presentation_engine
+        .testing_set_surface_configured(&child_id, false);
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(shell.components[0].children.len(), 1);
+    assert_eq!(state.lock().unwrap().painted_nodes.len(), 1);
+    assert!(shell.components[0].children[0].present_deferred);
+    assert!(
+        !shell
+            .presentation_engine
+            .testing_presented_surfaces()
+            .contains(&child_id)
+    );
+
+    let paints = state.lock().unwrap().painted_nodes.len();
+    shell
+        .presentation_engine
+        .testing_set_surface_configured(&child_id, true);
+    shell.render_components().unwrap();
+    assert!(
+        shell
+            .presentation_engine
+            .testing_presented_surfaces()
+            .contains(&child_id),
+        "the frame painted while the configure was in flight is presented"
+    );
+    assert!(!shell.components[0].children[0].present_deferred);
+    assert_eq!(
+        state.lock().unwrap().painted_nodes.len(),
+        paints,
+        "the popup is not painted again"
     );
 }
 
