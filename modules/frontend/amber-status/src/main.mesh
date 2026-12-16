@@ -18,27 +18,27 @@
 
             <text class="st-field" font-features="tnum" title={t("status.cpu")}>{cpu_field}</text>
             <text class="st-sep" aria-hidden="true">│</text>
-            <text class="st-field" title={net_label} aria-label={net_label}>{net_field}</text>
+            <text class="st-field" title={net.label} aria-label={net.label}>{net.field}</text>
             <text class="st-sep" aria-hidden="true">│</text>
 
-            <row class="st-group st-volume" aria-label={volume_label}>
-                <button class="st-cell st-vol-label" onclick={onMute} disabled={not audio_ready} title={muted and t("status.unmute") or t("status.mute")} aria-label={muted and t("status.unmute") or t("status.mute")} aria-pressed={muted}>
-                    <text class="st-cell-text">{muted and "MUT" or "VOL"}</text>
+            <row class="st-group st-volume" aria-label={volume.label}>
+                <button class="st-cell st-vol-label" onclick={onMute} disabled={not audio_ready} title={volume.muted and t("status.unmute") or t("status.mute")} aria-label={volume.muted and t("status.unmute") or t("status.mute")} aria-pressed={volume.muted}>
+                    <text class="st-cell-text">{volume.muted and "MUT" or "VOL"}</text>
                 </button>
                 <text class="st-bracket" aria-hidden="true">[</text>
-                {#for cell in volume_cells key={cell.id}}
+                {#for cell in volume.cells key={cell.id}}
                     <button class="st-cell" class:st-cell-on={cell.on} onclick={onVolume(cell.value)} disabled={not audio_ready} title={cell.label} aria-label={cell.label}>
                         <text class="st-cell-text">{cell.on and "█" or "░"}</text>
                     </button>
                 {/for}
                 <text class="st-bracket" aria-hidden="true">]</text>
-                <text class="st-field st-pct" font-features="tnum">{volume_pct}</text>
+                <text class="st-field st-pct" font-features="tnum">{volume.pct}</text>
             </row>
 
             <text class="st-sep" aria-hidden="true">│</text>
-            <text class="st-field" class:st-alarm={battery_low} font-features="tnum" title={battery_label} aria-label={battery_label}>{battery_field}</text>
+            <text class="st-field" class:st-alarm={battery.low} font-features="tnum" title={battery.label} aria-label={battery.label}>{battery.field}</text>
             <text class="st-sep" aria-hidden="true">│</text>
-            <text class="st-field" class:st-msg-on={message_count > 0} font-features="tnum" title={message_label} aria-label={message_label}>{message_field}</text>
+            <text class="st-field" class:st-msg-on={messages.count > 0} font-features="tnum" title={messages.label} aria-label={messages.label}>{messages.field}</text>
             <text class="st-sep" aria-hidden="true">│</text>
             <text class="st-clock" font-features="tnum" title={date_label} aria-label={date_label}>{clock}</text>
         </row>
@@ -67,8 +67,7 @@ local function meter(percent, cells)
     return string.rep("█", filled) .. string.rep("░", cells - filled)
 end
 
-workspaces = {}
-effect(function()
+workspaces = computed(function()
     local occupied = {}
     local highest = 5
     local active = 1
@@ -91,58 +90,56 @@ effect(function()
             occupied = occupied[id] == true,
         }
     end
-    workspaces = list
+    return list
 end)
 
-window_title = ""
-window_line = ""
-effect(function()
-    local window = wm ~= nil and wm.available and wm.active_window or nil
-    window_title = window and (window.title or "") or ""
-    local class = window and (window.class or window.app_id or "") or ""
+local active_window = computed(function()
+    return wm ~= nil and wm.available and wm.active_window or nil
+end)
+
+window_title = computed(function()
+    local window = active_window()
+    return window and (window.title or "") or ""
+end)
+
+window_line = computed(function()
     if window_title == "" then
-        window_line = t("status.idle")
-    else
-        window_line = "» " .. mesh.locale.upper(class ~= "" and (class .. ": ") or "") .. window_title
+        return t("status.idle")
     end
+    local window = active_window()
+    local class = window and (window.class or window.app_id or "") or ""
+    return "» " .. mesh.locale.upper(class ~= "" and (class .. ": ") or "") .. window_title
 end)
 
-cpu_field = "CPU ---%"
-effect(function()
+cpu_field = computed(function()
     if system == nil or system.available ~= true then
-        cpu_field = "CPU ---%"
-        return
+        return "CPU ---%"
     end
-    cpu_field = string.format("CPU %s %3d%%", meter(system.cpu, 6), math.floor(system.cpu + 0.5))
+    return string.format("CPU %s %3d%%", meter(system.cpu, 6), math.floor(system.cpu + 0.5))
 end)
 
-net_field = ""
-net_label = ""
-effect(function()
+net = computed(function()
     if network == nil or network.available ~= true or network.kind == "none" then
-        net_field = "NET ---- OFF"
-        net_label = t("status.offline")
+        return { field = "NET ---- OFF", label = t("status.offline") }
     elseif network.kind == "ethernet" then
-        net_field = "NET ████ " .. mesh.locale.upper(network.interface_name)
-        net_label = t("status.wired")
-    else
-        local signal = network.signal
-        local bars = signal >= 75 and "▂▄▆█" or signal >= 50 and "▂▄▆_" or signal >= 25 and "▂▄__" or "▂___"
-        local ssid = string.gsub(network.ssid, "[^%w%-_ ]", "")
-        net_field = "NET " .. bars .. " " .. mesh.locale.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12))
-        net_label = t("status.wifi", { name = network.ssid, signal = tostring(signal) })
+        return { field = "NET ████ " .. mesh.locale.upper(network.interface_name), label = t("status.wired") }
     end
+    local signal = network.signal
+    local bars = signal >= 75 and "▂▄▆█" or signal >= 50 and "▂▄▆_" or signal >= 25 and "▂▄__" or "▂___"
+    local ssid = string.gsub(network.ssid, "[^%w%-_ ]", "")
+    return {
+        field = "NET " .. bars .. " " .. mesh.locale.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12)),
+        label = t("status.wifi", { name = network.ssid, signal = tostring(signal) }),
+    }
 end)
 
-audio_ready = false
-muted = false
-volume_cells = {}
-volume_pct = "---%"
-volume_label = ""
-effect(function()
-    audio_ready = audio ~= nil and audio.available
+audio_ready = computed(function()
+    return audio ~= nil and audio.available
+end)
+
+volume = computed(function()
     local level = audio_ready and math.clamp(math.floor(audio.percent + 0.5), 0, 100) or 0
-    muted = audio_ready and audio.muted
+    local muted = audio_ready and audio.muted
     local lit = muted and 0 or math.floor(level / 10 + 0.5)
     local cells = {}
     for index = 1, 10 do
@@ -153,38 +150,36 @@ effect(function()
             label = t("status.set_volume", { value = tostring(index * 10) }),
         }
     end
-    volume_cells = cells
-    volume_pct = audio_ready and string.format("%3d%%", level) or "---%"
-    volume_label = audio_ready and t("status.volume", { value = tostring(level) }) or t("status.no_audio")
+    return {
+        muted = muted,
+        cells = cells,
+        pct = audio_ready and string.format("%3d%%", level) or "---%",
+        label = audio_ready and t("status.volume", { value = tostring(level) }) or t("status.no_audio"),
+    }
 end)
 
-battery_field = ""
-battery_label = ""
-battery_low = false
-effect(function()
+battery = computed(function()
     if power == nil or power.available ~= true then
-        battery_field = "PWR AC"
-        battery_label = t("status.mains")
-        battery_low = false
-        return
+        return { field = "PWR AC", label = t("status.mains"), low = false }
     end
     local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_field = string.format("BAT %s %3d%%%s", meter(level, 6), level, power.charging and "+" or "")
-    battery_label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) })
+    return {
+        field = string.format("BAT %s %3d%%%s", meter(level, 6), level, power.charging and "+" or ""),
+        label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }),
+        low = level <= 15 and not power.charging,
+    }
 end)
 
-message_count = 0
-message_field = "MSG 00"
-message_label = ""
-effect(function()
+messages = computed(function()
     local count = 0
     if notifications ~= nil and notifications.available then
         count = #notifications.notifications
     end
-    message_count = count
-    message_field = string.format("MSG %02d", math.min(count, 99))
-    message_label = count > 0 and t("status.messages", { count = tostring(count) }) or t("status.no_messages")
+    return {
+        count = count,
+        field = string.format("MSG %02d", math.min(count, 99)),
+        label = count > 0 and t("status.messages", { count = tostring(count) }) or t("status.no_messages"),
+    }
 end)
 
 clock = "00:00"
