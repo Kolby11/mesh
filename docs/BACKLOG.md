@@ -185,6 +185,11 @@ October log.
 - [ ] **Glass vibrancy:** wallpaper-sampling lenses use a fixed saturation lift and highlight compression.
       Add `saturate()` and `brightness()` to `backdrop-filter`, covering the live-filter and raster lens paths too.
 
+## Adaptive component ecosystem
+
+One widget in any shell and any design language: context keys, patterns and skins (gated bet), language/palette axes, fit report, anchored overlays, morph forms.
+[Design](../.planning/todos/pending/2026-12-16-adaptive-component-ecosystem.md) (§7 migration plan, §8 kill gate, §10 owner questions).
+
 ## Module system rethink
 
 Bundles as the distribution unit, domain UI modules with named exports, headless
