@@ -25,6 +25,9 @@ local entries = {}
 -- Lowercased window class -> desktop id.
 local class_index = {}
 local socket_dir = nil
+-- The Hyprland instance signature. hyprctl needs one to reach a compositor,
+-- so without it no query is attempted and nothing polls.
+local session = nil
 -- Matches the published snapshot while a refresh is waiting for Hyprland.
 -- Each app's addresses are ordered by most recently focused window.
 local windows_by_app = {}
@@ -231,11 +234,17 @@ local function installed_with(running, pins)
 end
 
 local function steady_interval()
+    if not session then return 0 end
     return socket_dir and SAFETY_POLL_MS or FALLBACK_POLL_MS
 end
 
 local function refresh()
     local pins = pinned_ids()
+    if not session then
+        windows_by_app = {}
+        state = { available = false, apps = {}, installed = installed_with({}, pins) }
+        return
+    end
     local clients = decode(query("clients"))
     if clients == nil then
         query_failures += 1
@@ -309,12 +318,12 @@ local function refresh()
 end
 
 local function try_stream()
-    local sig = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
+    session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
     local runtime = shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
-    if not sig or not runtime then
+    if not session or not runtime then
         return false
     end
-    local dir = runtime .. "/hypr/" .. sig
+    local dir = runtime .. "/hypr/" .. session
     if mesh.socket_stream(dir .. "/.socket2.sock") then
         socket_dir = dir
         return true
@@ -343,7 +352,7 @@ end
 
 function on_stream_closed(self, _program, _success)
     socket_dir = nil
-    mesh.service.set_poll_interval(FALLBACK_POLL_MS)
+    mesh.service.set_poll_interval(steady_interval())
 end
 
 function on_poll(self)

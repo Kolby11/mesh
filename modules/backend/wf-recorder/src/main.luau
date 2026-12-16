@@ -4,7 +4,7 @@
 -- and the stream closing is the single place the provider returns to idle. A
 -- slow poll notices a recorder started outside MESH.
 
-local POLL_MS = 10000
+local POLL_MS = 30000
 
 state = { available = true, recording = false, started_at = 0, output = "" }
 

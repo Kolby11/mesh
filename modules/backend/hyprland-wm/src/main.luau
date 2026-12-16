@@ -20,6 +20,9 @@ local stream_active = false
 local stream_program = nil
 -- Directory holding Hyprland's sockets once located.
 local socket_dir = nil
+-- The Hyprland instance signature. hyprctl needs one to reach a compositor,
+-- so without it the provider spawns no helpers and polls nothing.
+local instance = nil
 -- Program label of the ext-workspace stream, and whether its first batch
 -- has arrived.
 local ext_program = nil
@@ -127,6 +130,9 @@ local function query_active_window()
     local reply = socket_query("activewindow")
     if reply then
         return { success = true, stdout = reply }
+    end
+    if not instance then
+        return { success = false }
     end
     return mesh.exec("hyprctl", { "activewindow", "-j" })
 end
@@ -343,6 +349,7 @@ local function socket_dir_candidates()
     if not sig or sig == "" then
         return candidates
     end
+    instance = sig
     local xdg = shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
     if xdg then
         candidates[#candidates + 1] = xdg .. "/hypr/" .. sig
@@ -416,6 +423,9 @@ function start(self)
     if stream_program then
         stream_active = true
         mesh.service.set_poll_interval(SAFETY_POLL_MS)
+    elseif not instance then
+        -- Only ext-workspace records, if any, can change the state.
+        mesh.service.set_poll_interval(0)
     else
         log_debug("no Hyprland event stream available; using 500 ms poll")
     end
@@ -451,7 +461,7 @@ local unavailable_polls = 0
 
 function on_poll(self)
     refresh_state(self)
-    if stream_active then return end
+    if stream_active or not instance then return end
     -- Without a compositor to answer, each poll only spawns failing helpers.
     unavailable_polls = state.available and 0 or unavailable_polls + 1
     mesh.service.set_poll_interval(

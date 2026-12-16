@@ -29,6 +29,9 @@ local reopen = false
 -- there instead of starting `hyprctl`.
 local request_socket = nil
 local dirty = false
+-- The Hyprland instance signature. hyprctl cannot reach a compositor without
+-- it, so outside Hyprland the provider neither polls nor spawns helpers.
+local session = nil
 
 local function shell_value(script)
     local result = mesh.exec("sh", { "-c", script })
@@ -37,12 +40,11 @@ local function shell_value(script)
 end
 
 local function subscribe_events()
-    local sig = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
-    if not sig then return nil end
+    if not session then return nil end
     local dirs = {}
     local xdg = shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
-    if xdg then dirs[#dirs + 1] = xdg .. "/hypr/" .. sig end
-    dirs[#dirs + 1] = "/tmp/hypr/" .. sig
+    if xdg then dirs[#dirs + 1] = xdg .. "/hypr/" .. session end
+    dirs[#dirs + 1] = "/tmp/hypr/" .. session
     for _, dir in dirs do
         local socket = dir .. "/.socket2.sock"
         local started = mesh.socket_stream(socket)
@@ -55,6 +57,7 @@ local function subscribe_events()
 end
 
 local function settled_poll_ms()
+    if not session then return 0 end
     return event_stream and IDLE_POLL_MS or POLL_MS
 end
 
@@ -73,7 +76,7 @@ function on_stream_closed(self, program, _success, id)
     if event_stream ~= nil and id == event_stream.id then
         event_stream = nil
         dirty = false
-        mesh.service.set_poll_interval(POLL_MS)
+        mesh.service.set_poll_interval(settled_poll_ms())
     end
 end
 local IDENTITY_KELVIN = 6000
@@ -204,15 +207,19 @@ function on_demand(self, active)
 end
 
 function start(self)
+    session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
+    if not session then
+        mesh.service.set_poll_interval(0)
+        return
+    end
     if mesh.service.has_consumers() then subscribe() end
     local saved = self.storage
-    local session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
-    if session ~= nil and saved.restored_session == session then
+    if saved.restored_session == session then
         if mesh.service.has_consumers() then refresh() end
         return
     end
     refresh()
-    if session ~= nil then saved.restored_session = session end
+    saved.restored_session = session
     if saved.adaptive_sync ~= nil and saved.adaptive_sync ~= state.adaptive_sync then
         apply_vrr(saved.adaptive_sync == true)
     end
@@ -231,6 +238,7 @@ function start(self)
 end
 
 function on_poll(self)
+    if not session then return end
     if reopen then
         reopen = false
         subscribe()
