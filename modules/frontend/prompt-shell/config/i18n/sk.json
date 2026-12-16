@@ -88,7 +88,7 @@
   "out.more": "   ...a ďalších {count}. Spresnite: DIR text",
   "out.launch": "Spustiť {name}",
   "out.starting": "Spúšťa sa {name}...",
-  "out.ver": "MESH-DOS verzia 6.22  (textový shell pre MESH)",
+  "out.ver": "MESH-DOS verzia 0.1  (textový shell pre MESH)",
   "out.help_1": "DIR [text]    Vypíše aplikácie",
   "out.help_2": "názov         Spustí aplikáciu, ktorá vyhovuje",
   "out.help_3": "WS [n]        Vypíše plochy alebo prepne na n",
