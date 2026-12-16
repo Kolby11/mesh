@@ -508,6 +508,9 @@ fn parse_markup_impl(
     }
 
     assign_duplicate_component_ordinals(&mut root);
+    if !recover {
+        reject_unclaimed_slot_targets(&root)?;
+    }
     Ok(TemplateBlock {
         root,
         span: SourceSpan::new(source_base, source_base + source.len()),
@@ -527,7 +530,8 @@ fn visit_component_refs(nodes: &[TemplateNode], visit: &mut impl FnMut(&Componen
                 visit_component_refs(&if_node.else_children, visit);
             }
             TemplateNode::For(for_node) => visit_component_refs(&for_node.children, visit),
-            TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Slot(slot) => visit_component_refs(&slot.children, visit),
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
         }
     }
 }
@@ -549,7 +553,8 @@ fn visit_component_refs_mut(nodes: &mut [TemplateNode], visit: &mut impl FnMut(&
             TemplateNode::For(for_node) => {
                 visit_component_refs_mut(&mut for_node.children, visit);
             }
-            TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Slot(slot) => visit_component_refs_mut(&mut slot.children, visit),
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
         }
     }
 }
@@ -590,7 +595,8 @@ fn mark_loop_component_refs(nodes: &mut [TemplateNode], inside_loop: bool) {
                 mark_loop_component_refs(&mut if_node.else_children, inside_loop);
             }
             TemplateNode::For(for_node) => mark_loop_component_refs(&mut for_node.children, true),
-            TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Slot(slot) => mark_loop_component_refs(&mut slot.children, inside_loop),
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
         }
     }
 }
@@ -1036,6 +1042,15 @@ fn build_template_node(
         let extension_point = static_slot_attr("extension-point")?;
         let name = static_slot_attr("name")?;
         let mode = static_slot_attr("mode")?;
+        let forward_to = static_slot_attr("slot")?;
+        if extension_point.is_some() && !children.is_empty() {
+            return Err(ParseError::InvalidTemplate {
+                message: "an extension-point <slot> takes no children; fallback content \
+                          belongs to a slot without `extension-point`"
+                    .into(),
+                span: node_span,
+            });
+        }
         let customizable = match mode.as_deref().unwrap_or("automatic") {
             "automatic" => false,
             "customizable" => true,
@@ -1059,6 +1074,8 @@ fn build_template_node(
             extension_point,
             name,
             customizable,
+            forward_to,
+            children,
             span: node_span,
         }));
     }
@@ -1088,7 +1105,8 @@ fn build_template_node(
         match imported_components.get(&tag) {
             Some(
                 ComponentImportTarget::ComponentLocal(_)
-                | ComponentImportTarget::ComponentModule(_),
+                | ComponentImportTarget::ComponentModule(_)
+                | ComponentImportTarget::ModulePath { .. },
             ) => {}
             Some(ComponentImportTarget::InterfaceApi { interface, .. }) => {
                 return Err(ParseError::InvalidTemplate {
@@ -1107,6 +1125,11 @@ fn build_template_node(
                 });
             }
         }
+        let mut children = children;
+        let child_slots = children
+            .iter_mut()
+            .map(claim_slot_target)
+            .collect::<Result<Vec<_>, _>>()?;
         return Ok(TemplateNode::Component(ComponentRef {
             name: tag,
             source_ordinal: 0,
@@ -1114,6 +1137,7 @@ fn build_template_node(
             repeated_by_loop: false,
             props: attributes,
             children,
+            child_slots,
             span: node_span,
         }));
     }
@@ -1124,6 +1148,78 @@ fn build_template_node(
         ),
         span: node_span,
     })
+}
+
+/// Remove the `slot="name"` target from a direct child of a component
+/// reference. The attribute addresses the enclosing reference, so it never
+/// reaches the child as a prop or an element attribute.
+fn claim_slot_target(child: &mut TemplateNode) -> Result<Option<String>, ParseError> {
+    let (attributes, span) = match child {
+        TemplateNode::Element(element) => (&mut element.attributes, element.span),
+        TemplateNode::Component(component) => (&mut component.props, component.span),
+        TemplateNode::Slot(slot) => return Ok(normalize_slot_target(slot.forward_to.take())),
+        _ => return Ok(None),
+    };
+    let Some(index) = attributes.iter().position(|attribute| attribute.name == "slot") else {
+        return Ok(None);
+    };
+    let attribute = attributes.remove(index);
+    match attribute.value {
+        AttributeValue::Static(name) if !name.trim().is_empty() => {
+            Ok(normalize_slot_target(Some(name)))
+        }
+        _ => Err(ParseError::InvalidTemplate {
+            message: "`slot` must be a non-empty static slot name".into(),
+            span: attribute.span.unwrap_or(span),
+        }),
+    }
+}
+
+fn normalize_slot_target(name: Option<String>) -> Option<String> {
+    name.map(|name| name.trim().to_owned())
+        .filter(|name| name != crate::template::DEFAULT_SLOT)
+}
+
+/// A `slot` target is consumed by the component reference directly above it.
+/// One left on a node means it sits anywhere else.
+fn reject_unclaimed_slot_targets(nodes: &[TemplateNode]) -> Result<(), ParseError> {
+    for node in nodes {
+        let (stray, children): (Option<SourceSpan>, &[TemplateNode]) = match node {
+            TemplateNode::Element(element) => (
+                element
+                    .attributes
+                    .iter()
+                    .find(|attribute| attribute.name == "slot")
+                    .map(|attribute| attribute.span.unwrap_or(element.span)),
+                &element.children,
+            ),
+            TemplateNode::Component(component) => (
+                component
+                    .props
+                    .iter()
+                    .find(|attribute| attribute.name == "slot")
+                    .map(|attribute| attribute.span.unwrap_or(component.span)),
+                &component.children,
+            ),
+            TemplateNode::Slot(slot) => (slot.forward_to.as_ref().map(|_| slot.span), &slot.children),
+            TemplateNode::If(branch) => {
+                reject_unclaimed_slot_targets(&branch.then_children)?;
+                (None, &branch.else_children)
+            }
+            TemplateNode::For(repeat) => (None, &repeat.children),
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => continue,
+        };
+        if let Some(span) = stray {
+            return Err(ParseError::InvalidTemplate {
+                message: "`slot` is only valid on a direct child of a component instance; \
+                          a child inside `{#if}` or `{#for}` goes to the default slot"
+                    .into(),
+                span,
+            });
+        }
+        reject_unclaimed_slot_targets(children)?;
+    }
+    Ok(())
 }
 
 fn is_reserved_pascal_primitive(tag: &str) -> bool {

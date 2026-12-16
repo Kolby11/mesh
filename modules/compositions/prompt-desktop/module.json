@@ -1,0 +1,153 @@
+{
+  "name": "@mesh/prompt-desktop",
+  "version": "0.1.0",
+  "description": "Prompt desktop, inspired by 1980s command-line computers: a text-mode screen with a two-pane directory of applications and system facts, a status line across the top, and a C:\\> command line with function keys along the bottom.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/prompt": ">=0.1.0",
+        "@mesh/prompt-shell": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/prompt-shell#screen": {
+          "module": "@mesh/prompt-shell",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "background",
+            "keyboard_mode": "none",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/prompt-shell#status": {
+          "module": "@mesh/prompt-shell",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "top",
+            "keyboard_mode": "none",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/prompt-shell#line": {
+          "module": "@mesh/prompt-shell",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "bottom",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "providers": {
+        "mesh.device": "@mesh/device-info",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.session": "@mesh/systemd-session"
+      },
+      "resources": {
+        "theme": "@mesh/prompt",
+        "themeBinding": "paired",
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
+      ],
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "UbuntuMono Nerd Font Mono"
+          },
+          "keyboard": {
+            "shell_shortcuts": {
+              "help": {
+                "key": "Shift+F1"
+              }
+            }
+          }
+        },
+        "@mesh/prompt-shell#status": {
+          "props": {
+            "global": {
+              "view": "status"
+            }
+          }
+        },
+        "@mesh/prompt-shell#line": {
+          "props": {
+            "global": {
+              "view": "line"
+            }
+          }
+        },
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "right_aligned": true,
+              "right_inset": "18px"
+            }
+          }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/frost-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {
+    "theme": "@mesh/frost"
+  },
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/frost:frost"
+      },
+      "fonts": {
+        "ui_family": "DejaVu Sans"
+      }
+    }
+  }
+}

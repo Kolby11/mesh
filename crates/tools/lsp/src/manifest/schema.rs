@@ -1102,6 +1102,23 @@ fn mesh_contributes(doc: &'static str) -> Node {
                 ),
             ),
             field(
+                "components",
+                false,
+                node(
+                    "Named component exports, keyed by export name. Another module imports one \
+                     with `require(\"@scope/name/<export>\")`.",
+                    "object",
+                    Kind::Map(Box::new(obj(
+                        "A named component export.",
+                        vec![field(
+                            "entry",
+                            true,
+                            scalar("The `.mesh` file that roots the component.", "path"),
+                        )],
+                    ))),
+                ),
+            ),
+            field(
                 "libraries",
                 false,
                 node(

@@ -98,8 +98,30 @@ pub(crate) fn resolve_import_target(
         ComponentImportTarget::ComponentModule(module_id) => {
             resolve_module_entrypoint(registry, module_id)
         }
+        ComponentImportTarget::ModulePath { module, path } => {
+            resolve_component_export(registry, module, path)
+        }
         ComponentImportTarget::InterfaceApi { .. } => None,
     }
+}
+
+fn resolve_component_export(
+    registry: &ModuleRegistry,
+    module_id: &str,
+    export: &str,
+) -> Option<PathBuf> {
+    let entry = registry
+        .manifests
+        .get(module_id)?
+        .exports
+        .components
+        .get(export)?;
+    mesh_core_module::package::resolve_contained_module_file(
+        registry.module_dirs.get(module_id)?,
+        entry,
+        "module component import",
+    )
+    .ok()
 }
 
 pub(crate) fn load_imported_component(

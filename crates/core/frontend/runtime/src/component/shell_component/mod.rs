@@ -1673,6 +1673,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.composition_occurrences.get_mut().clear();
         self.bound_children.get_mut().clear();
         self.component_callbacks.get_mut().clear();
+        self.component_slots.get_mut().clear();
         self.component_prop_recipes.get_mut().clear();
         self.pending_component_prop_refreshes.clear();
         self.component_subtrees_patched = false;

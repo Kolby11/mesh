@@ -8,6 +8,8 @@
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/power": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/profile-menu": ">=0.1.0"
       },

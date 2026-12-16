@@ -281,6 +281,7 @@ impl FrontendSurfaceComponent {
         self.failed_runtime_creations.get_mut().clear();
         self.child_settings_cache.get_mut().clear();
         self.component_callbacks.get_mut().clear();
+        self.component_slots.get_mut().clear();
         self.component_prop_recipes.get_mut().clear();
         self.pending_component_prop_refreshes.clear();
         self.component_subtrees_patched = false;
@@ -411,6 +412,8 @@ impl FrontendSurfaceComponent {
         for key in retired_keys {
             self.component_memo.get_mut().remove(&key);
             self.component_callbacks.get_mut().remove(&key);
+            self.component_slots.get_mut().remove(&key);
+            self.projection_epochs.get_mut().remove(&key);
             self.failed_runtime_creations.get_mut().remove(&key);
             interner.keys.remove(&key);
             interner.keyed.remove(&key);
@@ -820,6 +823,38 @@ impl FrontendSurfaceComponent {
         state.effective
     }
 
+    fn filled_slots_value(&self, instance_key: &str) -> serde_json::Value {
+        let slots = self
+            .component_slots
+            .borrow()
+            .get(instance_key)
+            .map(|slots| {
+                slots
+                    .iter()
+                    .map(|slot| (slot.to_string(), serde_json::Value::Bool(true)))
+                    .collect::<serde_json::Map<_, _>>()
+            })
+            .unwrap_or_default();
+        serde_json::Value::Object(slots)
+    }
+
+    /// Publish the slots `instance_key`'s parent filled as the script's
+    /// read-only `slots` table. A slot set is fixed by the parent's source,
+    /// so an existing runtime is touched only after that source reloads.
+    fn sync_runtime_slots(
+        &self,
+        runtime: &mut EmbeddedFrontendRuntime,
+        instance_key: &str,
+    ) -> Result<(), ScriptError> {
+        let slots = self.filled_slots_value(instance_key);
+        if runtime.script_ctx.state().get_ref("slots") == Some(&slots) {
+            return Ok(());
+        }
+        runtime
+            .script_ctx
+            .seed_readonly_context_global("slots", slots)
+    }
+
     fn refresh_existing_runtime_props(
         diagnostics: &Option<Diagnostics>,
         runtime: &mut EmbeddedFrontendRuntime,
@@ -916,13 +951,25 @@ impl FrontendSurfaceComponent {
                 .map(|dep| dep.name.clone())
                 .collect(),
         );
-        if let Some(graph) = self.frontend_catalog_handle.snapshot().validation_graph {
-            script_ctx.set_luau_libraries(declared_luau_libraries(&graph, manifest));
-        } else {
-            #[cfg(any(test, feature = "test-support"))]
-            if self.test_capability_fallback {
-                script_ctx.set_luau_libraries(shipped_luau_libraries());
+        let component_imports = mesh_core_frontend::named_component_import_specifiers(component);
+        #[allow(unused_mut)]
+        let mut libraries = self
+            .frontend_catalog_handle
+            .snapshot()
+            .validation_graph
+            .map(|graph| std::sync::Arc::new(declared_luau_libraries(&graph, manifest)));
+        #[cfg(any(test, feature = "test-support"))]
+        if libraries.is_none() && self.test_capability_fallback {
+            libraries = Some(shipped_luau_libraries());
+        }
+        if !component_imports.is_empty() {
+            let libraries = std::sync::Arc::make_mut(libraries.get_or_insert_with(Default::default));
+            for specifier in component_imports {
+                libraries.insert_component(specifier);
             }
+        }
+        if let Some(libraries) = libraries {
+            script_ctx.set_luau_libraries(libraries);
         }
         seed_service_context(&mut script_ctx).map_err(|source| ComponentError::Script {
             component_id: component_id.clone(),
@@ -930,6 +977,12 @@ impl FrontendSurfaceComponent {
         })?;
         script_ctx
             .seed_context_global("this", self.module_descriptor_from_manifest(manifest))
+            .map_err(|source| ComponentError::Script {
+                component_id: component_id.clone(),
+                source,
+            })?;
+        script_ctx
+            .seed_readonly_context_global("slots", self.filled_slots_value(instance_key))
             .map_err(|source| ComponentError::Script {
                 component_id: component_id.clone(),
                 source,
@@ -1127,6 +1180,12 @@ impl FrontendSurfaceComponent {
                     component_id: runtime.module_id.clone(),
                     source,
                 })?;
+                self.sync_runtime_slots(runtime, instance_key).map_err(|source| {
+                    ComponentError::Script {
+                        component_id: runtime.module_id.clone(),
+                        source,
+                    }
+                })?;
                 let callbacks = self
                     .component_callbacks
                     .borrow()
@@ -1227,6 +1286,12 @@ impl FrontendSurfaceComponent {
                     component_id: runtime.module_id.clone(),
                     source,
                 })?;
+                self.sync_runtime_slots(runtime, instance_key).map_err(|source| {
+                    ComponentError::Script {
+                        component_id: runtime.module_id.clone(),
+                        source,
+                    }
+                })?;
                 let callbacks = self
                     .component_callbacks
                     .borrow()
@@ -1320,6 +1385,7 @@ impl FrontendSurfaceComponent {
         container_width: f32,
         container_height: f32,
         host_rules: &[mesh_core_component::style::StyleRule],
+        projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
     ) -> WidgetNode {
         if let Some(message) = self.known_runtime_creation_failure(instance_key) {
             return self.build_error_widget(message);
@@ -1380,6 +1446,7 @@ impl FrontendSurfaceComponent {
                 Some(&bound),
                 &prepared_styles,
                 source_path,
+                projection,
             );
         self.take_template_expression_failure_for(instance_key)
             .map(|message| self.build_error_widget(message))
@@ -1393,6 +1460,7 @@ impl FrontendSurfaceComponent {
         props: &HashMap<String, serde_json::Value>,
         container_width: f32,
         container_height: f32,
+        projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
     ) -> WidgetNode {
         if render_stack_contains_cycle(&self.render_stack.borrow(), module_id) {
             return self.build_error_widget(format!("composition cycle blocked for '{module_id}'"));
@@ -1408,6 +1476,7 @@ impl FrontendSurfaceComponent {
             props,
             container_width,
             container_height,
+            projection,
         )
     }
 
@@ -1419,6 +1488,7 @@ impl FrontendSurfaceComponent {
         props: &HashMap<String, serde_json::Value>,
         container_width: f32,
         container_height: f32,
+        projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
     ) -> WidgetNode {
         if render_stack_contains_cycle(&self.render_stack.borrow(), module_id) {
             return self.build_error_widget(format!("composition cycle blocked for '{module_id}'"));
@@ -1442,15 +1512,15 @@ impl FrontendSurfaceComponent {
         let active_theme = self.active_theme.borrow().clone();
         self.render_stack.borrow_mut().push(module_id.to_string());
         let measurer = SharedTextMeasurer;
-        let mut tree = compiled.build_tree_with_state(
+        let mut tree = compiled.build_embedded_tree_with_projection(
             &active_theme,
             container_width.max(0.0).ceil() as u32,
             container_height.max(0.0).ceil() as u32,
             Some(&bound),
-            FrontendRenderMode::Embedded,
             instance_key,
             Some(self),
             Some(&measurer),
+            projection,
         );
         let expression_failure = self.take_template_expression_failure_for(instance_key);
         super::composition::annotate_source_file(

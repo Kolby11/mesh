@@ -69,7 +69,7 @@
 local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
 local network = require("mesh.network")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 local system = require("mesh.system")
 
@@ -129,15 +129,14 @@ effect(function()
         status = online and t("board.on_time") or t("board.no_link"),
         tone = online and "go" or "stop",
     }
-    local present = power.available and (power.level > 0 or power.charging)
-    local level = present and math.floor(power.level + 0.5) or 0
-    local minutes = present and (power.charging and power.time_to_full_minutes or power.time_remaining_minutes) or 0
+    local cell = power.battery()
+    local present, level, minutes = cell.present, cell.percent, cell.minutes
     list[2] = {
         id = "pwr", alt = false, plat = "3",
-        time = present and minutes and minutes > 0 and string.format("%d:%02d", math.floor(minutes / 60), math.floor(minutes % 60)) or "--:--",
+        time = minutes > 0 and string.format("%d:%02d", math.floor(minutes / 60), math.floor(minutes % 60)) or "--:--",
         dest = mesh.locale.upper(t("board.battery")),
-        status = not present and t("status.mains") or (power.charging and t("board.charging", { value = tostring(level) }) or mesh.locale.format_percent(level)),
-        tone = (not present or power.charging or level >= 50) and "go" or level >= 20 and "hold" or "stop",
+        status = not present and t("status.mains") or (cell.charging and t("board.charging", { value = tostring(level) }) or mesh.locale.format_percent(level)),
+        tone = (not present or cell.charging or level >= 50) and "go" or level >= 20 and "hold" or "stop",
     }
     local ready = notifications.available
     local count = ready and #notifications.notifications or 0

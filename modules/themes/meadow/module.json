@@ -1,0 +1,47 @@
+{
+  "name": "@mesh/meadow",
+  "version": "0.1.0",
+  "description": "A bright look inspired by early-2000s desktops: saturated blue title surfaces, warm cream panels, green and orange accents, small rounded bevelled controls and soft shadows.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/material": ">=0.1.0"
+      }
+    },
+    "contributes": {
+      "themes": [
+        {
+          "id": "meadow",
+          "label": "Meadow",
+          "modes": {
+            "light": "light.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.2",
+          "extends": "@mesh/material:material",
+          "recommends": {
+            "composition": "@mesh/meadow-desktop",
+            "fonts": [
+              "DejaVu Sans",
+              "Noto Sans",
+              "Liberation Sans"
+            ],
+            "icons": [
+              "Papirus",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

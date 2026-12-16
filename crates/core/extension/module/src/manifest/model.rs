@@ -747,6 +747,10 @@ pub struct ExtensionSection {
 pub struct ExportsSection {
     #[serde(default)]
     pub component: Option<ComponentExport>,
+    /// Named component exports (`mesh.provides.components`), from export name
+    /// to the entry file relative to the module.
+    #[serde(default)]
+    pub components: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

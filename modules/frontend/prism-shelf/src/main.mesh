@@ -32,10 +32,10 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 local system = require("mesh.system")
 local network = require("mesh.network")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 
 local function tick()
     local now = os.time()
@@ -55,17 +55,19 @@ effect(function()
     spaces = list
     load = system.available and mesh.locale.format_percent(math.round(system.cpu)) or ""
     ram = system.available and string.format("RAM  %.1f/%.0fG", system.memory_used / 1073741824, system.memory_total / 1073741824) or ""
-    battery = power.available and mesh.locale.format_percent(math.round(power.level)) or ""
+    local cell = power.battery()
+    battery = cell.available and mesh.locale.format_percent(cell.percent) or ""
     local known = network.available
     local online = known and network.kind ~= "none"
     network_icon = not known and "network-wireless" or online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
-    sound_icon = audio.available and not audio.muted and "audio-volume-high" or "audio-volume-muted"
+    local output = audio.volume()
+    sound_icon = output.state == "normal" and "audio-volume-high" or "audio-volume-muted"
     -- The summary's readings are glyphs and bare numbers; the tooltip and
     -- accessible name say what each one is and that they open one panel.
     local parts = {}
     if load ~= "" then parts[#parts + 1] = t("summary_cpu", { percent = load }) end
     parts[#parts + 1] = not known and t("network_unknown") or online and (network.ssid ~= "" and network.ssid or t("connected")) or t("offline")
-    parts[#parts + 1] = not audio.available and t("sound_unknown") or audio.muted and t("muted") or t("summary_volume", { percent = mesh.locale.format_percent(math.round(audio.percent)) })
+    parts[#parts + 1] = not output.available and t("sound_unknown") or output.muted and t("muted") or t("summary_volume", { percent = output.text })
     if battery ~= "" then parts[#parts + 1] = t("battery", { percent = battery }) end
     summary = t("summary", { status = table.concat(parts, ", ") })
 end)

@@ -239,8 +239,8 @@ local function optional(name)
     return ok and service or nil
 end
 
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 local system = optional("mesh.system")
 local device = optional("mesh.device")
@@ -292,34 +292,35 @@ workspaces = computed(function()
 end)
 
 battery = computed(function()
-    if power == nil or not power.available then
+    local cell = power.battery()
+    if not cell.present then
         return { present = false, value = "—", detail = "", low = false }
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    local minutes = power.charging and power.time_to_full_minutes or power.time_remaining_minutes
+    local level, minutes = cell.percent, cell.minutes
     local span = minutes > 0 and string.format("%d h %02d m", math.floor(minutes / 60), math.floor(minutes % 60)) or ""
     local detail
-    if power.charging then
+    if cell.charging then
         detail = span ~= "" and t("battery.charging_for", { span = span }) or t("battery.charging")
     else
         detail = span ~= "" and t("battery.left", { span = span }) or t("battery.discharging")
     end
-    return { present = true, value = tostring(level), detail = detail, low = level <= 15 and not power.charging }
+    return { present = true, value = tostring(level), detail = detail, low = cell.low }
 end)
 
 volume = computed(function()
-    if audio == nil or audio.available ~= true then
+    local output = audio.volume()
+    if not output.available then
         return { value = "—", muted = false, aria = t("entry.volume"), marks = {} }
     end
-    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 150)
+    local level = output.percent
     local marks = {}
-    local filled = math.floor(level / 10 + 0.5)
+    local filled = math.floor(output.level / 10 + 0.5)
     for index = 1, 10 do
-        marks[index] = { id = index, on = not audio.muted and index <= filled }
+        marks[index] = { id = index, on = index <= filled }
     end
     return {
         value = tostring(level),
-        muted = audio.muted,
+        muted = output.muted,
         aria = t("entry.volume_aria", { value = tostring(level) }),
         marks = marks,
     }
@@ -428,17 +429,16 @@ function onWorkspace(id)
 end
 
 function onMute()
-    if audio and audio.available then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if audio == nil or audio.available ~= true then return end
     local delta = event and event.delta or {}
     local dy = tonumber(delta.y) or 0
     if dy > 0 then
-        audio.volume_up()
+        audio.raise()
     elseif dy < 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 

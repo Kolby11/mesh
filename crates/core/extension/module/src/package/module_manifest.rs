@@ -182,7 +182,15 @@ impl ModuleManifest {
             interface,
             interfaces,
             extensions: Vec::new(),
-            exports: manifest::ExportsSection::default(),
+            exports: manifest::ExportsSection {
+                component: None,
+                components: mesh
+                    .contributes
+                    .components
+                    .iter()
+                    .map(|(name, export)| (name.clone(), export.entry.clone()))
+                    .collect(),
+            },
             hosted_extension_points: mesh.hosts,
             extension_point_contributions: mesh.contributes.extension_points,
             assets,
@@ -1676,6 +1684,10 @@ pub struct MeshProvides {
     pub i18n: Vec<I18nContribution>,
     #[serde(default)]
     pub libraries: Vec<LibraryContribution>,
+    /// Components other modules import by name, `require("@scope/name/<key>")`,
+    /// beside the default entry.
+    #[serde(default)]
+    pub components: std::collections::BTreeMap<String, ComponentExportContribution>,
 }
 
 impl MeshProvides {
@@ -1694,6 +1706,7 @@ impl MeshProvides {
             fonts: self.fonts.clone(),
             i18n: self.i18n.clone(),
             libraries: self.libraries.clone(),
+            components: self.components.clone(),
             keybinds: manifest::KeybindsSection::default(),
         }
         .validate()
@@ -1739,6 +1752,8 @@ pub struct MeshContributes {
     pub i18n: Vec<I18nContribution>,
     #[serde(default)]
     pub libraries: Vec<LibraryContribution>,
+    #[serde(default)]
+    pub components: std::collections::BTreeMap<String, ComponentExportContribution>,
     #[serde(default)]
     pub keybinds: manifest::KeybindsSection,
 }
@@ -1842,6 +1857,26 @@ impl MeshContributes {
         for contribution in &self.libraries {
             contribution.validate()?;
         }
+        for (name, export) in &self.components {
+            let mut bytes = name.bytes();
+            let valid = bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+                && bytes.all(|byte| {
+                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+                });
+            if !valid {
+                return Err(ModuleManifestError::Validation(format!(
+                    "mesh.provides.components name '{name}' must start with a lowercase letter \
+                     and contain only lowercase letters, digits, '-' and '_'"
+                )));
+            }
+            validate_relative_path("component export entry", &export.entry)?;
+            if !export.entry.ends_with(".mesh") {
+                return Err(ModuleManifestError::Validation(format!(
+                    "mesh.provides.components '{name}' entry '{}' must be a .mesh file",
+                    export.entry
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -1859,6 +1894,11 @@ impl MeshContributes {
         self.fonts.extend(provides.fonts.iter().cloned());
         self.i18n.extend(provides.i18n.iter().cloned());
         self.libraries.extend(provides.libraries.iter().cloned());
+        for (name, export) in &provides.components {
+            self.components
+                .entry(name.clone())
+                .or_insert_with(|| export.clone());
+        }
         if self.settings.is_none() {
             self.settings = provides.settings.clone();
         }
@@ -2036,6 +2076,14 @@ impl LibraryContribution {
         }
         validate_relative_path("library contribution", &self.path)
     }
+}
+
+/// One named component a module exports beside its default entry.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentExportContribution {
+    /// The `.mesh` file that roots the component, relative to the module.
+    pub entry: String,
 }
 
 fn merge_unique(target: &mut Vec<String>, additions: &[String]) {

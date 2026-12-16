@@ -39,7 +39,7 @@
 </template>
 
 <script lang="luau">
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local t = import("mesh.i18n", "t")
 
 open = false
@@ -47,29 +47,14 @@ available = false
 audio_percent_label = "--%"
 slider_value = 0
 
-local function clamp_percent(value)
-    local numeric = tonumber(value) or 0
-    if numeric < 0 then
-        return 0
-    end
-    if numeric > 100 then
-        return 100
-    end
-    return math.floor(numeric + 0.5)
-end
-
 -- `set_volume` declares a state binding, so a drag step shows in
 -- `audio.percent` at once; the slider follows it without local bookkeeping.
 effect(function(self)
-    available = audio.available
-    if not available then
-        -- A slider with nothing to drive would read as a broken control.
-        audio_percent_label = t("audio.unavailable")
-        slider_value = 0
-        return
-    end
-    slider_value = math.floor(audio.percent + 0.5)
-    audio_percent_label = mesh.locale.format_percent(slider_value)
+    local output = audio.volume()
+    available = output.available
+    slider_value = output.percent
+    -- A slider with nothing to drive would read as a broken control.
+    audio_percent_label = available and output.text or t("audio.unavailable")
 end)
 
 -- The volume button opens the popover on a press while there is nothing to
@@ -80,9 +65,8 @@ function show()
 end
 
 function onVolumeChange(value)
-    local pct = clamp_percent(value)
-    if available and pct ~= slider_value then
-        audio.set_volume("default", pct)
+    if audio.percent(value) ~= slider_value then
+        audio.set(value)
     end
 end
 </script>

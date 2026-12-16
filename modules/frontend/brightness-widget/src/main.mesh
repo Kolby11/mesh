@@ -12,22 +12,22 @@
     <button
       ref="brightnessButton"
       class="brightness-button"
-      class:brightness-button-unavailable={not brightness_available}
+      class:brightness-button-unavailable={not backlight.available}
       onclick={onBrightnessClick}
       onscroll={onBrightnessScroll}
       ontwofingerscroll={onBrightnessScroll}
       aria-haspopup="true"
-      title={brightness_available and t('nav.brightness') .. ' ' .. brightness_label or t('nav.brightness_unavailable')}
-      aria-label={brightness_available and t('nav.brightness') .. ' ' .. brightness_label or t('nav.brightness_unavailable')}
+      title={backlight.available and t('nav.brightness') .. ' ' .. backlight.text or t('nav.brightness_unavailable')}
+      aria-label={backlight.available and t('nav.brightness') .. ' ' .. backlight.text or t('nav.brightness_unavailable')}
     >
-      <icon class="brightness-icon" name="{brightness_icon}" size="18" />
+      <icon class="brightness-icon" name={backlight.icon} size="18" />
     </button>
     <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor={props.side} gravity={props.side} open-on="hover" aria-label={t('nav.brightness')}>
       <column class="brightness-popover">
-        {#if brightness_available}
+        {#if backlight.available}
           <text class="brightness-caption">{t('nav.brightness')}</text>
-          <slider class="brightness-slider" min="1" max="100" value={brightness_level} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
-          <text class="brightness-percent">{brightness_label}</text>
+          <slider class="brightness-slider" min="1" max="100" value={backlight.percent} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
+          <text class="brightness-percent">{backlight.text}</text>
         {:else}
           <text class="brightness-unavailable-title">{t('nav.brightness_unavailable')}</text>
           <text class="brightness-unavailable-copy">{t('nav.brightness_unavailable.copy')}</text>
@@ -39,57 +39,27 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
--- Optional interface: until a mesh.brightness provider publishes a level (or
--- with no backlight at all) the control says so instead of pretending to work.
-local brightness = require("mesh.brightness")
+local brightness = require("@mesh/brightness/model")
 
-brightness_level = 100
-brightness_label = "100%"
-brightness_icon = "display-brightness-high"
-brightness_available = false
+-- Until a mesh.brightness provider publishes a level (or with no backlight at
+-- all) the control says so instead of pretending to work.
+backlight = computed(brightness.level)
 open = false
 
-local function normalized_scroll_sensitivity()
+local function scroll_sensitivity()
     local amount = tonumber(props and props.scroll_sensitivity)
     if amount == nil or amount ~= amount or amount == math.huge or amount == -math.huge or amount <= 0 then
         return 5
     end
-    return math.max(1, math.min(100, amount))
+    return math.clamp(amount, 1, 100)
 end
-
-local function update_brightness_copy(level)
-    local safe = math.floor(level)
-    brightness_level = safe
-    brightness_label = mesh.locale.format_percent(safe)
-
-    if safe == 0 then
-        brightness_icon = "display-brightness-off"
-    elseif safe < 34 then
-        brightness_icon = "display-brightness-low"
-    elseif safe < 67 then
-        brightness_icon = "display-brightness-medium"
-    else
-        brightness_icon = "display-brightness-high"
-    end
-end
-
-effect(function(self)
-    brightness_available = brightness.available
-    if brightness_available then
-        update_brightness_copy(brightness.level)
-    else
-        brightness_icon = "display-brightness-medium"
-    end
-end)
 
 -- `brightness.set` declares a state binding, so the slider follows each step
--- through `brightness.level`.
+-- through the service level. The slider stops at 1 so it cannot black out
+-- the display.
 function onBrightnessSlide(value)
-    if not brightness_available then
-        return
-    end
-    local level = math.clamp(math.floor((tonumber(value) or brightness_level) + 0.5), 1, 100)
-    if level ~= brightness_level then
+    local level = math.max(1, brightness.percent(tonumber(value) or backlight.percent))
+    if level ~= backlight.percent then
         brightness.set(level)
     end
 end
@@ -100,24 +70,10 @@ function onBrightnessClick()
     open = true
 end
 
+-- The input boundary normalizes wheel and trackpad deltas alike: positive is
+-- up and negative is down.
 function onBrightnessScroll(event)
-    if not brightness_available then
-        return
-    end
-
-    local delta = event and event.delta or {}
-    local dy = tonumber(delta.y) or 0
-    if dy == 0 then
-        return
-    end
-
-    local amount = normalized_scroll_sensitivity()
-
-    -- The input boundary normalizes wheel and trackpad deltas alike:
-    -- positive is up and negative is down.
-    local step = dy > 0 and amount or -amount
-    update_brightness_copy(math.clamp(brightness_level + step, 0, 100))
-    brightness.set(brightness_level)
+    brightness.step(event and event.delta and event.delta.y, scroll_sensitivity())
 end
 </script>
 

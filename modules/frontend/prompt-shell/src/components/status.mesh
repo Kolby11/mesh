@@ -1,0 +1,253 @@
+<template>
+    <row class="dos-status" aria-label={t("status.label")}>
+        <button class="dos-status-brand" onclick={onSettings} title={t("status.settings")} aria-label={t("status.settings")}>
+            <text class="dos-status-hot" aria-hidden="true">≡</text>
+            <text class="dos-status-text">{t("status.brand")}</text>
+        </button>
+
+        <row class="dos-status-group" aria-label={t("status.workspaces")}>
+            {#for workspace in workspaces key={workspace.id}}
+                <button class="dos-status-ws" class:dos-status-ws-on={workspace.active} onclick={onWorkspace(workspace.id)} title={workspace.label} aria-label={workspace.label} aria-pressed={workspace.active}>
+                    <text class="dos-status-text">{workspace.glyph}</text>
+                </button>
+            {/for}
+        </row>
+
+        <text class="dos-status-sep" aria-hidden="true">│</text>
+        <text class="dos-status-title" title={window_title}>{window_line}</text>
+
+        <text class="dos-status-field" hidden={message_count == 0} title={message_label} aria-label={message_label}>{message_field}</text>
+        <text class="dos-status-sep" hidden={message_count == 0} aria-hidden="true">│</text>
+        <text class="dos-status-field" title={net.label} aria-label={net.label}>{net.field}</text>
+        <text class="dos-status-sep" aria-hidden="true">│</text>
+        <button class="dos-status-cell" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume.label} aria-label={volume.label} aria-pressed={volume.muted}>
+            <text class="dos-status-text" font-features="tnum">{volume.field}</text>
+        </button>
+        <text class="dos-status-sep" aria-hidden="true">│</text>
+        <text class="dos-status-field" class:dos-status-alarm={battery.low} font-features="tnum" title={battery.label} aria-label={battery.label}>{battery.field}</text>
+        <text class="dos-status-sep" aria-hidden="true">│</text>
+        <text class="dos-status-field dos-status-clock" font-features="tnum" title={date_label} aria-label={date_label}>{clock}</text>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local wm = optional("mesh.wm")
+local audio = optional("mesh.audio")
+local power = optional("mesh.power")
+local network = optional("mesh.network")
+local notifications = optional("mesh.notifications")
+
+workspaces = computed(function()
+    local highest = 4
+    local active = 1
+    if wm ~= nil and wm.available then
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
+            if workspace.id > 0 and (workspace.windows or 0) > 0 then
+                highest = math.max(highest, math.min(workspace.id, 9))
+            end
+        end
+        highest = math.max(highest, math.min(active, 9))
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            glyph = tostring(id),
+            label = t("status.workspace", { id = tostring(id) }),
+            active = active == id,
+        }
+    end
+    return list
+end)
+
+local active_window = computed(function()
+    return wm ~= nil and wm.available and wm.active_window or nil
+end)
+
+window_title = computed(function()
+    local window = active_window()
+    return window and (window.title or "") or ""
+end)
+
+window_line = computed(function()
+    if window_title == "" then return t("status.idle") end
+    return window_title
+end)
+
+net = computed(function()
+    if network == nil or network.available ~= true or network.kind == "none" then
+        return { field = "NET OFF", label = t("status.offline") }
+    elseif network.kind == "ethernet" then
+        return { field = "NET LAN", label = t("status.wired") }
+    end
+    return {
+        field = string.format("NET %d%%", network.signal),
+        label = t("status.wifi", { name = network.ssid, signal = tostring(network.signal) }),
+    }
+end)
+
+audio_ready = computed(function()
+    return audio ~= nil and audio.available
+end)
+
+volume = computed(function()
+    if not audio_ready then
+        return { field = "VOL --", label = t("status.no_audio"), muted = false }
+    end
+    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
+    return {
+        field = audio.muted and "VOL MUTE" or string.format("VOL %d%%", level),
+        label = t("status.volume", { value = tostring(level) }),
+        muted = audio.muted,
+    }
+end)
+
+battery = computed(function()
+    if power == nil or power.available ~= true then
+        return { field = "AC", label = t("status.mains"), low = false }
+    end
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    return {
+        field = string.format("BAT %d%%%s", level, power.charging and "+" or ""),
+        label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }),
+        low = level <= 15 and not power.charging,
+    }
+end)
+
+message_count = computed(function()
+    if notifications == nil or notifications.available ~= true then return 0 end
+    return #notifications.notifications
+end)
+
+message_field = computed(function()
+    return string.format("MSG %d", message_count)
+end)
+
+message_label = computed(function()
+    return t("status.messages", { count = tostring(message_count) })
+end)
+
+clock = ""
+date_label = ""
+local function tick()
+    local now = os.time()
+    clock = mesh.locale.format_time(now)
+    date_label = mesh.locale.format_date(now, "full")
+end
+tick()
+task.every(60000, tick, { align = "minute" })
+
+function onWorkspace(id)
+    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+end
+
+function onMute()
+    if audio_ready then audio.toggle_mute() end
+end
+
+function onVolumeScroll(event)
+    if not audio_ready then return end
+    local dy = event and event.delta and event.delta.y or 0
+    if dy < 0 then audio.volume_up() elseif dy > 0 then audio.volume_down() end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    /* One text row in inverse video, like the menu bar of a text-mode editor. */
+    .dos-status {
+        width: 100%;
+        height: 26px;
+        padding: 0 10px;
+        gap: 10px;
+        align-items: center;
+        background: var(--dos-bar);
+        color: var(--dos-bar-ink);
+        font-family: var(--typography-family);
+        font-size: 18px;
+    }
+
+    .dos-status-brand,
+    .dos-status-ws,
+    .dos-status-cell {
+        height: 26px;
+        padding: 0 8px;
+        gap: 8px;
+        align-items: center;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--dos-bar-ink);
+        transition: none;
+    }
+
+    .dos-status-text {
+        height: 22px;
+        font-size: 18px;
+        color: inherit;
+    }
+
+    .dos-status-hot {
+        height: 22px;
+        font-size: 18px;
+        color: var(--dos-hot);
+    }
+
+    .dos-status-group { gap: 0; align-items: center; }
+
+    .dos-status-ws-on {
+        background: var(--dos-key);
+        color: var(--dos-ink-bright);
+    }
+
+    .dos-status-brand:hover,
+    .dos-status-ws:hover,
+    .dos-status-cell:hover,
+    .dos-status-brand:focus-visible,
+    .dos-status-ws:focus-visible,
+    .dos-status-cell:focus-visible {
+        outline: none;
+        background: var(--dos-select);
+        color: var(--dos-select-ink);
+    }
+
+    .dos-status-cell:disabled { background: transparent; color: var(--dos-bar-ink); opacity: 0.6; }
+
+    .dos-status-sep {
+        height: 22px;
+        font-size: 18px;
+        color: var(--dos-bar-ink);
+        opacity: 0.55;
+    }
+
+    .dos-status-title {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        height: 22px;
+        overflow: hidden;
+        font-size: 18px;
+        color: var(--dos-bar-ink);
+    }
+
+    .dos-status-field {
+        height: 22px;
+        flex-shrink: 0;
+        font-size: 18px;
+        color: var(--dos-bar-ink);
+    }
+
+    .dos-status-alarm { color: var(--dos-hot); font-weight: 700; }
+    .dos-status-clock { font-weight: 700; }
+</style>
