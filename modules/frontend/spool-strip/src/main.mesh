@@ -30,7 +30,7 @@
                     </button>
                 {/for}
             </row>
-            <text class="strip-edge">{edge_bottom}</text>
+            <text class="strip-edge" title={date_label}>{"◂  " .. edge_date .. "  ◂  SAFETY FILM"}</text>
         </column>
 
         <button class="strip-slate" ref="glassLauncher" aria-haspopup="true" title={t("strip.apps")} aria-label={t("strip.apps")}>
@@ -135,7 +135,7 @@ timecode_label = ""
 date_label = ""
 show_date = false
 edge_top = ""
-edge_bottom = ""
+edge_date = ""
 media_present = false
 playing = false
 showing_label = ""
@@ -216,13 +216,13 @@ effect(function()
         parts[#parts + 1] = "VOL --"
     end
     edge_top = "MESH 500T  ▸  " .. table.concat(parts, "  ▸  ")
-    edge_bottom = "◂  SAFETY FILM  ◂  " .. table.concat(parts, "  ◂  ")
 end)
 
 local function tick()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
     date_label = mesh.locale.format_date(now, "full")
+    edge_date = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. "  " .. mesh.locale.format_date(now, "month_day"))
     if show_date then
         timecode = mesh.locale.upper(os.date("%d·%m", now))
         timecode_caption = mesh.locale.upper(mesh.locale.format_weekday(now))
