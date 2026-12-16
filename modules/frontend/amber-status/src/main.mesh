@@ -56,7 +56,7 @@ end
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
 local network = optional("mesh.network")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
 
@@ -159,14 +159,15 @@ volume = computed(function()
 end)
 
 battery = computed(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         return { field = "PWR AC", label = t("status.mains"), low = false }
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    local level = cell.percent
     return {
-        field = string.format("BAT %s %3d%%%s", meter(level, 6), level, power.charging and "+" or ""),
-        label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }),
-        low = level <= 15 and not power.charging,
+        field = string.format("BAT %s %3d%%%s", meter(level, 6), level, cell.charging and "+" or ""),
+        label = t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }),
+        low = cell.low,
     }
 end)
 

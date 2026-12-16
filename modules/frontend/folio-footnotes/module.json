@@ -19,6 +19,7 @@
         "mesh.system": ">=1.0"
       },
       "modules": {
+        "@mesh/power": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"

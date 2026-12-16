@@ -71,7 +71,7 @@ local function optional(name)
 end
 
 local audio = require("@mesh/audio/model")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
@@ -130,12 +130,13 @@ effect(function()
 end)
 
 effect(function()
-    battery_present = power ~= nil and power.available
+    local cell = power.battery()
+    battery_present = cell.present
     if not battery_present then return end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_label = upper(t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) }))
-    battery_title = t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) })
+    local level = cell.percent
+    battery_low = cell.low
+    battery_label = upper(t(cell.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) }))
+    battery_title = t(cell.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) })
 end)
 
 effect(function()

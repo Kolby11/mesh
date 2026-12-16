@@ -153,7 +153,7 @@ local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 local audio = require("@mesh/audio/model")
 local media = require("mesh.media")
 local notifications = require("mesh.notifications")
@@ -228,16 +228,16 @@ effect(function()
 end)
 
 effect(function()
-    if power.available ~= true or (power.level <= 0 and not power.charging) then
+    local cell = power.battery()
+    battery_low = cell.low
+    if not cell.present then
         battery_label = t("pwr.mains")
         battery_hint = t("pwr.mains_hint")
-        battery_low = false
         return
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_label = tostring(level) .. "%" .. (power.charging and (" · " .. t("pwr.charging")) or "")
-    battery_hint = t(power.charging and "pwr.hint_charging" or "pwr.hint", { value = tostring(level) })
+    local level = cell.percent
+    battery_label = tostring(level) .. "%" .. (cell.charging and (" · " .. t("pwr.charging")) or "")
+    battery_hint = t(cell.charging and "pwr.hint_charging" or "pwr.hint", { value = tostring(level) })
 end)
 
 local function dimension_width(percent)
@@ -255,15 +255,16 @@ effect(function()
         hint = not output.available and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
         alert = muted,
     }
-    local on_battery = power.available and (power.level > 0 or power.charging)
-    local level = on_battery and math.clamp(math.floor(power.level + 0.5), 0, 100) or 100
+    local cell = power.battery()
+    local on_battery = cell.present
+    local level = on_battery and cell.percent or 100
     list[#list + 1] = {
         id = "pwr",
         label = t("dims.pwr"),
         width = dimension_width(level),
         caption = on_battery and (tostring(level) .. " %") or t("dims.mains"),
         hint = battery_hint,
-        alert = on_battery and level <= 15 and not power.charging,
+        alert = cell.low,
     }
     if system ~= nil then
         local cpu = math.clamp(math.floor(system.cpu + 0.5), 0, 100)
