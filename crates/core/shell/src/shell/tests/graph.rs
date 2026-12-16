@@ -422,7 +422,8 @@ fn showing_a_surface_hides_the_visible_members_of_its_exclusive_group() {
             manifest,
             source_path: "src/main.mesh".into(),
             component: mesh_core_component::parse_component("<template><box /></template>")
-                .unwrap(),
+                .unwrap()
+                .into(),
             public_props: Default::default(),
             local_components: HashMap::new(),
             module_component_imports: HashMap::new(),

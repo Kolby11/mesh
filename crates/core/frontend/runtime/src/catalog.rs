@@ -1657,7 +1657,7 @@ impl FrontendCatalog {
         compiled: &CompiledFrontendModule,
     ) -> Result<(), FrontendCatalogError> {
         let mut owners = Vec::with_capacity(compiled.local_component_sources().len() + 1);
-        owners.push((compiled.source_path.clone(), &compiled.component));
+        owners.push((compiled.source_path.clone(), &*compiled.component));
         owners.extend(compiled.local_component_sources());
 
         for (owner_path, component) in owners {

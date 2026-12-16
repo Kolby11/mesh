@@ -4,7 +4,7 @@ use super::super::{
 };
 use super::*;
 use crate::manifest;
-use mesh_core_component::parse_component;
+use mesh_core_component::parse_component_shared;
 use mesh_core_service::canonical_interface_name;
 use std::collections::HashMap;
 
@@ -100,7 +100,7 @@ impl ModuleContributionIndex {
                         .ok()
                 })
                 .filter(|source| source.contains("<props"))
-                .and_then(|source| parse_component(&source).ok())
+                .and_then(|source| parse_component_shared(&source).ok())
                 .and_then(|component| {
                     mesh_core_component::props_settings_schema(component.props.as_ref())
                 })

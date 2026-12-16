@@ -1,6 +1,6 @@
 use super::super::luau_scan;
 use mesh_core_component::{
-    Attribute, AttributeValue, ComponentFile, SourceTag, TemplateNode, parse_component,
+    Attribute, AttributeValue, ComponentFile, SourceTag, TemplateNode, parse_component_shared,
 };
 use std::path::{Path, PathBuf};
 
@@ -183,13 +183,13 @@ pub(crate) fn extract_frontend_interface_event_subscriptions(
     if !mesh_core_component::parser::may_have_interface_event_subscriptions(content) {
         return Vec::new();
     }
-    let Ok(component) = parse_component(content) else {
+    let Ok(component) = parse_component_shared(content) else {
         return Vec::new();
     };
-    let Some(script) = component.script else {
+    let Some(script) = component.script.as_ref() else {
         return Vec::new();
     };
-    let mut subscriptions = script.metadata.interface_event_subscriptions;
+    let mut subscriptions = script.metadata.interface_event_subscriptions.clone();
     subscriptions.sort();
     subscriptions.dedup();
     subscriptions
@@ -219,7 +219,7 @@ pub(crate) struct MeshSourceScan {
 }
 
 pub(crate) fn scan_mesh_source(content: &str) -> MeshSourceScan {
-    let Ok(component) = parse_component(content) else {
+    let Ok(component) = parse_component_shared(content) else {
         return MeshSourceScan::default();
     };
     MeshSourceScan {

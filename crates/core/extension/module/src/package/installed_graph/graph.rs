@@ -1299,7 +1299,7 @@ impl InstalledModuleGraph {
         };
         scan_mesh_files_recursive(dir)
             .into_iter()
-            .filter_map(|(_, source)| mesh_core_component::parse_component(&source).ok())
+            .filter_map(|(_, source)| mesh_core_component::parse_component_shared(&source).ok())
             .flat_map(|component| mesh_core_component::style_parts(&component))
             .collect()
     }
@@ -1960,7 +1960,7 @@ impl InstalledModuleGraph {
             .files
             .into_iter()
             .filter_map(|(path, content)| {
-                mesh_core_component::parse_component(&content)
+                mesh_core_component::parse_component_shared(&content)
                     .err()
                     .map(|error| (path, error.to_string()))
             })

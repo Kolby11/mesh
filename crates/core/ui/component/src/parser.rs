@@ -196,15 +196,24 @@ impl ParseError {
 
 /// Parses and validates a component.
 ///
+/// Returns an owned copy of the shared parse from [`parse_component_shared`].
+pub fn parse_component(source: &str) -> Result<ComponentFile, ParseError> {
+    parse_component_shared(source).map(std::sync::Arc::unwrap_or_clone)
+}
+
+/// Parses and validates a component, sharing the result with every other
+/// caller that parses the same source text.
+///
 /// Parsing is pure, so successful results are memoized on the full source text
 /// (hashed, then compared for equality, never trusted on the hash alone). A
 /// graph load, the frontend compiler and the diagnostics scans parse the same
-/// unchanged sources repeatedly, and a hot reload re-reads all of them.
-pub fn parse_component(source: &str) -> Result<ComponentFile, ParseError> {
+/// unchanged sources repeatedly, and a hot reload re-reads all of them. The
+/// memo and the compiled catalog hold the same allocation.
+pub fn parse_component_shared(source: &str) -> Result<std::sync::Arc<ComponentFile>, ParseError> {
     static MEMO: std::sync::Mutex<Option<ParseMemo>> = std::sync::Mutex::new(None);
 
     if source.len() > PARSE_MEMO_MAX_SOURCE {
-        return parse_component_impl(source, true, false);
+        return parse_component_impl(source, true, false).map(std::sync::Arc::new);
     }
     parse_component_memoized(&MEMO, source)
 }
@@ -215,8 +224,10 @@ const PARSE_MEMO_MAX_SOURCE: usize = 1 << 20;
 const PARSE_MEMO_MAX_ENTRIES: usize = 256;
 const PARSE_MEMO_MAX_BYTES: usize = 8 << 20;
 
+type ParseMemoBucket = Vec<(std::sync::Arc<str>, std::sync::Arc<ComponentFile>)>;
+
 struct ParseMemo {
-    entries: std::collections::HashMap<u64, Vec<(std::sync::Arc<str>, ComponentFile)>>,
+    entries: std::collections::HashMap<u64, ParseMemoBucket>,
     entry_count: usize,
     bytes: usize,
     hasher: std::collections::hash_map::RandomState,
@@ -225,7 +236,7 @@ struct ParseMemo {
 fn parse_component_memoized(
     memo: &std::sync::Mutex<Option<ParseMemo>>,
     source: &str,
-) -> Result<ComponentFile, ParseError> {
+) -> Result<std::sync::Arc<ComponentFile>, ParseError> {
     use std::hash::{BuildHasher, Hash, Hasher};
 
     let hash_of = |memo: &ParseMemo| {
@@ -240,7 +251,7 @@ fn parse_component_memoized(
     {
         return Ok(component.clone());
     }
-    let component = parse_component_impl(source, true, false)?;
+    let component = std::sync::Arc::new(parse_component_impl(source, true, false)?);
     if let Ok(mut guard) = memo.lock() {
         let memo = guard.get_or_insert_with(|| ParseMemo {
             entries: Default::default(),

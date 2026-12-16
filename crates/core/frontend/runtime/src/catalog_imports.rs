@@ -37,7 +37,7 @@ pub fn compiled_interface_imports(
     compiled
         .all_local_components()
         .into_iter()
-        .chain(std::iter::once(&compiled.component))
+        .chain(std::iter::once(&*compiled.component))
         .flat_map(|component| {
             component
                 .imports

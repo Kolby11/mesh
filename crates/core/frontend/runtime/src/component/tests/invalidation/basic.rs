@@ -1003,7 +1003,8 @@ surface { width: 200px; height: 80px; }
 </style>
 "#,
                     )
-                    .unwrap(),
+                    .unwrap()
+                    .into(),
                     public_props: Default::default(),
                     local_components: HashMap::new(),
                     module_component_imports: HashMap::new(),
@@ -1058,7 +1059,8 @@ surface { width: 200px; height: 80px; }
 </style>
 "#,
         )
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -2175,7 +2177,9 @@ fn contribution_only_import_dependency_invalidates_its_host() {
         CompiledFrontendModule {
             manifest: minimal_test_manifest(module_id),
             source_path: format!("{module_id}/src/main.mesh").into(),
-            component: parse_component("<template><text /></template>").unwrap(),
+            component: parse_component("<template><text /></template>")
+                .unwrap()
+                .into(),
             public_props: Default::default(),
             local_components: HashMap::new(),
             module_component_imports,
@@ -2270,7 +2274,9 @@ fn profile_fork_mapping_changes_component_lookup_and_invalidates_consumers() {
         compiled: CompiledFrontendModule {
             manifest,
             source_path: "src/main.mesh".into(),
-            component: parse_component("<template><text /></template>").unwrap(),
+            component: parse_component("<template><text /></template>")
+                .unwrap()
+                .into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: imports,

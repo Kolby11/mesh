@@ -125,11 +125,11 @@ fn memo_surface(parent_src: &str, locals: &[(&str, &str)]) -> FrontendSurfaceCom
     let compiled = CompiledFrontendModule {
         manifest: minimal_test_manifest(PARENT_ID),
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(parent_src).unwrap(),
+        component: parse_component(parent_src).unwrap().into(),
         public_props: Default::default(),
         local_components: locals
             .iter()
-            .map(|(alias, src)| ((*alias).to_string(), parse_component(src).unwrap()))
+            .map(|(alias, src)| ((*alias).to_string(), parse_component(src).unwrap().into()))
             .collect(),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -737,7 +737,8 @@ fn slot_surface_with_widget_capabilities(
         component: parse_component(&format!(
             "<template><slot extension-point=\"{POINT}\"/></template>"
         ))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -753,7 +754,9 @@ fn slot_surface_with_widget_capabilities(
     let contribution_compiled = CompiledFrontendModule {
         manifest: widget_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component("<template><text content=\"{label}\"/></template>").unwrap(),
+        component: parse_component("<template><text content=\"{label}\"/></template>")
+            .unwrap()
+            .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1132,7 +1135,8 @@ local MenuPopover = require("@mesh/menu-popover")
 </script>
 "#,
         )
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::from([(
@@ -1145,7 +1149,7 @@ local MenuPopover = require("@mesh/menu-popover")
     let popover_compiled = CompiledFrontendModule {
         manifest: popover_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(popover_src).unwrap(),
+        component: parse_component(popover_src).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),

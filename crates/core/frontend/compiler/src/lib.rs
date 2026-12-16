@@ -390,7 +390,7 @@ pub fn collect_unpatchable_template_expressions(component: &ComponentFile) -> Ha
 pub struct CompiledFrontendModule {
     pub manifest: Manifest,
     pub source_path: PathBuf,
-    pub component: ComponentFile,
+    pub component: std::sync::Arc<ComponentFile>,
     /// The normalized public `<props>` declarations published at the compiled
     /// component boundary. Private declarations never cross an import.
     pub public_props: Vec<mesh_core_component::PropDef>,
@@ -400,7 +400,8 @@ pub struct CompiledFrontendModule {
     /// remains a compatibility surface for hand-built test fixtures, whose
     /// legacy alias-only entries are resolved only when no scoped record is
     /// available.
-    pub local_components: std::collections::HashMap<String, mesh_core_component::ComponentFile>,
+    pub local_components:
+        std::collections::HashMap<String, std::sync::Arc<mesh_core_component::ComponentFile>>,
     /// Explicit component module imports. Direct imports use their alias;
     /// recursive imports use a canonical owner-scoped key.
     pub module_component_imports: std::collections::HashMap<String, String>,
@@ -501,7 +502,7 @@ fn compiled_revision(compiled: &CompiledFrontendModule) -> u64 {
 #[derive(Debug, Clone)]
 pub struct ResolvedLocalComponent {
     pub source_path: PathBuf,
-    pub component: ComponentFile,
+    pub component: std::sync::Arc<ComponentFile>,
 }
 
 const SCOPED_LOCAL_COMPONENT_PREFIX: &str = "\0mesh-local\0";
@@ -624,7 +625,7 @@ impl CompiledFrontendModule {
         self.local_components.iter().find_map(|(key, component)| {
             scoped_local_component_parts(key)
                 .filter(|(_, _, target)| std::path::Path::new(target) == source)
-                .map(|_| component)
+                .map(|_| &**component)
         })
     }
 
@@ -639,10 +640,13 @@ impl CompiledFrontendModule {
         scoped.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
         let scoped = scoped
             .into_iter()
-            .map(|(_, component)| component)
+            .map(|(_, component)| &**component)
             .collect::<Vec<_>>();
         if scoped.is_empty() {
-            self.local_components.values().collect()
+            self.local_components
+                .values()
+                .map(|component| &**component)
+                .collect()
         } else {
             scoped
         }
@@ -656,7 +660,7 @@ impl CompiledFrontendModule {
             .iter()
             .filter_map(|(key, component)| {
                 scoped_local_component_parts(key)
-                    .map(|(owner, _, _)| (PathBuf::from(owner), component))
+                    .map(|(owner, _, _)| (PathBuf::from(owner), &**component))
             })
             .collect::<Vec<_>>();
         records.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
@@ -664,7 +668,7 @@ impl CompiledFrontendModule {
             records.extend(
                 self.local_components
                     .values()
-                    .map(|component| (self.source_path.clone(), component)),
+                    .map(|component| (self.source_path.clone(), &**component)),
             );
         }
         records
@@ -1296,7 +1300,7 @@ mod tests {
         let compiled = CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component: module,
+            component: module.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -1482,7 +1486,7 @@ mod tests {
         let compiled = CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component: module,
+            component: module.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -1623,7 +1627,7 @@ mod tests {
         let compiled = CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component,
+            component: component.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -2249,7 +2253,7 @@ mod tests {
         CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component,
+            component: component.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -2273,11 +2277,11 @@ mod tests {
             mesh_core_component::parse_component("<template><text>C</text></template>").unwrap();
         compiled.local_components.insert(
             scoped_local_component_key(&owner, "Item", std::path::Path::new("/module/src/a.mesh")),
-            first,
+            first.into(),
         );
         compiled.local_components.insert(
             scoped_local_component_key(&owner, "Item", std::path::Path::new("/module/src/b.mesh")),
-            second,
+            second.into(),
         );
         compiled.local_components.insert(
             scoped_local_component_key(
@@ -2285,7 +2289,7 @@ mod tests {
                 "Item",
                 std::path::Path::new("/module/src/c.mesh"),
             ),
-            other,
+            other.into(),
         );
 
         assert!(

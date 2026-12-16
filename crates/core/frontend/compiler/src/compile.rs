@@ -2,13 +2,14 @@ use crate::{CompiledFrontendModule, CompiledFrontendRevision};
 
 use mesh_core_component::{
     ComponentFile, ComponentImportTarget, ParseDiagnosticCategory, PropDef, PropValue, SourceSpan,
-    normalized_public_prop_schema, parse_component, referenced_identifiers,
+    normalized_public_prop_schema, parse_component_shared, referenced_identifiers,
     template::{Attribute, AttributeValue, TemplateNode},
 };
 use mesh_core_module::{Manifest, ModuleType};
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CompileFrontendError {
@@ -239,7 +240,7 @@ pub fn compile_frontend_entrypoint(
     let source_path = resolve_module_entrypoint_path(module_dir, entrypoint)?;
     let mut source_bytes = HashMap::new();
     let component = parse_component_file_recorded(&source_path, &mut source_bytes)?;
-    let mut local_components: HashMap<String, ComponentFile> = HashMap::new();
+    let mut local_components: HashMap<String, Arc<ComponentFile>> = HashMap::new();
     let mut module_component_imports = HashMap::new();
     let mut seen_local_paths = HashSet::new();
     let mut parsed_components = HashMap::from([(source_path.clone(), component.clone())]);
@@ -384,117 +385,43 @@ fn validate_customizable_slots(
 }
 
 #[cfg(test)]
-fn parse_component_file(path: &Path) -> Result<ComponentFile, CompileFrontendError> {
+fn parse_component_file(path: &Path) -> Result<Arc<ComponentFile>, CompileFrontendError> {
     parse_component_file_recorded(path, &mut HashMap::new())
 }
 
 fn parse_component_file_recorded(
     path: &Path,
     source_bytes: &mut HashMap<PathBuf, Vec<u8>>,
-) -> Result<ComponentFile, CompileFrontendError> {
+) -> Result<Arc<ComponentFile>, CompileFrontendError> {
     let source =
         std::fs::read_to_string(path).map_err(|source| CompileFrontendError::ReadSource {
             path: path.to_path_buf(),
             source,
         })?;
     source_bytes.insert(path.to_path_buf(), source.as_bytes().to_vec());
-    let mut component = match parsed_component_cache::get(&source) {
-        Some(component) => component,
-        None => {
-            let component =
-                parse_component(&source).map_err(|source| CompileFrontendError::ParseSource {
-                    path: path.to_path_buf(),
-                    span: source.span(),
-                    source,
-                })?;
-            parsed_component_cache::insert(source, &component);
-            component
-        }
-    };
+    let mut component =
+        parse_component_shared(&source).map_err(|source| CompileFrontendError::ParseSource {
+            path: path.to_path_buf(),
+            span: source.span(),
+            source,
+        })?;
     // Relative `url(...)` assets resolve against the component file's
     // directory, like GTK: a module ships its images next to the `.mesh`
-    // source that names them. The cache holds the source-only parse, so two
-    // files with identical text in different directories each get their own
-    // base.
-    if let Some(style) = component.style.as_mut() {
+    // source that names them. The shared parse is source-only, so a component
+    // that names an asset gets its own copy with this file's base, and one
+    // that names none keeps sharing the parse with the memo.
+    if component
+        .style
+        .as_ref()
+        .is_some_and(mesh_core_component::StyleBlock::mentions_url)
+    {
         let asset_base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-        style.absolutize_urls(&asset_base);
+        if let Some(style) = Arc::make_mut(&mut component).style.as_mut() {
+            style.absolutize_urls(&asset_base);
+        }
     }
     validate_component_pseudo_states(path, &component)?;
     Ok(component)
-}
-
-/// Successfully parsed components keyed by their exact source text.
-///
-/// Parsing is a pure function of the source, so a rebuild, hot reload, or
-/// sibling entrypoint that reaches an unchanged component reuses its AST
-/// instead of reparsing it. Entries compare the full source, never only a
-/// digest, and failures are not cached so their diagnostics stay fresh.
-mod parsed_component_cache {
-    use mesh_core_component::ComponentFile;
-    use std::collections::HashMap;
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-    use std::sync::{Mutex, OnceLock};
-
-    /// Retained source bytes before the cache is cleared outright. Shipped
-    /// modules total ~300 KiB of `.mesh` source.
-    const MAX_CACHED_SOURCE_BYTES: usize = 8 * 1024 * 1024;
-
-    #[derive(Default)]
-    struct Cache {
-        entries: HashMap<u64, Vec<(String, ComponentFile)>>,
-        bytes: usize,
-    }
-
-    fn cache() -> &'static Mutex<Cache> {
-        static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-        CACHE.get_or_init(Default::default)
-    }
-
-    fn digest(source: &str) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        source.hash(&mut hasher);
-        hasher.finish()
-    }
-
-    pub(super) fn get(source: &str) -> Option<ComponentFile> {
-        let cache = cache().lock().ok()?;
-        cache
-            .entries
-            .get(&digest(source))?
-            .iter()
-            .find(|(cached, _)| cached == source)
-            .map(|(_, component)| component.clone())
-    }
-
-    #[cfg(test)]
-    pub(super) fn clear() {
-        if let Ok(mut cache) = cache().lock() {
-            cache.entries.clear();
-            cache.bytes = 0;
-        }
-    }
-
-    pub(super) fn insert(source: String, component: &ComponentFile) {
-        let Ok(mut cache) = cache().lock() else {
-            return;
-        };
-        if source.len() > MAX_CACHED_SOURCE_BYTES {
-            return;
-        }
-        if cache.bytes + source.len() > MAX_CACHED_SOURCE_BYTES {
-            cache.entries.clear();
-            cache.bytes = 0;
-        }
-        cache.bytes += source.len();
-        let key = digest(&source);
-        cache
-            .entries
-            .entry(key)
-            .or_default()
-            .push((source, component.clone()));
-    }
 }
 
 /// Elements that expose control parts, for validating untagged hosts.
@@ -604,10 +531,10 @@ fn collect_imports(
     component: &ComponentFile,
     component_path: &Path,
     module_dir: &Path,
-    local_components: &mut HashMap<String, ComponentFile>,
+    local_components: &mut HashMap<String, Arc<ComponentFile>>,
     module_component_imports: &mut HashMap<String, String>,
     seen_local_paths: &mut HashSet<PathBuf>,
-    parsed_components: &mut HashMap<PathBuf, ComponentFile>,
+    parsed_components: &mut HashMap<PathBuf, Arc<ComponentFile>>,
     source_bytes: &mut HashMap<PathBuf, Vec<u8>>,
     import_bindings: &mut HashMap<(PathBuf, String), ImportBindingTarget>,
     ancestry: &mut Vec<PathBuf>,
@@ -747,8 +674,8 @@ fn insert_local_component(
     owner: &Path,
     alias: &str,
     target: &Path,
-    component: ComponentFile,
-    local_components: &mut HashMap<String, ComponentFile>,
+    component: Arc<ComponentFile>,
+    local_components: &mut HashMap<String, Arc<ComponentFile>>,
 ) {
     let key = crate::scoped_local_component_key(owner, alias, target);
     local_components.entry(key).or_insert(component);
@@ -825,7 +752,7 @@ fn validate_standalone_imports(
     root: &ComponentFile,
     root_path: &Path,
     module_dir: &Path,
-    local_components: &HashMap<String, ComponentFile>,
+    local_components: &HashMap<String, Arc<ComponentFile>>,
 ) -> Result<(), CompileFrontendError> {
     let mut ancestry = Vec::new();
     validate_component_template(
@@ -843,7 +770,7 @@ fn validate_component_template(
     component: &ComponentFile,
     path: &Path,
     module_dir: &Path,
-    local_components: &HashMap<String, ComponentFile>,
+    local_components: &HashMap<String, Arc<ComponentFile>>,
     strict_scope: bool,
     explicit_props: &HashSet<String>,
     ancestry: &mut Vec<PathBuf>,
@@ -885,7 +812,7 @@ fn validate_template_nodes(
     nodes: &[TemplateNode],
     path: &Path,
     module_dir: &Path,
-    local_components: &HashMap<String, ComponentFile>,
+    local_components: &HashMap<String, Arc<ComponentFile>>,
     strict_scope: bool,
     allowed_symbols: &HashSet<String>,
     loop_locals: &HashSet<String>,
@@ -1424,7 +1351,7 @@ mod tests {
     }
 
     fn component(source: &str) -> ComponentFile {
-        parse_component(source).unwrap()
+        mesh_core_component::parse_component(source).unwrap()
     }
 
     #[test]
@@ -1579,7 +1506,7 @@ theme_icon = "weather-clear"
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .unwrap_err();
 
@@ -1617,7 +1544,7 @@ end
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .unwrap_err();
 
@@ -1654,7 +1581,7 @@ theme_icon = "weather-clear"
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .unwrap();
     }
@@ -1662,7 +1589,7 @@ theme_icon = "weather-clear"
     #[test]
     fn child_texture_imports_are_literal_composition_attributes() {
         let child = component(r#"<template><box /></template>"#);
-        let children = HashMap::from([("Child".to_owned(), child)]);
+        let children = HashMap::from([("Child".to_owned(), Arc::new(child))]);
         for (value, valid) in [
             (r#""thumbnail=preview second""#, true),
             ("{imports}", false),
@@ -1720,7 +1647,7 @@ local Child = require("./child.mesh")
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .expect_err("invalid child enum value accepted");
         assert!(
@@ -1753,7 +1680,7 @@ local Child = require("./child.mesh")
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .expect_err("private child prop accepted");
         assert!(error.to_string().contains("is private"));
@@ -1773,7 +1700,7 @@ local Child = require("./child.mesh")
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .expect_err("unknown child prop accepted");
         assert!(error.to_string().contains("has no public prop or field"));
@@ -1804,7 +1731,7 @@ title = "Default"
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .expect("public script field rejected as child input");
     }
@@ -1946,7 +1873,7 @@ items = {}
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .expect_err("unknown nested keyed-loop symbol accepted");
 
@@ -1978,7 +1905,7 @@ local Child = require("./child.mesh")
             &root,
             &path("main.mesh"),
             Path::new("/tmp"),
-            &HashMap::from([("Child".to_string(), child)]),
+            &HashMap::from([("Child".to_string(), Arc::new(child))]),
         )
         .unwrap();
     }
@@ -2482,7 +2409,7 @@ mod parse_cache_tests {
             parsed.push((dir, parse_component_file(&file).unwrap()));
         }
         for (dir, component) in parsed {
-            let style = component.style.expect("style block");
+            let style = component.style.as_ref().expect("style block");
             let rendered = format!("{:?}", style.rules);
             assert!(
                 rendered.contains(&dir.join("bg.png").display().to_string()),
@@ -2494,7 +2421,6 @@ mod parse_cache_tests {
     #[test]
     fn cached_parse_compiles_identically() {
         let (manifest, module_dir) = settings_module();
-        parsed_component_cache::clear();
         let cold = compile_frontend_module(&manifest, &module_dir).expect("cold compile");
         let warm = compile_frontend_module(&manifest, &module_dir).expect("warm compile");
         assert_eq!(
@@ -2516,5 +2442,24 @@ mod parse_cache_tests {
             )
         );
         assert_eq!(cold.watched_paths.len(), warm.watched_paths.len());
+    }
+
+    #[test]
+    fn compiled_components_share_the_parse_memo_allocation() {
+        let (manifest, module_dir) = settings_module();
+        let first = compile_frontend_module(&manifest, &module_dir).expect("first compile");
+        let second = compile_frontend_module(&manifest, &module_dir).expect("second compile");
+        assert!(Arc::ptr_eq(&first.component, &second.component));
+        let source = std::fs::read_to_string(&first.source_path).unwrap();
+        assert!(Arc::ptr_eq(
+            &first.component,
+            &parse_component_shared(&source).unwrap()
+        ));
+        for (key, component) in &first.local_components {
+            assert!(
+                Arc::ptr_eq(component, &second.local_components[key]),
+                "{key}"
+            );
+        }
     }
 }

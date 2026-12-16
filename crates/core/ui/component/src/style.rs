@@ -291,6 +291,22 @@ impl StyleBlock {
     /// paths, URL schemes, `data:` URIs, `..` escapes — pass through
     /// unchanged, and `var(--token)` / `prop(...)` values keep their runtime
     /// resolution order.
+    /// Whether any literal declaration names a `url(...)`, the only values
+    /// [`Self::absolutize_urls`] can rewrite.
+    pub fn mentions_url(&self) -> bool {
+        let literal_url = |declaration: &Declaration| matches!(&declaration.value, StyleValue::Literal(value) if value.contains("url("));
+        self.rules
+            .iter()
+            .flat_map(|rule| &rule.declarations)
+            .chain(
+                self.keyframes
+                    .iter()
+                    .flat_map(|keyframes| &keyframes.stops)
+                    .flat_map(|stop| &stop.declarations),
+            )
+            .any(literal_url)
+    }
+
     pub fn absolutize_urls(&mut self, asset_base: &std::path::Path) {
         for rule in &mut self.rules {
             for declaration in &mut rule.declarations {
