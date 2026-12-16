@@ -321,6 +321,68 @@ function update() label = "after" end
 }
 
 #[test]
+fn computed_global_change_patches_only_the_bindings_that_read_it() {
+    let mut component = test_frontend_component(
+        r#"
+<script lang="luau">
+query = "a"
+other = "fixed"
+label = computed(function() return "query " .. query end)
+function update() query = "b" end
+</script>
+<template>
+  <column>
+    <text>{label}</text>
+    <text>{other}</text>
+    <text>unchanged row two</text>
+  </column>
+</template>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(640, 160);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut buffer, 1.0)
+        .unwrap();
+    while component.wants_render() {
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut buffer, 1.0)
+            .unwrap();
+    }
+
+    component.call_namespaced_handler("update", &[]).unwrap();
+    assert_eq!(
+        component
+            .runtimes
+            .lock()
+            .unwrap()
+            .get(component.id())
+            .unwrap()
+            .script_ctx
+            .state()
+            .get("label"),
+        Some(serde_json::json!("query b"))
+    );
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut buffer, 1.0)
+        .unwrap();
+    let snapshot = component
+        .take_invalidation_snapshot()
+        .expect("handler paint records invalidation");
+
+    assert_eq!(snapshot.component.script_narrow, 0);
+    assert_eq!(snapshot.patched_node_count, 1);
+    assert!(!snapshot.full_rebuild);
+    assert!(snapshot.paint.damage_area < snapshot.paint.surface_area);
+    let mut rebuilt = PixelBuffer::new(640, 160);
+    component.invalidate_script_state();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut rebuilt, 1.0)
+        .unwrap();
+    assert_eq!(buffer.data(), rebuilt.data());
+}
+
+#[test]
 fn keyed_loop_bindings_capture_locals_and_reconcile_collection_writes() {
     let source = r#"
 <script lang="luau">

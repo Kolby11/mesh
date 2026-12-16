@@ -38,6 +38,8 @@ struct EffectInputs {
     /// one no earlier reference points at.
     aliased: HashMap<String, (usize, Option<Arc<serde_json::Value>>)>,
     services: HashMap<String, (Option<Arc<serde_json::Value>>, HashSet<String>)>,
+    /// Computeds the effect called, with the version each held.
+    computeds: HashMap<u64, u64>,
 }
 
 impl ScriptContext {
@@ -94,8 +96,9 @@ impl ScriptContext {
             .map_err(lua_err)
     }
 
+    /// Whether this context has effects or computeds to settle.
     pub fn has_reactive_effects(&self) -> bool {
-        !self.effects.lock().unwrap().entries.is_empty()
+        !self.effects.lock().unwrap().entries.is_empty() || self.has_computeds()
     }
 
     pub fn invalidate_reactive_effects(&self) {
@@ -103,18 +106,21 @@ impl ScriptContext {
     }
 
     pub fn reactive_effects_need_run(&self) -> bool {
-        self.effects
-            .lock()
-            .unwrap()
-            .entries
-            .values()
-            .any(|effect| self.effect_due(effect))
+        self.computed_globals_stale()
+            || self
+                .effects
+                .lock()
+                .unwrap()
+                .entries
+                .values()
+                .any(|effect| self.effect_due(effect, false))
     }
 
     fn effect_inputs(
         &self,
         reads: HashMap<String, HashSet<String>>,
         mut members: HashSet<String>,
+        computeds: HashMap<u64, u64>,
     ) -> EffectInputs {
         let aliased = self
             .user_global_keys
@@ -131,6 +137,7 @@ impl ScriptContext {
         let services = self.service_context_state.lock().unwrap();
         EffectInputs {
             aliased,
+            computeds,
             generation: self.state.mutation_generation(),
             revision: self.effect_revision.load(Ordering::Acquire),
             public: members
@@ -249,7 +256,10 @@ impl ScriptContext {
         }
     }
 
-    fn effect_due(&self, effect: &ReactiveEffect) -> bool {
+    /// Whether an effect must run. With `evaluate`, stale computeds it read
+    /// are evaluated first, so only a changed value counts; without, any
+    /// possibly stale computed does.
+    fn effect_due(&self, effect: &ReactiveEffect, evaluate: bool) -> bool {
         if effect.cancelled.load(Ordering::Acquire) {
             return false;
         }
@@ -257,6 +267,18 @@ impl ScriptContext {
             return true;
         };
         if inputs.revision != self.effect_revision.load(Ordering::Acquire) {
+            return true;
+        }
+        if let Some(computeds) = &self.computeds
+            && inputs.computeds.iter().any(|(id, version)| {
+                if evaluate {
+                    let _ = computeds.refresh(self.lua(), *id);
+                    computeds.version(*id) != Some(*version)
+                } else {
+                    computeds.changed_since(*id, *version)
+                }
+            })
+        {
             return true;
         }
         if inputs.generation != self.state.mutation_generation()
@@ -309,10 +331,17 @@ impl ScriptContext {
         if !self.has_reactive_effects() {
             return Vec::new();
         }
-        let mut errors = Vec::new();
         if let Err(error) = self.ensure_initialized() {
             return vec![error];
         }
+        self.publish_computed_globals();
+        let mut errors = self.settle_effects();
+        errors.extend(self.take_computed_errors());
+        errors
+    }
+
+    fn settle_effects(&mut self) -> Vec<ScriptError> {
+        let mut errors = Vec::new();
         for _ in 0..MAX_SETTLE_ROUNDS {
             let mut entries = {
                 let mut queue = self.effects.lock().unwrap();
@@ -322,7 +351,7 @@ impl ScriptContext {
             };
             let mut ran = false;
             for effect in entries.values_mut() {
-                if !self.effect_due(effect) {
+                if !self.effect_due(effect, true) {
                     if let Some(inputs) = &mut effect.inputs {
                         inputs.generation = self.state.mutation_generation();
                         let services = self.service_context_state.lock().unwrap();
@@ -353,6 +382,9 @@ impl ScriptContext {
                 self.tracking_effect_members.store(true, Ordering::Release);
                 self.tracking_storage_reads.store(true, Ordering::Release);
                 self.observe_compound_global_reads();
+                if let Some(computeds) = &self.computeds {
+                    computeds.push_frame();
+                }
                 let result = (|| {
                     let _budget = self.realm_policy.begin_callback();
                     let callback: Function = self
@@ -363,6 +395,11 @@ impl ScriptContext {
                         .call::<LuaValue>(self.current_self_table()?)
                         .map_err(map_lua_error)
                 })();
+                let computed_reads = self
+                    .computeds
+                    .as_ref()
+                    .map(|computeds| computeds.pop_frame())
+                    .unwrap_or_default();
                 self.restore_compound_globals();
                 self.tracking_storage_reads.store(false, Ordering::Release);
                 let members = self
@@ -375,7 +412,7 @@ impl ScriptContext {
                 self.sync_state_from_lua();
                 self.sync_side_channels();
                 self.tracking_effect_members.store(false, Ordering::Release);
-                effect.inputs = Some(self.effect_inputs(reads, members));
+                effect.inputs = Some(self.effect_inputs(reads, members, computed_reads));
                 match result {
                     Ok(LuaValue::Function(cleanup)) if effect.cancelled.load(Ordering::Acquire) => {
                         let _budget = self.realm_policy.begin_callback();
@@ -412,7 +449,7 @@ impl ScriptContext {
             .unwrap()
             .entries
             .values()
-            .any(|effect| self.effect_due(effect))
+            .any(|effect| self.effect_due(effect, true))
         {
             errors.push(ScriptError::LuaError(
                 "reactive effects did not settle within eight rounds".into(),

@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod benchmarks;
 mod callbacks;
+mod computed;
 mod context;
 mod effects;
 mod helpers;

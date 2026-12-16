@@ -14,6 +14,20 @@ impl MeshApiEntry {
 }
 
 pub const DEMAND_HOOK: &str = "on_demand(self, active)";
+/// Frontend script globals for reactive values: `(name, signature, description)`.
+pub const REACTIVE_GLOBALS: &[(&str, &str, &str)] = &[
+    (
+        "computed",
+        "computed(fn: () -> T): Computed<T>",
+        "A cached derived value. It runs when read and only after something it read changed: a global read by name, a service field, `props`, `settings`, the locale or another computed. Call a `local` computed to read it (`catalog()`); a computed stored in a global reads as its value in scripts, templates and `bind:this` parents, and cannot be assigned. Readers are notified only when the result changes as data.",
+    ),
+    (
+        "effect",
+        "effect(fn: (self) -> (() -> ())?): { cancel: () -> boolean }",
+        "Run a side effect now and again whenever something it read changes. Return a cleanup function to run before the next run. Derive values with `computed` instead.",
+    ),
+];
+
 pub const DEMAND_DESCRIPTION: &str = "For providers declaring `demand: \"consumers\"`, close sources when active becomes false. When active becomes true, core requests an immediate poll. Check `mesh.service.has_consumers()` in `start(self)` for the initial value.";
 
 pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[

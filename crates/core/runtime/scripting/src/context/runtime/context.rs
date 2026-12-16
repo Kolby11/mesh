@@ -175,6 +175,13 @@ pub struct ScriptContext {
     pub(super) effect_revision: Arc<std::sync::atomic::AtomicU64>,
     pub(super) effect_member_reads: Arc<Mutex<Option<HashSet<String>>>>,
     pub(super) tracking_effect_members: Arc<AtomicBool>,
+    /// `computed(fn)` values, created with `_ENV`.
+    pub(super) computeds: Option<super::computed::Computeds>,
+    /// Globals that hold a computed and have been published as state.
+    pub(super) computed_global_names: HashSet<String>,
+    /// Computed failures found while publishing, reported by the next
+    /// [`Self::run_reactive_effects`].
+    pub(super) computed_errors: Vec<ScriptError>,
     pub(super) live_binding_generations: std::cell::RefCell<HashMap<String, u64>>,
     /// Typed `mesh.shell` effects waiting for the shell to drain them.
     pub(super) shell_effects: super::shell_api::ShellEffectQueue,
@@ -414,6 +421,9 @@ impl ScriptContext {
             effect_revision: Arc::default(),
             effect_member_reads: Arc::default(),
             tracking_effect_members: Arc::default(),
+            computeds: None,
+            computed_global_names: HashSet::new(),
+            computed_errors: Vec::new(),
             live_binding_generations: std::cell::RefCell::default(),
             shell_effects: super::shell_api::ShellEffectQueue::new(realm_policy.budget()),
             realm_policy,
@@ -496,11 +506,13 @@ impl ScriptContext {
         let fallback_globals = lua.globals();
         let effect_member_reads = Arc::clone(&self.effect_member_reads);
         let tracking_effect_members = Arc::clone(&self.tracking_effect_members);
+        let computeds = self.new_computeds(&env, &observed_compound_globals);
+        let index_computeds = computeds.clone();
         meta.set(
             "__index",
             // The VM supplies the receiver, but we never inspect it. mlua's
             // bool conversion reads truthiness directly without pinning a table.
-            lua.create_function(move |_, (_, key): (bool, mlua::String)| {
+            lua.create_function(move |lua, (_, key): (bool, mlua::String)| {
                 let name = key.to_str()?;
                 if tracking_effect_members.load(Ordering::Acquire)
                     && let Some(reads) = effect_member_reads.lock().unwrap().as_mut()
@@ -511,6 +523,9 @@ impl ScriptContext {
                 let value = reactive_scalar_reads.raw_get::<LuaValue>(&key)?;
                 if !matches!(value, LuaValue::Nil) {
                     return Ok(value);
+                }
+                if let Some(id) = index_computeds.global(&name) {
+                    return index_computeds.read(lua, id);
                 }
                 if tracking_effect_members.load(Ordering::Acquire) {
                     let value = observed_reads.raw_get::<LuaValue>(&key)?;
@@ -531,9 +546,17 @@ impl ScriptContext {
         let reactive_scalar_writes = reactive_scalar_globals.clone();
         let observed_writes = observed_compound_globals.clone();
         let tracking_effect_writes = Arc::clone(&self.tracking_effect_members);
+        let newindex_computeds = computeds.clone();
         meta.set(
             "__newindex",
             lua.create_function(move |_, (table, key, value): (Table, String, LuaValue)| {
+                if let Some(id) = newindex_computeds.handle_id(&value) {
+                    newindex_computeds.register_global(&key, id?)?;
+                    reactive_scalar_writes.raw_set(key.as_str(), LuaValue::Nil)?;
+                    return table.raw_set(key, LuaValue::Nil);
+                }
+                newindex_computeds.check_write(&key)?;
+                newindex_computeds.invalidate_member(&key);
                 if !key.starts_with("__") {
                     assigned_global_keys.lock().unwrap().insert(key.clone());
                     pending_assigned_global_keys.store(true, Ordering::Release);
@@ -559,6 +582,7 @@ impl ScriptContext {
         self.env_table = Some(env.clone());
         self.reactive_scalar_globals = Some(reactive_scalar_globals);
         self.observed_compound_globals = Some(observed_compound_globals);
+        self.computeds = Some(computeds.clone());
 
         // Install the host API into the per-component env table.
         self.install_host_api(&env)?;
@@ -569,6 +593,7 @@ impl ScriptContext {
             .pairs::<String, LuaValue>()
             .filter_map(|result| result.ok().map(|(key, _)| key))
             .collect();
+        computeds.set_builtins(&self.builtin_globals);
         self.assigned_global_keys.lock().unwrap().clear();
         self.pending_assigned_global_keys
             .store(false, Ordering::Release);
@@ -587,6 +612,8 @@ impl ScriptContext {
         self.callback_props.clear();
         self.initial_callback_props.clear();
         self.clear_reactive_effects();
+        self.clear_computeds();
+        self.computeds = None;
         self.live_binding_generations.borrow_mut().clear();
         self.tasks.lock().unwrap().clear();
         self.cached_self_table = None;
@@ -790,6 +817,7 @@ impl ScriptContext {
 
         self.restore_proxied_scalars_to_env().map_err(lua_err)?;
         self.clear_reactive_effects();
+        self.clear_computeds();
         self.live_binding_generations.borrow_mut().clear();
         self.interface_bindings.clear();
         self.user_global_keys.clear();

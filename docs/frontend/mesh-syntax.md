@@ -1087,6 +1087,51 @@ when they change. The script body runs once as setup. Use template expressions
 and lexical helpers for derived presentation; `render(self)` is no longer
 scheduled and produces a migration diagnostic.
 
+Use `computed(fn)` for a value derived from other state. It is read, not run:
+
+```luau
+local catalog = computed(function()
+    local rows = {}
+    for _, app in apps.installed do rows[#rows + 1] = row(app) end
+    return rows
+end)
+
+filtered = computed(function()
+    local list = {}
+    for _, entry in catalog() do
+        if query == "" or string.find(entry.key, query, 1, true) then
+            list[#list + 1] = entry.row
+        end
+    end
+    return list
+end)
+```
+
+A `local` computed is called to read it (`catalog()`). A computed stored in a
+global reads as its value: the template writes `{#filtered}` and
+`{#for app in filtered}`, a script reads `filtered[1]`, and a `bind:this`
+parent sees the list. Assigning to that global again is an error; change what
+the computed reads instead. A placeholder assigned before it in the same script
+(`filtered = {}`) is replaced, but is not needed.
+
+A computed runs the first time it is read, which for a global is when setup
+finishes, so it may read globals declared after it. Afterwards it runs again
+only when it is read and something it read changed: a global read by name, a
+service field, `props`, `settings`, the locale, a storage key or another
+computed. A write to a global is seen by the next read, even in the same
+handler; an in-place edit of a table global is seen once the handler returns.
+When the new result equals the previous one as data, the previous value is
+kept and nothing that read it runs again or patches. A template binding that
+reads a computed global is patched like one that reads any other global.
+
+A computed must not write state; use `effect` for that. An error in a computed
+is reported with the computed's name, file and line; the global keeps its last
+value, a script that reads it gets the error, and it runs again when its inputs
+change. A computed that reads itself, directly or through others, fails with
+"computed a reads itself through b -> a". Template helper functions remain the
+right tool for cheap formatting; use `computed` for lists and anything read more
+than once. A component may create up to 256 computeds; create them at setup.
+
 Use `effect(fn)` for reactive side effects. Effects run after setup and when
 an input they observed changes: a global they read by name, a service field,
 `props`, `settings`, or a storage key. A table global counts as changed when it

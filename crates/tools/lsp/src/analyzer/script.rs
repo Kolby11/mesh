@@ -4,7 +4,7 @@ use tower_lsp::lsp_types::{
 
 use crate::{
     document::{Document, ElementRefAliasTarget, ElementRefSource},
-    knowledge::mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES},
+    knowledge::mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES, REACTIVE_GLOBALS},
     module_registry::ModuleRegistry,
     util::ScriptContext,
 };
@@ -685,6 +685,18 @@ fn complete_state_vars(doc: &Document) -> Vec<CompletionItem> {
             label: fname.clone(),
             kind: Some(CompletionItemKind::FUNCTION),
             detail: Some("function".to_string()),
+            ..Default::default()
+        });
+    }
+
+    for (name, signature, description) in REACTIVE_GLOBALS {
+        items.push(CompletionItem {
+            label: (*name).to_string(),
+            kind: Some(CompletionItemKind::FUNCTION),
+            detail: Some((*signature).to_string()),
+            documentation: Some(Documentation::String((*description).to_string())),
+            insert_text: Some(format!("{name}(function()\n    $0\nend)")),
+            insert_text_format: Some(Fmt::SNIPPET),
             ..Default::default()
         });
     }
