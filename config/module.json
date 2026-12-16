@@ -16,6 +16,7 @@
       "mesh.brightness": "@mesh/backlight-brightness"
     },
     "capabilityApprovals": {
+      "@mesh/frost-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control"],
       "@mesh/meadow-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control"],
       "@mesh/prompt-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control"],
       "@mesh/dynamic-island": [
