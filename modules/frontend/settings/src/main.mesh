@@ -310,7 +310,7 @@ end
 
 <style>
     /* This surface is `promotable`: it starts as shell chrome anchored to the
-       right edge and can be popped out into an ordinary window. The size below
+       top edge, centred, and can be popped out into an ordinary window. The size below
        means different things in the two roles — as a layer surface MESH tells
        the compositor this size; as a window it is only the initial request,
        which the compositor answers and may override (fullscreen, maximize,

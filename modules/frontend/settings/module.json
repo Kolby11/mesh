@@ -153,7 +153,7 @@
       "aliases": ["settings"],
       "role": "layer",
       "promotable": true,
-      "anchor": "right",
+      "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "on_demand",
       "title": {
