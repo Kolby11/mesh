@@ -230,7 +230,7 @@ end
 
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = optional("mesh.power")
 local network = optional("mesh.network")
 local notifications = optional("mesh.notifications")
@@ -395,22 +395,18 @@ net = computed(function()
 end)
 
 audio_ready = computed(function()
-    return audio ~= nil and audio.available
+    return audio.volume().available
 end)
 
 volume = computed(function()
-    if not audio_ready then
-        return { icon = "audio-volume-muted", label = t("bar.no_audio"), muted = false }
+    local output = audio.volume()
+    if not output.available then
+        return { icon = output.icon, label = t("bar.no_audio"), muted = false }
     end
-    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
-    if audio.muted or level == 0 then
-        return { icon = "audio-volume-muted", label = t("bar.muted"), muted = true }
+    if output.muted or output.percent == 0 then
+        return { icon = output.icon, label = t("bar.muted"), muted = true }
     end
-    return {
-        icon = level < 34 and "audio-volume-low" or level < 67 and "audio-volume-medium" or "audio-volume-high",
-        label = t("bar.volume", { value = tostring(level) }),
-        muted = false,
-    }
+    return { icon = output.icon, label = t("bar.volume", { value = tostring(output.percent) }), muted = false }
 end)
 
 battery = computed(function()
@@ -526,13 +522,12 @@ function onPoweroff() leave(session and session.poweroff) end
 function onRestart() leave(session and session.reboot) end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if not audio_ready then return end
     local dy = event and event.delta and event.delta.y or 0
-    if dy < 0 then audio.volume_up() elseif dy > 0 then audio.volume_down() end
+    if dy < 0 then audio.raise() elseif dy > 0 then audio.lower() end
 end
 
 function onClearNotices()

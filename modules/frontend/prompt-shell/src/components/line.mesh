@@ -79,7 +79,7 @@ end
 
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = optional("mesh.power")
 local system = optional("mesh.system")
 local session_lock = optional("mesh.session-lock")
@@ -274,8 +274,8 @@ local function show_battery()
 end
 
 local function show_volume()
-    local level = tostring(math.clamp(math.floor(audio.percent + 0.5), 0, 100))
-    push(t(audio.muted and "out.volume_muted" or "out.volume", { value = level }))
+    local output = audio.volume()
+    push(t(output.muted and "out.volume_muted" or "out.volume", { value = tostring(output.percent) }))
 end
 
 local function lock_session()
@@ -327,7 +327,7 @@ local function run(command)
             wm.focus_workspace(math.floor(tonumber(rest)))
         end
     elseif verb == "vol" or verb == "mute" then
-        if audio == nil or audio.available ~= true then
+        if not audio.volume().available then
             push(t("out.no_audio"))
         elseif verb == "mute" then
             audio.toggle_mute()
@@ -336,8 +336,8 @@ local function run(command)
         elseif not tonumber(rest) or tonumber(rest) < 0 or tonumber(rest) > 100 then
             push(t("out.bad_vol"))
         else
-            audio.set_volume("default", tonumber(rest))
-            push(t("out.volume", { value = tostring(math.floor(tonumber(rest))) }))
+            audio.set(rest)
+            push(t("out.volume", { value = tostring(audio.percent(rest)) }))
         end
     elseif verb == "setup" then
         pcall(mesh.shell.toggle_surface, "@mesh/settings")

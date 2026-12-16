@@ -68,7 +68,7 @@ end
 
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = optional("mesh.power")
 local network = optional("mesh.network")
 local system = optional("mesh.system")
@@ -159,11 +159,11 @@ facts = computed(function()
     else
         rows[#rows + 1] = { id = "battery", name = t("screen.battery"), value = t("screen.ac") }
     end
-    if audio ~= nil and audio.available then
-        local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
+    local output = audio.volume()
+    if output.available then
         rows[#rows + 1] = {
             id = "volume", name = t("screen.volume"),
-            value = string.format("%s %3d%%%s", meter(audio.muted and 0 or level), level, audio.muted and ("  " .. t("screen.muted")) or ""),
+            value = string.format("%s %3d%%%s", meter(output.level), output.percent, output.muted and ("  " .. t("screen.muted")) or ""),
         }
     end
     if network ~= nil and network.available and network.kind ~= "none" then
