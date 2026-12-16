@@ -230,6 +230,12 @@ box needs joins those transparent reserves until it settles. Small
 menus are embeddable `ui` modules with no surface geometry; only
 true top-level surfaces own `mesh.surface` placement.
 
+An absolutely positioned box that escapes its surface (and no clipping
+ancestor or popover holds it) gets an overflow copy: a child popup at the
+box's exact position, never flipped or slid by the compositor, painting the
+box's whole subtree. Escaping descendants of a copied box get no copy of their
+own.
+
 Tooltips that do not fit inside their owning surface are promoted to a child
 popup. Their enter animation repaints that popup independently; it does not
 invalidate the parent surface. Inline tooltips repaint their owning surface.

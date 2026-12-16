@@ -24,7 +24,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] A `<text>` with a `border` places glyphs at the padding edge rather than the content box (selection highlight shares the offset), and inputs keep the old vertical text placement.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.
-- [ ] Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
+- [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
 - [ ] Full-screen background/bottom-layer surfaces sometimes take over 7 s to appear after a profile switch; the 1px-strip variant was fixed on 2026-12-15 (configure answered within the first frame), but the slow variant was not reproduced. Check on live Hyprland.
 - [ ] Material layers above 4 MP (`MAX_LAYER_PIXELS`) silently drop the effect at 2880×1800.
 - [ ] `mesh.locale.format_time` takes no hour-cycle preference, so the Glass bar clock formats its split hour digits and AM/PM with `os.date` from the Settings module's `clock_24h` while every other clock follows the locale alone; decide whether 12/24-hour is a core locale preference.
@@ -149,7 +149,7 @@ October log.
 - [ ] **Absolute component roots:** `position: absolute` on a component's root element is resolved
       against an in-flow wrapper, so it lands after its parent's in-flow siblings; hosts wrap it in a
       positioned box today. Either position the root itself or document the wrapper.
-- [ ] **Layout-animation ghosts on layer surfaces:** absolutely placed component roots whose position
+- [ ] **Layout-animation ghosts on layer surfaces:** re-check after the 2026-12-16 overflow-copy placement fix; absolutely placed component roots whose position
       fields arrived after mount left stable stale copies of the cards on the live `glass-widgets`
       surface (headless sway, not with reduced motion). Reproduce with a field-positioned child.
 - [ ] **Headless sessions write real component storage:** `tools/headless-shell` isolates config and
@@ -163,10 +163,6 @@ October log.
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
       Capture the diagnostic and reload the component's grants with its source.
-- [ ] **Stale edit chrome after a widget drag:** dragging a default-placed Glass widget (a
-      `translate` on its card) leaves a non-interactive copy of its edit chrome painted until
-      the board leaves edit mode (headless sway). Find the retained display entry that misses
-      damage when a transformed subtree moves.
 - [ ] **`transition: none` and layout animation:** an empty transition list falls back to the
       theme's layout timing, so `transition: none` still animates box moves; modules use
       `transition: width 0ms`. Make an explicit `none` land at once and update 04 §layout.

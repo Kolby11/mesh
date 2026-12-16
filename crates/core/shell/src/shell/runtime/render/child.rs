@@ -765,15 +765,25 @@ fn child_popup_placement(kind: ChildSurfaceKind, authored: PopoverPlacement) -> 
         ChildSurfaceKind::Popover => authored,
         ChildSurfaceKind::Overflow => PopoverPlacement {
             // An overflow child is a second view of the node's escaped
-            // geometry, not an authored anchored menu. Its request already
-            // carries the complete node bounds as the anchor rectangle.
+            // geometry, not an authored anchored menu: it must cover the
+            // node's own pixels in the parent exactly. Its request carries
+            // the node bounds as the anchor rectangle, so the popup starts at
+            // the rectangle's top-left corner and extends down and right
+            // (xdg gravity names the direction the popup grows). Flipping or
+            // sliding it on screen would draw a displaced duplicate of the
+            // node, so the compositor gets no constraint adjustments.
             anchor: PopoverAnchor::TopLeft,
-            gravity: PopoverGravity::TopLeft,
+            gravity: PopoverGravity::BottomRight,
             offset_x: 0,
             offset_y: 0,
-            // Keep the compositor's safety adjustments for an escaped node,
-            // but do not allow menu-only click grabs or authored offsets.
-            constraint_adjustment: authored.constraint_adjustment,
+            constraint_adjustment: mesh_core_elements::PopoverConstraintAdjustment {
+                flip_x: false,
+                flip_y: false,
+                slide_x: false,
+                slide_y: false,
+                resize_x: false,
+                resize_y: false,
+            },
             grab: PopoverGrab::Hover,
             open_on: authored.open_on,
         },

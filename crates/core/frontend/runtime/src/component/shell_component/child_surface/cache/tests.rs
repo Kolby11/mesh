@@ -251,3 +251,43 @@ fn closed_popup_ignores_outer_geometry_until_it_reopens() {
     assert_matches_full_walk(&cache, &root, "reopened");
     assert_eq!(cache.requests().len(), 1);
 }
+
+/// A desktop widget dragged past the surface's edge: an absolutely placed
+/// card whose absolutely placed controls escape with it. The card's copy
+/// paints the controls, so they get no copies of their own; once the card is
+/// back inside, the controls that still escape are copied again.
+#[test]
+fn escaping_descendants_of_a_copied_overflow_node_are_not_copied_again() {
+    let mut root = keyed("column", "root", (0.0, 0.0, 400.0, 300.0));
+    let mut card = keyed("box", "root/card", (250.0, 200.0, 200.0, 150.0));
+    card.computed_style.position = Position::Absolute;
+    let mut chrome = keyed("box", "root/card/chrome", (250.0, 200.0, 200.0, 150.0));
+    chrome.computed_style.position = Position::Absolute;
+    let mut pill = keyed("box", "root/card/chrome/pill", (260.0, 310.0, 120.0, 30.0));
+    pill.computed_style.position = Position::Absolute;
+    chrome.children.push(pill);
+    card.children.push(chrome);
+    root.children.push(card);
+    let mut aside = keyed("box", "root/aside", (380.0, 10.0, 60.0, 20.0));
+    aside.computed_style.position = Position::Absolute;
+    root.children.push(aside);
+
+    let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+    let mut cache = ChildSurfaceCache::default();
+    cache.update(&root, Some(&snapshot), &HashSet::new(), true, 1, &|_| None);
+    assert_matches_full_walk(&cache, &root, "card escapes");
+    let keys: Vec<_> = cache.requests().iter().map(|request| request.node_key.as_str()).collect();
+    assert_eq!(keys, ["root/card", "root/aside"]);
+
+    // The card moves back inside; only its pill still hangs over the edge.
+    let card = &mut root.children[0];
+    card.layout = LayoutRect { x: 100.0, y: 20.0, width: 200.0, height: 150.0 };
+    card.children[0].layout = card.layout;
+    card.children[0].children[0].layout = LayoutRect { x: 110.0, y: 290.0, width: 120.0, height: 30.0 };
+    let dirty = HashSet::from([card.id, card.children[0].id, card.children[0].children[0].id]);
+    let next = FrameSnapshot::complete(&root, 2, Some(&snapshot)).unwrap();
+    cache.update(&root, Some(&next), &dirty, false, 2, &|_| None);
+    assert_matches_full_walk(&cache, &root, "card inside");
+    let keys: Vec<_> = cache.requests().iter().map(|request| request.node_key.as_str()).collect();
+    assert_eq!(keys, ["root/card/chrome/pill", "root/aside"]);
+}
