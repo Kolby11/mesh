@@ -928,6 +928,13 @@ pub struct FrontendSurfaceComponent {
     /// to it instead of following the pointer. A drag that moves the value
     /// clears it.
     slider_press_glides: bool,
+    /// No seat has had input for the compositor's idle timeout.
+    session_idle: bool,
+    /// An endless keyframe animation is held paused because the session is
+    /// idle, so the surface restyles when input resumes.
+    idle_paused_animation: bool,
+    /// When input last reached this surface or one of its child surfaces.
+    last_user_input: Option<Instant>,
     gesture_capture: Option<GestureCapture>,
     touch_targets: HashMap<i32, String>,
     active_touches: HashMap<i32, (f32, f32)>,
@@ -1157,6 +1164,9 @@ pub struct FrontendSurfaceComponent {
     /// animation moved. Semantics, hit testing, style and attributes follow
     /// the final layout, so only paint consumes them.
     painted_geometry_nodes: HashSet<NodeId>,
+    /// Root-to-parent id chains of the boxes a layout animation moved since
+    /// the last paint; the paint damages what those parents paint.
+    layout_motion_anchors: Vec<Vec<NodeId>>,
     frame_dirty: mesh_core_elements::FrameDirty,
     /// Last selection projection, including layout origin and theme colors.
     selection_annotation: Option<(TextSelectionState, [u32; 4], String, String)>,
@@ -1625,6 +1635,9 @@ impl FrontendSurfaceComponent {
             pointer_down_target: None,
             active_slider_id: None,
             slider_press_glides: false,
+            last_user_input: None,
+            session_idle: false,
+            idle_paused_animation: false,
             gesture_capture: None,
             touch_targets: HashMap::new(),
             active_touches: HashMap::new(),
@@ -1733,6 +1746,7 @@ impl FrontendSurfaceComponent {
             retained_update_dirty_roots: None,
             retained_update_dirty_nodes: HashSet::new(),
             painted_geometry_nodes: HashSet::new(),
+            layout_motion_anchors: Vec::new(),
             frame_dirty: mesh_core_elements::FrameDirty::default(),
             selection_annotation: None,
             #[cfg(test)]

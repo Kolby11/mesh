@@ -1466,9 +1466,14 @@ impl FrontendSurfaceComponent {
         let painted_geometry =
             self.advance_layout_animation(tree, theme, style_geometry_sampled, now);
         if !painted_geometry.is_empty() {
-            // Retained damage for boxes moving under clips and layers is not
-            // yet exact; repaint the surface while painted boxes move.
-            self.surface_pixels_invalid = true;
+            // The display-list diff is not exact for boxes moving under clips
+            // and layers, so the paint repaints everything the nearest
+            // unmoved ancestor of each moving box paints, or the surface
+            // when that ancestor cannot be found.
+            match self.layout_motion_anchor_chains(tree, &painted_geometry) {
+                Some(chains) => self.layout_motion_anchors.extend(chains),
+                None => self.surface_pixels_invalid = true,
+            }
         }
         self.painted_geometry_nodes.clear();
         self.painted_geometry_nodes.extend(painted_geometry);

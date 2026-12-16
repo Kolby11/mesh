@@ -101,6 +101,12 @@ impl Shell {
         self.reconcile_scene_completions();
         self.record_presentation_latency();
         self.drain_window_close_requests()?;
+        if let Some(idle) = self.presentation_engine.take_session_idle_change() {
+            tracing::debug!(idle, "session idle state changed");
+            for runtime in &mut self.components {
+                runtime.component.set_session_idle(idle);
+            }
+        }
         self.sync_text_input_state()?;
 
         let font_revision = self.font_registry.revision();

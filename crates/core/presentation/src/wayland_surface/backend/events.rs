@@ -146,6 +146,7 @@ impl WaylandSurfaceBackend {
             || !self.state.events.is_empty()
             || !self.state.lifecycle_events.is_empty()
             || !self.state.close_requests.is_empty()
+            || self.state.session_idle() != self.state.reported_session_idle
         {
             return Ok(WaitResult {
                 reason: WaitReason::WaylandEvent,

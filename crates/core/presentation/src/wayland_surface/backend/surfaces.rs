@@ -35,6 +35,7 @@ impl WaylandSurfaceBackend {
         let focus_grab_manager = globals.bind(&qh, 1..=1, GlobalData).ok();
         let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, GlobalData).ok();
         let presentation: Option<WpPresentation> = globals.bind(&qh, 1..=1, GlobalData).ok();
+        let idle_notifier: Option<ExtIdleNotifierV1> = globals.bind(&qh, 1..=2, GlobalData).ok();
         let fractional_scale_manager: Option<WpFractionalScaleManagerV1> =
             globals.bind(&qh, 1..=1, GlobalData).ok();
         // The ext manager's `blur` capability arrives as an event; until it
@@ -71,6 +72,9 @@ impl WaylandSurfaceBackend {
             viewporter,
             presentation,
             presentation_samples: std::collections::VecDeque::new(),
+            idle_notifier,
+            idle_notifications: HashMap::new(),
+            reported_session_idle: false,
             fractional_scale_manager,
             blur_protocols,
             pointer_gestures,
@@ -399,6 +403,11 @@ impl WaylandSurfaceBackend {
 
     pub fn take_close_requests(&mut self) -> Vec<String> {
         std::mem::take(&mut self.state.close_requests)
+    }
+
+    pub fn take_session_idle_change(&mut self) -> Option<bool> {
+        let idle = self.state.session_idle();
+        (std::mem::replace(&mut self.state.reported_session_idle, idle) != idle).then_some(idle)
     }
 
     /// True when the compositor exposes `xdg_wm_base`, i.e. `<popover>` surface

@@ -48,6 +48,31 @@ fn snap_to_device_pixels(rect: LayoutRect, scale: f32) -> LayoutRect {
     }
 }
 
+/// How long after input a surface's layout changes still count as a
+/// response to it.
+const INTERACTION_WINDOW: Duration = Duration::from_secs(1);
+/// Largest edge movement, in logical pixels, an unattended change lands
+/// without animating.
+const AMBIENT_SNAP_DISTANCE: f32 = 8.0;
+
+/// Whether no edge of any changed box moves as far as
+/// [`AMBIENT_SNAP_DISTANCE`]. A meter following a polled value moves a few
+/// pixels every poll; gliding each of those presents a run of frames nobody
+/// is watching for.
+fn moves_only_slightly(changes: &[LayoutChange]) -> bool {
+    changes.iter().all(|change| {
+        let (before, after) = (change.before, change.after);
+        [
+            before.x - after.x,
+            before.y - after.y,
+            (before.x + before.width) - (after.x + after.width),
+            (before.y + before.height) - (after.y + after.height),
+        ]
+        .into_iter()
+        .all(|delta| delta.abs() < AMBIENT_SNAP_DISTANCE)
+    })
+}
+
 fn center(rect: LayoutRect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
 }
@@ -89,7 +114,16 @@ impl FrontendSurfaceComponent {
         let surface_resized = std::mem::take(&mut self.surface_resized);
         if !changes.is_empty() {
             let press_glides = std::mem::take(&mut self.slider_press_glides);
-            if surface_resized || snap_reason(self, style_geometry_sampled) {
+            let unattended = self
+                .last_user_input
+                .is_none_or(|at| now.saturating_duration_since(at) > INTERACTION_WINDOW);
+            if surface_resized
+                || snap_reason(self, style_geometry_sampled)
+                || (unattended
+                    && !press_glides
+                    && self.layout_animator.is_idle()
+                    && moves_only_slightly(&changes))
+            {
                 self.layout_animator
                     .snap(changes.iter().map(|change| change.id));
             } else if self.direct_manipulation_active() && !press_glides {
@@ -146,6 +180,46 @@ impl FrontendSurfaceComponent {
             self.invalidate_animation_style_path(ComponentDirtyFlags::VISUAL_REPAINT);
         }
         painted
+    }
+
+    /// For each topmost node in `moved`, the ids from the root down to its
+    /// parent, which did not move this frame. `None` when a path is missing
+    /// or stale, or when the root itself moved.
+    pub(super) fn layout_motion_anchor_chains(
+        &self,
+        tree: &WidgetNode,
+        moved: &[NodeId],
+    ) -> Option<Vec<Vec<NodeId>>> {
+        let snapshot = self.last_frame_snapshot.as_ref()?;
+        let mut paths = moved
+            .iter()
+            .map(|id| snapshot.node_path(*id).map(|path| (path, *id)))
+            .collect::<Option<Vec<_>>>()?;
+        paths.sort_unstable();
+        let mut chains: Vec<Vec<NodeId>> = Vec::new();
+        let mut topmost: Option<&[usize]> = None;
+        for (path, id) in paths {
+            if topmost.is_some_and(|top| path.starts_with(top)) {
+                continue;
+            }
+            topmost = Some(path);
+            let (last, parent) = path.split_last()?;
+            let mut node = tree;
+            let mut chain = Vec::with_capacity(path.len());
+            chain.push(node.id);
+            for &index in parent {
+                node = node.children.get(index)?;
+                chain.push(node.id);
+            }
+            // Snapshot paths describe the previous frame's structure.
+            if node.children.get(*last)?.id != id {
+                return None;
+            }
+            if chains.last() != Some(&chain) {
+                chains.push(chain);
+            }
+        }
+        Some(chains)
     }
 
     /// Geometry a drag moves follows the pointer at once. A thumb that also

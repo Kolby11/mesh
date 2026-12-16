@@ -116,6 +116,10 @@ pub(super) struct FrameCallbackData {
     pub(super) buffer_generation: u64,
 }
 
+/// How long every seat must go without input before the session counts as
+/// idle and decorative animation pauses.
+pub(super) const SESSION_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Upper bound on undrained presentation samples; the oldest is dropped first.
 pub(super) const MAX_PRESENTATION_SAMPLES: usize = 256;
 
@@ -233,6 +237,11 @@ pub(super) struct State {
     pub(super) focus_grab_manager: Option<HyprlandFocusGrabManagerV1>,
     pub(super) viewporter: Option<WpViewporter>,
     pub(super) presentation: Option<WpPresentation>,
+    pub(super) idle_notifier: Option<ExtIdleNotifierV1>,
+    /// One notification per seat, with whether that seat is idle.
+    pub(super) idle_notifications: HashMap<SeatId, (ExtIdleNotificationV1, bool)>,
+    /// The last value handed to the shell by `take_session_idle_change`.
+    pub(super) reported_session_idle: bool,
     pub(super) presentation_samples: std::collections::VecDeque<PresentationSample>,
     pub(super) fractional_scale_manager: Option<WpFractionalScaleManagerV1>,
     pub(super) blur_protocols: BlurProtocols,
@@ -302,6 +311,39 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Ask to be told when `seat` has had no input for
+    /// [`SESSION_IDLE_TIMEOUT`]. From version 2 the notification ignores idle
+    /// inhibitors, so a playing video does not keep the session active.
+    pub(super) fn ensure_idle_notification_for_seat(&mut self, seat: &wl_seat::WlSeat) {
+        let seat_id = seat.id();
+        let Some(notifier) = self.idle_notifier.as_ref() else {
+            return;
+        };
+        if self.idle_notifications.contains_key(&seat_id) {
+            return;
+        }
+        let timeout = SESSION_IDLE_TIMEOUT.as_millis() as u32;
+        let notification = if notifier.version() >= 2 {
+            notifier.get_input_idle_notification(timeout, seat, &self.qh, seat_id.clone())
+        } else {
+            notifier.get_idle_notification(timeout, seat, &self.qh, seat_id.clone())
+        };
+        self.idle_notifications.insert(seat_id, (notification, false));
+    }
+
+    pub(super) fn drop_idle_notification_for_seat(&mut self, seat_id: &SeatId) {
+        if let Some((notification, _)) = self.idle_notifications.remove(seat_id) {
+            notification.destroy();
+        }
+    }
+
+    /// Whether every seat has been idle for [`SESSION_IDLE_TIMEOUT`]. Never
+    /// true without `ext_idle_notifier_v1` or without a seat.
+    pub(super) fn session_idle(&self) -> bool {
+        !self.idle_notifications.is_empty()
+            && self.idle_notifications.values().all(|(_, idle)| *idle)
+    }
+
     pub(super) fn ensure_text_input_for_seat(&mut self, seat: &wl_seat::WlSeat) {
         let seat_id = seat.id();
         let Some(manager) = self.text_input_manager.as_ref() else {

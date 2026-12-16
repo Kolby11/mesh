@@ -200,6 +200,7 @@ impl FrontendSurfaceComponent {
         input: ComponentInput,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
         let _span = tracing::debug_span!("handle_component_input", surface = %self.id()).entered();
+        self.last_user_input = Some(Instant::now());
         tracing::trace!(
             "[hover] handle_input called: id={} visible={} input={:?}",
             self.id(),
