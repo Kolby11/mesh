@@ -105,7 +105,6 @@ function onPoweroff() run(session and session.poweroff) end
 
     .dos-dialog-button:hover,
     .dos-dialog-button:focus-visible {
-        outline: none;
         background: var(--dos-key);
         color: var(--dos-ink-bright);
     }

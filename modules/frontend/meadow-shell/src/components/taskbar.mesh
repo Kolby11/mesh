@@ -570,7 +570,7 @@ end
     }
 
     .mw-start:hover,
-    .mw-start:focus-visible { outline: none; background: var(--meadow-start-hover); }
+    .mw-start:focus-visible { background: var(--meadow-start-hover); }
     .mw-start:active,
     .mw-start:expanded { background: var(--meadow-start-pressed); }
 
@@ -637,8 +637,6 @@ end
 
     .mw-quick-item:hover,
     .mw-quick-item:focus-visible {
-        outline: none;
-        border-color: var(--meadow-gloss);
         background: var(--meadow-tray-hover);
     }
 
@@ -683,7 +681,7 @@ end
     }
 
     .mw-task:hover,
-    .mw-task:focus-visible { outline: none; background: var(--meadow-task-hover); }
+    .mw-task:focus-visible { background: var(--meadow-task-hover); }
 
     .mw-task-on {
         background: var(--meadow-task-active);
@@ -726,7 +724,7 @@ end
 
     .mw-desk-text { font-size: 12px; font-weight: 700; color: inherit; }
     .mw-desk:hover,
-    .mw-desk:focus-visible { outline: none; background: var(--meadow-tray-hover); }
+    .mw-desk:focus-visible { background: var(--meadow-tray-hover); }
     .mw-desk-on { background: var(--meadow-task-active); box-shadow: inset 1px 1px 2px var(--meadow-shade); }
 
     /* The notification area: a lighter inset at the end of the bar. */
@@ -756,7 +754,7 @@ end
     }
 
     .mw-tray-item:hover,
-    .mw-tray-item:focus-visible { outline: none; background: var(--meadow-tray-hover); }
+    .mw-tray-item:focus-visible { background: var(--meadow-tray-hover); }
     .mw-tray-static:hover { background: transparent; }
     .mw-tray-item:disabled { opacity: 0.6; background: transparent; }
 
@@ -882,7 +880,6 @@ end
     .mw-item:focus-visible,
     .mw-place:hover,
     .mw-place:focus-visible {
-        outline: none;
         background: var(--meadow-menu-select);
         color: var(--meadow-menu-select-ink);
     }
@@ -962,7 +959,7 @@ end
     }
 
     .mw-foot-button:hover,
-    .mw-foot-button:focus-visible { outline: none; background: var(--meadow-tray-hover); }
+    .mw-foot-button:focus-visible { background: var(--meadow-tray-hover); }
 
     .mw-foot-tile {
         width: 24px;
@@ -1010,7 +1007,7 @@ end
     }
 
     .mw-off-choice:hover,
-    .mw-off-choice:focus-visible { outline: none; background: var(--meadow-tray-hover); }
+    .mw-off-choice:focus-visible { background: var(--meadow-tray-hover); }
     .mw-off-choice:disabled { opacity: 0.5; background: transparent; }
 
     .mw-off-disc {
@@ -1041,6 +1038,6 @@ end
     }
 
     .mw-off-cancel:hover,
-    .mw-off-cancel:focus-visible { outline: none; background: var(--meadow-menu-right); }
+    .mw-off-cancel:focus-visible { background: var(--meadow-menu-right); }
     .mw-off-cancel-text { font-size: 13px; color: inherit; }
 </style>

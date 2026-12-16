@@ -597,7 +597,7 @@ end
     }
 
     .fr-orb:hover,
-    .fr-orb:focus-visible { outline: none; background: var(--frost-orb-hover); box-shadow: 0 0 10px var(--frost-orb-rim), inset 0 1px 0 var(--frost-gloss); }
+    .fr-orb:focus-visible { background: var(--frost-orb-hover); box-shadow: 0 0 10px var(--frost-orb-rim), inset 0 1px 0 var(--frost-gloss); }
     .fr-orb:active,
     .fr-orb:expanded { background: var(--frost-orb-pressed); }
 
@@ -659,8 +659,6 @@ end
 
     .fr-task:hover,
     .fr-task:focus-visible {
-        outline: none;
-        border-color: var(--frost-task-edge);
         background: var(--frost-task-hover);
     }
 
@@ -692,7 +690,7 @@ end
 
     .fr-desk-text { font-size: 12px; color: inherit; }
     .fr-desk:hover,
-    .fr-desk:focus-visible { outline: none; border-color: var(--frost-task-edge); background: var(--frost-hover); }
+    .fr-desk:focus-visible { background: var(--frost-hover); }
     .fr-desk-on { border-color: var(--frost-task-edge); background: var(--frost-task); }
 
     .fr-tray {
@@ -718,7 +716,7 @@ end
     }
 
     .fr-tray-item:hover,
-    .fr-tray-item:focus-visible { outline: none; background: var(--frost-hover); }
+    .fr-tray-item:focus-visible { background: var(--frost-hover); }
     .fr-tray-static:hover { background: transparent; }
     .fr-tray-item:disabled { opacity: 0.6; background: transparent; }
     .fr-tray-glyph { width: 18px; height: 18px; color: var(--frost-ink); }
@@ -791,8 +789,6 @@ end
 
     .fr-row:hover,
     .fr-row:focus-visible {
-        outline: none;
-        border-color: var(--frost-menu-select-edge);
         background: var(--frost-menu-select);
         color: var(--frost-menu-select-ink);
     }
@@ -905,8 +901,6 @@ end
 
     .fr-link:hover,
     .fr-link:focus-visible {
-        outline: none;
-        border-color: var(--frost-task-edge);
         background: var(--frost-menu-link-hover);
     }
 
@@ -968,7 +962,7 @@ end
     .fr-power-off:hover,
     .fr-power-off:focus-visible,
     .fr-power-lock:hover,
-    .fr-power-lock:focus-visible { outline: none; box-shadow: 0 0 6px var(--frost-orb-rim), inset 0 0 0 1px var(--frost-gloss); }
+    .fr-power-lock:focus-visible { box-shadow: 0 0 6px var(--frost-orb-rim), inset 0 0 0 1px var(--frost-gloss); }
 
     .fr-power-glyph { width: 16px; height: 16px; color: var(--frost-ink); }
 </style>
