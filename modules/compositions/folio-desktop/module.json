@@ -69,6 +69,7 @@
       },
       "resources": {
         "theme": "@mesh/gruvbox-folio",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

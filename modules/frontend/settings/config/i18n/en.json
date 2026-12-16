@@ -256,6 +256,8 @@
   "appearance.theme.shared": "This theme is shared by all your shells",
   "appearance.theme.pin": "Keep for this shell only",
   "appearance.theme.unpin": "Use in all shells",
+  "appearance.theme.paired": "This shell's own bar and desktop keep their design. The theme you pick styles Settings, menus and popups.",
+  "appearance.theme.follows": "The theme you pick restyles this whole shell.",
   "appearance.coverage.unavailable": "Coverage unavailable",
   "nav.keyboard": "Keyboard",
   "nav.keyboard.subtitle": "Shortcuts and key hints",

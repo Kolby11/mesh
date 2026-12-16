@@ -16,7 +16,7 @@
                         <icon class="ledger-foot-glyph" name="settings" size="18" />
                     </button>
                     <box class="ledger-switcher">
-                        <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                        <ProfileSwitcher side="right" trigger_color="var(--ledger-ink)" trigger_hover="var(--color-surface-container-high)" />
                     </box>
                 </row>
                 <row class="ledger-head-mid">

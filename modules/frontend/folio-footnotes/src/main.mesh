@@ -46,8 +46,8 @@
             <box class="fn-switcher">
                 <ProfileSwitcher
                     side="top"
-                    trigger_color="var(--color-on-surface)"
-                    trigger_hover="var(--color-surface-container-high)"
+                    trigger_color="var(--footnote-ink)"
+                    trigger_hover="var(--footnote-hover)"
                     menu_outline="var(--color-on-surface)"
                     menu_radius="0px"
                     menu_row_radius="0px"

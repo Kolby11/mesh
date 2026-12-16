@@ -1250,6 +1250,24 @@ impl Shell {
         }
     }
 
+    /// The active composition's declared relation to its theme, so Settings
+    /// can say whether a theme pick restyles the shell's own surfaces.
+    fn active_theme_binding(&self) -> mesh_core_module::package::ThemeBinding {
+        let (Some(profile_id), Some(graph)) =
+            (self.active_profile_id.as_ref(), self.installed_module_graph.as_ref())
+        else {
+            return Default::default();
+        };
+        mesh_core_module::package::ProfilePaths::from_root_graph(
+            &self.installed_module_graph_path(),
+        )
+        .and_then(|paths| paths.load(profile_id))
+        .and_then(|profile| crate::shell::discovery::resolve_profile(&profile, graph))
+        .ok()
+        .and_then(|profile| profile.resources.theme_binding)
+        .unwrap_or_default()
+    }
+
     pub(in crate::shell) fn authoritative_theme_service_payload(&self) -> serde_json::Value {
         mesh_core_theme::transport::bounded_snapshot(self.full_theme_service_payload())
     }
@@ -1365,6 +1383,7 @@ impl Shell {
             "available": available,
             "scope": self.active_theme_scope().as_str(),
             "can_pin": self.active_profile_id.is_some(),
+            "binding": self.active_theme_binding().as_str(),
             "system_resources": system_resources_json(
                 &self.settings,
                 &self.resource_snapshot.host_catalog,
@@ -1788,25 +1807,6 @@ impl Shell {
         self.commit_control_plane_settings(candidate, None, Some(locale), false, true)
     }
 
-    /// Prepare the normalized locale and complete catalog before committing a
-    /// durable shared-settings or active-profile write. The runtime remains
-    /// unchanged when validation, catalog preparation, or revision checking
-    /// rejects the candidate.
-    fn prepare_and_persist_locale_change(
-        &self,
-        requested_locale: &str,
-    ) -> Result<Option<(ControlPlaneSettingsCandidate, LocaleEngine)>, ShellRunError> {
-        let normalized = mesh_core_locale::LocaleSelection::try_new(
-            requested_locale,
-            self.settings.i18n.fallback_locale.clone(),
-            0,
-        )
-        .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
-        if normalized.active() == self.locale.current()
-            && normalized.fallback() == self.locale.fallback_locale()
-            && self.settings.i18n.policy == mesh_core_config::LocalePolicy::Manual
-        {
-            return Ok(None);
     /// Persist the 12/24-hour preference where the locale lives (the active
     /// profile, else shared settings); `None` returns to the locale's own.
     pub(in crate::shell) fn apply_set_hour_cycle(
@@ -1871,6 +1871,25 @@ impl Shell {
         }
     }
 
+    /// Prepare the normalized locale and complete catalog before committing a
+    /// durable shared-settings or active-profile write. The runtime remains
+    /// unchanged when validation, catalog preparation, or revision checking
+    /// rejects the candidate.
+    fn prepare_and_persist_locale_change(
+        &self,
+        requested_locale: &str,
+    ) -> Result<Option<(ControlPlaneSettingsCandidate, LocaleEngine)>, ShellRunError> {
+        let normalized = mesh_core_locale::LocaleSelection::try_new(
+            requested_locale,
+            self.settings.i18n.fallback_locale.clone(),
+            0,
+        )
+        .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
+        if normalized.active() == self.locale.current()
+            && normalized.fallback() == self.locale.fallback_locale()
+            && self.settings.i18n.policy == mesh_core_config::LocalePolicy::Manual
+        {
+            return Ok(None);
         }
 
         let active = normalized.active().to_owned();

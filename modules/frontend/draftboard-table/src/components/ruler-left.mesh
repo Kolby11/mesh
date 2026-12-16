@@ -39,7 +39,7 @@
                 <text class="dl-value">{t("ruler.settings")}</text>
             </button>
             <box class="dl-switcher">
-                <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                <ProfileSwitcher side="right" trigger_color="var(--board-ink)" trigger_hover="var(--board-acrylic-shade)" />
             </box>
         </column>
 

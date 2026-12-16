@@ -1051,6 +1051,16 @@ Rules:
   switching shells keeps the user's theme. `compose.settings.shell.theme` is a
   validation error. A profile may still pin a theme in its own settings
   ([08 §1.1](08-settings.md#11-profile-scope)).
+- `resources.themeBinding` states how the shell relates to that theme.
+  `recommended` (the default) is a standard shell: every surface it draws
+  reads contract tokens, so any theme restyles all of it. `paired` is an
+  art-directed shell: its own bars and desktop take surfaces *and* the ink on
+  them from module tokens, so they keep their design under any theme, while
+  the user's theme styles Settings, menus, popups and other shared surfaces.
+  **Shipped:** the declaration, `extends` inheritance and the theme state's
+  `binding`, which Settings › Appearance uses to say which applies.
+  **Target:** profiles created from a `paired` composition start with its
+  theme pinned, replacing the hand-written pins in `config/profiles`.
 - `slots.<point>.replace` gives the replaced module's position to the target
   module's own contribution at that point — its id, entry and props — and folds
   in the target's separate entry so it renders once. A target that contributes

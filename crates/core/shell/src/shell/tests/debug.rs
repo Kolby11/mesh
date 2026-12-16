@@ -621,6 +621,7 @@ fn shell_registers_theme_provider_for_frontend_theme_proxy() {
             "available",
             "scope",
             "can_pin",
+            "binding",
             "system_resources",
             "backdrop_image",
             "compositor_glass",

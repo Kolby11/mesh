@@ -255,6 +255,8 @@
   "appearance.theme.shared": "Túto tému používajú všetky vaše shelly",
   "appearance.theme.pin": "Ponechať len pre tento shell",
   "appearance.theme.unpin": "Použiť vo všetkých shelloch",
+  "appearance.theme.paired": "Vlastný panel a plocha tohto shellu si zachovajú svoj vzhľad. Zvolená téma upraví Nastavenia, ponuky a vyskakovacie okná.",
+  "appearance.theme.follows": "Zvolená téma zmení vzhľad celého shellu.",
   "appearance.coverage.unavailable": "Pokrytie nie je dostupné",
   "nav.keyboard": "Klávesnica",
   "nav.keyboard.subtitle": "Skratky a nápovedy klávesov",

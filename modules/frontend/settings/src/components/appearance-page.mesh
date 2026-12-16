@@ -130,6 +130,7 @@
             <row class="settings-group-row">
                 <column class="settings-card-copy">
                     <text class="settings-group-label">{theme_scope_label}</text>
+                    <text class="settings-section-copy" hidden={theme_binding_copy == ""}>{theme_binding_copy}</text>
                     <text class="settings-section-copy" hidden={theme_coverage == ""}>{theme_coverage}</text>
                 </column>
                 <GlassButton variant="ghost" label={t('appearance.other_themes')} active={other_themes_open} onclick={onToggleThemes} hidden={not has_other_themes} />
@@ -287,6 +288,7 @@ end)
 theme_value = "material"
 theme_rows = {}
 theme_scope_label = ""
+theme_binding_copy = ""
 theme_coverage = ""
 theme_pin_label = ""
 theme_pin_hidden = true
@@ -684,6 +686,9 @@ effect(function()
     theme_scope_label = pinned and t('appearance.theme.pinned') or t('appearance.theme.shared')
     theme_pin_label = pinned and t('appearance.theme.unpin') or t('appearance.theme.pin')
     theme_pin_hidden = not (pinned or (theme and theme.can_pin))
+    -- A paired shell draws its own bar and desktop from its module tokens,
+    -- so another theme restyles only the shared surfaces.
+    theme_binding_copy = theme and theme.binding == "paired" and t('appearance.theme.paired') or t('appearance.theme.follows')
     sync_glass()
     accent_value = stored_tokens()["color-primary"] or ""
 end)

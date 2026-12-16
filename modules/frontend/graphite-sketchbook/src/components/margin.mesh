@@ -75,8 +75,8 @@
         <box class="gm-switcher">
             <ProfileSwitcher
                 side="right"
-                trigger_color="var(--color-on-surface)"
-                trigger_hover="var(--color-surface-container-high)"
+                trigger_color="var(--sketch-graphite)"
+                trigger_hover="var(--sketch-smudge)"
                 menu_surface="var(--color-surface)"
                 menu_outline="var(--color-on-surface)"
                 menu_radius="0px"

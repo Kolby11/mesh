@@ -19,6 +19,8 @@ use super::{
     ModuleKind, ModuleManifest, ModuleManifestError, ProfileResources, ProfileRootInstance,
     ShellProfile,
 };
+#[cfg(test)]
+use super::ThemeBinding;
 use crate::manifest::SurfaceLayoutSection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -323,6 +325,9 @@ fn merge_spec(base: &mut CompositionSpec, overlay: &CompositionSpec) {
     if overlay.resources.theme.is_some() {
         base.resources.theme = overlay.resources.theme.clone();
     }
+    if overlay.resources.theme_binding.is_some() {
+        base.resources.theme_binding = overlay.resources.theme_binding;
+    }
     // Ordered chains replace rather than merge: an icon or font chain is an
     // ordered fallback list, and interleaving two orderings has no meaning.
     // A present chain replaces even when empty, which selects no packs.
@@ -494,6 +499,30 @@ mod tests {
         // Scalar selections inherit; ordered chains replace wholesale.
         assert_eq!(resolved.spec.resources.theme.as_deref(), Some("@mesh/dark"));
         assert_eq!(resolved.spec.resources.icons(), ["@alice/icons"]);
+    }
+
+    #[test]
+    fn a_paired_theme_binding_is_inherited_by_derived_compositions() {
+        let base = composition(
+            "@mesh/tapedeck",
+            None,
+            r#"{"resources":{"theme":"@mesh/tapedeck-theme","themeBinding":"paired"}}"#,
+        );
+        let derived = composition("@alice/deck", Some("@mesh/tapedeck"), r#"{}"#);
+        let resolved = resolve_composition(
+            &profile(r#"{"schemaVersion":3,"from":{"module":"@alice/deck"}}"#),
+            [&base, &derived],
+        )
+        .unwrap();
+        assert_eq!(resolved.spec.resources.theme_binding, Some(ThemeBinding::Paired));
+        assert!(
+            ModuleManifest::from_json_str(
+                r#"{"name":"@x/y","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"composition",
+                   "compose":{"resources":{"themeBinding":"owned"}}}}"#
+            )
+            .is_err(),
+            "unknown bindings are rejected"
+        );
     }
 
     #[test]

@@ -89,7 +89,8 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/sorbet"
+        "theme": "@mesh/sorbet",
+      "themeBinding": "paired"
       },
       "backgroundServices": [
         "@mesh/wallpaper-directory",

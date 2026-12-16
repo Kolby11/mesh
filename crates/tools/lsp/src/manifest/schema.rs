@@ -769,6 +769,18 @@ fn compose_node() -> Node {
                                 Kind::Array(Box::new(scalar("Module id.", "string"))),
                             ),
                         ),
+                        field(
+                            "themeBinding",
+                            false,
+                            node(
+                                "`recommended` (default): every surface follows the user's \
+                                 theme. `paired`: an art-directed shell whose own surfaces \
+                                 keep their design under any theme; the theme styles \
+                                 Settings, menus and popups.",
+                                "enum",
+                                Kind::Enum(&["recommended", "paired"]),
+                            ),
+                        ),
                     ],
                 ),
             ),
