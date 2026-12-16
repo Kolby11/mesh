@@ -23,28 +23,28 @@
         </button>
         <text class="gm-hand gm-apps-label">{t("margin.apps_short")}</text>
 
-        <column class="gm-time" title={date_label}>
-            <text class="gm-time-part">{hour}</text>
+        <column class="gm-time" title={date_label} aria-label={hour .. ":" .. minute .. ", " .. date_label}>
+            <text class="gm-time-part">{hour .. ":" .. minute}</text>
             <box class="gm-time-rule" />
-            <text class="gm-time-part">{minute}</text>
         </column>
 
         <column class="gm-doodles">
-            <column class="gm-doodle" title={network_hint} aria-label={network_hint}>
+            <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={network_hint .. ". " .. t("margin.settings_hint")} aria-label={network_hint .. ". " .. t("margin.settings_hint")}>
                 <box class="gm-wifi">
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_all} />
                     <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_strong} />
                 </box>
                 <text class="gm-hand gm-doodle-label">{network_label}</text>
-            </column>
+            </button>
 
-            <button class="gm-doodle gm-doodle-button" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume_hint} aria-label={volume_hint}>
+            <button class="gm-doodle gm-doodle-button" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={volume_hint} aria-label={volume_hint}>
                 <box class="gm-speaker">
                     <shape class="gm-speaker-body" type="path" path-fill="none" view-box="0 0 40 30" d="M 6 11 L 12 11 L 19 5 L 19 25 L 12 19 L 6 19 Z" />
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={waves_all} />
                     <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={waves_strong} />
                 </box>
                 <text class="gm-hand gm-doodle-label">{volume_label}</text>
+                <AudioPopover side="left" blur_background="var(--sketch-card)" />
             </button>
 
             <column class="gm-doodle" title={battery_hint} aria-label={battery_hint}>
@@ -64,6 +64,11 @@
                     <shape class="gm-envelope-flap" type="path" path-fill="none" view-box="0 0 30 20" d="M 1 1 L 15 12 L 29 1" />
                 </box>
                 <text class="gm-hand gm-doodle-label">{notes_label}</text>
+            </button>
+
+            <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={t("margin.settings_hint")} aria-label={t("margin.settings_hint")}>
+                <icon class="gm-gear" name="settings" size="26" />
+                <text class="gm-hand gm-doodle-label">{t("margin.settings")}</text>
             </button>
         </column>
 
@@ -87,6 +92,7 @@
 local Sketch = require("./sketch.mesh")
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
@@ -284,6 +290,10 @@ function onVolumeScroll(event)
     end
 end
 
+function openSettings()
+    mesh.shell.show_surface("@mesh/settings")
+end
+
 function onQuiet()
     notifications.set_dnd(not dnd)
 end
@@ -349,7 +359,7 @@ end
     .gm-apps:expanded { background: var(--sketch-smudge); transform: rotate(-14deg); }
     .gm-apps-glyph { width: 22px; height: 22px; color: inherit; }
 
-    .gm-apps-label { height: 26px; font-size: 22px; margin-top: -2px; margin-bottom: 18px; }
+    .gm-apps-label { height: 26px; font-size: 22px; margin-top: -2px; margin-bottom: 10px; }
 
     .gm-section {
         height: 28px;
@@ -385,15 +395,15 @@ end
 
     .gm-time {
         gap: 0;
-        margin-bottom: 18px;
+        margin-bottom: 10px;
         flex-direction: column;
         align-items: center;
         transform: rotate(-4deg);
     }
 
     .gm-time-part {
-        height: 30px;
-        font-size: 28px;
+        height: 28px;
+        font-size: 24px;
         font-weight: 700;
         line-height: 1.05;
         color: var(--sketch-graphite);
@@ -434,6 +444,8 @@ end
     }
 
     .gm-low { color: var(--sketch-alert); }
+
+    .gm-gear { width: 26px; height: 26px; margin-top: 2px; color: var(--sketch-graphite); }
 
     .gm-wifi,
     .gm-speaker {
