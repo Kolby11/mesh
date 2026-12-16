@@ -1220,6 +1220,15 @@ mod tests {
     }
 
     #[test]
+    fn memoized_parses_share_one_allocation() {
+        let memo = std::sync::Mutex::new(None);
+        let source = "<template><text>shared</text></template>";
+        let first = parse_component_memoized(&memo, source).unwrap();
+        let second = parse_component_memoized(&memo, source).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+    }
+
+    #[test]
     fn the_parse_memo_stays_bounded() {
         let memo = std::sync::Mutex::new(None);
         for index in 0..PARSE_MEMO_MAX_ENTRIES * 2 {

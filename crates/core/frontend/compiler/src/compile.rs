@@ -2445,21 +2445,46 @@ mod parse_cache_tests {
     }
 
     #[test]
-    fn compiled_components_share_the_parse_memo_allocation() {
-        let (manifest, module_dir) = settings_module();
-        let first = compile_frontend_module(&manifest, &module_dir).expect("first compile");
-        let second = compile_frontend_module(&manifest, &module_dir).expect("second compile");
-        assert!(Arc::ptr_eq(&first.component, &second.component));
-        let source = std::fs::read_to_string(&first.source_path).unwrap();
-        assert!(Arc::ptr_eq(
-            &first.component,
-            &parse_component_shared(&source).unwrap()
-        ));
-        for (key, component) in &first.local_components {
-            assert!(
-                Arc::ptr_eq(component, &second.local_components[key]),
-                "{key}"
-            );
-        }
+    fn one_component_imported_by_two_owners_is_one_allocation() {
+        let directory = tempfile::tempdir().unwrap();
+        let write = |name: &str, source: &str| {
+            let path = directory.path().join(name);
+            std::fs::write(&path, source).unwrap();
+            path
+        };
+        let item_import =
+            "<template><Item /></template><script lang=\"luau\">local Item = require(\"./item.mesh\")</script>";
+        let root_path = write(
+            "main.mesh",
+            "<template><A /><B /></template><script lang=\"luau\">local A = require(\"./a.mesh\")\nlocal B = require(\"./b.mesh\")</script>",
+        );
+        let a = write("a.mesh", item_import);
+        let b = write("b.mesh", &format!("{item_import}\n"));
+        let item = write("item.mesh", "<template><text>item</text></template>");
+        let root = parse_component_file(&root_path).unwrap();
+        let mut local_components = HashMap::new();
+        collect_imports(
+            &root,
+            &root_path,
+            directory.path(),
+            &mut local_components,
+            &mut HashMap::new(),
+            &mut HashSet::new(),
+            &mut HashMap::from([(root_path.clone(), root.clone())]),
+            &mut HashMap::new(),
+            &mut HashMap::new(),
+            &mut vec![root_path.clone()],
+        )
+        .unwrap();
+        let item = item.canonicalize().unwrap();
+        let from = |owner: &Path| {
+            local_components[&crate::scoped_local_component_key(
+                &owner.canonicalize().unwrap(),
+                "Item",
+                &item,
+            )]
+            .clone()
+        };
+        assert!(Arc::ptr_eq(&from(&a), &from(&b)));
     }
 }
