@@ -1745,6 +1745,38 @@ pub fn widget_visual_bounds(node: &WidgetNode) -> Option<mesh_core_elements::Lay
     })
 }
 
+/// How far a node's own effects (box shadows, outline, filter blur) paint
+/// past its laid-out box on each side, as `(left, top, right, bottom)`.
+/// Ignores transforms and layout animation, so it stays constant while a
+/// surface animates in.
+pub fn widget_effect_overshoot(node: &WidgetNode) -> (f32, f32, f32, f32) {
+    let (width, height) = (node.layout.width, node.layout.height);
+    if width <= 0.0 || height <= 0.0 {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    let style = &node.computed_style;
+    let visual = build::visual_layout_from_parts(
+        mesh_core_elements::AffineTransform::IDENTITY,
+        mesh_core_elements::LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        },
+        style.box_shadow,
+        &style.additional_box_shadows,
+        &[],
+        style.outline.extent(),
+        style.filter.blur_radius,
+    );
+    (
+        (-visual.x).max(0.0),
+        (-visual.y).max(0.0),
+        (visual.x + visual.width - width).max(0.0),
+        (visual.y + visual.height - height).max(0.0),
+    )
+}
+
 /// Conservative subtree bounds for allocating a promoted surface buffer.
 pub fn widget_subtree_visual_bounds(node: &WidgetNode) -> Option<mesh_core_elements::LayoutRect> {
     widget_subtree_visual_bounds_with_visit(node, || {})

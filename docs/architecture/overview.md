@@ -150,6 +150,12 @@ popup keeps its final content size and grows its transparent padding to the
 animation's envelope, so it is reconfigured once when the animation starts
 and once when it ends. The padding reaches the compositor as window geometry
 on the next commit; only a changed positioner sends `xdg_popup.reposition`.
+Top-level layer surfaces and floating windows get the same kind of
+transparent padding for the root's own shadow, outline and filter extents.
+The synthetic surface root pads its layout by the leading reserve, so layout,
+input and damage stay buffer-local; the input region (and a window's
+geometry) is the content, and popup anchors on a window parent are made
+geometry-relative.
 Pointer hit tests skip a subtree whose painted extent, taken from the retained display list, excludes the point, but only while no change is pending and no layout animation runs; nodes without a recorded extent are always visited.
 Text-only binding patches also retain focus scopes, disclosures and interaction
 targets when all dirty paths preserve styles, state, geometry and non-text

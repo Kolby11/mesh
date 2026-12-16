@@ -5,7 +5,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
-    "uses": { "modules": { "@mesh/drawing": ">=0.1.0" } },
+    "uses": {
+      "modules": { "@mesh/drawing": ">=0.1.0" },
+      "resources": { "icons": ["@mesh/icons-material-symbols"] }
+    },
     "entry": "src/main.mesh"
   }
 }

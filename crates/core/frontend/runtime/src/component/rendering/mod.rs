@@ -1318,6 +1318,17 @@ impl FrontendSurfaceComponent {
             } else {
                 mesh_core_elements::Dimension::Px(height as f32)
             };
+            // The content sits at the shell's reserve offset; the root's own
+            // margins are `auto`, so the padding is what moves it.
+            let (origin_x, origin_y) = self.surface_content_origin;
+            tree.computed_style.padding.left = origin_x as f32;
+            tree.computed_style.padding.top = origin_y as f32;
+            if let mesh_core_elements::Dimension::Px(width) = &mut tree.computed_style.width {
+                *width += origin_x as f32;
+            }
+            if let mesh_core_elements::Dimension::Px(height) = &mut tree.computed_style.height {
+                *height += origin_y as f32;
+            }
         }
 
         // Hidden attributes and shell-owned promotion/error constraints are
@@ -1881,6 +1892,21 @@ impl FrontendSurfaceComponent {
                 | ComponentDirtyFlags::METRICS,
         );
         true
+    }
+
+    /// Record where the shell placed the content inside the padded buffer.
+    /// The surface root's padding moves with it, so a change relays out and
+    /// repaints the whole buffer.
+    pub(super) fn observe_surface_content_origin(&mut self, origin: (u32, u32)) {
+        if self.surface_content_origin == origin {
+            return;
+        }
+        self.surface_content_origin = origin;
+        self.surface_resized = true;
+        self.surface_pixels_invalid = true;
+        self.invalidate(
+            ComponentDirtyFlags::LAYOUT | ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS,
+        );
     }
 
     /// Turn a container-size change into a restyle only when it changes

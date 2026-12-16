@@ -118,6 +118,46 @@ struct MeasuredSurfaceGeometry {
     spans_height: bool,
 }
 
+/// Largest reserve one side of a top-level surface gets for painted effects.
+/// A larger overshoot is clipped rather than allocating an outsized buffer.
+const MAX_SURFACE_PAINT_OVERFLOW: u32 = 256;
+
+/// Paint-only overshoot of the surface root beyond its laid-out box: the
+/// root's own `box-shadow`/`filter` on every side and, for a desktop layer,
+/// its whole subtree below the content.
+fn surface_root_paint_overflow(tree: &WidgetNode, desktop: bool) -> PaintOverflow {
+    let root = if tree.tag == "surface" {
+        match tree.children.first() {
+            Some(root) => root,
+            None => return PaintOverflow::default(),
+        }
+    } else {
+        tree
+    };
+    let side = |overshoot: f32| (overshoot.max(0.0).ceil() as u32).min(MAX_SURFACE_PAINT_OVERFLOW);
+    let (left, top, right, bottom) = mesh_core_render::display_list::widget_effect_overshoot(root);
+    let mut overflow = PaintOverflow {
+        left: side(left),
+        top: side(top),
+        right: side(right),
+        bottom: side(bottom),
+    };
+    if desktop {
+        let roots = if tree.tag == "surface" {
+            tree.children.as_slice()
+        } else {
+            std::slice::from_ref(tree)
+        };
+        let below = roots
+            .iter()
+            .filter_map(mesh_core_render::display_list::widget_subtree_visual_bounds)
+            .map(|bounds| bounds.y + bounds.height - root.layout.y - root.layout.height)
+            .fold(0.0_f32, f32::max);
+        overflow.bottom = overflow.bottom.max(side(below));
+    }
+    overflow
+}
+
 fn measured_surface_geometry(
     tree: &WidgetNode,
     fallback: (u32, u32),
@@ -1994,8 +2034,8 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.last_surface_size
     }
 
-    fn bottom_paint_overflow(&self) -> u32 {
-        self.bottom_paint_overflow
+    fn paint_overflow(&self) -> PaintOverflow {
+        self.paint_overflow
     }
 
     fn declared_or_measured_size(&self) -> (u32, u32) {
@@ -2457,6 +2497,7 @@ impl FrontendSurfaceComponent {
         // one that rebuilds at the new size — snapshotting first would leave
         // those flags pending and burn one extra full frame per resize.
         self.observe_surface_size(content_width, content_height);
+        self.observe_surface_content_origin(extent.content_origin());
         self.resolve_container_dirty(theme, content_width, content_height);
         // Settle effects BEFORE the dirty flags are snapshotted, so an effect
         // that does invalidate lands in this frame rather than costing an
@@ -2751,11 +2792,17 @@ impl FrontendSurfaceComponent {
             && self.surface_layout.layer == mesh_core_wayland::Layer::Bottom
             && self.surface_layout.edge == Edge::Top
             && !self.popup_promoted;
-        let content_damage = DamageRect {
-            x: 0,
-            y: 0,
-            width: content_width,
-            height: if desktop { paint_height } else { content_height },
+        // Painted effects outside the content box draw into the reserve the
+        // shell gave them; other reserves (tooltips) belong to the overlay.
+        let content_damage = if self.paint_overflow.is_zero() && !desktop {
+            DamageRect {
+                x: 0,
+                y: 0,
+                width: content_width,
+                height: content_height,
+            }
+        } else {
+            surface_damage
         };
         let display_list_started = std::time::Instant::now();
         let display_list_span = tracing::debug_span!("display_list_update").entered();
@@ -2912,28 +2959,13 @@ impl FrontendSurfaceComponent {
                 self.surface_layout.edge,
             );
             let measured_size = measured_geometry.content_size;
-            // The previous configure can still centre the root in a taller
-            // surface. Measure relative to its layout origin, preserving CSS
-            // transforms in the painted bounds.
-            let overflow = if desktop && !measured_geometry.fills_output {
-                let roots = if tree.tag == "surface" {
-                    tree.children.as_slice()
-                } else {
-                    std::slice::from_ref(&tree)
-                };
-                let origin_y = roots.first().map_or(0.0, |root| root.layout.y);
-                roots
-                    .iter()
-                    .filter_map(mesh_core_render::display_list::widget_subtree_visual_bounds)
-                    .map(|bounds| (bounds.y + bounds.height - origin_y).ceil() as u32)
-                    .max()
-                    .unwrap_or_default()
-                    .saturating_sub(measured_size.1)
+            let overflow = if measured_geometry.fills_output || self.popup_promoted {
+                PaintOverflow::default()
             } else {
-                0
+                surface_root_paint_overflow(&tree, desktop)
             };
-            if self.bottom_paint_overflow != overflow {
-                self.bottom_paint_overflow = overflow;
+            if self.paint_overflow != overflow {
+                self.paint_overflow = overflow;
                 self.invalidate_surface_config();
             }
             if self.measured_size != Some(measured_size) {
