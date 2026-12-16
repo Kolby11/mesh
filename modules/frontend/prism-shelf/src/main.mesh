@@ -32,7 +32,7 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 local system = require("mesh.system")
 local network = require("mesh.network")
 local audio = require("@mesh/audio/model")
@@ -55,7 +55,8 @@ effect(function()
     spaces = list
     load = system.available and mesh.locale.format_percent(math.round(system.cpu)) or ""
     ram = system.available and string.format("RAM  %.1f/%.0fG", system.memory_used / 1073741824, system.memory_total / 1073741824) or ""
-    battery = power.available and mesh.locale.format_percent(math.round(power.level)) or ""
+    local cell = power.battery()
+    battery = cell.available and mesh.locale.format_percent(cell.percent) or ""
     local known = network.available
     local online = known and network.kind ~= "none"
     network_icon = not known and "network-wireless" or online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"

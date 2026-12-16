@@ -54,6 +54,8 @@
         "service.notifications.control"
       ],
       "modules": {
+        "@mesh/power": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0",

@@ -40,9 +40,9 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
-local brightness = require("mesh.brightness")
+local brightness = require("@mesh/brightness/model")
 local network = require("mesh.network")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 open = false
 volume = 0
 volume_label = "--"
@@ -61,16 +61,17 @@ effect(function()
     volume = output.percent
     volume_label = audio_available and (tostring(volume) .. "%") or t("controls.unavailable")
     muted = output.muted
-    brightness_available = brightness.available
-    brightness_level = math.floor(brightness.level)
+    local backlight = brightness.level()
+    brightness_available = backlight.available
+    brightness_level = backlight.percent
     brightness_label = brightness_available and (tostring(brightness_level) .. "%") or t("controls.unavailable")
     local connected = network.available and network.kind ~= "none"
     network_label = connected and (network.ssid ~= "" and network.ssid or network.kind) or t("controls.offline")
     network_glyph = connected and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
-    local level = power.level
-    local has_battery = power.available and (power.energy_full_watt_hours > 0 or level > 0)
-    battery_glyph = not has_battery and "battery-caution" or power.charging and "battery-full-charging" or "battery-good"
-    battery_label = has_battery and (tostring(math.floor(level + 0.5)) .. "%" .. (power.charging and (" · " .. t("controls.charging")) or (" · " .. t("controls.on_battery")))) or t("controls.power_unavailable")
+    local cell = power.battery()
+    local has_battery = cell.present
+    battery_glyph = not has_battery and "battery-caution" or cell.charging and "battery-full-charging" or "battery-good"
+    battery_label = has_battery and (tostring(cell.percent) .. "%" .. (cell.charging and (" · " .. t("controls.charging")) or (" · " .. t("controls.on_battery")))) or t("controls.power_unavailable")
 end)
 function onMute() audio.toggle_mute() end
 -- `set_volume` and `brightness.set` declare state bindings: each step shows
@@ -81,7 +82,7 @@ function onVolume(value)
     end
 end
 function onBrightness(value)
-    brightness.set(math.clamp(tonumber(value) or 0, 0, 100))
+    brightness.set(value)
 end
 -- Opens the panel from a status pill other than its own trigger.
 function show()
