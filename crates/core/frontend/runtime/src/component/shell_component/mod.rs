@@ -1402,8 +1402,16 @@ impl ShellComponent for FrontendSurfaceComponent {
         let next_settings_json = settings_state.effective;
         let settings_changed = self.settings_json != next_settings_json;
 
+        // The edge is part of the root's context set, which `@context` rules
+        // across the whole tree match against.
+        let edge_changed = self.surface_layout.edge != next_layout.edge;
         self.surface_layout = next_layout;
         self.settings_json = next_settings_json.clone();
+        if edge_changed {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+            self.invalidate_script_state();
+        }
 
         if settings_changed {
             if let Some(runtime) = self

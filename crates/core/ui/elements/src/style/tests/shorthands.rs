@@ -88,6 +88,7 @@ fn padding_margin_four_value_shorthands_expand_to_edges() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -120,6 +121,7 @@ fn border_shorthand_sets_width_and_color() {
             value: StyleValue::Literal("2px solid #ffffff".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -285,6 +287,7 @@ fn overflow_two_value_shorthand_sets_axes() {
             value: StyleValue::Literal("hidden auto".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -311,6 +314,7 @@ fn flex_triple_shorthand_sets_grow_shrink_basis() {
             value: StyleValue::Literal("1 0 12px".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -338,6 +342,7 @@ fn font_shorthand_sets_text_fields() {
             value: StyleValue::Literal("italic 600 16px/1.4 Inter".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -373,6 +378,7 @@ fn css_variable_resolves_local_literal_value() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -404,6 +410,7 @@ fn css_variable_resolves_theme_variable_before_computed_style() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -435,6 +442,7 @@ fn css_variable_local_value_wins_over_theme_variable() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -460,6 +468,7 @@ fn missing_css_variable_produces_style_diagnostic() {
             value: StyleValue::Var("--missing".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (_style, diagnostics) = resolver.resolve_node_style_with_diagnostics(

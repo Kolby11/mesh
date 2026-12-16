@@ -87,6 +87,7 @@ impl<'a> StyleResolver<'a> {
         debug_assert!(index.is_for(rules));
         let mut attrs = StyleNodeAttrs::new(tag, classes, id, state);
         attrs.module_id = module_id;
+        attrs.context = parent_style.map_or_else(crate::style::ambient_context, |style| style.context);
         self.resolve_node_style_with_attrs_indexed_inner(
             rules,
             index,
@@ -138,6 +139,7 @@ impl<'a> StyleResolver<'a> {
         attrs.module_id = module_id;
         attrs.inline_style = inline_style;
         attrs.parts = parts;
+        attrs.context = parent_style.map_or_else(crate::style::ambient_context, |style| style.context);
         self.resolve_node_style_with_attrs_indexed_inner(
             rules,
             index,
@@ -214,7 +216,8 @@ impl<'a> StyleResolver<'a> {
     ) -> (ComputedStyle, Vec<StyleDiagnostic>) {
         debug_assert!(index.is_for(rules));
         let variables = node.computed_style.custom_properties.clone();
-        let attrs = StyleNodeAttrs::from_node(node);
+        let node_context = node.computed_style.context;
+        let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
         let mut diagnostics = Vec::new();
         let style = self.resolve_node_style_with_attrs_indexed_inner(
             rules,
@@ -529,6 +532,7 @@ impl<'a> StyleResolver<'a> {
             }
         }
         style.custom_properties = variables_scope.finish();
+        style.context = attrs.context;
         style.explicit_properties = explicit_properties;
         style.inherited_properties = StylePropertyMask::default();
         style.rescale_lengths(self.theme.ui_scale());

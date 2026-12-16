@@ -1000,6 +1000,9 @@ pub struct ComputedStyle {
     /// targeted restyles pass inherited variables without a separate side
     /// channel.
     pub custom_properties: CustomProperties,
+    /// The node's inherited context set (`orientation`, `edge`, `form`, …).
+    /// `@context` rules match against it and descendants inherit it.
+    pub context: mesh_core_theme::ContextSetId,
     /// Authored inherited properties that won the node's cascade.
     pub explicit_properties: StylePropertyMask,
     /// Inherited properties copied from the parent during this resolution.
@@ -1223,6 +1226,7 @@ impl ComputedStyle {
     pub fn same_layout_inputs(&self, other: &Self) -> bool {
         let mut probe = other.clone();
         probe.custom_properties = self.custom_properties.clone();
+        probe.context = self.context;
         probe.explicit_properties = self.explicit_properties;
         probe.inherited_properties = self.inherited_properties;
         probe.background_color = self.background_color;
@@ -1274,6 +1278,7 @@ impl Default for ComputedStyle {
             ui_scale: 1.0,
             text_scale: 1.0,
             custom_properties: CustomProperties::default(),
+            context: mesh_core_theme::ContextSetId::DEFAULT,
             explicit_properties: StylePropertyMask::default(),
             inherited_properties: StylePropertyMask::default(),
             width: Dimension::Auto,

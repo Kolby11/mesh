@@ -8,6 +8,7 @@ pub(super) fn rule_with_state(state_selector: &str) -> StyleRule {
             value: StyleValue::Literal("red".to_string()),
         }],
         container_query: None,
+        context: None,
     }
 }
 
@@ -16,6 +17,7 @@ pub(super) fn rule_with_class(class: &str) -> StyleRule {
         selector: Selector::Class(class.to_string()),
         declarations: Vec::new(),
         container_query: None,
+        context: None,
     }
 }
 
@@ -24,6 +26,7 @@ pub(super) fn rule_with_tag(tag: &str) -> StyleRule {
         selector: Selector::Tag(tag.to_string()),
         declarations: Vec::new(),
         container_query: None,
+        context: None,
     }
 }
 
@@ -38,5 +41,6 @@ pub(super) fn rule_with_compound_state(tag: &str, state: &str) -> StyleRule {
             value: StyleValue::Literal("red".to_string()),
         }],
         container_query: None,
+        context: None,
     }
 }

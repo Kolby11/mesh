@@ -593,6 +593,17 @@ impl MeshModuleSection {
                     "composition modules must not set shell.theme; the active theme is the user's choice and follows them across shells, so recommend one with mesh.compose.resources.theme".into(),
                 ));
             }
+            if self.compose.as_ref().is_some_and(|compose| {
+                compose
+                    .settings
+                    .get(mesh_core_config::SHELL_NAMESPACE)
+                    .and_then(|shell| shell.get("layout"))
+                    .is_some()
+            }) {
+                return Err(ModuleManifestError::Validation(
+                    "composition modules must not set shell.layout; layout preferences are the user's, and a composition states its design with the anchors of mesh.compose.roots".into(),
+                ));
+            }
         } else {
             if self.compose.is_some() {
                 return Err(ModuleManifestError::Validation(

@@ -841,6 +841,7 @@ impl CompiledFrontendModule {
             }
             FrontendRenderMode::Embedded => style::embedded_root_style(theme),
         };
+        root.computed_style.context = mesh_core_elements::style::ambient_context();
 
         if let Some(accessibility) = &self.manifest.accessibility {
             if let Some(role) = accessibility.role.as_deref() {

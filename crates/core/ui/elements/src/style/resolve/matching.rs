@@ -88,6 +88,10 @@ pub(super) fn rule_matches_attrs(
         && rule
             .container_query
             .is_none_or(|query| query.matches(context.container_width, context.container_height))
+        && rule
+            .context
+            .as_ref()
+            .is_none_or(|condition| condition.matches(attrs.context))
 }
 
 /// [`rule_matches_attrs`] for a host's own dependencies: a `host::part`
@@ -101,6 +105,10 @@ pub(super) fn rule_matches_host(
         && rule
             .container_query
             .is_none_or(|query| query.matches(context.container_width, context.container_height))
+        && rule
+            .context
+            .as_ref()
+            .is_none_or(|condition| condition.matches(attrs.context))
 }
 
 pub(super) fn inherit_retained_text_style(

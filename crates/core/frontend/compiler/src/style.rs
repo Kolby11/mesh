@@ -425,6 +425,7 @@ mod inherited_mask_tests {
                 value: StyleValue::Literal("inherit-me".to_string()),
             }],
             container_query: None,
+            context: None,
         }
     }
 

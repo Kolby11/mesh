@@ -219,6 +219,7 @@ fn shared_indexes_keep_theme_assignments_separate_from_node_overrides() {
             value: StyleValue::Var("--spacing-base".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let index = Arc::new(StyleRuleIndex::new(&rules));
     std::thread::scope(|scope| {

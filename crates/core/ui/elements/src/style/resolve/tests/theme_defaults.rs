@@ -193,6 +193,7 @@ fn shared_theme_defaults_are_not_mutated_by_node_resolution() {
             value: StyleValue::Literal("31px".into()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let plain = resolver.resolve_node_style(
@@ -328,6 +329,7 @@ fn diagnostic_custom_properties_stay_local_to_the_node() {
             value: StyleValue::Literal("#abcdef".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let (defaults, _) = resolver.cached_theme_component_defaults_with_diagnostics("card", None);
     for (classes, color) in [
@@ -443,6 +445,7 @@ fn native_scroll_defaults_work_without_theme_rules_and_allow_explicit_overrides(
             })
             .collect(),
             container_query: None,
+            context: None,
         }];
         let horizontal = resolver.resolve_node_style(
             &rules,

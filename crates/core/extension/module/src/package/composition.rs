@@ -123,6 +123,9 @@ pub struct EffectiveComposition {
     /// Retained rather than dropped: discarding them would lose the user's work
     /// on every upstream rename. `mesh profile prune` clears them on request.
     pub orphaned_overrides: Vec<String>,
+    /// The composition's active roots as designed, for layout preferences.
+    /// Empty for a hand-built profile, whose placements are all the user's.
+    pub layout: super::ProfileLayoutDesign,
 }
 
 impl EffectiveComposition {
@@ -172,6 +175,7 @@ impl EffectiveComposition {
             resources: self.spec.resources.clone(),
             node_slots,
             settings: self.spec.settings.clone(),
+            layout: self.layout.clone(),
         }
     }
 }
@@ -253,15 +257,92 @@ pub fn resolve_composition<'a>(
             orphaned_overrides.push(format!("nodeSlots.{instance_id}"));
         }
     }
+    let composed = profile.from.is_some().then(|| spec.clone());
     merge_spec(&mut spec, &profile_spec);
+    let layout = composed
+        .map(|composed| design_layout(&composed, &spec, profile, &manifests))
+        .unwrap_or_default();
 
     Ok(EffectiveComposition {
+        layout,
         spec,
         dependency_forks: profile.dependency_forks.clone(),
         source_module,
         source_version,
         orphaned_overrides,
     })
+}
+
+/// The active roots of `effective` as `composed` (the composition before the
+/// profile's own deltas) placed them, and which of them the profile pins.
+fn design_layout(
+    composed: &CompositionSpec,
+    effective: &CompositionSpec,
+    profile: &ShellProfile,
+    manifests: &[&ModuleManifest],
+) -> super::ProfileLayoutDesign {
+    fn settings_field<'a>(
+        settings: &'a BTreeMap<String, serde_json::Value>,
+        instance_id: &str,
+        field: &str,
+    ) -> Option<&'a str> {
+        settings
+            .get(instance_id)?
+            .get("surface")?
+            .get(field)?
+            .as_str()
+    }
+
+    let mut design = super::ProfileLayoutDesign::default();
+    for (instance_id, root) in effective.roots.iter().filter(|(_, root)| root.is_active()) {
+        let module_surface = manifests
+            .iter()
+            .find(|manifest| manifest.name == root.module)
+            .and_then(|manifest| {
+                manifest
+                    .mesh
+                    .surface_layout
+                    .as_ref()
+                    .or(manifest.mesh.surface.as_ref())
+            });
+        let composed_surface = composed
+            .roots
+            .get(instance_id)
+            .and_then(|root| root.surface.as_ref());
+        let composed_anchor = composed_surface
+            .and_then(|surface| surface.anchor.as_deref())
+            .or_else(|| settings_field(&composed.settings, instance_id, "anchor"));
+        let protocol_role = composed_surface
+            .and_then(|surface| surface.role.as_deref())
+            .or_else(|| settings_field(&composed.settings, instance_id, "role"))
+            .or_else(|| module_surface.and_then(|surface| surface.role.as_deref()))
+            .and_then(crate::manifest::canonical_surface_role)
+            .unwrap_or("layer");
+        let anchor = (protocol_role == "layer").then(|| {
+            composed_anchor
+                .or_else(|| module_surface.and_then(|surface| surface.anchor.as_deref()))
+                .and_then(crate::manifest::canonical_surface_edge)
+                .unwrap_or("top")
+        });
+        if composed_anchor.is_none() {
+            design.module_anchored.insert(instance_id.clone());
+        }
+        let pinned = profile
+            .roots
+            .get(instance_id)
+            .and_then(|root| root.surface.as_ref())
+            .is_some_and(|surface| surface.anchor.is_some())
+            || settings_field(&profile.settings, instance_id, "anchor").is_some();
+        design.roots.push(super::LayoutRoot {
+            id: instance_id.clone(),
+            role: root
+                .role
+                .or_else(|| module_surface.and_then(|surface| surface.shell_role)),
+            anchor,
+            pinned,
+        });
+    }
+    design
 }
 
 /// The `extends` chain from `module_id` upward, most derived first.
@@ -373,6 +454,9 @@ fn merge_root(base: &mut ProfileRootInstance, overlay: &ProfileRootInstance) {
     if overlay.active.is_some() {
         base.active = overlay.active;
     }
+    if overlay.role.is_some() {
+        base.role = overlay.role;
+    }
     if let Some(surface) = &overlay.surface {
         base.surface = Some(match base.surface.take() {
             Some(existing) => merge_surface(existing, surface),
@@ -397,6 +481,7 @@ fn merge_surface(
         base,
         overlay,
         role,
+        shell_role,
         promotable,
         anchor,
         layer,
@@ -444,6 +529,7 @@ pub fn apply_slot_override<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mesh_core_config::SettingsStore;
 
     fn manifest(json: &str) -> ModuleManifest {
         ModuleManifest::from_json_str(json).unwrap()
@@ -461,6 +547,191 @@ mod tests {
 
     fn profile(json: &str) -> ShellProfile {
         ShellProfile::from_json_str(json).unwrap()
+    }
+
+    fn side_layout() -> Vec<ModuleManifest> {
+        let ui = |name: &str, surface: &str| {
+            manifest(&format!(
+                r#"{{"name":"{name}","version":"1.0.0","mesh":{{"apiVersion":"0.1","kind":"ui",
+                   "entry":"main.mesh","surface":{surface}}}}}"#
+            ))
+        };
+        vec![
+            ui("@me/rail", r#"{"anchor":"left","shell_role":"dock"}"#),
+            ui("@me/notes", r#"{"anchor":"top"}"#),
+            ui("@me/bar", r#"{"anchor":"top","shell_role":"panel"}"#),
+            ui("@me/app", r#"{"role":"window"}"#),
+            composition(
+                "@me/desk",
+                None,
+                r#"{"roots":{
+                     "@me/rail#default":{"module":"@me/rail"},
+                     "@me/notes#default":{"module":"@me/notes","role":"notifications"},
+                     "@me/bar#default":{"module":"@me/bar"},
+                     "@me/app#default":{"module":"@me/app"}},
+                   "settings":{"@me/notes#default":{"surface":{"anchor":"right"}}}}"#,
+            ),
+        ]
+    }
+
+    fn placed(manifests: &[ModuleManifest], profile: &str, shared: serde_json::Value) -> SettingsStore {
+        let resolved = resolve_composition(&profile_from(profile), manifests.iter())
+            .unwrap()
+            .to_profile();
+        crate::package::effective_profile_settings(
+            SettingsStore::from_value("settings.json", shared).unwrap(),
+            Some(&resolved),
+        )
+        .unwrap()
+    }
+
+    fn profile_from(json: &str) -> ShellProfile {
+        let mut document: serde_json::Value = serde_json::from_str(json).unwrap();
+        document["schemaVersion"] = 3.into();
+        document["from"] = serde_json::json!({ "module": "@me/desk" });
+        profile(&document.to_string())
+    }
+
+    fn anchor(store: &SettingsStore, instance: &str) -> Option<String> {
+        store
+            .namespace(instance)
+            .get("surface")
+            .and_then(|surface| surface.get("anchor"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    }
+
+    #[test]
+    fn designed_layout_reads_roles_and_anchors_through_the_composition() {
+        let manifests = side_layout();
+        let design = resolve_composition(&profile_from("{}"), manifests.iter())
+            .unwrap()
+            .layout;
+        let summary = design
+            .roots
+            .iter()
+            .map(|root| (root.id.as_str(), root.role, root.anchor, root.pinned))
+            .collect::<Vec<_>>();
+        use crate::package::ShellRole::{Dock, Notifications, Panel};
+        assert_eq!(
+            summary,
+            [
+                ("@me/app#default", None, None, false),
+                ("@me/bar#default", Some(Panel), Some("top"), false),
+                ("@me/notes#default", Some(Notifications), Some("right"), false),
+                ("@me/rail#default", Some(Dock), Some("left"), false),
+            ]
+        );
+        assert!(design.module_anchored.contains("@me/rail#default"));
+        assert!(!design.module_anchored.contains("@me/notes#default"));
+
+        let hand_built = resolve_composition(
+            &profile(r#"{"schemaVersion":3,"roots":{"@me/rail#default":{"module":"@me/rail"}}}"#),
+            manifests.iter(),
+        )
+        .unwrap();
+        assert!(hand_built.layout.roots.is_empty());
+    }
+
+    #[test]
+    fn dock_side_resolves_layout_then_global_then_profile() {
+        let manifests = side_layout();
+        let global_right = serde_json::json!({"shell":{"layout":{"dock_side":"right"}}});
+
+        let designed = placed(&manifests, "{}", serde_json::json!({}));
+        assert_eq!(anchor(&designed, "@me/rail#default"), None);
+        assert_eq!(anchor(&designed, "@me/notes#default").as_deref(), Some("right"));
+
+        let mirrored = placed(&manifests, "{}", global_right.clone());
+        assert_eq!(anchor(&mirrored, "@me/rail#default").as_deref(), Some("right"));
+        assert_eq!(anchor(&mirrored, "@me/notes#default").as_deref(), Some("left"));
+        assert_eq!(anchor(&mirrored, "@me/bar#default"), None);
+        assert_eq!(anchor(&mirrored, "@me/app#default"), None);
+        assert_eq!(
+            mirrored.shell().layout.dock_side,
+            mesh_core_config::DockSide::Right
+        );
+
+        let as_designed = placed(
+            &manifests,
+            r#"{"settings":{"shell":{"layout":{"dock_side":"layout"}}}}"#,
+            global_right.clone(),
+        );
+        assert_eq!(anchor(&as_designed, "@me/rail#default"), None);
+        assert_eq!(anchor(&as_designed, "@me/notes#default").as_deref(), Some("right"));
+
+        let profile_right = placed(
+            &manifests,
+            r#"{"settings":{"shell":{"layout":{"dock_side":"right"}}}}"#,
+            serde_json::json!({"shell":{"layout":{"dock_side":"left"}}}),
+        );
+        assert_eq!(anchor(&profile_right, "@me/rail#default").as_deref(), Some("right"));
+    }
+
+    #[test]
+    fn a_placement_the_user_wrote_survives_mirroring() {
+        let manifests = side_layout();
+        let global_right = serde_json::json!({"shell":{"layout":{"dock_side":"right"}}});
+        let pinned_root = placed(
+            &manifests,
+            r#"{"roots":{"@me/notes#default":{"surface":{"anchor":"right"}}}}"#,
+            global_right.clone(),
+        );
+        assert_eq!(anchor(&pinned_root, "@me/rail#default").as_deref(), Some("right"));
+        assert_eq!(anchor(&pinned_root, "@me/notes#default").as_deref(), Some("right"));
+
+        let pinned_setting = placed(
+            &manifests,
+            r#"{"settings":{"@me/notes#default":{"surface":{"anchor":"bottom"}}}}"#,
+            global_right.clone(),
+        );
+        assert_eq!(anchor(&pinned_setting, "@me/notes#default").as_deref(), Some("bottom"));
+
+        let mut shared = global_right;
+        shared["@me/rail#default"] = serde_json::json!({"surface":{"anchor":"left"}});
+        let shared_placement = placed(&manifests, "{}", shared);
+        assert_eq!(anchor(&shared_placement, "@me/rail#default").as_deref(), Some("left"));
+        assert_eq!(anchor(&shared_placement, "@me/notes#default").as_deref(), Some("left"));
+    }
+
+    #[test]
+    fn docks_on_both_sides_keep_the_design_and_report_it() {
+        let mut manifests = side_layout();
+        manifests.push(manifest(
+            r#"{"name":"@me/shelf","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"ui",
+               "entry":"main.mesh","surface":{"anchor":"right","shell_role":"dock"}}}"#,
+        ));
+        let store = placed(
+            &manifests,
+            r#"{"roots":{"@me/shelf#default":{"module":"@me/shelf","active":true}}}"#,
+            serde_json::json!({"shell":{"layout":{"dock_side":"right"}}}),
+        );
+        assert_eq!(anchor(&store, "@me/rail#default"), None);
+        let diagnostic = store
+            .diagnostics()
+            .iter()
+            .find(|diagnostic| diagnostic.key_path == "layout.dock_side")
+            .expect("ambiguous dock sides are reported");
+        assert!(diagnostic.message.contains("docks on both sides"));
+    }
+
+    #[test]
+    fn a_composition_may_not_set_layout_preferences_and_roles_are_closed() {
+        let error = ModuleManifest::from_json_str(
+            r#"{"name":"@me/desk","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"composition",
+               "compose":{"settings":{"shell":{"layout":{"dock_side":"left"}}}}}}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("must not set shell.layout"), "{error}");
+
+        let error = ModuleManifest::from_json_str(
+            r#"{"name":"@me/desk","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"composition",
+               "compose":{"roots":{"@me/rail#default":{"module":"@me/rail","role":"sidebar"}}}}}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("sidebar"), "{error}");
     }
 
     #[test]

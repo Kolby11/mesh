@@ -271,6 +271,9 @@ fn absolutize_rule_urls(rules: &mut [Rule], asset_base: &Path) {
             Rule::Container(container) => {
                 absolutize_rule_urls(&mut container.rules, asset_base);
             }
+            Rule::Context(context) => {
+                absolutize_rule_urls(&mut context.rules, asset_base);
+            }
             Rule::Keyframes(keyframes) => {
                 for stop in keyframes.stops.iter_mut() {
                     absolutize_declarations(&mut stop.declarations, asset_base);
@@ -383,9 +386,19 @@ pub enum Rule {
     Style(StyleRule),
     Container(ContainerRule),
     Keyframes(KeyframesRule),
+    /// `@context (key: value) { … }`: rules that apply where the node's
+    /// inherited context set satisfies the condition.
+    Context(ContextRule),
     /// An at-rule not understood by the shared layer. Theme parsing uses this
     /// for its graph-scoped `@module` extension; components reject it.
     Custom(CustomRule),
+}
+
+#[derive(Debug, Clone)]
+pub struct ContextRule {
+    pub condition: crate::context::ContextCondition,
+    pub rules: Vec<Rule>,
+    pub span: SourceSpan,
 }
 
 #[derive(Debug, Clone)]
@@ -589,6 +602,7 @@ fn rules_bytes(rules: &Vec<Rule>) -> usize {
                         + rule.selectors.iter().map(selector_bytes).sum::<usize>()
                 }
                 Rule::Container(rule) => rules_bytes(&rule.rules),
+                Rule::Context(rule) => rules_bytes(&rule.rules),
                 Rule::Keyframes(rule) => {
                     rule.name.capacity()
                         + rule.stops.capacity() * std::mem::size_of::<KeyframeStop>()
@@ -694,6 +708,18 @@ fn lower_rules(
                     }
                     _ => (String::new(), None, None),
                 };
+                if unknown.name.eq_ignore_ascii_case("context") {
+                    let (Some(block), Some(block_base)) = (block, block_base) else {
+                        return Err(error("@context is missing a block", span));
+                    };
+                    let condition = crate::context::ContextCondition::parse(&prelude)
+                        .map_err(|message| error(message.to_string(), span))?;
+                    return Ok(Rule::Context(ContextRule {
+                        condition,
+                        rules: parse_stylesheet(&block, block_base)?.rules.clone(),
+                        span,
+                    }));
+                }
                 Ok(Rule::Custom(CustomRule {
                     name: unknown.name.to_string(),
                     prelude,

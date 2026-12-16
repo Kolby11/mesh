@@ -125,7 +125,7 @@ These examples are out-of-scope browser CSS and must not be documented or tested
 - `text-wrap`
 - arbitrary HTML elements, DOM APIs, generated content, full media queries, and browser layout compatibility modes
 
-Unsupported at-rules are rejected by the component parser where possible. Unsupported declaration names flow through style diagnostics.
+Component `<style>` blocks accept three at-rules: `@keyframes`, `@container` and the MESH-specific `@context (key: value) [and (key: value)]…`, which gates rules on the node's inherited context set ([04 §6.1](spec/04-styling.md#context-rules-context)). `@media` and every other at-rule are rejected by the component parser. Unsupported declaration names flow through style diagnostics.
 
 ## Backend boundary
 

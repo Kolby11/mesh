@@ -562,6 +562,28 @@ impl FrontendSurfaceComponent {
         self.build_tree_with_surface_css_props_inner(theme, width, height, surface_css_props, None)
     }
 
+    /// What the surface root writes into its context set: the edge the
+    /// surface is really anchored to (`none` for a window or lock surface)
+    /// and the orientation that edge implies. Everything in the tree
+    /// inherits them.
+    fn root_context_writes(&self, _theme: &Theme) -> mesh_core_theme::ContextWritesId {
+        use mesh_core_wayland::{Edge, SurfaceRole};
+        let (edge, orientation) = match (self.surface_layout.role, self.surface_layout.edge) {
+            (SurfaceRole::Layer, Edge::Top) => ("top", "horizontal"),
+            (SurfaceRole::Layer, Edge::Bottom) => ("bottom", "horizontal"),
+            (SurfaceRole::Layer, Edge::Left) => ("left", "vertical"),
+            (SurfaceRole::Layer, Edge::Right) => ("right", "vertical"),
+            _ => ("none", "horizontal"),
+        };
+        let mut writes = mesh_core_theme::ContextWrites::default();
+        for (key, value) in [("edge", edge), ("orientation", orientation)] {
+            writes
+                .set(key, &[value])
+                .expect("edge and orientation are contract context keys");
+        }
+        writes.intern()
+    }
+
     fn build_tree_with_surface_css_props_inner(
         &mut self,
         theme: &Theme,
@@ -598,9 +620,13 @@ impl FrontendSurfaceComponent {
         self.template_expression_failure.borrow_mut().take();
         let tree_build_started = std::time::Instant::now();
         let fallback_tree = selective.map(|(previous, _)| previous);
+        let root_context = self.root_context_writes(theme);
         let mut tree = if let Some(runtime_failure) = self.runtime_failure.borrow().clone() {
             self.build_error_widget(runtime_failure)
         } else {
+            let _ambient = mesh_core_elements::style::AmbientContextGuard::enter(
+                mesh_core_theme::ContextSetId::DEFAULT.derive(root_context),
+            );
             self.compiled.build_tree_for_finalization(
                 theme,
                 width,
@@ -663,6 +689,9 @@ impl FrontendSurfaceComponent {
             self.record_localized_miss(&resolution, None);
         }
         self.render_stack.borrow_mut().clear();
+        if tree.tag == "surface" {
+            tree.seed_root_context(root_context);
+        }
         self.finalize_tree(
             &mut tree,
             theme,

@@ -4,10 +4,15 @@
 //! spacing, radius, elevation, borders, motion, shadows — which components
 //! inherit from the active theme.
 mod contract;
+pub mod context;
 pub mod css;
 pub mod parts;
 pub mod transport;
 pub use contract::*;
+pub use context::{
+    ContextCondition, ContextError, ContextSet, ContextSetId, ContextVocabulary, ContextWrites,
+    ContextWritesId,
+};
 
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeMap;
@@ -2367,6 +2372,12 @@ fn lower_theme_rules(
                     container.span
                 ));
             }
+            css::Rule::Context(context) => {
+                return Err(format!(
+                    "unsupported at-rule '@context' at {:?}",
+                    context.span
+                ));
+            }
             css::Rule::Custom(custom) if custom.name.eq_ignore_ascii_case("module") => {
                 let module_id = parse_module_prelude(&custom.prelude)?;
                 let block = custom
@@ -2458,6 +2469,12 @@ fn lower_theme_module_rules(rules: &[css::Rule], module: &mut ThemeModule) -> Re
                 return Err(format!(
                     "unsupported at-rule '@container' at {:?}",
                     container.span
+                ));
+            }
+            css::Rule::Context(context) => {
+                return Err(format!(
+                    "unsupported at-rule '@context' at {:?}",
+                    context.span
                 ));
             }
             css::Rule::Custom(custom) => {

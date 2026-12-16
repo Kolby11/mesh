@@ -39,6 +39,18 @@ pub fn effective_profile_settings(
     let path = shared.path().to_path_buf();
     let mut document = shared.to_value();
     let user_selected_theme = shared_selects_theme(&document);
+    let shared_anchored = document
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, namespace)| {
+            namespace
+                .get("surface")
+                .and_then(|surface| surface.get("anchor"))
+                .is_some()
+        })
+        .map(|(name, _)| name.clone())
+        .collect::<std::collections::BTreeSet<_>>();
     let root = document
         .as_object_mut()
         .expect("SettingsStore always serializes an object");
@@ -83,10 +95,59 @@ pub fn effective_profile_settings(
             fields.remove("promotable");
             fields.remove("aliases");
             fields.remove("exclusive_group");
+            fields.remove("shell_role");
         }
         mesh_core_config::merge_json(target, &serde_json::json!({ "surface": placement }));
     }
-    SettingsStore::from_value(path, document)
+    let diagnostics = place_layout_preferences(root, &profile.layout, &shared_anchored);
+    let mut store = SettingsStore::from_value(path, document)?;
+    for diagnostic in diagnostics {
+        store.push_document_diagnostic(mesh_core_config::SettingsDiagnostic::warning(
+            mesh_core_config::SHELL_NAMESPACE,
+            "layout.dock_side",
+            diagnostic.message,
+            "tag exactly one side root as the dock (\"role\": \"dock\"), or place the roots yourself with their \"surface\" blocks in the profile",
+        ));
+    }
+    Ok(store)
+}
+
+/// Write the anchors the user's layout preferences move into the effective
+/// document. A root keeps its anchor when the profile placed it, or when the
+/// composition left it to its module and the shared settings placed it.
+fn place_layout_preferences(
+    document: &mut serde_json::Map<String, serde_json::Value>,
+    design: &super::ProfileLayoutDesign,
+    shared_anchored: &std::collections::BTreeSet<String>,
+) -> Vec<super::LayoutPreferenceDiagnostic> {
+    if design.roots.is_empty() {
+        return Vec::new();
+    }
+    let settings = document
+        .get(mesh_core_config::SHELL_NAMESPACE)
+        .and_then(|shell| shell.get("layout"))
+        .and_then(|layout| {
+            serde_json::from_value::<mesh_core_config::LayoutSettings>(layout.clone()).ok()
+        })
+        .unwrap_or_default();
+    let mut designed = design.roots.clone();
+    for root in &mut designed {
+        root.pinned |=
+            design.module_anchored.contains(&root.id) && shared_anchored.contains(&root.id);
+    }
+    let (placed, diagnostics) = super::apply_layout_preferences(designed.clone(), &settings);
+    for (designed, placed) in designed.iter().zip(&placed) {
+        if let Some(anchor) = placed.anchor.filter(|_| placed.anchor != designed.anchor) {
+            let target = document
+                .entry(placed.id.clone())
+                .or_insert_with(|| serde_json::json!({}));
+            mesh_core_config::merge_json(
+                target,
+                &serde_json::json!({ "surface": { "anchor": anchor } }),
+            );
+        }
+    }
+    diagnostics
 }
 
 /// A profile-aware settings candidate. Mutations remain sparse in the active

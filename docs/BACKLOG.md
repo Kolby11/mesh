@@ -207,6 +207,9 @@ October log.
 One widget in any shell and any design language: context keys, layered layout preferences (dock side), patterns, skins and content templates, language/palette axes, fit report and composition lint, anchored overlays, morph forms.
 [Design](../.planning/todos/pending/2026-12-16-adaptive-component-ecosystem.md) (§7 execution plan and module inventory, §12 code findings). Approved in full 2026-12-16; in progress by lanes 1–13.
 
+- [ ] **Dock side for the remaining side-dock shells:** Phosphor, Paper, Ledger and Zenith carry no `dock` role, so `shell.layout.dock_side` leaves them alone. Their other surfaces reserve the dock's side in their own layout (phosphor-scope padding, ledger tabs, the Zenith frame canvas, Paper's "left margin" copy); they need the dock's edge on those surfaces or per-shell rules. Bubblegum's widget board loses its 16px inset when the rail moves right.
+- [ ] **Side props that need the script read (lane 2b):** `side=` on launchers, profile switchers and popovers (`glass-bar`, `phosphor-rail`, others) and Zenith's `edge` frame-part prop still restate the edge; mirrored popovers rely on the compositor's flip and overlap the rail by its margin. No diagnostic names `side_inset` for a leftover `right_aligned`/`right_inset` in user settings.
+
 ## Module system rethink
 
 Bundles as the distribution unit, domain UI modules with named exports, headless

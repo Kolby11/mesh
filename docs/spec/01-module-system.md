@@ -1046,6 +1046,19 @@ Rules:
   this a composition becomes the privileged layer replaceable modules exist to
   avoid.
 - A composition declares no `entry`, no `mesh.surface`, and no `mesh.implements`.
+- **A root may say what it is to the user.** `roots.<id>.role` is `dock`,
+  `panel`, `notifications` or `dashboard`; any other value is a manifest error.
+  A UI module states its default as `mesh.surface.shell_role` (`mesh.surface.role`
+  is the protocol role: layer, window or lock), and a profile root may override
+  it. `dock` is the bar, rail or dock the user thinks of as "the dock"; it is
+  the only role with a rule today. No role is ever inferred from geometry.
+- **Placement order.** A root's anchor is the module's `mesh.surface`, then the
+  composition's placement (`settings.<id>.surface`, then `roots.<id>.surface`),
+  then the user's layout preferences
+  ([08 §1.2](08-settings.md#12-user-layout-preferences)), which may mirror the
+  composition's side anchors around its `dock`, then the placement the user
+  wrote for that root in the profile, which always wins.
+  `compose.settings.shell.layout` is a validation error.
 - **A composition recommends a theme; it never sets one.** `resources.theme`
   (a theme module id) applies only while the user has not chosen a theme, so
   switching shells keeps the user's theme. `compose.settings.shell.theme` is a

@@ -30,6 +30,7 @@
       ]
     },
     "surface": {
+      "shell_role": "dashboard",
       "aliases": ["control-center"],
       "anchor": "top",
       "layer": "top",

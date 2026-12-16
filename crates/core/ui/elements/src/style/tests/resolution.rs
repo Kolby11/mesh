@@ -17,6 +17,7 @@ fn aspect_ratio_resolves_from_a_number_a_fraction_and_auto() {
                 value: StyleValue::Literal(value.to_string()),
             }],
             container_query: None,
+            context: None,
         }];
         resolver
             .resolve_node_style(
@@ -57,6 +58,7 @@ fn resolve_node_style_from_rules() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -101,6 +103,7 @@ fn resolve_paint_effects_from_rules() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -135,6 +138,7 @@ fn style_background_image_url_resolves_backend_neutral_source() {
             value: StyleValue::Literal("url(\"assets/panel.png\")".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics(
@@ -169,6 +173,7 @@ fn resolved_stylesheet_asset_paths_paint_while_authored_absolute_paths_do_not() 
                 value: StyleValue::Literal(url),
             }],
             container_query: None,
+            context: None,
         }];
         resolver
             .resolve_node_style_with_diagnostics(
@@ -206,6 +211,7 @@ fn style_background_image_url_keeps_reference_text_inside_a_quoted_filename() {
             value: StyleValue::Literal("url(\"assets/var(--missing).png\")".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics(
@@ -237,6 +243,7 @@ fn style_background_linear_gradient_resolves_two_colors() {
             value: StyleValue::Literal("linear-gradient(to bottom, #112233, #445566)".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics(
@@ -269,6 +276,7 @@ fn style_background_image_unsupported_value_records_diagnostic() {
             value: StyleValue::Literal("repeating-linear-gradient(#000, #fff)".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics(
@@ -390,6 +398,7 @@ pub(super) fn container_query_rules_apply_against_context() {
             min_width: Some(480.0),
             ..Default::default()
         }),
+        context: None,
     }];
 
     let narrow = resolver.resolve_node_style(
@@ -435,6 +444,7 @@ pub(super) fn pseudo_state_rules_apply_when_state_matches() {
                 value: StyleValue::Literal("#333333".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::State("button".to_string(), "hover".to_string()),
@@ -443,6 +453,7 @@ pub(super) fn pseudo_state_rules_apply_when_state_matches() {
                 value: StyleValue::Literal("#ffffff".to_string()),
             }],
             container_query: None,
+            context: None,
         },
     ];
 
@@ -481,6 +492,7 @@ fn targeted_restyle_recomputes_only_named_stateful_nodes() {
             value: StyleValue::Literal("#ff0000".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
     let mut root = crate::tree::WidgetNode::new("row");
     let mut previous = crate::tree::WidgetNode::new("button");
@@ -528,6 +540,7 @@ fn restyling_embedded_surface_preserves_compiler_layout_style() {
                 value: StyleValue::Literal("#123456".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Tag("button".to_string()),
@@ -536,6 +549,7 @@ fn restyling_embedded_surface_preserves_compiler_layout_style() {
                 value: StyleValue::Var("--accent".to_string()),
             }],
             container_query: None,
+            context: None,
         },
     ];
 
@@ -607,6 +621,7 @@ fn retained_restyle_preserves_explicit_transparent_and_default_inherited_values(
                 value: StyleValue::Literal("#123456".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::State("row".to_string(), "hover".to_string()),
@@ -615,6 +630,7 @@ fn retained_restyle_preserves_explicit_transparent_and_default_inherited_values(
                 value: StyleValue::Literal("#654321".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Class("child".to_string()),
@@ -637,6 +653,7 @@ fn retained_restyle_preserves_explicit_transparent_and_default_inherited_values(
                 },
             ],
             container_query: None,
+            context: None,
         },
     ];
     let mut root = crate::tree::WidgetNode::new("row");
@@ -718,11 +735,13 @@ fn font_style_spacing_alignment_and_direction_inherit_until_overridden() {
                 declaration("direction", "rtl"),
             ],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Class("upright".to_string()),
             declarations: vec![declaration("font-style", "normal")],
             container_query: None,
+            context: None,
         },
     ];
     let mut root = crate::tree::WidgetNode::new("row");
@@ -772,6 +791,7 @@ fn child_color_inherit_follows_parent_hover_color_instead_of_going_transparent()
                 value: StyleValue::Literal("#123456".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::State("row".to_string(), "hover".to_string()),
@@ -780,6 +800,7 @@ fn child_color_inherit_follows_parent_hover_color_instead_of_going_transparent()
                 value: StyleValue::Literal("#654321".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Class("child".to_string()),
@@ -788,6 +809,7 @@ fn child_color_inherit_follows_parent_hover_color_instead_of_going_transparent()
                 value: StyleValue::Literal("inherit".to_string()),
             }],
             container_query: None,
+            context: None,
         },
     ];
     let mut root = crate::tree::WidgetNode::new("row");
@@ -847,6 +869,7 @@ fn targeted_restyle_skips_descendant_rule_resolution_for_non_inherited_change() 
             value: StyleValue::Literal("#ff0000".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let mut root = crate::tree::WidgetNode::new("row");
     root.id = 1;
@@ -923,6 +946,7 @@ fn targeted_restyle_propagates_changed_inherited_fields() {
             value: StyleValue::Literal("#ff0000".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let mut root = crate::tree::WidgetNode::new("row");
     root.id = 1;
@@ -985,6 +1009,7 @@ fn style_rule_index_matches_full_scan_for_selector_mix() {
                 value: StyleValue::Literal("#111111".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Class("primary".to_string()),
@@ -993,6 +1018,7 @@ fn style_rule_index_matches_full_scan_for_selector_mix() {
                 value: StyleValue::Literal("#222222".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Id("submit".to_string()),
@@ -1001,6 +1027,7 @@ fn style_rule_index_matches_full_scan_for_selector_mix() {
                 value: StyleValue::Literal("#333333".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Compound(vec![
@@ -1012,6 +1039,7 @@ fn style_rule_index_matches_full_scan_for_selector_mix() {
                 value: StyleValue::Literal("0.5".to_string()),
             }],
             container_query: None,
+            context: None,
         },
     ];
 
@@ -1047,6 +1075,7 @@ fn focus_visible_requires_focus_visible_state() {
             value: StyleValue::Literal("#abcdef".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let focused_only = resolver.resolve_node_style(
@@ -1110,6 +1139,7 @@ fn focus_visible_draws_the_platform_outline_unless_a_rule_removes_it() {
                 value: StyleValue::Literal("none".to_string()),
             }],
             container_query: None,
+            context: None,
         }],
         "button",
         &[],
@@ -1138,6 +1168,7 @@ fn a_later_rules_custom_property_applies_to_the_same_nodes_var() {
                 },
             ],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::State("button".to_string(), "hover".to_string()),
@@ -1146,6 +1177,7 @@ fn a_later_rules_custom_property_applies_to_the_same_nodes_var() {
                 value: StyleValue::Literal("#ff0000".to_string()),
             }],
             container_query: None,
+            context: None,
         },
     ];
     let resolve = |hovered| {
@@ -1187,6 +1219,7 @@ fn finalized_memo_styles_preserve_full_resolution_on_input_changes() {
                 value: StyleValue::Literal("#ff0000".into()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Compound(vec![
@@ -1199,6 +1232,7 @@ fn finalized_memo_styles_preserve_full_resolution_on_input_changes() {
                 value: StyleValue::Literal("80px".into()),
             }],
             container_query: None,
+            context: None,
         },
     ];
     let resolver = StyleResolver::new(&theme)
@@ -1295,6 +1329,7 @@ fn incremental_class_and_state_matching_checks_all_compound_dependencies() {
             value: StyleValue::Literal("80px".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let resolver = StyleResolver::new(&theme).with_incremental_matching();
     let mut node = crate::tree::WidgetNode::new("button");
@@ -1352,6 +1387,7 @@ fn finalized_memo_and_selector_dependency_profile() {
                 value: StyleValue::Literal("#123456".into()),
             }],
             container_query: None,
+            context: None,
         })
         .collect::<Vec<_>>();
     let mut raw = crate::tree::WidgetNode::new("box");
@@ -1449,6 +1485,7 @@ fn finalized_memo_environment_and_container_changes_invalidate_styles() {
                 value: StyleValue::Prop("size".into()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Class("wide".into()),
@@ -1460,6 +1497,7 @@ fn finalized_memo_environment_and_container_changes_invalidate_styles() {
                 min_width: Some(200.0),
                 ..Default::default()
             }),
+            context: None,
         },
     ];
     let mut node = crate::tree::WidgetNode::new("text");
@@ -1586,6 +1624,7 @@ fn css_profile_gradients_shorthand_and_shadow_lists() {
                     })
                     .collect(),
                 container_query: None,
+                context: None,
             }],
             "box",
             &[],

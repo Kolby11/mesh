@@ -106,9 +106,16 @@ fn shipped_themes_implement_the_published_semantic_contract() {
         let dir = entry.unwrap().path();
         let module = load_module_manifest(&dir).unwrap();
         for theme in &module.manifest.mesh.contributes.themes {
-            assert_eq!(
-                theme.token_contract.as_deref(),
-                Some(mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION)
+            // A theme keeps the minor version it was written against; newer
+            // roles reach it through their contract defaults.
+            assert!(
+                theme
+                    .token_contract
+                    .as_deref()
+                    .is_some_and(mesh_core_theme::is_supported_token_contract),
+                "{}: {:?}",
+                theme.id,
+                theme.token_contract
             );
         }
     }
@@ -438,6 +445,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
             "background-image: var(--glass-surface-pill); color: var(--glass-text); box-shadow: var(--glass-shadow-pill); backdrop-filter: var(--glass-backdrop-pill);"
         ).unwrap(),
         container_query: None,
+        context: None,
     }];
     let graph = load_authoring_snapshot(&root.join("config/module.json")).unwrap();
     let catalog = graph.theme_catalog();

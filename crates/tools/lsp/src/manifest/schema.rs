@@ -696,6 +696,18 @@ fn compose_node() -> Node {
                                 scalar("Whether it is composed.", "boolean"),
                             ),
                             field(
+                                "role",
+                                false,
+                                node(
+                                    "What this root is to the user; omitted, it inherits \
+                                     the module's `mesh.surface.shell_role`. The user's \
+                                     `shell.layout.dock_side` preference moves the layout \
+                                     around the root tagged `dock`.",
+                                    "enum",
+                                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
+                                ),
+                            ),
+                            field(
                                 "surface",
                                 false,
                                 node(
@@ -1619,6 +1631,20 @@ fn surface_layout_node() -> Node {
                           (`lock`).",
                     "enum",
                     Kind::Enum(&["layer", "window", "lock"]),
+                ),
+            ),
+            field(
+                "shell_role",
+                false,
+                node(
+                    "What the surface is to the user, as opposed to `role`, its \
+                     protocol role: the bar, rail or dock the user thinks of as \
+                     \"the dock\" (`dock`), another bar (`panel`), a notification \
+                     column (`notifications`) or a dashboard (`dashboard`). A \
+                     composition or profile root overrides it with `role`. The \
+                     user's `shell.layout.dock_side` preference keys on `dock`.",
+                    "enum",
+                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
                 ),
             ),
             field(

@@ -1353,6 +1353,27 @@ Container queries are supported:
 }
 ```
 
+Context rules gate styles on where the component was placed, so a widget
+needs no `side` or `vertical` prop to restate it:
+
+```css
+.row { flex-direction: row; }
+@context (orientation: vertical) {
+  .row { flex-direction: column; }
+}
+@context (edge: right) {
+  .panel { align-self: flex-end; }
+}
+```
+
+The surface publishes `edge` (`top`, `bottom`, `left`, `right`, or `none` for a
+window) and `orientation` (`horizontal` or `vertical`); everything inside
+inherits them. Terms join with `and` only, an unknown key or value is a
+compile error, and `@context` nests with `@container`. The keys and their
+values are listed in [04 §2.1](../spec/04-styling.md#21-semantic-token-contract);
+matching is described in
+[04 §6.1](../spec/04-styling.md#context-rules-context).
+
 Transitions currently interpolate `background-color`, `border-color` (each
 side separately, including `border-<side>-color`), `border-radius`, `border-width`, `color`, `opacity`, `width`, `height`,
 `padding`, `margin`, and `transform`. On an `icon`, numeric axis values such

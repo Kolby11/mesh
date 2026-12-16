@@ -211,6 +211,13 @@ fn discovered_values(path: &str, found: &Discovered) -> Option<Node> {
 /// and the runtime structs the values feed.
 fn doc_for(path: &str) -> &'static str {
     match path {
+        // shell.layout
+        "shell.layout" => {
+            "User layout preferences. Each key resolves from the layout's own design, then this shared default, then a profile's settings.shell.layout override."
+        }
+        "shell.layout.dock_side" => {
+            "Side for a dock the layout designed on a side edge: left, right, or layout (as designed). When it differs from the design, the whole layout is mirrored left to right. In a profile, layout keeps that shell as designed whatever the shared default says."
+        }
         // shell.theme
         "shell.theme" => "Theme selection. Winner-takes-all: exactly one theme is active.",
         "shell.theme.active" => "Id of the active theme.",

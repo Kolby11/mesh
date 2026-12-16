@@ -36,6 +36,7 @@
       }
     },
     "surface": {
+      "shell_role": "dock",
       "aliases": ["bar"],
       "anchor": "top",
       "layer": "top",

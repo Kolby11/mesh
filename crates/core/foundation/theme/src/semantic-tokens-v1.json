@@ -1,5 +1,107 @@
 {
-  "version": "1.2",
+  "version": "1.3",
+  "context": {
+    "orientation": {
+      "since": "1.3",
+      "values": [
+        "horizontal",
+        "vertical"
+      ],
+      "default": "horizontal"
+    },
+    "edge": {
+      "since": "1.3",
+      "values": [
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "none"
+      ],
+      "default": "none"
+    },
+    "form": {
+      "since": "1.3",
+      "values": [
+        "glyph",
+        "compact",
+        "regular",
+        "expanded"
+      ],
+      "default": "regular",
+      "fallback": {
+        "glyph": "compact",
+        "compact": "regular",
+        "expanded": "regular"
+      }
+    },
+    "density": {
+      "since": "1.3",
+      "values": [
+        "compact",
+        "regular",
+        "spacious"
+      ],
+      "default": "regular"
+    },
+    "glyphs": {
+      "since": "1.3",
+      "values": [
+        "icon",
+        "label",
+        "both"
+      ],
+      "default": "icon",
+      "open": true
+    },
+    "motion": {
+      "since": "1.3",
+      "values": [
+        "full",
+        "reduced",
+        "none"
+      ],
+      "default": "full",
+      "fallback": {
+        "reduced": "none"
+      }
+    },
+    "content": {
+      "since": "1.3",
+      "values": [
+        "essential",
+        "useful",
+        "detail"
+      ],
+      "ordered": true,
+      "derive": {
+        "from": [
+          "form",
+          "density"
+        ],
+        "glyph": {
+          "compact": "essential",
+          "regular": "essential",
+          "spacious": "essential"
+        },
+        "compact": {
+          "compact": "essential",
+          "regular": "essential",
+          "spacious": "useful"
+        },
+        "regular": {
+          "compact": "essential",
+          "regular": "useful",
+          "spacious": "detail"
+        },
+        "expanded": {
+          "compact": "useful",
+          "regular": "detail",
+          "spacious": "detail"
+        }
+      }
+    }
+  },
   "tokens": [
     {
       "css": "--animation-curves-bezier-emphasized",
@@ -468,6 +570,13 @@
       "source": "theme"
     },
     {
+      "css": "--control-target-min",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.3",
+      "default": "32px"
+    },
+    {
       "css": "--effect-backdrop-blur-popup-background",
       "kind": "color",
       "source": "theme"
@@ -749,6 +858,20 @@
       "source": "theme"
     },
     {
+      "css": "--rhythm-baseline",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.3",
+      "default": "4px"
+    },
+    {
+      "css": "--rhythm-unit",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.3",
+      "default": "4px"
+    },
+    {
       "css": "--shadow-colored-primary",
       "kind": "shadow",
       "source": "theme"
@@ -889,6 +1012,13 @@
       "source": "theme"
     },
     {
+      "css": "--typography-label-transform",
+      "kind": "keyword",
+      "source": "theme",
+      "since": "1.3",
+      "default": "none"
+    },
+    {
       "css": "--typography-line-height-normal",
       "kind": "number",
       "source": "theme"
@@ -902,6 +1032,13 @@
       "css": "--typography-line-height-tight",
       "kind": "number",
       "source": "theme"
+    },
+    {
+      "css": "--typography-numeric-features",
+      "kind": "keyword",
+      "source": "theme",
+      "since": "1.3",
+      "default": "tnum"
     },
     {
       "css": "--typography-scale-body-large-line-height",
@@ -1082,6 +1219,13 @@
       "css": "--typography-scale-label-small-weight",
       "kind": "number",
       "source": "theme"
+    },
+    {
+      "css": "--typography-scale-ratio",
+      "kind": "number",
+      "source": "theme",
+      "since": "1.3",
+      "default": "1.2"
     },
     {
       "css": "--typography-scale-title-large-line-height",

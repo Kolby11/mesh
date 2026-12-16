@@ -55,6 +55,10 @@ pub struct ShellProfile {
     /// deliberately not stored here.
     #[serde(default)]
     pub settings: BTreeMap<String, serde_json::Value>,
+    /// The composition's roots as designed, filled when a profile is resolved
+    /// against its composition. Layout preferences are applied to it.
+    #[serde(skip)]
+    pub layout: super::ProfileLayoutDesign,
 }
 
 /// What [`ShellProfile::remove_root`] did.
@@ -102,6 +106,10 @@ pub struct ProfileRootInstance {
     /// Sparse per-instance placement override. Omission inherits `mesh.surface`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<SurfaceLayoutSection>,
+    /// What this root is to the user; omission inherits the module's
+    /// `mesh.surface.shell_role`. Layout preferences key on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<super::ShellRole>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +224,7 @@ impl Default for ProfileRootInstance {
             entrypoint: default_entrypoint(),
             active: Some(true),
             surface: None,
+            role: None,
         }
     }
 }
@@ -425,6 +434,7 @@ impl ShellProfile {
                 entrypoint: "main".into(),
                 active: Some(true),
                 surface: None,
+                role: None,
             });
         Ok(instance_id)
     }
@@ -454,6 +464,7 @@ impl ShellProfile {
                 entrypoint: base.entrypoint.clone(),
                 active: Some(active),
                 surface: None,
+                role: None,
             },
         );
         Ok(())
@@ -479,6 +490,7 @@ impl ShellProfile {
                         entrypoint: base.entrypoint.clone(),
                         active: Some(false),
                         surface: None,
+                        role: None,
                     },
                 );
                 RootRemoval::DeactivatedInherited
@@ -1033,6 +1045,7 @@ impl Default for ShellProfile {
             resources: ProfileResources::default(),
             node_slots: BTreeMap::new(),
             settings: BTreeMap::new(),
+            layout: super::ProfileLayoutDesign::default(),
         }
     }
 }

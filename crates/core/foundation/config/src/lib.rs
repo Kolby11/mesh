@@ -30,6 +30,8 @@ pub struct ShellSettings {
     #[serde(default)]
     pub theme: ThemeSettings,
     #[serde(default)]
+    pub layout: LayoutSettings,
+    #[serde(default)]
     pub i18n: I18nSettings,
     #[serde(default)]
     pub sounds: ShellSounds,
@@ -61,6 +63,16 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
             FieldSpec::new("accessibility_tokens", FieldKind::Map(&THEME_TOKEN_VALUE)),
             FieldSpec::new("stylesheet", FieldKind::Str),
         ]),
+    ),
+    FieldSpec::new(
+        "layout",
+        FieldKind::Section(&[FieldSpec::new(
+            "dock_side",
+            FieldKind::Enum {
+                canonicalize: canonical_dock_side,
+                values: DOCK_SIDES,
+            },
+        )]),
     ),
     FieldSpec::new(
         "i18n",
@@ -364,6 +376,45 @@ impl Default for ThemeSettings {
             stylesheet: String::new(),
         }
     }
+}
+
+/// User layout preferences: where things sit, as the user's choice rather
+/// than a layout's. Each key resolves from the layout's design, then the
+/// shared settings document, then the active profile's settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayoutSettings {
+    #[serde(default)]
+    pub dock_side: DockSide,
+}
+
+/// The screen side for a dock a layout designed on a side edge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DockSide {
+    /// As the layout designed it.
+    #[default]
+    Layout,
+    Left,
+    Right,
+}
+
+impl DockSide {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Layout => "layout",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
+
+pub const DOCK_SIDES: &[&str] = &["layout", "left", "right"];
+
+pub fn canonical_dock_side(value: &str) -> Option<&'static str> {
+    DOCK_SIDES
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == value.trim())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

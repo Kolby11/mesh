@@ -81,6 +81,31 @@ are not emitted into user settings.
 Settings are watched: editing the file re-applies theme, locale, surface
 placement, and module props to the running shell without a restart.
 
+### Layout preferences
+
+`shell.layout` holds where-things-sit choices that are yours rather than a
+layout's. Set a default for every shell here, and override it for one shell in
+that profile's `settings`:
+
+```json
+{ "shell": { "layout": { "dock_side": "left" } } }
+```
+
+```json
+{ "from": { "module": "@mesh/phosphor-desktop" },
+  "settings": { "shell": { "layout": { "dock_side": "layout" } } } }
+```
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `dock_side` | `left`, `right`, `layout` (default) | Side for a dock the layout designed on a side edge. When it differs from the design the whole layout is mirrored left to right; `layout` keeps the design. In a profile, omit the key to follow your default |
+
+A shell whose dock sits on the top or bottom edge, or that tags no root as its
+dock, is unaffected. A root you placed yourself (a `surface` block in the
+profile) keeps its anchor. Settings › Shell Layout edits both layers and shows
+which one is in effect. See
+[08 §1.2](../spec/08-settings.md#12-user-layout-preferences).
+
 ### Editor support
 
 `mesh-tools-lsp` serves `config/settings.json` (and `$MESH_HOME/settings.json`)

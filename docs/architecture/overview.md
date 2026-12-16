@@ -380,6 +380,13 @@ binds that registry when queued, so a worker that runs it after they retire
 does not resolve against the new profile's. Durable service-owned data remains shared while
 configuration is profile-scoped.
 
+User layout preferences (`shell.layout`, such as `dock_side`) are applied while
+a profile's effective settings are resolved: the composition's designed roots
+are mirrored as the preference asks and the moved anchors land in the settings
+store, so startup, a profile switch and a live settings change all place
+surfaces through the one path, and the surface root publishes its placed edge
+as inherited context.
+
 The root `config/module.json` remains the installed-module inventory and
 legacy fallback for the absence of `config/active-profile`. Profiles are the
 active composition boundary once `active-profile` exists. Core-provided

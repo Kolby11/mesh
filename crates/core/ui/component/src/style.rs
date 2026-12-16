@@ -15,6 +15,8 @@ pub struct StyleRule {
     pub selector: Selector,
     pub declarations: Vec<Declaration>,
     pub container_query: Option<ContainerQuery>,
+    /// The `@context` condition the rule sits in, if any.
+    pub context: Option<mesh_core_theme::ContextCondition>,
 }
 
 /// A simplified CSS container query evaluated against the current container size.

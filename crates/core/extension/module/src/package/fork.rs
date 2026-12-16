@@ -815,6 +815,7 @@ pub fn rewire_profile(
                     entrypoint: base.entrypoint.clone(),
                     active: Some(false),
                     surface: None,
+                    role: None,
                 },
             );
         }
@@ -825,6 +826,7 @@ pub fn rewire_profile(
                 entrypoint: root.entrypoint.clone(),
                 active: Some(true),
                 surface: root.surface.clone(),
+                role: root.role,
             },
         );
         if let Some(settings) = next
@@ -1006,6 +1008,7 @@ mod tests {
                 entrypoint: "main".into(),
                 active: Some(true),
                 surface: None,
+                role: None,
             },
         );
         let original = super::super::load_installed_module_graph_for_profile(

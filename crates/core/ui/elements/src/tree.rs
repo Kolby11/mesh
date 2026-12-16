@@ -526,6 +526,8 @@ pub struct WidgetNode {
     mesh_key: Option<String>,
     /// Consumed while assigning shell runtime keys; never exposed to styles.
     loop_identity: Option<Arc<str>>,
+    /// Context keys this node sets for itself and its descendants.
+    context_writes: mesh_core_theme::ContextWritesId,
     /// Cached split `class` tokens derived from the raw `class` attribute.
     cached_class_attr: Option<String>,
     cached_classes: Vec<String>,
@@ -709,6 +711,7 @@ impl WidgetNode {
             text_selection: None,
             mesh_key: None,
             loop_identity: None,
+            context_writes: mesh_core_theme::ContextWritesId::NONE,
             cached_class_attr: None,
             cached_classes: Vec::new(),
             surface_root: false,
@@ -970,6 +973,36 @@ impl WidgetNode {
         self.loop_identity.as_deref()
     }
 
+    /// The context keys this node writes; its descendants inherit the
+    /// resulting set.
+    pub fn context_writes(&self) -> mesh_core_theme::ContextWritesId {
+        self.context_writes
+    }
+
+    /// Make this node a tree root that writes `writes` over the contract
+    /// defaults. Unlike [`Self::set_context_writes`] the resolved set is
+    /// stored at once, for roots whose own style a restyle leaves alone.
+    pub fn seed_root_context(&mut self, writes: mesh_core_theme::ContextWritesId) {
+        self.set_context_writes(writes);
+        let context = mesh_core_theme::ContextSetId::DEFAULT.derive(writes);
+        if self.computed_style.context != context {
+            self.computed_style.context = context;
+            self.finalized_style_valid = false;
+        }
+    }
+
+    /// Set the context keys this node writes. A change drops the node's
+    /// reusable style, so the next restyle re-resolves it and every
+    /// descendant whose inherited set differs.
+    pub fn set_context_writes(&mut self, writes: mesh_core_theme::ContextWritesId) {
+        if self.context_writes != writes {
+            self.context_writes = writes;
+            self.finalized_style = None;
+            self.finalized_style_valid = false;
+            self.finalized_style_pristine = false;
+        }
+    }
+
     pub fn set_module_id(&mut self, module_id: &str) {
         self.module_id = Some(mesh_core_component::style::ModuleScope::intern(module_id));
     }
@@ -1137,6 +1170,7 @@ mod tests {
             text_selection: node.text_selection.clone(),
             mesh_key: node.mesh_key.clone(),
             loop_identity: node.loop_identity.clone(),
+            context_writes: node.context_writes,
             cached_class_attr: node.cached_class_attr.clone(),
             cached_classes: node.cached_classes.clone(),
             surface_root: node.surface_root,
