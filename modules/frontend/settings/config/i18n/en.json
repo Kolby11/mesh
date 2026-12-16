@@ -603,7 +603,7 @@
   "pref.hotspot_stop": "Stop hotspot",
   "pref.make_default": "Make default",
   "pref.nd_missing": "No network details service is running",
-  "pref.net_offline": "Not connected",
+  "pref.net_offline": "Connection",
   "pref.no_nearby": "No devices found",
   "pref.no_networks": "No networks found",
   "pref.no_paired": "No paired devices",
