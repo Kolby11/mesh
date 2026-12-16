@@ -177,16 +177,20 @@ fn forked_library_uses_authored_namespace_and_profile_selection() {
     }
 }
 
-/// Graph-free test fixtures see every shipped library.
+/// Graph-free test fixtures see every shipped library, including those a UI
+/// module provides for its own components.
 #[cfg(any(test, feature = "test-support"))]
 pub(super) fn shipped_luau_libraries() -> std::sync::Arc<mesh_core_scripting::LuauLibraries> {
     static LIBRARIES: std::sync::OnceLock<std::sync::Arc<mesh_core_scripting::LuauLibraries>> =
         std::sync::OnceLock::new();
     LIBRARIES
         .get_or_init(|| {
-            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/libraries");
+            let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules");
             let mut libraries = mesh_core_scripting::LuauLibraries::default();
-            for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+            let entries = ["libraries", "frontend"]
+                .into_iter()
+                .flat_map(|kind| std::fs::read_dir(modules.join(kind)).into_iter().flatten().flatten());
+            for entry in entries {
                 let Ok(manifest) = std::fs::read_to_string(entry.path().join("module.json")) else {
                     continue;
                 };
