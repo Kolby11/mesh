@@ -456,6 +456,24 @@ local function sync_shell(option)
     end
 end
 
+-- Independent modules and compatibility warnings are only named when the
+-- theme has any, so the usual case stays one short sentence.
+local function coverage_text(coverage)
+    local text = t('appearance.coverage.summary', {
+        tuned = tostring(coverage.tuned or 0),
+        defaults = tostring(coverage.defaults or 0),
+    })
+    local independent = tonumber(coverage.independent) or 0
+    local warnings = (tonumber(coverage.internal_selectors) or 0) + (tonumber(coverage.absent_targets) or 0)
+    if independent > 0 then
+        text = text .. " " .. t('appearance.coverage.independent', { count = tostring(independent) })
+    end
+    if warnings > 0 then
+        text = text .. " " .. t('appearance.coverage.warnings', { count = tostring(warnings) })
+    end
+    return text
+end
+
 -- Several themes share a family name across light and dark designs, so each
 -- card says which modes it offers.
 local function mode_variant(modes)
@@ -498,10 +516,7 @@ local function sync_theme(theme_id)
         if active then
             sync_shell(option)
             if type(option.coverage) == "table" then
-                theme_coverage = t('appearance.coverage.summary', {
-                    tuned = tostring(option.coverage.tuned or 0),
-                    defaults = tostring(option.coverage.defaults or 0),
-                })
+                theme_coverage = coverage_text(option.coverage)
             end
             for _, mode in ipairs(type(option.modes) == "table" and option.modes or {}) do
                 local name = type(mode) == "table" and mode.name or mode

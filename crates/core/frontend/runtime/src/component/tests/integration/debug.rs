@@ -683,18 +683,20 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
         })
         .unwrap();
     component
+        // The theme service names themes `<module>:<id>` while the package
+        // graph lists them bare; both describe the same Gruvbox card.
         .handle_service_event(&ServiceEvent::Updated {
             service: "mesh.theme".into(),
             source_module: "@mesh/core-settings".into(),
             payload: serde_json::json!({
-                "current": "gruvbox-dark",
-                "theme_id": "gruvbox-dark",
+                "current": "@mesh/gruvbox-dark:gruvbox-dark",
+                "theme_id": "@mesh/gruvbox-dark:gruvbox-dark",
                 "is_dark": true,
                 "themes": [
-                    { "id": "gruvbox-dark", "label": "Gruvbox Dark" }
+                    { "id": "@mesh/gruvbox-dark:gruvbox-dark", "label": "Gruvbox Dark" }
                 ],
                 "available": [
-                    "gruvbox-dark"
+                    "@mesh/gruvbox-dark:gruvbox-dark"
                 ],
                 "system_resources": {
                     "active_icon_theme": "Papirus-Dark",
@@ -1010,7 +1012,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     let requests = component
         .call_namespaced_handler(
             "__mesh_embed__::@mesh/settings/local:AppearancePage::onThemeSelect",
-            &[serde_json::json!("material-light")],
+            &[serde_json::json!("@mesh/material-light:material-light")],
         )
         .unwrap();
     match requests.as_slice() {
@@ -1024,7 +1026,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
         ] => {
             assert_eq!(interface, "mesh.theme");
             assert_eq!(command, "set_theme");
-            assert_eq!(payload["theme_id"], serde_json::json!("material-light"));
+            assert_eq!(payload["theme_id"], serde_json::json!("@mesh/material-light:material-light"));
         }
         other => panic!("expected theme change request, got {other:?}"),
     }

@@ -4,5 +4,7 @@
   "theme.pin": "Pin to this shell",
   "theme.unpin": "Use for all shells",
   "theme.current": "Theme: {name}",
-  "coverage.summary": "Custom styles for this shell: {tuned} parts. Default look: {defaults}."
+  "coverage.summary": "Custom styles for this shell: {tuned} parts. Default look: {defaults}.",
+  "coverage.independent": "Parts that keep their own look: {count}.",
+  "coverage.warnings": "Compatibility warnings: {count}."
 }
