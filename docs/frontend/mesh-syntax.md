@@ -1050,16 +1050,19 @@ APIs such as `mesh.exec`, and backend providers remain Luau-only.
 
 Service data is produced by backend modules, routed by the core, and exposed
 to frontend scripts as raw payload. Frontends should derive display state
-locally in their own script code.
+locally in their own script code. Every required state field has a contract
+`default`, which the proxy reads before the provider's first publication and
+when no provider is installed, so read fields directly: `audio.percent`, not
+`audio.percent or 0`. Check `available` to tell real data from the default.
+Only fields typed `T?` can read nil ([01 §4](../spec/01-module-system.md#4-interfaces)).
 
 ```xml
 <script lang="luau">
 local audio = require("mesh.audio@>=1.0")
 
 local function volumeIcon()
-  local audio_percent = audio.percent or 0
-  local audio_muted = audio.muted or false
-  if audio_muted or audio_percent == 0 then
+  local audio_percent = audio.percent
+  if audio.muted or audio_percent == 0 then
     return "audio-volume-muted"
   elseif audio_percent < 34 then
     return "audio-volume-low"
@@ -1071,9 +1074,9 @@ local function volumeIcon()
 end
 </script>
 <template>
-  <row title={string.format("Volume %d%%", audio.percent or 0)}>
+  <row title={string.format("Volume %d%%", audio.percent)}>
     <icon name={volumeIcon()} />
-    <text>{string.format("%d%%", audio.percent or 0)}</text>
+    <text>{string.format("%d%%", audio.percent)}</text>
   </row>
 </template>
 ```
@@ -1431,9 +1434,8 @@ volume_tooltip = "Volume unavailable"
 local audio = require("mesh.audio@>=1.0")
 
 effect(function(self)
-    local audio_percent = audio.percent or 0
-    local audio_muted = audio.muted or false
-    if audio_muted or audio_percent == 0 then
+    local audio_percent = audio.percent
+    if audio.muted or audio_percent == 0 then
         volume_icon_name = "audio-volume-muted"
     elseif audio_percent < 34 then
         volume_icon_name = "audio-volume-low"
@@ -1443,8 +1445,8 @@ effect(function(self)
         volume_icon_name = "audio-volume-high"
     end
 
-    volume_label = string.format("%d%%", audio_percent or 0)
-    volume_tooltip = string.format("Volume %d%%", audio_percent or 0)
+    volume_label = string.format("%d%%", audio_percent)
+    volume_tooltip = string.format("Volume %d%%", audio_percent)
 end)
 
 function onVolumeClick()
