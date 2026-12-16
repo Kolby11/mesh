@@ -33,6 +33,7 @@
                 />
             {/if}
             <text class="audio-percent" class:audio-percent-off={not available}>{audio_percent_label}</text>
+            <text class="audio-unavailable-copy" hidden={available}>{t("audio.unavailable.copy")}</text>
         </column>
     </popover>
 </template>
@@ -70,6 +71,13 @@ effect(function(self)
     slider_value = math.floor(audio.percent + 0.5)
     audio_percent_label = mesh.locale.format_percent(slider_value)
 end)
+
+-- The volume button opens the popover on a press while there is nothing to
+-- mute, so the reason is reachable without hovering. A press after hover
+-- already opened it must not close it again.
+function show()
+    open = true
+end
 
 function onVolumeChange(value)
     local pct = clamp_percent(value)
@@ -133,6 +141,15 @@ end
     .audio-popover-shell-off {
         min-height: 0;
         max-width: none;
+    }
+
+    .audio-unavailable-copy {
+        max-width: 200px;
+        padding: 0 var(--spacing-xs) var(--spacing-xs);
+        font-size: var(--typography-size-xs);
+        white-space: normal;
+        text-align: center;
+        color: var(--color-on-surface-variant);
     }
 
     .audio-percent-off {

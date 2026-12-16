@@ -13,6 +13,7 @@
       ref="brightnessButton"
       class="brightness-button"
       class:brightness-button-unavailable={not brightness_available}
+      onclick={onBrightnessClick}
       onscroll={onBrightnessScroll}
       ontwofingerscroll={onBrightnessScroll}
       aria-haspopup="true"
@@ -28,7 +29,8 @@
           <slider class="brightness-slider" min="1" max="100" value={brightness_level} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
           <text class="brightness-percent">{brightness_label}</text>
         {:else}
-          <text class="brightness-unavailable-copy">{t('nav.brightness_unavailable')}</text>
+          <text class="brightness-unavailable-title">{t('nav.brightness_unavailable')}</text>
+          <text class="brightness-unavailable-copy">{t('nav.brightness_unavailable.copy')}</text>
         {/if}
       </column>
     </popover>
@@ -92,6 +94,12 @@ function onBrightnessSlide(value)
     end
 end
 
+-- Hover opens the popover too; a press is how touch reaches it, and the
+-- only way there to read why the control is unavailable.
+function onBrightnessClick()
+    open = true
+end
+
 function onBrightnessScroll(event)
     if not brightness_available then
         return
@@ -141,7 +149,6 @@ end
 }
 
 .brightness-button:hover {
-    color: var(--color-on-surface);
     transform: scale(1.12);
 }
 
@@ -170,8 +177,15 @@ end
     color: var(--color-on-surface-variant);
 }
 
+.brightness-unavailable-title {
+    font-size: var(--typography-size-xs);
+    font-weight: 700;
+    text-align: center;
+}
+
 .brightness-unavailable-copy {
-    max-width: 140px;
+    max-width: 180px;
+    white-space: normal;
     font-size: var(--typography-size-xs);
     color: var(--color-on-surface-variant);
     text-align: center;
