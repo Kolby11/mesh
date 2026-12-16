@@ -216,10 +216,7 @@ end)
 
 local function tick()
     local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock = mesh.locale.format_time(now)
-    end
+    clock = mesh.locale.format_time(now)
     date_text = mesh.locale.lower(mesh.locale.format_weekday(now) .. " · " .. mesh.locale.format_date(now, "month_day_long"))
     time_label = t("moon.time", { time = clock, date = mesh.locale.format_date(now, "full") })
 end
