@@ -62,6 +62,7 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
             FieldSpec::new("tokens", FieldKind::Map(&THEME_TOKEN_VALUE)),
             FieldSpec::new("accessibility_tokens", FieldKind::Map(&THEME_TOKEN_VALUE)),
             FieldSpec::new("stylesheet", FieldKind::Str),
+            FieldSpec::new("context", FieldKind::Opaque),
         ]),
     ),
     FieldSpec::new(
@@ -363,6 +364,10 @@ pub struct ThemeSettings {
     /// User CSS targeting the owning modules' public style parts.
     #[serde(default)]
     pub stylesheet: String,
+    /// Context keys written at every surface root, over the design
+    /// language's: `{ "density": "compact", "motion": "reduced" }`.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub context: serde_json::Map<String, JsonValue>,
 }
 
 impl Default for ThemeSettings {
@@ -374,6 +379,7 @@ impl Default for ThemeSettings {
             tokens: HashMap::new(),
             accessibility_tokens: HashMap::new(),
             stylesheet: String::new(),
+            context: serde_json::Map::new(),
         }
     }
 }

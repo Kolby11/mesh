@@ -593,6 +593,17 @@ impl MeshModuleSection {
                     "composition modules must not set shell.theme; the active theme is the user's choice and follows them across shells, so recommend one with mesh.compose.resources.theme".into(),
                 ));
             }
+            if let Some(compose) = &self.compose
+                && let Some(error) = mesh_core_theme::ContextWrites::from_json(
+                    &serde_json::json!(compose.context),
+                )
+                .1
+                .first()
+            {
+                return Err(ModuleManifestError::Validation(format!(
+                    "mesh.compose.context: {error}"
+                )));
+            }
             if self.compose.as_ref().is_some_and(|compose| {
                 compose
                     .settings
@@ -2003,6 +2014,10 @@ pub struct ThemeContribution {
     /// loads first; this theme supplies only what differs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extends: Option<String>,
+    /// Context keys this design language writes at every surface root, such
+    /// as `{ "density": "compact", "glyphs": ["ascii", "label"] }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]

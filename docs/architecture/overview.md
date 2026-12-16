@@ -380,6 +380,13 @@ binds that registry when queued, so a worker that runs it after they retire
 does not resolve against the new profile's. Durable service-owned data remains shared while
 configuration is profile-scoped.
 
+Every node's computed style carries an interned context set id, inherited
+like text properties, so `@context` rules, memo reuse and inherited
+invalidation compare one integer. The theme carries what the design language,
+the user and the composition write; each surface root adds its placed edge and
+reduced motion at tree build. A change to the theme's part is a new theme
+revision; a changed edge or motion policy rebuilds that surface's tree.
+
 User layout preferences (`shell.layout`, such as `dock_side`) are applied while
 a profile's effective settings are resolved: the composition's designed roots
 are mirrored as the preference asks and the moved anchors land in the settings

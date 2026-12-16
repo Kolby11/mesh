@@ -85,7 +85,7 @@ pub use pseudo_state::{
 pub use style::{
     AlignContent, AlignItems, AlignSelf, BlendMode, BoxShadow, Color, ComputedStyle, CornerShape,
     Outline,
-    CornerShapes, Corners, Dimension, Display, Edges, FlexDirection, FlexWrap, FontStyle,
+    CornerShapes, Corners, Dimension, Display, Edges, FlexDirection, FlexWrap, FontStyle, TextTransform,
     JustifyContent, Overflow, Position, StepPosition, StyleContext, StyleResolver, StyleRuleIndex,
     TextAlign, TextDirection, TextOverflow, TextShadow, Transform2D, TransitionEasing, TransitionProperties,
     TransitionStyle, VisualFilter, WhiteSpace, retain_latest_theme_style_caches,

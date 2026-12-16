@@ -24,6 +24,8 @@ pub struct StyleNodeAttrs<'a> {
     pub(super) part_initial: Option<&'a crate::style::ComputedStyle>,
     /// The node's own context set: its parent's with its own writes applied.
     pub(super) context: mesh_core_theme::ContextSetId,
+    /// The node's `priority` attribute: the content tier it belongs to.
+    pub(super) priority: Option<&'a str>,
 }
 
 /// A control host's matching inputs, owned so its part children can be
@@ -146,6 +148,7 @@ impl<'a> StyleNodeAttrs<'a> {
             pseudo_element: None,
             part_initial: None,
             context: mesh_core_theme::ContextSetId::DEFAULT,
+            priority: None,
         }
     }
 
@@ -170,6 +173,7 @@ impl<'a> StyleNodeAttrs<'a> {
             pseudo_element: None,
             part_initial: None,
             context: mesh_core_theme::ContextSetId::DEFAULT,
+            priority: authored.attributes.get(Prop::Priority).map(String::as_str),
         }
     }
 

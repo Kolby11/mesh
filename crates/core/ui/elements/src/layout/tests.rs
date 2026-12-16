@@ -141,6 +141,26 @@ impl TextMeasurer for RevisionedMeasurer {
 }
 
 #[test]
+fn text_transform_and_css_font_features_enter_the_text_measure_key() {
+    let mut node = WidgetNode::new("text");
+    node.attributes.insert(Prop::Content, "volume".into());
+    let revisions = TextMeasureRevisions::default();
+    let plain = TextMeasureData::from_node(&node);
+    let base = plain.measure_key(None, revisions);
+
+    node.computed_style.text_transform = crate::style::TextTransform::Uppercase;
+    let upper = TextMeasureData::from_node(&node);
+    assert_eq!(upper.content.as_ref(), "VOLUME");
+    assert_ne!(base, upper.measure_key(None, revisions));
+
+    node.computed_style.text_transform = crate::style::TextTransform::None;
+    node.computed_style.font_feature_settings = Arc::from("tnum");
+    let figures = TextMeasureData::from_node(&node);
+    assert_eq!(figures.shaping_features.as_ref(), "tnum");
+    assert_ne!(base, figures.measure_key(None, revisions));
+}
+
+#[test]
 fn text_measure_key_includes_all_shaping_inputs_and_revisions() {
     let mut data = TextMeasureData {
         probes: std::cell::RefCell::new(Some(Vec::new())),

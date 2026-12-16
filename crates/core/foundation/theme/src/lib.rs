@@ -232,6 +232,21 @@ pub enum ThemeProvenance {
     },
     UserOverride,
     AccessibilityOverride,
+    /// A theme `@context` token layer whose condition the surface-root
+    /// context set satisfies.
+    ContextLayer {
+        condition: String,
+    },
+}
+
+/// Token declarations a theme makes under `@context (…) { :root { … } }`.
+/// They replace the theme's own values wherever the context set satisfies
+/// the condition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContextTokenLayer {
+    pub condition: ContextCondition,
+    /// `(custom property as written, token name, value)`, in source order.
+    pub tokens: Vec<(String, String, TokenValue)>,
 }
 
 /// Rendering metadata selected together with a theme mode.
@@ -681,6 +696,8 @@ pub struct ThemePackDescriptor {
     /// Scoped identity of the theme this one extends. Its values load first
     /// and this pack's own CSS overrides them.
     pub extends: Option<String>,
+    /// Context keys this design language writes at every surface root.
+    pub context: ContextWrites,
 }
 
 impl ThemePackDescriptor {
@@ -740,7 +757,17 @@ impl ThemePackDescriptor {
             default_mode,
             recommends: ThemeRecommendations::default(),
             extends: None,
+            context: ContextWrites::default(),
         })
+    }
+
+    /// Attach the manifest's `context` object. Entries that name an unknown
+    /// key or value are left out; the graph reports them.
+    pub fn with_context(mut self, context: Option<&serde_json::Value>) -> Self {
+        if let Some(context) = context {
+            self.context = ContextWrites::from_json(context).0;
+        }
+        self
     }
 
     /// Name the scoped theme this pack extends (`owner-module:local-id`).
@@ -1012,6 +1039,15 @@ pub struct Theme {
     modules: Shared<HashMap<String, ThemeModule>>,
     #[serde(default)]
     rules: Shared<Vec<ThemeStyleRule>>,
+    #[serde(default)]
+    context_layers: Shared<Vec<ContextTokenLayer>>,
+    /// What the language, the user and the composition write into every
+    /// surface root's context set.
+    #[serde(skip)]
+    root_context: ContextWritesId,
+    /// The token map before any context layer was folded into it.
+    #[serde(skip)]
+    unfolded_tokens: Option<Shared<HashMap<String, TokenValue>>>,
     #[serde(skip)]
     user_stylesheet: Shared<Vec<parts::PartRule>>,
     /// Effective-value provenance for a composed snapshot. It is deliberately
@@ -1101,6 +1137,9 @@ impl Theme {
             metadata: ThemeMetadata::default(),
             modules: Shared::default(),
             rules: Shared::default(),
+            context_layers: Shared::default(),
+            root_context: ContextWritesId::NONE,
+            unfolded_tokens: None,
             user_stylesheet: Shared::default(),
             provenance: Shared::default(),
             user_override_diagnostics: Vec::new(),
@@ -1114,6 +1153,110 @@ impl Theme {
     fn invalidate_style_snapshot(&mut self) {
         self.revision = next_theme_revision();
         self.resolved_tokens = Arc::default();
+    }
+
+    /// The context keys every surface root starts from.
+    pub fn root_context(&self) -> ContextWritesId {
+        self.root_context
+    }
+
+    /// The set a surface root has before it adds its own edge.
+    pub fn root_context_set(&self) -> ContextSetId {
+        ContextSetId::DEFAULT.derive(self.root_context)
+    }
+
+    pub fn context_layers(&self) -> &[ContextTokenLayer] {
+        &self.context_layers
+    }
+
+    /// Set what the language, the user and the composition write at every
+    /// surface root, and fold the token layers that set satisfies into the
+    /// token map. User and accessibility overrides keep their values.
+    pub fn set_root_context(&mut self, writes: &ContextWrites) {
+        let writes = writes.intern();
+        if writes == self.root_context
+            && (self.context_layers.is_empty() || self.unfolded_tokens.is_some())
+        {
+            return;
+        }
+        self.root_context = writes;
+        self.fold_context_layers();
+    }
+
+    fn fold_context_layers(&mut self) {
+        if self.context_layers.is_empty() {
+            self.invalidate_style_snapshot();
+            return;
+        }
+        let unfolded = self
+            .unfolded_tokens
+            .get_or_insert_with(|| self.tokens.clone())
+            .clone();
+        let set = self.root_context_set();
+        let layers = self.context_layers.clone();
+        for (_, token, _) in layers.iter().flat_map(|layer| &layer.tokens) {
+            if self.context_layer_may_set(token) {
+                match unfolded.get(token) {
+                    Some(value) => self.tokens.insert(token.clone(), value.clone()),
+                    None => self.tokens.remove(token),
+                };
+            }
+        }
+        for layer in layers.iter().filter(|layer| layer.condition.matches(set)) {
+            for (_, token, value) in &layer.tokens {
+                if self.context_layer_may_set(token) {
+                    self.tokens.insert(token.clone(), value.clone());
+                    self.provenance.insert(
+                        token.clone(),
+                        ThemeProvenance::ContextLayer {
+                            condition: layer.condition.to_string(),
+                        },
+                    );
+                }
+            }
+        }
+        self.invalidate_style_snapshot();
+    }
+
+    fn context_layer_may_set(&self, token: &str) -> bool {
+        !matches!(
+            self.provenance.get(token),
+            Some(ThemeProvenance::UserOverride | ThemeProvenance::AccessibilityOverride)
+        )
+    }
+
+    /// Custom properties a node with the context set `set` must define so
+    /// that token layers apply to it and its descendants: every layered token
+    /// whose value under `set` differs from the folded token map. Empty for
+    /// the surface-root set and for themes without layers.
+    pub fn context_token_overrides(&self, set: ContextSetId) -> Vec<(String, String)> {
+        let Some(unfolded) = &self.unfolded_tokens else {
+            return Vec::new();
+        };
+        let mut values: Vec<(&str, &str, Option<&TokenValue>)> = Vec::new();
+        for layer in self.context_layers.iter() {
+            let matches = layer.condition.matches(set);
+            for (css, token, value) in &layer.tokens {
+                if !self.context_layer_may_set(token) {
+                    continue;
+                }
+                let index = match values.iter().position(|(_, known, _)| known == token) {
+                    Some(index) => index,
+                    None => {
+                        values.push((css, token, unfolded.get(token)));
+                        values.len() - 1
+                    }
+                };
+                if matches {
+                    values[index].2 = Some(value);
+                }
+            }
+        }
+        values
+            .into_iter()
+            .filter(|(_, token, value)| *value != self.tokens.get(*token))
+            .filter_map(|(css, _, value)| Some((css.to_owned(), value?.to_string())))
+            .collect()
     }
 
     /// Replace user part rules atomically, preserving this snapshot on invalid CSS.
@@ -1471,7 +1614,8 @@ impl Theme {
         share_token_families(&mut composed, &module_layers);
 
         flatten_module_tokens_into(&mut composed.tokens, &composed.modules);
-        composed.invalidate_style_snapshot();
+        composed.unfolded_tokens = None;
+        composed.fold_context_layers();
         Ok(composed)
     }
 
@@ -1806,6 +1950,9 @@ impl From<RawTheme> for Theme {
             metadata: raw.metadata,
             modules: Shared(Arc::new(raw.modules)),
             rules: Shared(Arc::new(raw.rules)),
+            context_layers: Shared::default(),
+            root_context: ContextWritesId::NONE,
+            unfolded_tokens: None,
             user_stylesheet: Shared::default(),
             provenance: Shared::default(),
             user_override_diagnostics: Vec::new(),
@@ -1892,6 +2039,9 @@ fn merge_theme_layer(composed: &mut Theme, layer: &Theme, provenance: &ThemeProv
             .provenance
             .insert(format!("keyframes.{name}"), provenance.clone());
     }
+    composed
+        .context_layers
+        .extend(layer.context_layers.iter().cloned());
     let rule_start = composed.rules.len();
     composed.rules.extend_from_slice(&layer.rules);
     for (index, rule) in layer.rules.iter().enumerate() {
@@ -2309,7 +2459,9 @@ fn parse_theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, St
     Ok(targets)
 }
 
-fn parse_theme_css(id: &str, name: &str, content: &str) -> Result<Theme, String> {
+/// Parse a theme stylesheet held in memory. Relative `url(...)` assets stay
+/// as written.
+pub fn parse_theme_css(id: &str, name: &str, content: &str) -> Result<Theme, String> {
     parse_theme_css_with_asset_base(id, name, content, None)
 }
 
@@ -2373,10 +2525,7 @@ fn lower_theme_rules(
                 ));
             }
             css::Rule::Context(context) => {
-                return Err(format!(
-                    "unsupported at-rule '@context' at {:?}",
-                    context.span
-                ));
+                lower_context_token_layers(context, None, &mut theme.context_layers)?;
             }
             css::Rule::Custom(custom) if custom.name.eq_ignore_ascii_case("module") => {
                 let module_id = parse_module_prelude(&custom.prelude)?;
@@ -2473,7 +2622,7 @@ fn lower_theme_module_rules(rules: &[css::Rule], module: &mut ThemeModule) -> Re
             }
             css::Rule::Context(context) => {
                 return Err(format!(
-                    "unsupported at-rule '@context' at {:?}",
+                    "@context is not supported inside @module at {:?}; declare the token layer at the top level of the theme stylesheet",
                     context.span
                 ));
             }
@@ -2481,6 +2630,52 @@ fn lower_theme_module_rules(rules: &[css::Rule], module: &mut ThemeModule) -> Re
                 return Err(format!(
                     "unsupported at-rule '@{}' at {:?}",
                     custom.name, custom.span
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Lower a theme `@context` block: `:root` token declarations only, with
+/// nested `@context` blocks adding their terms.
+fn lower_context_token_layers(
+    context: &css::ContextRule,
+    outer: Option<&ContextCondition>,
+    layers: &mut Vec<ContextTokenLayer>,
+) -> Result<(), String> {
+    let condition = match outer {
+        Some(outer) => outer.intersect(&context.condition),
+        None => context.condition.clone(),
+    };
+    for rule in &context.rules {
+        match rule {
+            css::Rule::Style(style) if style.selectors.iter().all(is_root_selector) => {
+                let tokens = style
+                    .declarations
+                    .iter()
+                    .filter_map(|declaration| {
+                        Some((
+                            declaration.property.clone(),
+                            css_variable_to_token_name(&declaration.property)?,
+                            parse_token_value(&declaration.raw_value),
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                if !tokens.is_empty() {
+                    layers.push(ContextTokenLayer {
+                        condition: condition.clone(),
+                        tokens,
+                    });
+                }
+            }
+            css::Rule::Context(nested) => {
+                lower_context_token_layers(nested, Some(&condition), layers)?;
+            }
+            _ => {
+                return Err(format!(
+                    "@context in a theme stylesheet holds only :root token declarations, at {:?}",
+                    context.span
                 ));
             }
         }
@@ -4447,6 +4642,106 @@ impl From<mesh_core_files::ContainedFileError> for ThemeSourceError {
                 path,
                 source: std::io::Error::new(std::io::ErrorKind::Interrupted, "read cancelled"),
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod context_layer_tests {
+    use super::*;
+
+    const PACK: &str = r#"
+        :root { --spacing-md: 12px; --color-primary: #112233; }
+        @context (density: compact) { :root { --spacing-md: 6px; --control-target-min: 28px; } }
+        @context (orientation: vertical) {
+            @context (density: compact) { :root { --spacing-md: 4px; } }
+        }
+    "#;
+
+    fn composed(overrides: &HashMap<String, TokenValue>) -> Theme {
+        let pack = parse_theme_css("pack", "Pack", PACK).unwrap();
+        assert_eq!(pack.context_layers().len(), 2);
+        Theme::compose_layers(&default_theme(), &pack, "@me/pack:pack", "dark", Vec::new(), overrides)
+            .unwrap()
+    }
+
+    fn writes(json: serde_json::Value) -> ContextWrites {
+        let (writes, errors) = ContextWrites::from_json(&json);
+        assert!(errors.is_empty(), "{errors:?}");
+        writes
+    }
+
+    #[test]
+    fn layers_fold_for_the_root_set_and_report_their_origin() {
+        let mut theme = composed(&HashMap::new());
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "12px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "32px");
+        assert_eq!(
+            theme.provenance_for("control.target.min"),
+            Some(&ThemeProvenance::ContractDefault)
+        );
+
+        let before = theme.revision();
+        theme.set_root_context(&writes(serde_json::json!({ "density": "compact" })));
+        assert_ne!(theme.revision(), before);
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "6px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "28px");
+        assert_eq!(
+            theme.provenance_for("spacing.md"),
+            Some(&ThemeProvenance::ContextLayer {
+                condition: "(density: compact)".into()
+            })
+        );
+
+        theme.set_root_context(&ContextWrites::default());
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "12px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "32px");
+    }
+
+    #[test]
+    fn a_set_that_differs_from_the_root_gets_the_difference_as_custom_properties() {
+        let mut theme = composed(&HashMap::new());
+        theme.set_root_context(&writes(serde_json::json!({ "density": "compact" })));
+        let root = theme.root_context_set();
+        assert_eq!(theme.context_token_overrides(root), Vec::new());
+
+        let vertical = root.with(&writes(serde_json::json!({ "orientation": "vertical" })));
+        assert_eq!(
+            theme.context_token_overrides(vertical),
+            [("--spacing-md".to_string(), "4px".to_string())]
+        );
+        let mut regular = theme
+            .context_token_overrides(root.with(&writes(serde_json::json!({ "density": "regular" }))));
+        regular.sort();
+        assert_eq!(
+            regular,
+            [
+                ("--control-target-min".to_string(), "32px".to_string()),
+                ("--spacing-md".to_string(), "12px".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn user_overrides_outrank_layers_and_other_selectors_are_rejected() {
+        let overrides = HashMap::from([("spacing.md".to_string(), TokenValue::String("9px".into()))]);
+        let mut theme = composed(&overrides);
+        theme.set_root_context(&writes(serde_json::json!({ "density": "compact" })));
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "9px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "28px");
+        assert!(
+            theme
+                .context_token_overrides(ContextSetId::DEFAULT)
+                .iter()
+                .all(|(name, _)| name != "--spacing-md")
+        );
+
+        for css in [
+            "@context (density: compact) { button { padding: 0; } }",
+            "@module \"@me/a\" { @context (density: compact) { :root { --gap: 0; } } }",
+            "@context (density: tiny) { :root { --gap: 0; } }",
+        ] {
+            assert!(parse_theme_css("pack", "Pack", css).is_err(), "{css}");
         }
     }
 }

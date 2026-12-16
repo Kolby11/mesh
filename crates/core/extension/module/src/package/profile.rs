@@ -55,6 +55,9 @@ pub struct ShellProfile {
     /// deliberately not stored here.
     #[serde(default)]
     pub settings: BTreeMap<String, serde_json::Value>,
+    /// Context keys written at every surface root (`compose.context`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub context: BTreeMap<String, serde_json::Value>,
     /// The composition's roots as designed, filled when a profile is resolved
     /// against its composition. Layout preferences are applied to it.
     #[serde(skip)]
@@ -287,6 +290,7 @@ impl ShellProfile {
             slots: self.slots.clone(),
             node_slots: self.node_slots.clone(),
             settings: self.settings.clone(),
+            context: self.context.clone(),
         }
     }
 
@@ -1045,6 +1049,7 @@ impl Default for ShellProfile {
             resources: ProfileResources::default(),
             node_slots: BTreeMap::new(),
             settings: BTreeMap::new(),
+            context: BTreeMap::new(),
             layout: super::ProfileLayoutDesign::default(),
         }
     }

@@ -1273,6 +1273,9 @@ fn build_unwrapped_element_node(
             text_align: inherited_mask.text_align || explicit.text_align,
             text_direction: inherited_mask.text_direction || explicit.text_direction,
             text_shadow: inherited_mask.text_shadow || explicit.text_shadow,
+            text_transform: inherited_mask.text_transform || explicit.text_transform,
+            font_feature_settings: inherited_mask.font_feature_settings
+                || explicit.font_feature_settings,
         };
         inherit_text_style(&mut node.computed_style, parent_style, mask);
     }

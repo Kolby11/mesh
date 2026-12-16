@@ -1368,11 +1368,28 @@ needs no `side` or `vertical` prop to restate it:
 
 The surface publishes `edge` (`top`, `bottom`, `left`, `right`, or `none` for a
 window) and `orientation` (`horizontal` or `vertical`); everything inside
-inherits them. Terms join with `and` only, an unknown key or value is a
+inherits them, with the theme's, the user's and the layout's `density`, `form`,
+`glyphs`, `motion` and `content`. Terms join with `and` only, an unknown key or value is a
 compile error, and `@context` nests with `@container`. The keys and their
 values are listed in [04 §2.1](../spec/04-styling.md#21-semantic-token-contract);
 matching is described in
 [04 §6.1](../spec/04-styling.md#context-rules-context).
+
+`priority` marks optional content, so a component needs no rule per place it
+may land in:
+
+```html
+<text>{time}</text>
+<text priority="useful">{weekday}</text>
+<text priority="detail">{date}</text>
+```
+
+An element above the content budget of where it sits (`essential` in a glyph
+slot or a compact bar, `useful` at regular size, `detail` in an expanded panel)
+is left out of layout, paint and the semantic tree. `text-transform` and
+`font-feature-settings` are inherited text properties; pair them with the
+`--typography-label-transform` and `--typography-numeric-features` tokens so a
+design language decides the label case and figure style.
 
 Transitions currently interpolate `background-color`, `border-color` (each
 side separately, including `border-<side>-color`), `border-radius`, `border-width`, `color`, `opacity`, `width`, `height`,

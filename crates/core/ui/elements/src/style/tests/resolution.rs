@@ -683,6 +683,8 @@ fn retained_restyle_preserves_explicit_transparent_and_default_inherited_values(
             text_align: true,
             text_direction: true,
             text_shadow: true,
+            text_transform: true,
+            font_feature_settings: true,
             ..StylePropertyMask::default()
         }
     );
@@ -712,6 +714,8 @@ fn retained_restyle_preserves_explicit_transparent_and_default_inherited_values(
             text_align: true,
             text_direction: true,
             text_shadow: true,
+            text_transform: true,
+            font_feature_settings: true,
             ..StylePropertyMask::default()
         }
     );

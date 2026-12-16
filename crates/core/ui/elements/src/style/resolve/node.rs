@@ -375,6 +375,11 @@ impl<'a> StyleResolver<'a> {
         };
         let mut variables_scope =
             VariableScope::new(inherited_variables.cloned().unwrap_or_default());
+        if !self.theme.context_layers().is_empty() {
+            for (name, value) in context_token_overrides(self.theme, attrs.context).iter() {
+                variables_scope.insert_variable(name, value);
+            }
+        }
         let mut style = if let Some(initial) = attrs.part_initial {
             // A part never takes its host tag's theme defaults (`slider { … }`
             // sizes the control, not its thumb).
@@ -533,6 +538,14 @@ impl<'a> StyleResolver<'a> {
         }
         style.custom_properties = variables_scope.finish();
         style.context = attrs.context;
+        // A node above its context's content budget leaves layout, paint,
+        // hit testing and the semantic tree, as a `hidden` node does.
+        if let Some(tier) = attrs.priority
+            && attrs.pseudo_element.is_none()
+            && !attrs.context.shows_priority(tier)
+        {
+            style.display = Display::None;
+        }
         style.explicit_properties = explicit_properties;
         style.inherited_properties = StylePropertyMask::default();
         style.rescale_lengths(self.theme.ui_scale());

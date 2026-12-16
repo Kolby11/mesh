@@ -1345,7 +1345,13 @@ impl ShellComponent for FrontendSurfaceComponent {
         } else {
             self.refresh_tooltip_settings();
         }
+        // `motion` is part of the root's context set, seeded at tree build.
+        let motion_before = self.motion_policy;
         self.refresh_motion_policy(mesh_core_scripting::clock::now());
+        if motion_before != self.motion_policy {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+        }
         let settings_state = resolve_frontend_module_settings_with_props(
             &self.settings_namespace,
             self.settings.namespace(&self.settings_namespace),

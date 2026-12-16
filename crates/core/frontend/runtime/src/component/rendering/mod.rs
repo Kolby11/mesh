@@ -562,11 +562,12 @@ impl FrontendSurfaceComponent {
         self.build_tree_with_surface_css_props_inner(theme, width, height, surface_css_props, None)
     }
 
-    /// What the surface root writes into its context set: the edge the
+    /// What the surface root writes into its context set: the keys the
+    /// theme carries (design language, user, composition), the edge the
     /// surface is really anchored to (`none` for a window or lock surface)
-    /// and the orientation that edge implies. Everything in the tree
-    /// inherits them.
-    fn root_context_writes(&self, _theme: &Theme) -> mesh_core_theme::ContextWritesId {
+    /// with the orientation it implies, and reduced motion. Everything in the
+    /// tree inherits them.
+    fn root_context_writes(&self, theme: &Theme) -> mesh_core_theme::ContextWritesId {
         use mesh_core_wayland::{Edge, SurfaceRole};
         let (edge, orientation) = match (self.surface_layout.role, self.surface_layout.edge) {
             (SurfaceRole::Layer, Edge::Top) => ("top", "horizontal"),
@@ -575,11 +576,20 @@ impl FrontendSurfaceComponent {
             (SurfaceRole::Layer, Edge::Right) => ("right", "vertical"),
             _ => ("none", "horizontal"),
         };
-        let mut writes = mesh_core_theme::ContextWrites::default();
-        for (key, value) in [("edge", edge), ("orientation", orientation)] {
+        let mut writes = (*theme.root_context().get()).clone();
+        let motion = self
+            .settings
+            .shell()
+            .motion
+            .reduced
+            .then_some(("motion", "reduced"));
+        for (key, value) in [("edge", edge), ("orientation", orientation)]
+            .into_iter()
+            .chain(motion)
+        {
             writes
                 .set(key, &[value])
-                .expect("edge and orientation are contract context keys");
+                .expect("edge, orientation and motion are contract context keys");
         }
         writes.intern()
     }

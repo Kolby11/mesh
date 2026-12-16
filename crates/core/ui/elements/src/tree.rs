@@ -973,6 +973,21 @@ impl WidgetNode {
         self.loop_identity.as_deref()
     }
 
+    /// `content` as it is shaped, measured and painted: after
+    /// `text-transform`.
+    pub fn shaped_text<'a>(&self, content: &'a str) -> std::borrow::Cow<'a, str> {
+        self.computed_style.text_transform.apply(content)
+    }
+
+    /// OpenType features for shaping this node's text: the `font-features`
+    /// attribute when set, otherwise CSS `font-feature-settings`.
+    pub fn shaping_features(&self) -> &str {
+        match self.attributes.get(crate::Prop::FontFeatures) {
+            Some(features) => features.as_str(),
+            None => &self.computed_style.font_feature_settings,
+        }
+    }
+
     /// The context keys this node writes; its descendants inherit the
     /// resulting set.
     pub fn context_writes(&self) -> mesh_core_theme::ContextWritesId {

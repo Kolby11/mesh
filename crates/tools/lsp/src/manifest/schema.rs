@@ -899,6 +899,15 @@ fn compose_node() -> Node {
                     Kind::Map(Box::new(scalar("Namespace object.", "object"))),
                 ),
             ),
+            field(
+                "context",
+                false,
+                node(
+                    "Context keys this layout writes at every surface root, over the design language and the user's `shell.theme.context`. Each key holds a value or a fallback list ending in a contract value: orientation, edge, form (glyph, compact, regular, expanded), density (compact, regular, spacious), glyphs (icon, label, both, or your own first), motion (full, reduced, none), content (essential, useful, detail, or rows of the form × density table).",
+                    "object",
+                    Kind::Map(Box::new(scalar("A value or a list of values.", "string | string[]"))),
+                ),
+            ),
         ],
     )
 }
@@ -1011,6 +1020,15 @@ fn mesh_contributes(doc: &'static str) -> Node {
                             ),
                             field("default_mode", false, scalar("Default mode id.", "string")),
                             field("modes", false, dependency_map("Mode id → token-set path.")),
+                            field(
+                                "context",
+                                false,
+                                node(
+                                    "Context keys this design language writes at every surface root, e.g. `{ \"density\": \"compact\", \"glyphs\": [\"ascii\", \"label\"] }`. Each key holds a value or a fallback list ending in a contract value: orientation, edge, form (glyph, compact, regular, expanded), density (compact, regular, spacious), glyphs (icon, label, both, or your own first), motion (full, reduced, none), content (essential, useful, detail, or rows of the form × density table).",
+                                    "object",
+                                    Kind::Map(Box::new(scalar("A value or a list of values.", "string | string[]"))),
+                                ),
+                            ),
                             field(
                                 "extends",
                                 false,

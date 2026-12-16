@@ -1059,6 +1059,12 @@ Rules:
   composition's side anchors around its `dock`, then the placement the user
   wrote for that root in the profile, which always wins.
   `compose.settings.shell.layout` is a validation error.
+- **A layout may write context.** `compose.context` is an object of context
+  keys ([04 §6.1](04-styling.md#context-rules-context)) written at every surface
+  root over the design language's and the user's, such as
+  `{ "density": "compact" }` for a dense bar layout. A derived composition's
+  keys replace its base's one by one. An unknown key or value is a manifest
+  error.
 - **A composition recommends a theme; it never sets one.** `resources.theme`
   (a theme module id) applies only while the user has not chosen a theme, so
   switching shells keeps the user's theme. `compose.settings.shell.theme` is a

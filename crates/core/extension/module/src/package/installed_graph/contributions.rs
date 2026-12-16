@@ -198,6 +198,7 @@ impl ModuleContributionIndex {
                 mode_metadata: contribution.mode_metadata.clone(),
                 recommends: contribution.recommends.clone(),
                 extends: contribution.extends.clone(),
+                context: contribution.context.clone(),
             });
         }
         let mut indexed_icon_pack = false;
@@ -378,6 +379,7 @@ pub struct ContributedTheme {
     pub mode_metadata: HashMap<String, ThemeModeMetadata>,
     pub recommends: mesh_core_theme::ThemeRecommendations,
     pub extends: Option<String>,
+    pub context: Option<serde_json::Value>,
 }
 
 impl ContributedTheme {

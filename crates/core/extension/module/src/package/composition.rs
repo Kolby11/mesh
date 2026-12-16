@@ -54,6 +54,10 @@ pub struct CompositionSpec {
     pub node_slots: BTreeMap<String, BTreeMap<String, NodeSlotOverride>>,
     #[serde(default)]
     pub settings: BTreeMap<String, serde_json::Value>,
+    /// Context keys this layout writes at every surface root, over the
+    /// design language and the user's `shell.theme.context`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub context: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -175,6 +179,7 @@ impl EffectiveComposition {
             resources: self.spec.resources.clone(),
             node_slots,
             settings: self.spec.settings.clone(),
+            context: self.spec.context.clone(),
             layout: self.layout.clone(),
         }
     }
@@ -401,6 +406,10 @@ fn merge_spec(base: &mut CompositionSpec, overlay: &CompositionSpec) {
         .extend(overlay.background_services.iter().cloned());
     for (interface, provider) in &overlay.providers {
         base.providers.insert(interface.clone(), provider.clone());
+    }
+
+    for (key, value) in &overlay.context {
+        base.context.insert(key.clone(), value.clone());
     }
 
     if overlay.resources.theme.is_some() {
@@ -713,6 +722,53 @@ mod tests {
             .find(|diagnostic| diagnostic.key_path == "layout.dock_side")
             .expect("ambiguous dock sides are reported");
         assert!(diagnostic.message.contains("docks on both sides"));
+    }
+
+    #[test]
+    fn compose_context_layers_over_the_users_and_is_not_a_theme_pin() {
+        let mut manifests = side_layout();
+        manifests.push(composition(
+            "@me/dense",
+            Some("@me/desk"),
+            r#"{"context":{"density":"compact","glyphs":["ascii","label"]}}"#,
+        ));
+        let mut document: serde_json::Value = serde_json::json!({
+            "schemaVersion": 3,
+            "from": { "module": "@me/dense" },
+            "settings": { "shell": { "theme": { "context": { "motion": "reduced" } } } },
+        });
+        let authored = profile(&document.to_string());
+        assert!(!crate::package::profile_pins_theme(&authored));
+        let resolved = resolve_composition(&authored, manifests.iter())
+            .unwrap()
+            .to_profile();
+        let store = crate::package::effective_profile_settings(
+            SettingsStore::from_value(
+                "settings.json",
+                serde_json::json!({"shell":{"theme":{"context":{"density":"spacious","form":"compact"}}}}),
+            )
+            .unwrap(),
+            Some(&resolved),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::json!(store.shell().theme.context),
+            serde_json::json!({
+                "density": "compact", "form": "compact", "motion": "reduced",
+                "glyphs": ["ascii", "label"],
+            })
+        );
+
+        document["settings"]["shell"]["theme"]["active"] = "@me/pack:pack".into();
+        assert!(crate::package::profile_pins_theme(&profile(&document.to_string())));
+
+        let error = ModuleManifest::from_json_str(
+            r#"{"name":"@me/desk","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"composition",
+               "compose":{"context":{"density":"tiny"}}}}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("mesh.compose.context") && error.contains("tiny"), "{error}");
     }
 
     #[test]

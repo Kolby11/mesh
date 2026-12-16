@@ -58,7 +58,8 @@ model the renderer uses.
     "contributes": {
       "themes": [{
         "id": "alice", "label": "Alice", "tokenContract": "1.0", "default_mode": "dark",
-        "modes": { "dark": "themes/dark/theme.css", "light": "themes/light/theme.css" }
+        "modes": { "dark": "themes/dark/theme.css", "light": "themes/light/theme.css" },
+        "context": { "density": "compact", "glyphs": ["ascii", "label"] }
       }]
     }
   }
@@ -283,6 +284,10 @@ so is deleted).
 The **effective theme is composed in memory at load** from these layers,
 later winning:
 
+`context` is optional: the context keys this design language writes at every
+surface root (§6.1, context rules). An unknown key or value is skipped and
+reported by the graph as `unknown_context_key` or `unknown_context_value`.
+
 ```
 1. active theme pack root tokens (per active mode), composed over the themes
    it extends (§2.0), + contract defaults for omitted roles
@@ -293,6 +298,13 @@ later winning:
 
 **Shipped:** the order above, contract defaults, and token-family sharing. A
 module's own declaration of a name shadows the same name from a family.
+
+**Shipped:** the pack's `@context` token layers (§6.1) apply between steps 3
+and 4. The layers the surface-root context set satisfies are folded into the
+token map when the theme is composed, with `ContextLayer` provenance; a user
+token override still wins. A change to the root set (the language's `context`,
+`shell.theme.context`, `compose.context`) is a new theme revision and nothing
+else.
 
 - No compiled cache artifact; recomposition happens on theme/mode switch,
   module (un)install, and settings change, then `ThemeChanged` fires and
@@ -657,18 +669,25 @@ inherited values.
 
 ### Context rules (`@context`)
 
-**Shipped:** the context set, its inheritance, `@context` in component
-`<style>` blocks, and the `edge` and `orientation` keys written by every
-surface root. **Target:** `@context` token layers in theme stylesheets, the
-theme, user (`shell.theme.context`) and composition (`compose.context`)
-writers, the `motion` writer, the `priority` attribute, and `context:`
-attributes on slots and instances.
+**Shipped:** the context set and its inheritance, `@context` in component
+`<style>` blocks, `@context` token layers in theme stylesheets, the writers at
+the surface root, and the `priority` attribute. **Target:** `context:`
+attributes on slots and instances, the script and template `context` read, and
+`@context` inside a theme's `@module` blocks.
 
 Every node carries a **context set**: the contract's context keys (§2.1), each
 resolved to an ordered value list. A node inherits its parent's set and may
-write keys over it; an unwritten tree holds the contract defaults. The surface
-root writes where the surface really sits, after layout preferences
-([08 §1.2](08-settings.md#12-user-layout-preferences)) have placed it:
+write keys over it; an unwritten tree holds the contract defaults. Today the
+only writer is the surface root, which layers, lowest to highest:
+
+1. the contract defaults;
+2. the design language: the active theme's manifest `context` (§2);
+3. the user: `shell.theme.context` ([08 §1.1](08-settings.md#11-profile-scope));
+4. the layout: its composition's `compose.context`
+   ([01 §5.2](01-module-system.md#52-composition-modules));
+5. the platform: `motion: reduced` while reduced motion is on, and where the
+   surface really sits, after layout preferences
+   ([08 §1.2](08-settings.md#12-user-layout-preferences)) have placed it:
 
 | Surface | `edge` | `orientation` |
 | --- | --- | --- |
@@ -705,6 +724,30 @@ invalidation as text properties; subtrees whose set is unchanged keep their
 styles, and component memo reuse compares the set with the other inherited
 values. Nodes built outside a tree (compile-time resolution) take the surface
 root's set.
+
+**Token layers.** A theme stylesheet may give tokens other values under a
+condition. The block holds `:root` declarations only; any other selector is an
+error, as is `@context` inside `@module`.
+
+```css
+:root { --spacing-md: 12px; }
+@context (density: compact) { :root { --spacing-md: 6px; --control-target-min: 28px; } }
+```
+
+Layers satisfied by the surface-root set are folded into the theme's tokens
+(§3). A node whose set gives a different outcome, such as a vertical rail under
+`@context (orientation: vertical)`, defines the differing tokens as inherited
+custom properties, so `var(--spacing-md)` reads the layered value there and
+below. A token another token refers to (`--gap: var(--spacing-md)` in the
+theme) follows only the fold at the root.
+
+**Priority.** `priority="essential|useful|detail"` on an element names the
+content tier it belongs to; untagged elements are `essential`. A node whose
+tier is above its set's `content` budget resolves to `display: none`, as a
+`hidden` node does: out of layout, paint, hit testing and the semantic tree.
+The budget follows `form` and `density` unless a writer sets `content`, so a
+`detail` label disappears in a compact bar and returns in an expanded panel
+with no rule in the component.
 
 ### Window-state pseudo-classes
 

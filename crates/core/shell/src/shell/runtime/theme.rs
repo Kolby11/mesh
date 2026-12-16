@@ -143,16 +143,14 @@ fn release_profile_theme(profile: &mut mesh_core_module::package::ShellProfile) 
     else {
         return;
     };
-    let stylesheet = shell
-        .get("theme")
-        .and_then(|theme| theme.get("stylesheet"))
-        .cloned();
+    // The user stylesheet and context are not part of the pinned look.
+    let kept = ["stylesheet", "context"]
+        .into_iter()
+        .filter_map(|key| Some((key.to_owned(), shell.get("theme")?.get(key)?.clone())))
+        .collect::<serde_json::Map<_, _>>();
     shell.remove("theme");
-    if let Some(stylesheet) = stylesheet {
-        shell.insert(
-            "theme".into(),
-            serde_json::json!({ "stylesheet": stylesheet }),
-        );
+    if !kept.is_empty() {
+        shell.insert("theme".into(), kept.into());
     }
     if shell.is_empty() {
         profile.settings.remove(mesh_core_config::SHELL_NAMESPACE);

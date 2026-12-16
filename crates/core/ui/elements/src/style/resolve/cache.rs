@@ -101,6 +101,37 @@ impl Drop for AmbientContextGuard {
     }
 }
 
+type ContextTokenOverrides = Arc<[(String, StyleValue)]>;
+
+thread_local! {
+    static CONTEXT_TOKEN_OVERRIDES: RefCell<LruCache<(u64, mesh_core_theme::ContextSetId), ContextTokenOverrides>> =
+        RefCell::new(LruCache::new(MAX_CONTEXT_TOKEN_OVERRIDE_ENTRIES));
+}
+
+const MAX_CONTEXT_TOKEN_OVERRIDE_ENTRIES: usize = 128;
+
+/// The custom properties a node with the context set `set` defines so the
+/// theme's `@context` token layers apply to it: empty unless the theme has
+/// layers whose outcome under `set` differs from the surface-root fold.
+pub(super) fn context_token_overrides(
+    theme: &mesh_core_theme::Theme,
+    set: mesh_core_theme::ContextSetId,
+) -> ContextTokenOverrides {
+    let key = (theme.revision(), set);
+    CONTEXT_TOKEN_OVERRIDES.with(|cache| {
+        if let Some(overrides) = cache.borrow_mut().get(&key) {
+            return overrides.clone();
+        }
+        let overrides: ContextTokenOverrides = theme
+            .context_token_overrides(set)
+            .into_iter()
+            .map(|(name, value)| (name, StyleValue::Literal(value)))
+            .collect();
+        cache.borrow_mut().insert(key, overrides.clone());
+        overrides
+    })
+}
+
 thread_local! {
     pub(super) static CANDIDATE_RULE_SCRATCH: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     pub(super) static MATCHED_RULE_SCRATCH: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
@@ -137,6 +168,8 @@ pub(super) struct ParentInheritedStyle {
     pub(super) text_align: TextAlign,
     pub(super) text_direction: TextDirection,
     pub(super) text_shadows: Arc<[TextShadow]>,
+    pub(super) text_transform: TextTransform,
+    pub(super) font_feature_settings: Arc<str>,
 }
 
 impl From<&ComputedStyle> for ParentInheritedStyle {
@@ -154,6 +187,8 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
             text_align: s.text_align,
             text_direction: s.text_direction,
             text_shadows: s.text_shadows.clone(),
+            text_transform: s.text_transform,
+            font_feature_settings: s.font_feature_settings.clone(),
         }
     }
 }

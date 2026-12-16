@@ -12,7 +12,11 @@ pub fn profile_pins_theme(profile: &super::ShellProfile) -> bool {
         .get(mesh_core_config::SHELL_NAMESPACE)
         .and_then(|shell| shell.get("theme"))
         .and_then(serde_json::Value::as_object)
-        .is_some_and(|theme| theme.keys().any(|key| key != "stylesheet"))
+        .is_some_and(|theme| {
+            theme
+                .keys()
+                .any(|key| key != "stylesheet" && key != "context")
+        })
 }
 
 fn shared_selects_theme(document: &serde_json::Value) -> bool {
@@ -78,6 +82,15 @@ pub fn effective_profile_settings(
             .entry(namespace.clone())
             .or_insert_with(|| serde_json::json!({}));
         mesh_core_config::merge_json(target, overrides);
+    }
+    if !profile.context.is_empty() {
+        let target = root
+            .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
+            .or_insert_with(|| serde_json::json!({}));
+        mesh_core_config::merge_json(
+            target,
+            &serde_json::json!({ "theme": { "context": profile.context } }),
+        );
     }
     for (instance_id, instance) in profile.roots.iter().filter(|(_, root)| root.is_active()) {
         let Some(surface) = &instance.surface else {

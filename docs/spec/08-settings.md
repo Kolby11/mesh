@@ -166,6 +166,13 @@ shared user default beneath the active profile and instance override. Durable
 service-owned data such as histories or indexes is shared across profiles unless
 the service contract explicitly declares another scope.
 
+`shell.theme.context` holds the user's context keys
+([04 §6.1](04-styling.md#context-rules-context)), such as
+`{ "density": "compact", "motion": "reduced" }`. It applies over the design
+language's own and under the layout's `compose.context`. Like `stylesheet`, it
+is not a pin: a profile may carry it without fixing the theme, and releasing a
+profile's pin keeps it. An unknown key or value is skipped with a warning.
+
 **The theme is the exception.** `shell.theme` is the user's choice and follows
 them across shells. A profile's `resources.theme` (from its composition) is a
 recommendation used only while the shared settings select no theme; a

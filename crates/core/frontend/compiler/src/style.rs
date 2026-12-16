@@ -194,6 +194,14 @@ pub(crate) fn inherit_text_style(
         style.text_shadows = parent_style.text_shadows.clone();
         inherited.text_shadow = true;
     }
+    if !explicit.text_transform {
+        style.text_transform = parent_style.text_transform;
+        inherited.text_transform = true;
+    }
+    if !explicit.font_feature_settings {
+        style.font_feature_settings = parent_style.font_feature_settings.clone();
+        inherited.font_feature_settings = true;
+    }
     style.explicit_properties = explicit;
     style.inherited_properties = inherited;
     style.resolve_em_gaps();
