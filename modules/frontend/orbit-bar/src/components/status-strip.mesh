@@ -21,7 +21,7 @@ local Launcher = require("@mesh/app-launcher")
 local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 network_icon = "network-wireless-offline"
 network_label = "Network unavailable"
@@ -30,18 +30,14 @@ battery_label = "Battery unavailable"
 battery_available = false
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
-        network_icon = "network-wireless-offline"
+    local link = network.status()
+    network_icon = link.icon
+    if not link.connected then
         network_label = "Offline"
-    elseif network.kind == "ethernet" then
-        network_icon = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = "Wired network"
     else
-        local signal = network.signal
-        network_icon = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = network.ssid .. " · " .. tostring(signal) .. "%"
+        network_label = link.ssid .. " · " .. tostring(link.strength) .. "%"
     end
 end)
 

@@ -58,7 +58,7 @@ local Launcher = require("@mesh/app-launcher")
 local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local audio = require("@mesh/audio/model")
 local notifications = require("mesh.notifications")
@@ -120,22 +120,18 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("ruler.offline")
         network_hint = t("ruler.offline_hint")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("ruler.wired")
         network_hint = t("ruler.wired_hint")
     else
-        local signal = network.signal
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = tostring(signal) .. "%"
-        local name = network.ssid ~= "" and network.ssid or "Wi-Fi"
-        network_hint = t("ruler.wifi_hint", { name = name, signal = tostring(signal) })
+        network_label = tostring(link.strength) .. "%"
+        local name = link.ssid ~= "" and link.ssid or "Wi-Fi"
+        network_hint = t("ruler.wifi_hint", { name = name, signal = tostring(link.strength) })
     end
 end)
 

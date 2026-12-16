@@ -82,7 +82,7 @@ local wm = optional("mesh.wm")
 local media = optional("mesh.media")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 -- The moon is a disk of radius 170 centred at (290, 140) in the 460x420
@@ -178,19 +178,15 @@ effect(function()
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("net.offline")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("net.wired")
     else
-        local signal = network.signal
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        local name = network.ssid ~= "" and network.ssid or t("net.wifi")
-        network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
+        local name = link.ssid ~= "" and link.ssid or t("net.wifi")
+        network_label = t("net.wifi_value", { name = name, signal = tostring(link.strength) })
     end
 end)
 

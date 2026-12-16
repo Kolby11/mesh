@@ -54,6 +54,7 @@
         "service.notifications.control"
       ],
       "modules": {
+        "@mesh/network": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
