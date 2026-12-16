@@ -151,7 +151,10 @@ nodes through snapshot paths on retained repaint frames, without another
 Taffy pass. CSS box-geometry transitions only supply its timing. Painted rects
 feed paint alone: those nodes skip semantic projection and keep their retained
 style and attribute fingerprints, and a box that only moved replays its
-scene recording under a translation instead of recording again. A promoted
+scene recording under a translation instead of recording again. Samples snap
+to device pixels, so a frame that moves no pixel changes no node and presents
+nothing, and element metrics, which report the final layout, are republished
+only when it or a scroll offset changes. A promoted
 popup keeps its final content size and grows its transparent padding to the
 animation's envelope, so it is reconfigured once when the animation starts
 and once when it ends. The padding reaches the compositor as window geometry
