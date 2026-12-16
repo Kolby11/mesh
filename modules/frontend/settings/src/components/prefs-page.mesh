@@ -495,7 +495,7 @@ local PAGES = {}
 PAGES.notifications = {
     { id = "delivery", title = "pref.section.delivery", copy = "pref.section.delivery.copy", rows = {
         sw("dnd", {
-            get = function() return usable(notifications) and notifications.dnd == true end,
+            get = function() return usable(notifications) and notifications.dnd end,
             set = function(value) if usable(notifications) then report(notifications.set_dnd(value)) end end,
             disabled = needs(notifications),
         }),
@@ -539,12 +539,12 @@ end
 PAGES.power = {
     { id = "battery", title = "pref.section.battery", copy = "pref.section.battery.copy", rows = {
         info("power_health", function()
-            if not usable(power) or (tonumber(power.health_percent) or 0) <= 0 then return t("pref.unavailable") end
+            if not usable(power) or power.health_percent <= 0 then return t("pref.unavailable") end
             return percent(power.health_percent)
         end),
         info("power_draw", function()
             if not usable(power) then return t("pref.unavailable") end
-            return string.format("%.1f W", tonumber(power.power_draw_watts) or 0)
+            return string.format("%.1f W", power.power_draw_watts)
         end),
     } },
     { id = "profile", title = "pref.section.profile", copy = "", rows = {
@@ -558,7 +558,7 @@ PAGES.power = {
     } },
     { id = "idle", title = "pref.section.idle", copy = "pref.section.idle.copy", rows = {
         sw("idle_managed", {
-            get = function() return usable(idle) and idle.managed == true end,
+            get = function() return usable(idle) and idle.managed end,
             set = function(value) if usable(idle) then idle.set_managed(value) end end,
             disabled = needs(idle),
         }),
@@ -580,15 +580,15 @@ end
 
 local function focused_output()
     if not usable(display) then return nil end
-    for _, output in ipairs(display.outputs or {}) do
+    for _, output in ipairs(display.outputs) do
         if output.focused then return output end
     end
-    return (display.outputs or {})[1]
+    return display.outputs[1]
 end
 
 local function find_output_by_name(name)
     if not usable(display) then return nil end
-    for _, output in ipairs(display.outputs or {}) do
+    for _, output in ipairs(display.outputs) do
         if output.name == name then return output end
     end
     return nil
@@ -600,7 +600,7 @@ local function output_rows()
         rows[1] = info("outputs", function() return t("pref.unavailable") end)
         return rows
     end
-    for _, output in ipairs(display.outputs or {}) do
+    for _, output in ipairs(display.outputs) do
         rows[#rows + 1] = {
             id = "out:" .. output.name, kind = "nav", label = "pref.raw", label_text = output.name, copy = "",
             value = string.format("%d×%d @ %d Hz", number(output.width, 0), number(output.height, 0), math.floor(number(output.refresh, 0) + 0.5)),
@@ -613,7 +613,7 @@ PAGES.display = {
     { id = "screen", title = "pref.section.screen", copy = "", rows = {
         stepper("brightness", 10, 5, 100, {
             fmt = suffix("%"),
-            get = function() return usable(brightness) and number(brightness.level, 0) or 0 end,
+            get = function() return usable(brightness) and brightness.level or 0 end,
             set = function(value)
                 if not usable(brightness) then return end
                 write_notice = ""
@@ -621,7 +621,7 @@ PAGES.display = {
                 -- A provider can accept the call while the device keeps its
                 -- level (a guarded or absent backlight); say so once it settles.
                 task.delay(2500, function()
-                    if usable(brightness) and math.abs(number(brightness.level, value) - value) > 2 then
+                    if usable(brightness) and math.abs(brightness.level - value) > 2 then
                         write_notice = t("pref.brightness_not_applied")
                     end
                 end)
@@ -637,20 +637,20 @@ PAGES.display = {
     } },
     { id = "comfort", title = "pref.section.comfort", copy = "pref.section.comfort.copy", rows = {
         sw("night_light", {
-            get = function() return usable(display) and display.night_light == true end,
-            set = function(value) if usable(display) then display.set_night_light(value, number(display.night_light_kelvin, 4500)) end end,
+            get = function() return usable(display) and display.night_light end,
+            set = function(value) if usable(display) then display.set_night_light(value, display.night_light_kelvin) end end,
             disabled = needs(display),
         }),
         stepper("night_light_kelvin", 250, 2500, 6000, {
             fmt = suffix(" K"),
-            get = function() return usable(display) and number(display.night_light_kelvin, 4500) or 4500 end,
-            set = function(value) if usable(display) then display.set_night_light(display.night_light == true, value) end end,
+            get = function() return usable(display) and display.night_light_kelvin or 4500 end,
+            set = function(value) if usable(display) then display.set_night_light(display.night_light, value) end end,
             disabled = needs(display),
         }),
     } },
     { id = "refresh_policy", title = "", copy = "", rows = {
         sw("adaptive_sync", {
-            get = function() return usable(display) and display.adaptive_sync == true end,
+            get = function() return usable(display) and display.adaptive_sync end,
             set = function(value) if usable(display) then display.set_adaptive_sync(value) end end,
             disabled = needs(display),
         }),
@@ -660,35 +660,35 @@ PAGES.display = {
 PAGES.pointer = {
     { id = "pointer", title = "pref.section.pointer", copy = "", rows = {
         stepper("pointer_speed", 1, -10, 10, {
-            get = function() return usable(input) and number(input.pointer_speed, 0) or 0 end,
+            get = function() return usable(input) and input.pointer_speed or 0 end,
             set = function(value) if usable(input) then input.set_pointer_speed(value) end end,
             disabled = needs(input),
         }),
         sw("left_handed", {
-            get = function() return usable(input) and input.left_handed == true end,
+            get = function() return usable(input) and input.left_handed end,
             set = function(value) if usable(input) then input.set_left_handed(value) end end,
             disabled = needs(input),
         }),
         stepper("cursor_size", 8, 16, 96, {
             fmt = suffix(" px"),
-            get = function() return usable(input) and number(input.cursor_size, 24) or 24 end,
+            get = function() return usable(input) and input.cursor_size or 24 end,
             set = function(value) if usable(input) then input.set_cursor_size(value) end end,
             disabled = needs(input),
         }),
     } },
     { id = "scroll", title = "pref.section.touchpad", copy = "", rows = {
         sw("natural_scroll", {
-            get = function() return usable(input) and input.natural_scroll == true end,
+            get = function() return usable(input) and input.natural_scroll end,
             set = function(value) if usable(input) then input.set_natural_scroll(value) end end,
             disabled = needs(input),
         }),
         sw("tap_to_click", {
-            get = function() return usable(input) and input.tap_to_click == true end,
+            get = function() return usable(input) and input.tap_to_click end,
             set = function(value) if usable(input) then input.set_tap_to_click(value) end end,
             disabled = needs(input),
         }),
         sw("disable_while_typing", {
-            get = function() return usable(input) and input.disable_while_typing == true end,
+            get = function() return usable(input) and input.disable_while_typing end,
             set = function(value) if usable(input) then input.set_disable_while_typing(value) end end,
             disabled = needs(input),
         }),
@@ -704,11 +704,11 @@ PAGES.language = {
     } },
     { id = "time", title = "pref.section.time", copy = "pref.section.time.copy", rows = {
         sw("auto_time", {
-            get = function() return usable(clock) and clock.ntp == true end,
+            get = function() return usable(clock) and clock.ntp end,
             set = function(value) if usable(clock) then clock.set_ntp(value) end end,
             disabled = needs(clock),
         }),
-        info("timezone", function() return usable(clock) and tostring(clock.timezone) or t("pref.unavailable") end),
+        info("timezone", function() return usable(clock) and clock.timezone or t("pref.unavailable") end),
     } },
     { id = "formats", title = "pref.section.clock", copy = "pref.section.clock.copy", rows = {
         sw("clock_24h"),
@@ -832,7 +832,7 @@ PAGES.accessibility = {
             disabled = function() return theme == nil end,
         }),
         sw("large_cursor", {
-            get = function() return usable(input) and number(input.cursor_size, 24) >= 40 end,
+            get = function() return usable(input) and input.cursor_size >= 40 end,
             set = function(value) if usable(input) then input.set_cursor_size(value and 48 or 24) end end,
             disabled = needs(input),
         }),
@@ -855,7 +855,7 @@ PAGES.appearance_motion = {
 PAGES.privacy = {
     { id = "lock", title = "pref.section.lock", copy = "pref.section.lock.copy", rows = {
         sw("lock_on_suspend", {
-            get = function() return usable(idle) and idle.lock_on_suspend == true end,
+            get = function() return usable(idle) and idle.lock_on_suspend end,
             set = function(value) if usable(idle) then idle.set_lock_on_suspend(value) end end,
             disabled = function() return not usable(idle) or idle.managed ~= true end,
         }),
@@ -963,7 +963,7 @@ end
 local function windows_status()
     if compositor.available ~= true then return t("pref.windows_status.no_hyprland") end
     if compositor.enabled ~= true then return t("pref.windows_status.off") end
-    if type(compositor.error) == "string" and compositor.error ~= "" then return compositor.error end
+    if compositor.error ~= "" then return compositor.error end
     return t("pref.windows_status.applied")
 end
 
@@ -972,7 +972,7 @@ LISTS.appearance_windows = function()
     if compositor == nil then return {} end
     return { { id = "windows", title = "pref.section.windows", copy = "pref.section.windows.copy", rows = {
         sw("windows_managed", {
-            get = function() return compositor.enabled == true end,
+            get = function() return compositor.enabled end,
             set = function(value) write_provider_setting(COMPOSITOR_MODULE, "enabled", value) end,
         }),
         sw("windows_follow_theme", {
@@ -1033,7 +1033,7 @@ end
 
 -- ===== Wi-Fi ================================================================
 
-local function wifi_on() return usable(net) and net.wifi_enabled == true end
+local function wifi_on() return usable(net) and net.wifi_enabled end
 
 local function find_ap(ssid)
     for _, n in ipairs(usable(nd) and nd.networks or {}) do
@@ -1069,7 +1069,7 @@ LISTS.wifi = function()
         sections[#sections + 1] = { id = "none", title = "pref.section.wifi_details", copy = "", rows = { info("nd_missing", function() return t("pref.unavailable") end) } }
         return sections
     end
-    local c = nd.connection or {}
+    local c = nd.connection
     local current = {}
     if c.kind == "wifi" or c.kind == "ethernet" then
         local label = c.kind == "wifi" and c.ssid or c.name
@@ -1081,7 +1081,7 @@ LISTS.wifi = function()
     for _, row in ipairs(current) do table.insert(sections[1].rows, row) end
 
     local saved = {}
-    for _, s in ipairs(nd.saved or {}) do
+    for _, s in ipairs(nd.saved) do
         if s.kind == "wifi" or s.kind == "ethernet" then
             saved[#saved + 1] = nav("saved:" .. s.name, s.name, s.active and t("common.connected") or (s.autoconnect and t("pref.auto_connect") or ""))
         end
@@ -1092,7 +1092,7 @@ LISTS.wifi = function()
 
     if wifi_on() then
         local nearby = {}
-        for _, n in ipairs(nd.networks or {}) do
+        for _, n in ipairs(nd.networks) do
             if not n.active and #nearby < 20 then nearby[#nearby + 1] = nav("ap:" .. n.ssid, n.ssid, ap_summary(n)) end
         end
         if #nearby == 0 then nearby[1] = info("no_networks", function() return "" end) end
@@ -1100,7 +1100,7 @@ LISTS.wifi = function()
     end
 
     local vpns = {}
-    for _, s in ipairs(nd.saved or {}) do
+    for _, s in ipairs(nd.saved) do
         if s.kind == "vpn" then
             local name = s.name
             vpns[#vpns + 1] = sw("vpn:" .. name, {
@@ -1160,7 +1160,7 @@ DETAIL.wifi = function(id)
     local sections = {}
     if not usable(nd) then return sections end
     if id == "conn" then
-        local c = nd.connection or {}
+        local c = nd.connection
         sections[#sections + 1] = back(c.kind == "wifi" and c.ssid or c.name)
         sections[#sections + 1] = { id = "details", title = "pref.section.connection_details", copy = "", rows = connection_rows(c) }
         local rows = {
@@ -1235,8 +1235,8 @@ end
 
 local function find_bt(id)
     if not usable(bt) then return nil end
-    for _, d in ipairs(bt.paired_devices or {}) do if d.id == id then return d, true end end
-    for _, d in ipairs(bt.nearby_devices or {}) do if d.id == id then return d, false end end
+    for _, d in ipairs(bt.paired_devices) do if d.id == id then return d, true end end
+    for _, d in ipairs(bt.nearby_devices) do if d.id == id then return d, false end end
     return nil
 end
 
@@ -1252,21 +1252,21 @@ LISTS.bluetooth = function()
     local sections = {}
     sections[#sections + 1] = { id = "radio", title = "pref.section.bluetooth", copy = "", rows = {
         sw("bt_power", {
-            get = function() return usable(bt) and bt.powered == true end,
+            get = function() return usable(bt) and bt.powered end,
             set = function(value) if usable(bt) then bt.set_enabled(value) end end,
             disabled = needs(bt),
         }),
-        action("bt_scan", "pref.scan", function() bt.scan() end, { disabled = function() return not usable(bt) or bt.powered ~= true or bt.scanning == true end }),
+        action("bt_scan", "pref.scan", function() bt.scan() end, { disabled = function() return not usable(bt) or bt.powered ~= true or bt.scanning end }),
         nav("adapter", t("pref.adapter"), usable(bt) and bt.adapter_name or ""),
     } }
     if not usable(bt) then return sections end
     local paired = {}
-    for _, d in ipairs(bt.paired_devices or {}) do paired[#paired + 1] = nav("dev:" .. d.id, d.name, bt_summary(d)) end
+    for _, d in ipairs(bt.paired_devices) do paired[#paired + 1] = nav("dev:" .. d.id, d.name, bt_summary(d)) end
     if #paired == 0 then paired[1] = info("no_paired", function() return "" end) end
     sections[#sections + 1] = { id = "paired", title = "pref.section.paired_devices", copy = "", rows = paired }
     if bt.powered then
         local nearby = {}
-        for _, d in ipairs(bt.nearby_devices or {}) do nearby[#nearby + 1] = nav("dev:" .. d.id, d.name, bt_kind(d)) end
+        for _, d in ipairs(bt.nearby_devices) do nearby[#nearby + 1] = nav("dev:" .. d.id, d.name, bt_kind(d)) end
         if #nearby == 0 then nearby[1] = info("no_nearby", function() return bt.scanning and t("common.scanning") or "" end) end
         sections[#sections + 1] = { id = "nearby", title = "pref.section.nearby_devices", copy = "", rows = nearby }
     end
@@ -1282,8 +1282,8 @@ DETAIL.bluetooth = function(id)
             kv("adapter_name", bt.adapter_name), kv("bt_address", bt.adapter_address),
             field("adapter_rename", bt.adapter_name),
             action("adapter_rename", "pref.rename", function() bt.set_adapter_name(field_text); field_text = "" end, { disabled = function() return field_text == "" end }),
-            sw("discoverable", { get = function() return bt.discoverable == true end, set = function(value) bt.set_discoverable(value) end }),
-            sw("pairable", { get = function() return bt.pairable == true end, set = function(value) bt.set_pairable(value) end }),
+            sw("discoverable", { get = function() return bt.discoverable end, set = function(value) bt.set_discoverable(value) end }),
+            sw("pairable", { get = function() return bt.pairable end, set = function(value) bt.set_pairable(value) end }),
         } }
     elseif id:sub(1, 4) == "dev:" then
         local mac = id:sub(5)
@@ -1323,7 +1323,7 @@ LISTS.device = function()
         kv("device_model", or_dash(model)), kv("device_vendor", or_dash(hw_ok and hw.vendor or "")),
         kv("hostname", or_dash(usable(device) and device.hostname or "")), kv("firmware", or_dash(hw_ok and hw.bios_version or "")),
     } }
-    local uptime = usable(device) and tonumber(device.uptime_seconds) or 0
+    local uptime = usable(device) and device.uptime_seconds or 0
     sections[#sections + 1] = { id = "software", title = "pref.section.software", copy = "", rows = {
         kv("os", usable(device) and (device.os_name .. " " .. device.os_version) or t("pref.unavailable")),
         kv("kernel", or_dash(usable(device) and device.kernel or "")), kv("arch", or_dash(usable(device) and device.architecture or "")),
@@ -1353,7 +1353,7 @@ LISTS.device = function()
         } }
     end
     local net_rows = {}
-    if usable(nd) and (nd.connection or {}).kind ~= "none" then
+    if usable(nd) and nd.connection.kind ~= "none" then
         local c = nd.connection
         net_rows = { kv("ip4", or_dash(c.ip4)), kv("mac", or_dash(c.mac)), kv("interface", or_dash(c.interface)) }
     else
@@ -1362,7 +1362,7 @@ LISTS.device = function()
     sections[#sections + 1] = { id = "network", title = "pref.section.network", copy = "", rows = net_rows }
     if usable(display) then
         local rows = {}
-        for _, o in ipairs(display.outputs or {}) do
+        for _, o in ipairs(display.outputs) do
             rows[#rows + 1] = { id = "out:" .. o.name, kind = "info", label = "pref.raw", label_text = o.name, copy = "", get = function()
                 return string.format("%d×%d @ %d Hz · %.2f×", o.width, o.height, math.floor(o.refresh + 0.5), o.scale)
             end }
@@ -1372,7 +1372,7 @@ LISTS.device = function()
     if usable(power) then
         sections[#sections + 1] = { id = "battery", title = "pref.section.battery", copy = "", rows = {
             kv("battery_level", percent(power.level) .. (power.charging and (" · " .. t("pref.charging")) or "")),
-            kv("battery_health", (tonumber(power.health_percent) or 0) > 0 and percent(power.health_percent) or t("pref.unavailable")),
+            kv("battery_health", power.health_percent > 0 and percent(power.health_percent) or t("pref.unavailable")),
         } }
     end
     local graph = published_graph()
@@ -1388,7 +1388,7 @@ DETAIL.device = function(id)
     local sections = {}
     if id == "storage" and usable(hw) then
         sections[#sections + 1] = back(t("pref.storage"))
-        for i, disk in ipairs(hw.disks or {}) do
+        for i, disk in ipairs(hw.disks) do
             sections[#sections + 1] = { id = "disk" .. i, title = "pref.raw", title_text = disk.mount, copy = "", rows = {
                 meter("disk_use", t("pref.kv.disk_use"), disk.total_bytes > 0 and disk.used_bytes / disk.total_bytes or 0,
                     bytes_text(disk.used_bytes) .. " / " .. bytes_text(disk.total_bytes)),
@@ -1554,7 +1554,7 @@ end
 
 local function find_app(id)
     if not usable(apps) then return nil end
-    for _, list in ipairs({ apps.apps or {}, apps.installed or {} }) do
+    for _, list in ipairs({ apps.apps, apps.installed }) do
         for _, app in ipairs(list) do if tostring(app.id) == id then return app end end
     end
     return nil
@@ -1567,7 +1567,7 @@ DETAIL.apps = function(id)
     if not app then return sections end
     sections[#sections + 1] = back(tostring(app.name or app_id))
     local running = false
-    for _, a in ipairs(apps.apps or {}) do if tostring(a.id) == app_id and a.running then running = true end end
+    for _, a in ipairs(apps.apps) do if tostring(a.id) == app_id and a.running then running = true end end
     sections[#sections + 1] = { id = "app", title = "pref.section.app_info", copy = "", rows = {
         kv("app_name", tostring(app.name or app_id)), kv("app_id", app_id),
         kv("app_status", running and t("pref.running") or t("pref.not_running")),
@@ -1588,7 +1588,7 @@ local function dynamic_sections(page)
         return { zone_section() }
     elseif page == "apps" then
         local list = {}
-        local installed = usable(apps) and type(apps.installed) == "table" and apps.installed or {}
+        local installed = usable(apps) and apps.installed or {}
         for i = 1, math.min(#installed, 12) do
             local app = installed[i]
             local id = tostring(app.id or app.name or i)
@@ -1669,7 +1669,7 @@ local function sync_monitors(page)
     monitors = {}
     show_monitors = false
     if page ~= "display" or detail ~= "" or not usable(display) then return end
-    local outputs = display.outputs or {}
+    local outputs = display.outputs
     if #outputs == 0 then return end
     local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
     for _, output in ipairs(outputs) do
