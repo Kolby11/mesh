@@ -370,3 +370,42 @@ fn moving_a_widget_leaves_the_others_in_place() {
     assert_eq!(painted(&component, 0), (media.0 + 40.0, media.1 + 120.0), "the moved card follows the drag exactly");
     assert_eq!(painted(&component, 1), weather, "the other card does not move");
 }
+
+/// Reported live: in edit mode a widget dragged toward the bottom-right corner
+/// left the board. The board spans the output between the bar and the dock,
+/// so the card was cut off at the dock and the parts that escaped the surface
+/// were drawn a second time as overflow popups.
+#[test]
+fn a_widget_dragged_past_the_corner_stays_on_the_board_while_editing() {
+    let (width, height) = (1920, 879);
+    let mut component = widgets("corner");
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    press(&mut component, "editToggle", width, height);
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    let key = component.root_instance_key().to_owned();
+    let steps: [(&str, Vec<serde_json::Value>); 3] = [
+        ("onMove", vec![serde_json::json!("media-1"), serde_json::json!(900), serde_json::json!(500), serde_json::json!(true)]),
+        ("onMove", vec![serde_json::json!("media-1"), serde_json::json!(2400), serde_json::json!(1400), serde_json::json!(true)]),
+        // The large size grows the card past the bottom-right corner.
+        ("onPreset", vec![serde_json::json!("media-1"), serde_json::json!("large")]),
+    ];
+    for (handler, args) in steps {
+        component
+            .call_namespaced_handler(&format!("__mesh_embed__::{key}::{handler}"), &args)
+            .unwrap();
+        paint(&mut component, width, height);
+        paint(&mut component, width, height);
+        let tree = component.last_tree.as_ref().unwrap();
+        let board = first_node_with_ref(tree, "widgetDesktop").unwrap().layout;
+        assert_eq!(board.height, height as f32, "the editing board fills the surface");
+        let card = first_node_by_class(tree, "widget-card").unwrap();
+        // Layout bounds under the card's `translate`.
+        let placed = find_node_bounds_by_key(tree, card.mesh_key().unwrap(), 0.0, 0.0).unwrap();
+        assert!(
+            placed.2 <= board.x + board.width + 0.5 && placed.3 <= board.y + board.height + 0.5,
+            "{handler}{args:?}: card at {placed:?} leaves the board {board:?}"
+        );
+    }
+}

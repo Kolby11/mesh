@@ -195,6 +195,9 @@ fn collect_overflow_surface_requests(
                 placement,
                 popover_trigger: None,
             });
+            // The copy paints the node's whole subtree; a second copy of an
+            // escaping descendant would blend over the first.
+            continue;
         }
 
         collect_overflow_surface_requests(

@@ -324,12 +324,14 @@ local function bottom_of(list)
     return bottom
 end
 
--- While editing, the board fills the output (`.board-editing`): a drag can
--- reach the bottom of the screen and never resizes the surface mid-drag. Its
--- laid-out height bounds the drag once published.
+-- While editing, the board fills the output between the panels' reserved
+-- strips (`.board-editing`): a drag can reach the bottom of the screen and
+-- never resizes the surface mid-drag. Its laid-out height bounds the drag once
+-- published, also for a widget that sat lower before editing: a card dragged
+-- past the board's edge is cut off by the surface.
 local function board_limit(list)
     local height = tonumber(refs.widgetDesktop.height) or 0
-    if editing and height > bottom_of(list) then return height end
+    if editing and height > 0 then return height end
     return math.max(1080, bottom_of(list) + 240)
 end
 
@@ -395,8 +397,8 @@ function onMove(id, x, y, done)
     local width = size_of(widget)
     if widget.x == nil then
         local limit = board_width()
-        widget.dx = math.clamp(math.floor(x + 0.5), -limit, limit)
         local home = home_position(widget, limit)
+        widget.dx = math.clamp(math.floor(x + 0.5), -math.floor(home[1]), math.max(-math.floor(home[1]), math.floor(limit - home[1] - width)))
         widget.dy = math.clamp(math.floor(y + 0.5), -home[2], math.max(0, board_limit(list) - home[2] - extent_of(widget)))
     else
         local lowest = editing and board_limit(list) - extent_of(widget) or math.huge
@@ -429,6 +431,20 @@ local function keep_on_board(widget)
     widget.x = math.clamp(widget.x, 0, math.max(0, math.floor(limit - width)))
 end
 
+-- While editing, a widget that grows taller moves up to keep its whole card
+-- above the board's bottom edge, as it moves left at the right edge.
+local function keep_above_bottom(widget, list)
+    if not editing then return end
+    local limit = board_limit(list)
+    if widget.x == nil then
+        local home = home_position(widget, board_width())
+        local dy = math.max(-home[2], math.min(widget.dy or 0, math.floor(limit - home[2] - extent_of(widget))))
+        if dy ~= (widget.dy or 0) then widget.dx, widget.dy = widget.dx or 0, dy end
+    else
+        widget.y = math.max(0, math.min(widget.y, math.floor(limit - extent_of(widget))))
+    end
+end
+
 function onResize(id, width, height, done)
     local list = pinned()
     local index = index_of(list, id)
@@ -438,6 +454,7 @@ function onResize(id, width, height, done)
     widget.width = math.clamp(math.floor(width), spec.min[1], spec.max[1])
     widget.height = math.clamp(math.floor(height), spec.min[2], spec.max[2])
     keep_on_board(widget)
+    keep_above_bottom(widget, list)
     set_widgets(list)
     if done then
         persist()
@@ -459,6 +476,7 @@ function onPreset(id, name)
         widget.height = size[2]
     end
     keep_on_board(widget)
+    keep_above_bottom(widget, list)
     set_widgets(list)
     persist()
     reserve(list)

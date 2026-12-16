@@ -211,9 +211,24 @@ fn overflow_child_surface_uses_geometry_placement_without_popover_ownership() {
         config.placement.anchor,
         mesh_core_presentation::PopupAnchor::TopLeft
     );
+    // xdg gravity is the direction the popup grows from the anchor point:
+    // `top_left` drew the copy one node size up and left of the node.
     assert_eq!(
         config.placement.gravity,
-        mesh_core_presentation::PopupGravity::TopLeft
+        mesh_core_presentation::PopupGravity::BottomRight,
+        "the copy must start at the node's top-left corner"
+    );
+    assert_eq!(
+        config.placement.constraint,
+        mesh_core_presentation::PopupConstraint {
+            flip_x: false,
+            flip_y: false,
+            slide_x: false,
+            slide_y: false,
+            resize_x: false,
+            resize_y: false,
+        },
+        "a flipped or slid copy lands beside the node it duplicates"
     );
     assert_eq!(
         config.placement.offset,
