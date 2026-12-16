@@ -185,6 +185,9 @@ pub struct ComponentCompositionProps {
     pub bind_this: Option<String>,
     /// Static texture imports on this embedding, from child export to parent name.
     pub render_imports: std::sync::Arc<[RenderImport]>,
+    /// The child slots the parent filled with projected content. The content
+    /// itself is built on demand in the parent's scope and never stored here.
+    pub slots: std::sync::Arc<[std::sync::Arc<str>]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

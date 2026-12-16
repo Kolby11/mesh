@@ -53,7 +53,12 @@ fn collect_icon_names_from_template_node(node: &TemplateNode, names: &mut Vec<St
                 collect_icon_names_from_template_node(child, names);
             }
         }
-        TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_icon_names_from_template_node(child, names);
+            }
+        }
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
     }
 }
 
@@ -152,7 +157,12 @@ fn collect_luau_expressions_from_template_node<'a>(
                 collect_luau_expressions_from_template_node(child, expressions);
             }
         }
-        TemplateNode::Text(_) | TemplateNode::Slot(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_luau_expressions_from_template_node(child, expressions);
+            }
+        }
+        TemplateNode::Text(_) => {}
     }
 }
 
@@ -261,7 +271,12 @@ fn collect_keybind_subscriptions_from_template_node(
                 collect_keybind_subscriptions_from_template_node(child, subscriptions);
             }
         }
-        TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_keybind_subscriptions_from_template_node(child, subscriptions);
+            }
+        }
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
     }
 }
 

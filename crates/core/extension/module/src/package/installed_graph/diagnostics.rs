@@ -62,6 +62,7 @@ pub(super) fn build_graph_diagnostics(
     diagnose_required_binaries(modules, &mut diagnostics);
     diagnose_missing_interface_contracts(modules, &mut diagnostics);
     diagnose_duplicate_keybind_triggers(contributions, &mut diagnostics);
+    diagnose_component_exports(modules, &mut diagnostics);
 
     sort_diagnostics(&mut diagnostics);
     diagnostics
@@ -566,6 +567,56 @@ fn diagnose_required_binaries(
                         binary_package_hint(binary)
                     ),
                 });
+            }
+        }
+    }
+}
+
+/// `require("@scope/name/x")` resolves a named component export before a
+/// library file, so an export that shares a library file's name would make
+/// that file unreachable.
+fn diagnose_component_exports(
+    modules: &HashMap<String, InstalledModuleNode>,
+    diagnostics: &mut Vec<ModuleGraphDiagnostic>,
+) {
+    for module in modules.values().filter(|module| module.enabled) {
+        let contributes = &module.manifest.mesh.contributes;
+        let Some(module_dir) = module.manifest_path.parent() else {
+            continue;
+        };
+        for (name, export) in &contributes.components {
+            if !module_dir.join(&export.entry).is_file() {
+                diagnostics.push(ModuleGraphDiagnostic {
+                    module_id: module.id.clone(),
+                    contribution_id: Some(name.clone()),
+                    status: "component_export_missing_entry".into(),
+                    message: format!(
+                        "module {} exports component '{name}' from '{}', which does not exist",
+                        module.id, export.entry
+                    ),
+                });
+            }
+            for library in contributes
+                .libraries
+                .iter()
+                .filter(|library| library.namespace == module.id)
+            {
+                let file = Path::new(&library.path).join(format!("{name}.luau"));
+                if module_dir.join(&file).is_file() {
+                    diagnostics.push(ModuleGraphDiagnostic {
+                        module_id: module.id.clone(),
+                        contribution_id: Some(name.clone()),
+                        status: "component_export_shadows_library".into(),
+                        message: format!(
+                            "module {} exports component '{name}' and library file '{}': \
+                             require(\"{}/{name}\") names the component, so the library file \
+                             cannot be loaded; rename one of them",
+                            module.id,
+                            file.display(),
+                            module.id
+                        ),
+                    });
+                }
             }
         }
     }

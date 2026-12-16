@@ -227,7 +227,13 @@ fn collect_quoted_expression_attrs(
             }
             return;
         }
-        TemplateNode::Slot(_) | TemplateNode::Text(_) | TemplateNode::Expr(_) => return,
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_quoted_expression_attrs(child, source, diagnostics);
+            }
+            return;
+        }
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => return,
     };
 
     for attribute in attributes {

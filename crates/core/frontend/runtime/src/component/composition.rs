@@ -65,6 +65,47 @@ impl FrontendSurfaceComponent {
         Some((local_compiled, resolved))
     }
 
+    /// The named component export `alias` imports, with the exporting
+    /// module's compilation. `None` when `alias` does not import one.
+    fn exported_component(
+        &self,
+        host: &mesh_core_module::Manifest,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<
+        Result<
+            (
+                &mesh_core_frontend::CompiledFrontendModule,
+                mesh_core_frontend::ResolvedLocalComponent,
+            ),
+            String,
+        >,
+    > {
+        let export = self
+            .frontend_catalog
+            .imported_component_export(host, owner_source_path, alias)?;
+        let module_id =
+            match self
+                .frontend_catalog
+                .imported_component_module_id(host, owner_source_path, alias)
+            {
+                Ok(module_id) => module_id,
+                Err(message) => return Some(Err(message)),
+            };
+        let Some(entry) = self.frontend_catalog.modules.get(&module_id) else {
+            return Some(Err(format!("missing embedded module '{module_id}'")));
+        };
+        Some(
+            entry
+                .compiled
+                .component_export(&export)
+                .map(|resolved| (&*entry.compiled, resolved))
+                .ok_or_else(|| {
+                    format!("module '{module_id}' exports no component named '{export}'")
+                }),
+        )
+    }
+
     /// Push `recipe`'s current prop values into the existing runtime of the
     /// local child `instance_key`, as a rebuild of that child would, without
     /// building it. `false` when the child is not a live local component.
@@ -92,6 +133,17 @@ impl FrontendSurfaceComponent {
             &props_json,
         )
         .is_ok()
+    }
+
+    fn record_filled_slots(&self, instance_key: &std::sync::Arc<str>, props: &ComponentCompositionProps) {
+        let mut slots = self.component_slots.borrow_mut();
+        if props.slots.is_empty() {
+            if !slots.is_empty() {
+                slots.remove(instance_key);
+            }
+        } else if slots.get(instance_key) != Some(&props.slots) {
+            slots.insert(std::sync::Arc::clone(instance_key), props.slots.clone());
+        }
     }
 
     fn record_component_instance_build(
@@ -276,11 +328,14 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         loop_identity: Option<&str>,
         props: &ComponentCompositionProps,
         prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
+        projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
         container_width: f32,
         container_height: f32,
     ) -> Option<WidgetNode> {
-        let recipe =
-            (!repeated_by_loop && !props.bindings.is_empty()).then(|| ComponentPropRecipe {
+        // Projected content exists only while the parent template is being
+        // built, so a child holding some cannot be refreshed on its own.
+        let recipe = (!repeated_by_loop && !props.bindings.is_empty() && projection.is_none())
+            .then(|| ComponentPropRecipe {
                 host: host.clone(),
                 parent: host_instance_key.to_owned(),
                 owner: owner_source_path.map(std::path::Path::to_path_buf),
@@ -308,16 +363,28 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 self.component_prop_recipes.borrow_mut().remove(instance);
             }
         };
+        let projection_host = projection.map(|_| host_instance_key);
         let loop_ordinal = self.next_loop_occurrence(
             host_instance_key,
             source_ordinal,
             repeated_by_loop,
             loop_identity,
         );
-        if let Some((compiled, resolved)) = self.local_component(host, owner_source_path, alias) {
+        // A named component export is a component file of the exporting
+        // module, so it is built the way that module's local components are,
+        // with that module's identity.
+        let file_component = match self.local_component(host, owner_source_path, alias) {
+            Some((compiled, resolved)) => Some((compiled, resolved, "local")),
+            None => match self.exported_component(host, owner_source_path, alias) {
+                Some(Ok((compiled, resolved))) => Some((compiled, resolved, "import")),
+                Some(Err(message)) => return Some(self.build_error_widget(message)),
+                None => None,
+            },
+        };
+        if let Some((compiled, resolved, occurrence_kind)) = file_component {
             let instance_key = self.instance_keys.borrow_mut().intern_embedded_occurrence(
                 host_instance_key,
-                "local",
+                occurrence_kind,
                 alias,
                 duplicate_ordinal,
                 loop_ordinal,
@@ -326,17 +393,22 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             self.component_callbacks
                 .borrow_mut()
                 .insert(instance_key.clone(), props.callbacks.clone());
+            self.record_filled_slots(&instance_key, props);
             let props_fingerprint = memo::component_props_fingerprint(props, prop_handler_calls);
             if let Some(mut node) = self.lookup_component_memo(
                 &instance_key,
                 props_fingerprint,
                 memo::MemoPropsRef::Component(props, prop_handler_calls),
+                projection_host,
                 container_width,
                 container_height,
             ) {
                 self.record_avoided_component_build();
                 record_recipe(&mut node, &instance_key);
                 return Some(node);
+            }
+            if projection.is_some() {
+                self.begin_projected_build(&instance_key);
             }
             let marks_before = self.memo_effect_marks();
             let build_started = self.profiling_enabled.then(std::time::Instant::now);
@@ -351,12 +423,14 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &props_json,
                 container_width,
                 container_height,
-                compiled
-                    .component
-                    .style
-                    .as_ref()
+                // A local component takes its module root's rules; an export
+                // is a root of its own.
+                (occurrence_kind == "local")
+                    .then(|| compiled.component.style.as_ref())
+                    .flatten()
                     .map(|style| style.rules.as_slice())
                     .unwrap_or(&[]),
+                projection,
             );
             if embedded_root_is_popover(&node) {
                 self.has_promoted_popover_wrappers.set(true);
@@ -374,6 +448,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &instance_key,
                 props_fingerprint,
                 memo::MemoPropsRef::Component(props, prop_handler_calls),
+                projection_host,
                 container_width,
                 container_height,
                 marks_before,
@@ -453,17 +528,22 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         self.component_callbacks
             .borrow_mut()
             .insert(instance_key.clone(), props.callbacks.clone());
+        self.record_filled_slots(&instance_key, props);
         let props_fingerprint = memo::component_props_fingerprint(props, prop_handler_calls);
         if let Some(mut node) = self.lookup_component_memo(
             &instance_key,
             props_fingerprint,
             memo::MemoPropsRef::Component(props, prop_handler_calls),
+            projection_host,
             container_width,
             container_height,
         ) {
             self.record_avoided_component_build();
             record_recipe(&mut node, &instance_key);
             return Some(node);
+        }
+        if projection.is_some() {
+            self.begin_projected_build(&instance_key);
         }
         let marks_before = self.memo_effect_marks();
         let build_started = self.profiling_enabled.then(std::time::Instant::now);
@@ -480,6 +560,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             &props_json,
             container_width,
             container_height,
+            projection,
         );
         apply_prop_handler_calls(&mut node, &props.values, prop_handler_calls);
         if let Some(binding) = bind_this.and_then(|value| simple_state_binding(&value)) {
@@ -510,6 +591,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             &instance_key,
             props_fingerprint,
             memo::MemoPropsRef::Component(props, prop_handler_calls),
+            projection_host,
             container_width,
             container_height,
             marks_before,
@@ -672,6 +754,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &instance_key,
                 contribution.props_fingerprint,
                 super::memo::MemoPropsRef::Slot(&contribution.props),
+                None,
                 container_width,
                 container_height,
             ) {
@@ -692,11 +775,13 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                     &props_json,
                     container_width,
                     container_height,
+                    None,
                 );
                 self.store_component_memo(
                     &instance_key,
                     contribution.props_fingerprint,
                     super::memo::MemoPropsRef::Slot(&contribution.props),
+                    None,
                     container_width,
                     container_height,
                     marks_before,

@@ -1999,6 +1999,7 @@ fn memo_reuse_confirms_equal_fingerprints_by_value() {
         &instance,
         7,
         crate::component::memo::MemoPropsRef::Component(&stored, &calls),
+        None,
         10.0,
         10.0,
         component.memo_effect_marks(),
@@ -2009,6 +2010,7 @@ fn memo_reuse_confirms_equal_fingerprints_by_value() {
             &instance,
             7,
             crate::component::memo::MemoPropsRef::Component(props, &calls),
+            None,
             10.0,
             10.0,
         )

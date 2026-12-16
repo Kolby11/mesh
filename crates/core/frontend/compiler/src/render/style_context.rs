@@ -11,6 +11,8 @@ pub(crate) struct BuildStyleContext<'a, 'theme> {
     pub(super) index: BuildStyleRuleIndex<'a>,
     pub(super) resolver: &'a StyleResolver<'theme>,
     pub(super) namespace_handlers: bool,
+    /// Content the embedding parent passed to the component being built.
+    pub(super) projection: Option<&'a dyn crate::ProjectedContent>,
 }
 
 pub(super) enum BuildStyleRuleIndex<'a> {
@@ -60,12 +62,35 @@ impl<'a, 'theme> BuildStyleContext<'a, 'theme> {
             index: BuildStyleRuleIndex::Owned(StyleRuleIndex::new(rules)),
             resolver,
             namespace_handlers: false,
+            projection: None,
         }
     }
 
     pub(crate) fn with_handler_namespacing(mut self, enabled: bool) -> Self {
         self.namespace_handlers = enabled;
         self
+    }
+
+    pub(crate) fn with_projection(
+        mut self,
+        projection: Option<&'a dyn crate::ProjectedContent>,
+    ) -> Self {
+        self.projection = projection;
+        self
+    }
+
+    /// The context a component's own markup keeps while it is built inside a
+    /// child it was projected into. Handlers always name their instance
+    /// there: the nodes sit under another component's wrapper, so an
+    /// unqualified handler would no longer mean this one.
+    pub(super) fn for_projected_content(&self) -> BuildStyleContext<'_, 'theme> {
+        BuildStyleContext {
+            rules: self.rules,
+            index: BuildStyleRuleIndex::Borrowed(self.index.as_ref()),
+            resolver: self.resolver,
+            namespace_handlers: true,
+            projection: self.projection,
+        }
     }
 
     pub(super) fn from_prepared(
@@ -77,6 +102,7 @@ impl<'a, 'theme> BuildStyleContext<'a, 'theme> {
             index: BuildStyleRuleIndex::Borrowed(&prepared.index),
             resolver,
             namespace_handlers: false,
+            projection: None,
         }
     }
 }

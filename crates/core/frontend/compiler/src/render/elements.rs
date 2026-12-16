@@ -179,6 +179,22 @@ pub(super) fn build_component_ref(
     }
     if let Some(composition) = composition {
         let owner_source_path = super::current_component_source_path();
+        let projection = (!component.children.is_empty()).then(|| {
+            composition_props.slots = component
+                .filled_slots()
+                .into_iter()
+                .map(Arc::from)
+                .collect();
+            ParentProjection {
+                component,
+                manifest,
+                build_style,
+                state,
+                host_instance_key,
+                composition: Some(composition),
+                owner_source_path: owner_source_path.clone(),
+            }
+        });
         if let Some(node) = composition.render_import(
             manifest,
             host_instance_key,
@@ -190,6 +206,9 @@ pub(super) fn build_component_ref(
             state.and_then(VariableStore::loop_identity),
             &composition_props,
             &prop_handler_calls,
+            projection
+                .as_ref()
+                .map(|projection| projection as &dyn crate::ProjectedContent),
             container_context.container_width,
             container_context.container_height,
         ) {
@@ -218,6 +237,54 @@ pub(super) fn build_component_ref(
     node.attributes
         .insert(Prop::Component, component.name.clone());
     node
+}
+
+/// The children of one component reference, held with everything needed to
+/// build them as part of the referencing template.
+struct ParentProjection<'a, 'style, 'theme> {
+    component: &'a ComponentRef,
+    manifest: &'a Manifest,
+    build_style: &'a BuildStyleContext<'style, 'theme>,
+    state: Option<&'a dyn VariableStore>,
+    host_instance_key: &'a str,
+    composition: Option<&'a dyn FrontendCompositionResolver>,
+    owner_source_path: Option<std::path::PathBuf>,
+}
+
+impl crate::ProjectedContent for ParentProjection<'_, '_, '_> {
+    fn render_slot(
+        &self,
+        slot: &str,
+        parent_style: Option<&ComputedStyle>,
+        container: StyleContext,
+        output: &mut Vec<WidgetNode>,
+    ) -> bool {
+        let mut filled = false;
+        // Imports inside the content belong to the referencing file, while
+        // the build that reached the outlet is inside the child's.
+        let _source_path_guard =
+            super::ComponentSourcePathGuard::enter(self.owner_source_path.as_deref());
+        let build_style = self.build_style.for_projected_content();
+        for (index, child) in self.component.children.iter().enumerate() {
+            if self.component.child_slot(index) != slot {
+                continue;
+            }
+            filled = true;
+            append_widget_nodes(
+                output,
+                child,
+                self.manifest,
+                &build_style,
+                parent_style,
+                container,
+                self.state,
+                self.host_instance_key,
+                self.composition,
+                None,
+            );
+        }
+        filled
+    }
 }
 
 /// Opaque per-prop value used while rendering a component subtree.

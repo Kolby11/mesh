@@ -66,6 +66,11 @@ pub enum ComponentImportTarget {
     ComponentLocal(String),
     /// A frontend module ID, such as `@mesh/volume-bar`.
     ComponentModule(String),
+    /// A path below a module, such as `@mesh/audio/mixer`, bound to a name
+    /// that can be a component tag. The parser cannot see manifests: the
+    /// path is a named component export when the module declares one, and a
+    /// Luau library file otherwise.
+    ModulePath { module: String, path: String },
     /// A MESH interface API, such as `mesh.audio` with an optional version requirement.
     InterfaceApi {
         interface: String,
