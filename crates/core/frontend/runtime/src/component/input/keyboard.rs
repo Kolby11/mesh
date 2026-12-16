@@ -78,6 +78,9 @@ impl FrontendSurfaceComponent {
         if matches!(key.as_str(), "Tab") && !modifiers.ctrl && !modifiers.alt {
             self.clear_selection();
             self.invalidate_interaction_restyle();
+            if self.reveal_unshown_auto_focus(tree, modifiers.shift) {
+                return Ok(Vec::new());
+            }
             return self.handle_tab_with_cross_surface(tree, modifiers.shift);
         }
         if matches!(key.as_str(), "Escape") && !modifiers.ctrl && !modifiers.alt {

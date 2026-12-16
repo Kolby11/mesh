@@ -36,6 +36,7 @@ impl FrontendSurfaceComponent {
         next_key: Option<String>,
         focus_visible: bool,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.unshown_auto_focus = None;
         let previous_key = self.focused_key.clone();
         let mut requests = Vec::new();
         if previous_key != next_key {
@@ -58,6 +59,30 @@ impl FrontendSurfaceComponent {
         self.focus_visible_key = if focus_visible { next_key } else { None };
         self.focus_visible_id = if focus_visible { self.focused_id } else { None };
         Ok(requests)
+    }
+
+    /// Tab onto a control that auto focus seeded without a ring shows that
+    /// control instead of moving past it, as a first Tab with nothing focused
+    /// would. An editable field is excluded: its caret already shows focus.
+    pub(super) fn reveal_unshown_auto_focus(&mut self, tree: &WidgetNode, backward: bool) -> bool {
+        let Some(key) = self.unshown_auto_focus.take() else {
+            return false;
+        };
+        if backward
+            || self.focus_visible_key.is_some()
+            || self.focused_key.as_deref() != Some(key.as_str())
+            || is_editable_input_key(tree, &key)
+            || !node_can_receive_interaction(tree, &key, InteractionTarget::Focus)
+        {
+            return false;
+        }
+        let mut transaction = self.interaction_state.begin();
+        transaction.focus(self.focused_id, true);
+        self.commit_interaction_delta(transaction);
+        self.focus_visible_key = Some(key.clone());
+        self.focus_visible_id = self.focused_id;
+        self.reveal_keyboard_focus(tree, &key);
+        true
     }
 
     pub(super) fn advance_keyboard_focus(
@@ -320,6 +345,7 @@ impl FrontendSurfaceComponent {
             let mut transaction = self.interaction_state.begin();
             transaction.focus(node_id, false);
             self.commit_interaction_delta(transaction);
+            self.unshown_auto_focus = Some(first.clone());
             self.focused_key = Some(first);
             self.focus_visible_key = None;
             self.focused_id = self.focused_key.as_deref().map(runtime_node_id_for_key);

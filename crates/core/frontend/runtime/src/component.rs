@@ -897,6 +897,10 @@ pub struct FrontendSurfaceComponent {
     /// element. Lets a popover work with keyboard immediately after opening
     /// without the user needing to click inside it first.
     pending_auto_focus: bool,
+    /// The control that auto focus seeded without a ring, until focus moves or
+    /// shows. The first Tab reveals it rather than leaving it unseen, so the
+    /// surface's leading control is a stop of its own.
+    unshown_auto_focus: Option<String>,
     /// An embedded `<popover>` opened by a press or a key, or revealed by an
     /// `aria-haspopup` button. On the following paint, focus moves to its
     /// initial target; the flag says whether that focus shows its ring,
@@ -1574,6 +1578,7 @@ impl FrontendSurfaceComponent {
             keyboard_button_press_activations: HashSet::new(),
             pending_auto_focus: settings_state.layout.visible_on_start
                 && settings_state.layout.keyboard_mode != KeyboardMode::None,
+            unshown_auto_focus: None,
             pending_embedded_popover_focus: None,
             embedded_popover_return_focus: None,
             pending_embedded_popover_focus_restore: None,

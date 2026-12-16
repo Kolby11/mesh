@@ -252,6 +252,10 @@ marked `autofocus`, else the first editable text field, else the first Tab
 stop. `autofocus="false"` on the dialog, sheet or popover keeps focus where it
 was. A hover-opened popover does not take focus. Focus that a press opened
 shows no ring until the next key press; focus that a key opened shows it.
+The first Tab on a surface whose initial focus has no ring yet shows that
+control's ring instead of moving past it, so the leading control is a stop of
+its own; Shift+Tab moves to the last stop. An editable text field is left by
+Tab as usual, since its caret already shows focus.
 A pointer press focuses its control without a ring, except a text input or a
 slider, whose next step is keyboard work. `Escape` and lone modifier keys do
 not light a ring: they dismiss or begin a shortcut rather than navigate.
