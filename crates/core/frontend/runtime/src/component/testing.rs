@@ -78,12 +78,14 @@ pub fn audio_network_catalog() -> InterfaceCatalog {
                 name: "percent".into(),
                 field_type: "float".into(),
                 description: None,
+                default: Some(serde_json::json!(0)),
                 ..Default::default()
             },
             ContractStateField {
                 name: "muted".into(),
                 field_type: "boolean".into(),
                 description: None,
+                default: Some(serde_json::json!(false)),
                 ..Default::default()
             },
         ],

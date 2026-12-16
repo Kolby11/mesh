@@ -18,37 +18,50 @@
           },
           "managed": {
             "type": "boolean",
+            "default": false,
             "description": "Whether MESH runs the idle daemon"
           },
           "running": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the managed daemon is running"
           },
           "dim_after_min": {
             "type": "int",
+            "default": 0,
             "description": "Minutes until dimming; 0 disables"
           },
           "blank_after_min": {
             "type": "int",
+            "default": 0,
             "description": "Minutes until the screen turns off; 0 disables"
           },
           "lock_after_min": {
             "type": "int",
+            "default": 0,
             "description": "Minutes until the screen locks; 0 disables"
           },
           "suspend_after_min": {
             "type": "int",
+            "default": 0,
             "description": "Minutes until suspend; 0 disables"
           },
           "lock_on_suspend": {
             "type": "boolean",
+            "default": true,
             "description": "Lock before suspending"
           }
         },
         "methods": {
-          "set_managed": "(enabled: boolean) -> Result",
+          "set_managed": {
+            "signature": "(enabled: boolean) -> Result",
+            "stateBinding": { "field": "managed", "fromArg": "enabled" }
+          },
           "set_timeout": "(kind: string, minutes: int) -> Result",
-          "set_lock_on_suspend": "(enabled: boolean) -> Result"
+          "set_lock_on_suspend": {
+            "signature": "(enabled: boolean) -> Result",
+            "stateBinding": { "field": "lock_on_suspend", "fromArg": "enabled" }
+          }
         },
         "events": {},
         "capabilities": {

@@ -964,6 +964,50 @@ end
 }
 
 #[test]
+fn a_partial_payload_reads_contract_defaults_for_the_fields_it_lacks() {
+    let mut catalog = contract_only_bluetooth_catalog();
+    catalog.register_provider(mesh_core_service::InterfaceProvider {
+        interface: "mesh.bluetooth".into(),
+        version: Some("1.0".into()),
+        base_module: None,
+        provider_module: "@mesh/bluez".into(),
+        backend_name: "bluez".into(),
+        priority: 100,
+    });
+    let caps = CapabilitySet::from_ids(["service.bluetooth.read"]);
+    let mut ctx = ScriptContext::new("@mesh/settings", caps).unwrap();
+    ctx.set_interface_catalog(catalog);
+    ctx.load_script(
+        r#"
+local bluetooth = require("mesh.bluetooth")
+function read()
+    available = bluetooth.available
+    powered = bluetooth.powered
+    nested_powered = bluetooth.state.powered
+    adapter_is_nil = bluetooth.adapter == nil
+    snapshot = bluetooth.__mesh_snapshot()
+end
+"#,
+    )
+    .unwrap();
+    // The shell's lifecycle transition publishes `available` alone before the
+    // provider's first snapshot.
+    ctx.apply_service_payload("bluetooth", &serde_json::json!({ "available": true }));
+    ctx.call_handler("read", &[]).unwrap();
+
+    assert_eq!(ctx.state.get("available"), Some(Value::Bool(true)));
+    assert_eq!(ctx.state.get("powered"), Some(Value::Bool(false)));
+    assert_eq!(ctx.state.get("nested_powered"), Some(Value::Bool(false)));
+    assert_eq!(ctx.state.get("adapter_is_nil"), Some(Value::Bool(true)));
+    let snapshot: Value =
+        serde_json::from_str(ctx.state.get("snapshot").unwrap().as_str().unwrap()).unwrap();
+    assert_eq!(
+        snapshot["state"],
+        serde_json::json!({ "available": true, "powered": false })
+    );
+}
+
+#[test]
 fn absent_optional_import_binds_an_unavailable_proxy() {
     let caps = CapabilitySet::from_ids(["service.bluetooth.read"]);
     let mut ctx = ScriptContext::new("@mesh/settings", caps).unwrap();
@@ -1048,7 +1092,7 @@ end
     ctx.call_handler("read_after", &[]).unwrap();
 
     assert_eq!(ctx.state.get("before"), Some(Value::Bool(false)));
-    assert_eq!(ctx.state.get("after"), None);
+    assert_eq!(ctx.state.get("after"), Some(Value::Bool(true)));
 }
 
 #[test]

@@ -18,18 +18,26 @@
           },
           "connection": {
             "type": "Connection",
+            "default": {
+              "kind": "none", "name": "", "ssid": "", "bssid": "", "frequency_mhz": 0, "channel": 0,
+              "band": "", "security": "", "signal": 0, "rate_mbps": 0, "interface": "", "mac": "",
+              "ip4": "", "gateway": "", "dns": "", "ip6": "", "mtu": 0, "speed_mbps": 0
+            },
             "description": "The primary active connection, empty fields when offline"
           },
           "networks": {
             "type": "ScanResult[]",
+            "default": [],
             "description": "Visible Wi-Fi networks, strongest access point per name"
           },
           "saved": {
             "type": "Saved[]",
+            "default": [],
             "description": "Saved Wi-Fi, Ethernet and VPN connections"
           },
           "hotspot_active": {
             "type": "boolean",
+            "default": false,
             "description": "Whether this machine is sharing its connection as a hotspot"
           }
         },

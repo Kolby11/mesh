@@ -26,54 +26,67 @@
           },
           "compositor": {
             "type": "string",
+            "default": "",
             "description": "Compositor name, such as hyprland"
           },
           "enabled": {
             "type": "boolean",
+            "default": false,
             "description": "Whether MESH manages any compositor configuration"
           },
           "parts": {
             "type": "object",
+            "default": {},
             "description": "Which managed parts are on: keybinds, colors, decoration, animations, rendering, glass"
           },
           "binds": {
             "type": "CompositorBind[]",
+            "default": [],
             "description": "Shell action bindings: action id (the bind_<action> setting suffix, or extra), label, effective keys in compositor notation (empty when unbound) and the mesh-shell arguments they run"
           },
           "config_path": {
             "type": "string",
+            "default": "",
             "description": "File holding the generated configuration"
           },
           "include_installed": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the compositor's own configuration loads the generated file"
           },
           "applied": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the current configuration was written and applied"
           },
           "error": {
             "type": "string",
+            "default": "",
             "description": "Last failure, empty when none"
           },
           "theme": {
             "type": "string",
+            "default": "",
             "description": "Active theme id; the key its overrides use in theme_settings"
           },
           "theme_settings": {
             "type": "object",
+            "default": {},
             "description": "Per-theme setting overrides, keyed by theme id (the provider's `themes` setting)"
           },
           "glass_plugin": {
             "type": "string",
+            "default": "",
             "description": "Compositor glass plugin library the provider loads, empty when none was found"
           },
           "glass_loaded": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the compositor glass plugin is loaded"
           },
           "window": {
             "type": "object",
+            "default": {},
             "description": "Window look in effect: follows_theme, rounding, border_size, gaps_in, gaps_out (pixels), shadow and blur (booleans), and theme, the same values as the active theme sets them"
           }
         },

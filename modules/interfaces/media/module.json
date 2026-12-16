@@ -18,40 +18,49 @@
           },
           "playback_state": {
             "type": "string",
+            "default": "stopped",
             "description": "\"playing\", \"paused\" or \"stopped\""
           },
           "player": {
             "type": "string",
+            "default": "",
             "description": "Identity of the controlled player; empty when none"
           },
           "title": {
             "type": "string",
+            "default": "",
             "description": "Track title; empty when unknown"
           },
           "artist": {
             "type": "string",
+            "default": "",
             "description": "Track artist; empty when unknown"
           },
           "album": {
             "type": "string",
+            "default": "",
             "description": "Track album; empty when unknown"
           },
           "art_path": {
             "type": "string",
+            "default": "",
             "description": "Absolute local path of the cover art; empty when none"
           },
           "position": {
             "type": "float",
+            "default": 0,
             "minimum": 0,
             "description": "Playback position in seconds when the state was published"
           },
           "length": {
             "type": "float",
+            "default": 0,
             "minimum": 0,
             "description": "Track length in seconds; 0 when unknown"
           },
           "updated_at": {
             "type": "float",
+            "default": 0,
             "description": "Unix time in seconds at which position was sampled, so consumers can extrapolate while playing"
           }
         },

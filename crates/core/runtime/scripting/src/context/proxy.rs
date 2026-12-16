@@ -777,8 +777,17 @@ fn service_snapshot_function(
             state.payload(&service_name)
         };
         let empty = serde_json::Map::new();
+        let completed;
         let values = match payload.as_deref() {
-            Some(Value::Object(payload)) => payload,
+            Some(Value::Object(payload))
+                if absent_state.keys().all(|name| payload.contains_key(name)) =>
+            {
+                payload
+            }
+            Some(Value::Object(payload)) => {
+                completed = with_absent_defaults(payload, &absent_state);
+                &completed
+            }
             Some(_) => &empty,
             None => absent_state.as_ref(),
         };
@@ -833,15 +842,42 @@ fn service_payload_field(
         state.payload(service_name)
     };
     let value = match payload.as_deref() {
-        Some(payload) => payload.get(key),
+        Some(payload) if key == "available" && payload.get(key).is_none() => {
+            Some(&PUBLISHED_AVAILABLE)
+        }
+        Some(payload) => payload.get(key).or_else(|| absent_state.get(key)),
         None => absent_state.get(key),
     };
     value.map_or(Ok(LuaValue::Nil), |value| lua.to_value(value))
 }
 
-/// What a proxy reads before its service has published any state, including
-/// when no provider exists: `available` is false and each state field with a
-/// contract `default` reads that default. Other fields read nil.
+/// A published payload that omits `available` comes from a present provider.
+const PUBLISHED_AVAILABLE: Value = Value::Bool(true);
+
+/// `payload` with each field it lacks taken from `absent_state`, except that
+/// a missing `available` reads [`PUBLISHED_AVAILABLE`].
+fn with_absent_defaults(
+    payload: &serde_json::Map<String, Value>,
+    absent_state: &serde_json::Map<String, Value>,
+) -> serde_json::Map<String, Value> {
+    let mut completed = payload.clone();
+    for (name, value) in absent_state {
+        if !completed.contains_key(name) {
+            let value = if name == "available" { &PUBLISHED_AVAILABLE } else { value };
+            completed.insert(name.clone(), value.clone());
+        }
+    }
+    completed
+}
+
+/// What a proxy reads for every field before its service has published any
+/// state, including when no provider exists, and for a field a published
+/// payload lacks: `available` is false (true once a payload is published
+/// without it) and each state field with a contract `default` reads that
+/// default. Other fields read nil. Provider snapshots
+/// arrive complete, but the shell also publishes partial payloads of its own,
+/// such as a lifecycle `available` transition before the provider's first
+/// snapshot.
 fn absent_service_state(contract: Option<&InterfaceContract>) -> serde_json::Map<String, Value> {
     let mut state = serde_json::Map::new();
     for field in contract.map_or(&[][..], |contract| &contract.state_fields) {

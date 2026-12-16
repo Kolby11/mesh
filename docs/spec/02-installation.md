@@ -375,7 +375,8 @@ end)
 
 An optional interface with no provider still resolves: `require` returns a
 proxy whose `available` reads `false`, whose fields read their contract
-`default` (or nil), and which has no event deliveries. Check
+`default` (nil only for an optional `T?` field), and which has no event
+deliveries. Check
 `svc.available == false` instead of wrapping `require` in `pcall`. A required
 interface whose provider is missing still raises from `require`.
 

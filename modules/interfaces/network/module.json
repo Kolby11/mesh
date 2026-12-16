@@ -18,32 +18,39 @@
           },
           "connectivity": {
             "type": "string",
+            "default": "none",
             "description": "\"full\", \"limited\", \"portal\" or \"none\""
           },
           "kind": {
             "type": "string",
+            "default": "none",
             "description": "Primary connection kind: \"wifi\", \"ethernet\" or \"none\""
           },
           "wifi_enabled": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the Wi-Fi radio is on"
           },
           "ssid": {
             "type": "string",
+            "default": "",
             "description": "Connected Wi-Fi network name; empty when none"
           },
           "signal": {
             "type": "int",
+            "default": 0,
             "minimum": 0,
             "maximum": 100,
             "description": "Connected Wi-Fi signal strength percentage"
           },
           "interface_name": {
             "type": "string",
+            "default": "",
             "description": "Device of the primary connection"
           },
           "networks": {
             "type": "WifiNetwork[]",
+            "default": [],
             "description": "Visible Wi-Fi networks from the last scan"
           }
         },

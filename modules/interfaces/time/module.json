@@ -18,24 +18,31 @@
           },
           "timezone": {
             "type": "string",
+            "default": "",
             "description": "IANA time zone name"
           },
           "ntp": {
             "type": "boolean",
+            "default": false,
             "description": "Whether network time synchronisation is enabled"
           },
           "ntp_synced": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the clock is currently synchronised"
           },
           "timezones": {
             "type": "string[]",
+            "default": [],
             "description": "Every selectable IANA time zone"
           }
         },
         "methods": {
           "set_timezone": "(timezone: string) -> Result",
-          "set_ntp": "(enabled: boolean) -> Result"
+          "set_ntp": {
+            "signature": "(enabled: boolean) -> Result",
+            "stateBinding": { "field": "ntp", "fromArg": "enabled" }
+          }
         },
         "events": {},
         "capabilities": {

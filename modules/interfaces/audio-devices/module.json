@@ -18,14 +18,17 @@
           },
           "sinks": {
             "type": "AudioNode[]",
+            "default": [],
             "description": "Output devices"
           },
           "sources": {
             "type": "AudioNode[]",
+            "default": [],
             "description": "Input devices"
           },
           "streams": {
             "type": "AudioNode[]",
+            "default": [],
             "description": "Applications playing or recording"
           }
         },

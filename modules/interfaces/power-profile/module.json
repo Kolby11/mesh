@@ -18,15 +18,20 @@
           },
           "profile": {
             "type": "string",
+            "default": "balanced",
             "description": "Active profile: power-saver, balanced or performance"
           },
           "profiles": {
             "type": "string[]",
+            "default": [],
             "description": "Profiles the platform offers"
           }
         },
         "methods": {
-          "set_profile": "(profile: string) -> Result"
+          "set_profile": {
+            "signature": "(profile: string) -> Result",
+            "stateBinding": { "field": "profile", "fromArg": "profile" }
+          }
         },
         "events": {},
         "capabilities": {

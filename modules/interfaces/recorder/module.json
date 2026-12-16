@@ -18,14 +18,17 @@
           },
           "recording": {
             "type": "boolean",
+            "default": false,
             "description": "Whether a recording is in progress"
           },
           "started_at": {
             "type": "float",
+            "default": 0,
             "description": "Unix time in seconds the current recording began; 0 when idle"
           },
           "output": {
             "type": "string",
+            "default": "",
             "description": "Path of the current or last recording"
           }
         },

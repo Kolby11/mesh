@@ -18,38 +18,46 @@
           },
           "level": {
             "type": "float",
+            "default": 0,
             "minimum": 0,
             "maximum": 100,
             "description": "Battery charge as a percentage (0.0-100.0)"
           },
           "charging": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the battery is currently charging"
           },
           "time_remaining_minutes": {
             "type": "float",
+            "default": 0,
             "minimum": 0,
             "description": "Estimated minutes of remaining runtime on battery (0 if unknown/charging)"
           },
           "time_to_full_minutes": {
             "type": "float",
+            "default": 0,
             "minimum": 0,
             "description": "Estimated minutes until full charge while charging (0 if unknown/discharging)"
           },
           "power_draw_watts": {
             "type": "float",
+            "default": 0,
             "description": "Instantaneous power draw or charge rate in watts"
           },
           "energy_now_watt_hours": {
             "type": "float",
+            "default": 0,
             "description": "Current stored energy in watt-hours"
           },
           "energy_full_watt_hours": {
             "type": "float",
+            "default": 0,
             "description": "Full-charge energy capacity in watt-hours"
           },
           "health_percent": {
             "type": "float",
+            "default": 0,
             "minimum": 0,
             "maximum": 100,
             "description": "Battery health as a percentage of design capacity (0.0-100.0, 0 if unknown)"
