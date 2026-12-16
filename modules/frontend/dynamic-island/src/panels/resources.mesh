@@ -1,0 +1,189 @@
+<template>
+    <column class="rs-resources">
+        {#if not ready}
+            <column class="rs-empty">
+                <text class="rs-empty-text">{t("resources.unavailable")}</text>
+            </column>
+        {:else}
+            <row class="rs-chart-card">
+                <column class="rs-chart-copy">
+                    <row class="rs-label-row">
+                        <icon class="rs-label-glyph" name="utilities-system-monitor" size="18" />
+                        <text class="rs-label">{t("resources.cpu")}</text>
+                    </row>
+                    <text class="rs-big" font-features="tnum">{cpu_label}</text>
+                    <text class="rs-note">{cpu_note}</text>
+                </column>
+                <shape class="rs-chart" type="bars" values={cpu_bars} gap="3" min="0.02" aria-label={t("resources.cpu_history")} />
+            </row>
+            <row class="rs-meters">
+                {#for meter in meters key={meter.id}}
+                    <column class="rs-meter">
+                        <row class="rs-label-row">
+                            <icon class="rs-label-glyph" name={meter.icon} size="18" />
+                            <text class="rs-label">{meter.label}</text>
+                            <text class="rs-meter-value" font-features="tnum">{meter.value}</text>
+                        </row>
+                        <progress class={meter.hot and "rs-bar rs-bar-hot" or "rs-bar"} value={meter.fraction} max="1000" aria-label={meter.label} />
+                        <text class="rs-note">{meter.detail}</text>
+                    </column>
+                {/for}
+            </row>
+            <row class="rs-footer">
+                <row class="rs-stat">
+                    <icon class="rs-label-glyph" name="go-down" size="18" />
+                    <text class="rs-stat-text" font-features="tnum">{download}</text>
+                </row>
+                <row class="rs-stat">
+                    <icon class="rs-label-glyph" name="go-up" size="18" />
+                    <text class="rs-stat-text" font-features="tnum">{upload}</text>
+                </row>
+                <row class="rs-stat">
+                    <icon class="rs-label-glyph" name="clock" size="18" />
+                    <text class="rs-stat-text">{uptime}</text>
+                </row>
+            </row>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, system = pcall(require, "mesh.system")
+
+ready = false
+cpu_label = "0%"
+cpu_note = ""
+cpu_bars = {}
+meters = {}
+download = ""
+upload = ""
+uptime = ""
+
+local GIB = 1024 * 1024 * 1024
+
+local function gib(bytes)
+    return string.format("%.1f", (bytes or 0) / GIB)
+end
+
+local function rate(bytes)
+    local value = tonumber(bytes) or 0
+    if value >= 1024 * 1024 then return string.format("%.1f MB/s", value / 1024 / 1024) end
+    return string.format("%.0f KB/s", value / 1024)
+end
+
+local function fraction(used, total)
+    if not total or total <= 0 then return 0 end
+    return math.clamp(math.floor(used / total * 1000), 0, 1000)
+end
+
+effect(function()
+    ready = ok and system.available
+    if not ready then return end
+    cpu_label = string.format("%d%%", math.round(system.cpu))
+    cpu_note = system.cpu_frequency_mhz ~= nil and string.format("%.2f GHz", system.cpu_frequency_mhz / 1000) or ""
+    local bars = {}
+    for _, sample in system.cpu_history do
+        table.insert(bars, math.clamp(sample / 100, 0, 1))
+    end
+    cpu_bars = bars
+    local list = {}
+    table.insert(list, {
+        id = "memory", icon = "memory", label = t("resources.memory"),
+        value = string.format("%d%%", math.round(fraction(system.memory_used, system.memory_total) / 10)),
+        fraction = fraction(system.memory_used, system.memory_total),
+        detail = t("resources.of", { used = gib(system.memory_used), total = gib(system.memory_total) }),
+        hot = fraction(system.memory_used, system.memory_total) > 900,
+    })
+    table.insert(list, {
+        id = "disk", icon = "drive-harddisk", label = t("resources.disk"),
+        value = string.format("%d%%", math.round(fraction(system.disk_used, system.disk_total) / 10)),
+        fraction = fraction(system.disk_used, system.disk_total),
+        detail = t("resources.of", { used = gib(system.disk_used), total = gib(system.disk_total) }),
+        hot = fraction(system.disk_used, system.disk_total) > 900,
+    })
+    if system.temperature ~= nil then
+        table.insert(list, {
+            id = "temperature", icon = "sensors-temperature", label = t("resources.temperature"),
+            value = string.format("%d°C", math.round(system.temperature)),
+            fraction = math.clamp(math.floor(system.temperature / 100 * 1000), 0, 1000),
+            detail = t("resources.cpu"), hot = system.temperature >= 85,
+        })
+    end
+    if system.gpu ~= nil then
+        table.insert(list, {
+            id = "gpu", icon = "video-display", label = t("resources.gpu"),
+            value = string.format("%d%%", math.round(system.gpu)),
+            fraction = math.clamp(math.floor(system.gpu * 10), 0, 1000),
+            detail = system.gpu_temperature ~= nil and string.format("%d°C", math.round(system.gpu_temperature)) or "",
+            hot = system.gpu >= 95,
+        })
+    elseif system.swap_total ~= nil and system.swap_total > 0 then
+        table.insert(list, {
+            id = "swap", icon = "memory", label = t("resources.swap"),
+            value = string.format("%d%%", math.round(fraction(system.swap_used, system.swap_total) / 10)),
+            fraction = fraction(system.swap_used, system.swap_total),
+            detail = t("resources.of", { used = gib(system.swap_used), total = gib(system.swap_total) }),
+            hot = false,
+        })
+    end
+    meters = list
+    download = rate(system.net_rx)
+    upload = rate(system.net_tx)
+    local seconds = math.floor(system.uptime)
+    uptime = t("resources.uptime", { hours = seconds // 3600, minutes = (seconds % 3600) // 60 })
+end)
+</script>
+
+<style>
+    .rs-resources { width: 100%; height: 100%; gap: 10px; padding: 4px; }
+    .rs-empty { flex-grow: 1; align-items: center; justify-content: center; }
+    .rs-empty-text { font-size: 14px; color: var(--island-text-muted); }
+
+    .rs-chart-card {
+        height: 200px;
+        gap: 18px;
+        padding: 16px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .rs-chart-copy { width: 150px; gap: 4px; }
+    .rs-label-row { gap: 8px; align-items: center; }
+    .rs-label-glyph { width: 18px; height: 18px; color: var(--island-accent); }
+    .rs-label { flex-grow: 1; font-size: 13px; font-weight: 600; color: var(--island-text-muted); }
+    .rs-big { height: auto; margin-top: 12px; font-size: 48px; font-weight: 300; color: var(--island-text); }
+    .rs-note { font-size: 12px; color: var(--island-text-muted); }
+    .rs-chart { flex-grow: 1; height: 100%; border-radius: 2px; background: var(--island-accent); }
+    .rs-meters { gap: 10px; flex-wrap: wrap; }
+
+    .rs-meter {
+        width: 358px;
+        flex-shrink: 0;
+        height: 108px;
+        gap: 10px;
+        padding: 14px 16px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .rs-meter-value { font-size: 18px; font-weight: 700; color: var(--island-text); }
+    .rs-bar { height: 8px; }
+    .rs-bar::track { background: var(--island-tile); border-radius: 4px; }
+    .rs-bar::fill { background: var(--island-accent); border-radius: 4px; transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .rs-bar.rs-bar-hot::fill { background: var(--color-error); }
+    .rs-footer { flex-grow: 1; gap: 10px; align-items: center; }
+
+    .rs-stat {
+        flex-grow: 1;
+        flex-basis: 0px;
+        height: 48px;
+        gap: 8px;
+        padding: 0 14px;
+        align-items: center;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .rs-stat-text { font-size: 13px; font-weight: 600; color: var(--island-text); }
+</style>

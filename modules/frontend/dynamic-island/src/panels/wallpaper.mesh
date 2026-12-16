@@ -1,0 +1,82 @@
+<template>
+    <column class="wp-wallpaper">
+        <row class="wp-head">
+            <text class="wp-heading">{t("panel.wallpaper")}</text>
+            <text class="wp-folder">{folder}</text>
+        </row>
+        {#if #items == 0}
+            <column class="wp-empty">
+                <icon class="wp-empty-glyph" name="preferences-desktop-wallpaper" size="40" />
+                <text class="wp-empty-text">{t("wallpaper.empty")}</text>
+            </column>
+        {:else}
+            <scroll class="wp-list" scroll-fade="20px">
+                <row class="wp-grid">
+                    {#for item in items key={item.path}}
+                        <button class={item.current and "wp-thumb wp-thumb-on" or "wp-thumb"} onclick={pick(item.path)} aria-label={item.name} aria-pressed={item.current} title={item.name}>
+                            <image class="wp-thumb-image" src={item.thumbnail} alt="" />
+                        </button>
+                    {/for}
+                </row>
+            </scroll>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok_wallpapers, wallpapers = pcall(require, "mesh.wallpapers")
+local ok_theme, theme = pcall(require, "mesh.theme")
+
+folder = ""
+items = {}
+
+effect(function()
+    local list = {}
+    local current = ok_theme and (theme.backdrop_image or "") or ""
+    if ok_wallpapers and wallpapers.available then
+        folder = wallpapers.directory
+        for _, item in wallpapers.wallpapers do
+            table.insert(list, {
+                path = item.path,
+                name = item.name,
+                thumbnail = item.thumbnail ~= "" and item.thumbnail or item.path,
+                current = item.path == current,
+            })
+        end
+    end
+    items = list
+end)
+
+function pick(path)
+    if ok_theme then theme.set_backdrop_image(path) end
+end
+</script>
+
+<style>
+    .wp-wallpaper { width: 100%; height: 100%; gap: 12px; padding: 4px; }
+    .wp-head { height: 34px; gap: 14px; align-items: center; justify-content: space-between; }
+    .wp-heading { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
+    .wp-folder { font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .wp-empty { flex-grow: 1; gap: 10px; align-items: center; justify-content: center; }
+    .wp-empty-glyph { width: 40px; height: 40px; color: var(--island-text-muted); }
+    .wp-empty-text { font-size: 14px; color: var(--island-text-muted); }
+    .wp-list { flex-grow: 1; }
+    .wp-grid { gap: 10px; flex-wrap: wrap; }
+
+    .wp-thumb {
+        width: 212px;
+        flex-shrink: 0;
+        height: 128px;
+        padding: 0;
+        overflow: hidden;
+        border-radius: 16px;
+        border: 2px solid transparent;
+        background: var(--island-tile);
+        transition: border-color 180ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .wp-thumb:hover { transform: scale(1.03); }
+    .wp-thumb.wp-thumb-on { border-color: var(--island-accent); }
+    .wp-thumb-image { width: 100%; height: 100%; object-fit: cover; }
+</style>

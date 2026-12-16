@@ -1,0 +1,217 @@
+<template>
+    <column class="sr-search">
+        <row class="sr-bar">
+            <icon class="sr-bar-glyph" name="system-search" size="20" />
+            <input class="sr-field" ref="islandSearch" value={query} oninput={onInput} onkeydown={onKey} placeholder={t("search.placeholder")} aria-label={t("panel.search")} />
+            {#if query ~= ""}
+                <button class="sr-clear" onclick={clearQuery} aria-label={t("search.clear")} title={t("search.clear")}>
+                    <icon class="sr-clear-glyph" name="window-close" size="16" />
+                </button>
+            {/if}
+        </row>
+        {#if query ~= ""}
+            <column class="sr-results">
+                {#if answer ~= ""}
+                    <row class="sr-answer" role="status">
+                        <text class="sr-answer-eq">=</text>
+                        <text class="sr-answer-value" font-features="tnum">{answer}</text>
+                    </row>
+                {/if}
+                {#if #results == 0 and answer == ""}
+                    <text class="sr-none">{t("search.none")}</text>
+                {/if}
+                <scroll class="sr-list" scroll-fade="16px">
+                    {#for item in results key={item.id}}
+                        <button class={item.index == selected and "sr-result sr-result-on" or "sr-result"} onclick={launch(item.id)} onmouseenter={hover(item.index)} aria-label={item.name}>
+                            <icon class="sr-result-icon" name={item.icon} size="28" />
+                            <text class="sr-result-name">{item.name}</text>
+                            {#if item.running}
+                                <text class="sr-result-tag">{t("search.running")}</text>
+                            {/if}
+                        </button>
+                    {/for}
+                </scroll>
+            </column>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local calc = require("@mesh/dynamic-island/calc")
+local ok, apps = pcall(require, "mesh.apps")
+
+onresize = nil
+onclose = nil
+
+query = ""
+answer = ""
+results = {}
+selected = 1
+
+local WIDTH = 610
+local CLOSED_HEIGHT = 48
+local OPEN_HEIGHT = 560
+local LIMIT = 8
+
+local function resize()
+    if onresize then onresize("search", WIDTH, query == "" and CLOSED_HEIGHT or OPEN_HEIGHT) end
+end
+resize()
+
+local function score(name, needle)
+    local lower = string.lower(name)
+    if string.sub(lower, 1, #needle) == needle then return 0 end
+    local at = string.find(lower, needle, 1, true)
+    if at then return at end
+    return nil
+end
+
+local function update()
+    local value = calc.evaluate(query)
+    answer = value ~= nil and calc.format(value) or ""
+    local needle = string.lower(query)
+    local matches = {}
+    if needle ~= "" and ok and apps.available then
+        local seen = {}
+        for _, group in { apps.apps, apps.installed } do
+            for _, app in group do
+                if not seen[app.id] then
+                    seen[app.id] = true
+                    local rank = score(app.name, needle)
+                    if rank then
+                        table.insert(matches, { id = app.id, name = app.name, icon = app.icon ~= "" and app.icon or "application-x-executable", running = app.running, rank = rank })
+                    end
+                end
+            end
+        end
+        table.sort(matches, function(a, b)
+            if a.rank ~= b.rank then return a.rank < b.rank end
+            return a.name < b.name
+        end)
+    end
+    local list = {}
+    for index = 1, math.min(LIMIT, #matches) do
+        local item = matches[index]
+        item.index = index
+        table.insert(list, item)
+    end
+    results = list
+    selected = 1
+end
+
+local function focus_field()
+    if refs.islandSearch.present then refs.islandSearch:focus() end
+end
+
+function init(self)
+    task.delay(0, focus_field)
+end
+
+function onInput(value)
+    local before = query
+    query = tostring(value or "")
+    update()
+    if (before == "") ~= (query == "") then resize() end
+end
+
+function clearQuery()
+    onInput("")
+    focus_field()
+end
+
+function launch(id)
+    if ok and apps.available then apps.activate(id) end
+    if onclose then onclose() end
+end
+
+function hover(index)
+    selected = index
+end
+
+function onKey(event)
+    local key = event and event.key or ""
+    if key == "Escape" then
+        if onclose then onclose() end
+        return true
+    elseif key == "ArrowDown" then
+        selected = math.min(#results, selected + 1)
+        return true
+    elseif key == "ArrowUp" then
+        selected = math.max(1, selected - 1)
+        return true
+    elseif key == "Enter" then
+        local item = results[selected]
+        if item then launch(item.id) end
+        return true
+    end
+    return false
+end
+</script>
+
+<style>
+    .sr-search { width: 100%; height: 100%; gap: 10px; }
+    .sr-bar { height: 24px; gap: 10px; align-items: center; padding: 0 4px; flex-shrink: 0; }
+    .sr-bar-glyph { width: 20px; height: 20px; color: var(--island-text-muted); }
+
+    .sr-field {
+        flex-grow: 1;
+        height: 24px;
+        padding: 0;
+        border-width: 0px;
+        background: transparent;
+        font-size: 15px;
+        color: var(--island-text);
+    }
+
+    .sr-clear {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 12px;
+        background: var(--island-tile);
+        color: var(--island-text);
+    }
+
+    .sr-clear-glyph { width: 16px; height: 16px; color: inherit; }
+    .sr-results { flex-grow: 1; gap: 8px; animation: sr-results-in 300ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both; }
+
+    @keyframes sr-results-in {
+        0% { opacity: 0; transform: translateY(-8px); }
+        100% { opacity: 1; transform: translateY(0px); }
+    }
+
+    .sr-answer {
+        height: 64px;
+        gap: 12px;
+        padding: 0 18px;
+        align-items: center;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .sr-answer-eq { font-size: 24px; color: var(--island-accent); }
+    .sr-answer-value { height: auto; font-size: 30px; font-weight: 700; color: var(--island-text); }
+    .sr-none { padding: 12px; font-size: 14px; color: var(--island-text-muted); }
+    .sr-list { flex-grow: 1; gap: 4px; }
+
+    .sr-result {
+        height: 52px;
+        flex-shrink: 0;
+        gap: 14px;
+        padding: 0 14px;
+        align-items: center;
+        justify-content: flex-start;
+        border-radius: 14px;
+        background: transparent;
+        color: var(--island-text);
+        transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .sr-result.sr-result-on { background: var(--island-tile-hover); }
+    .sr-result-icon { width: 28px; height: 28px; }
+    .sr-result-name { flex-grow: 1; font-size: 15px; font-weight: 600; color: inherit; }
+    .sr-result-tag { font-size: 11px; color: var(--island-accent); }
+</style>

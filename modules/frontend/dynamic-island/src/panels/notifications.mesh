@@ -1,0 +1,172 @@
+<template>
+    <column class="nt-center">
+        <row class="nt-head">
+            <text class="nt-heading">{t("panel.notifications")}</text>
+            <row class="nt-head-actions">
+                <text class="nt-dnd-label">{t("notifications.dnd")}</text>
+                <switch checked={dnd} disabled={not available} onchange={onDnd} aria-label={t("notifications.dnd")} />
+                <button class="nt-clear" onclick={onClear} disabled={#items == 0} aria-label={t("notifications.clear")} title={t("notifications.clear")}>
+                    <icon class="nt-clear-glyph" name="edit-clear-all" size="20" />
+                </button>
+            </row>
+        </row>
+        {#if #items == 0}
+            <column class="nt-empty">
+                <icon class="nt-empty-glyph" name={dnd and "notifications-disabled" or "notifications"} size="40" />
+                <text class="nt-empty-title">{t("notifications.none")}</text>
+                <text class="nt-empty-detail">{t("notifications.caught_up")}</text>
+            </column>
+        {:else}
+            <scroll class="nt-list" scroll-fade="20px">
+                {#for item in items key={item.id}}
+                    <column class={item.urgent and "nt-card nt-card-urgent" or "nt-card"}>
+                        <row class="nt-card-head">
+                            {#if item.image ~= ""}
+                                <image class="nt-card-image" src={item.image} alt="" />
+                            {:else}
+                                <icon class="nt-card-icon" name={item.icon} size="20" />
+                            {/if}
+                            <text class="nt-card-app">{item.app}</text>
+                            <text class="nt-card-time">{item.when}</text>
+                            <button class="nt-card-close" onclick={dismiss(item.id)} aria-label={t("notifications.dismiss")} title={t("notifications.dismiss")}>
+                                <icon class="nt-card-close-glyph" name="window-close" size="16" />
+                            </button>
+                        </row>
+                        <text class="nt-card-summary">{item.summary}</text>
+                        {#if item.body ~= ""}
+                            <text class="nt-card-body">{item.body}</text>
+                        {/if}
+                        {#if #item.actions > 0}
+                            <row class="nt-card-actions">
+                                {#for action in item.actions key={action.key}}
+                                    <button class="nt-card-action" onclick={invoke(item.id, action.key)}>
+                                        <text class="nt-card-action-text">{action.label}</text>
+                                    </button>
+                                {/for}
+                            </row>
+                        {/if}
+                    </column>
+                {/for}
+            </scroll>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, notifications = pcall(require, "mesh.notifications")
+
+available = false
+dnd = false
+items = {}
+
+local function when(time)
+    local age = os.time() - (tonumber(time) or 0)
+    if age < 60 then return t("notifications.now") end
+    if age < 3600 then return t("notifications.minutes", { count = age // 60 }) end
+    return mesh.locale.format_time(time)
+end
+
+effect(function()
+    available = ok and notifications.available
+    dnd = available and notifications.dnd
+    local list = {}
+    if available then
+        for _, entry in notifications.notifications do
+            local actions = {}
+            for _, action in entry.actions do
+                if action.key ~= "default" and action.label ~= "" then table.insert(actions, action) end
+            end
+            table.insert(list, {
+                id = entry.id,
+                app = entry.app_name ~= "" and entry.app_name or t("notifications.app"),
+                icon = entry.app_icon ~= "" and entry.app_icon or "notifications",
+                image = entry.image,
+                summary = entry.summary,
+                body = entry.body,
+                urgent = entry.urgency >= 2,
+                when = when(entry.time),
+                actions = actions,
+            })
+        end
+    end
+    items = list
+end)
+
+function onDnd(value)
+    if available then notifications.set_dnd(value == true) end
+end
+
+function onClear()
+    if available then notifications.clear() end
+end
+
+function dismiss(id)
+    if available then notifications.dismiss(id) end
+end
+
+function invoke(id, key)
+    if available then notifications.invoke(id, key) end
+end
+</script>
+
+<style>
+    .nt-center { width: 100%; height: 100%; gap: 10px; padding: 4px; }
+    .nt-head { height: 40px; align-items: center; justify-content: space-between; padding: 0 6px; }
+    .nt-heading { height: auto; font-size: 22px; font-weight: 700; color: var(--island-text); }
+    .nt-head-actions { gap: 10px; align-items: center; }
+    .nt-dnd-label { font-size: 13px; color: var(--island-text-muted); }
+
+    .nt-clear, .nt-card-close {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 17px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .nt-clear:hover, .nt-card-close:hover { background: var(--island-tile-hover); }
+    .nt-clear-glyph { width: 20px; height: 20px; color: inherit; }
+    .nt-empty { flex-grow: 1; gap: 6px; align-items: center; justify-content: center; }
+    .nt-empty-glyph { width: 40px; height: 40px; color: var(--island-text-muted); }
+    .nt-empty-title { font-size: 16px; font-weight: 600; color: var(--island-text); }
+    .nt-empty-detail { font-size: 13px; color: var(--island-text-muted); }
+    .nt-list { flex-grow: 1; gap: 8px; }
+
+    .nt-card {
+        flex-shrink: 0;
+        gap: 4px;
+        padding: 12px 14px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+        .nt-card.nt-card-urgent { border: 1px solid var(--island-accent); }
+    .nt-card-head { gap: 8px; align-items: center; }
+    .nt-card-icon { width: 20px; height: 20px; color: var(--island-accent); }
+    .nt-card-image { width: 20px; height: 20px; border-radius: 5px; }
+    .nt-card-app { flex-grow: 1; font-size: 12px; font-weight: 600; color: var(--island-text-muted); }
+    .nt-card-time { font-size: 11px; color: var(--island-text-muted); }
+    .nt-card-close { width: 24px; height: 24px; border-radius: 12px; background: transparent; }
+    .nt-card-close-glyph { width: 16px; height: 16px; color: inherit; }
+    .nt-card-summary { font-size: 14px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .nt-card-body { height: auto; font-size: 13px; color: var(--island-text-muted); }
+    .nt-card-actions { gap: 6px; padding-top: 6px; }
+
+    .nt-card-action {
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 15px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .nt-card-action:hover { background: var(--island-accent); color: var(--island-on-accent); }
+    .nt-card-action-text { font-size: 12px; font-weight: 600; color: inherit; }
+</style>

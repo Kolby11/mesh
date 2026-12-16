@@ -1,0 +1,90 @@
+<template>
+    <column class="cp-capture">
+        <column class={recording and "cp-status cp-status-on" or "cp-status"}>
+            <icon class={recording and "cp-status-glyph cp-status-glyph-on" or "cp-status-glyph"} name="media-record" size="40" />
+            <text class="cp-status-title">{recording and t("capture.recording") or t("capture.idle")}</text>
+            <text class="cp-status-time" font-features="tnum">{elapsed}</text>
+        </column>
+        <button class={recording and "cp-record cp-record-on" or "cp-record"} onclick={onToggle} disabled={not available} aria-label={recording and t("capture.stop") or t("capture.start")}>
+            <icon class="cp-record-glyph" name={recording and "media-playback-stop" or "media-record"} size="22" />
+            <text class="cp-record-text">{recording and t("capture.stop") or t("capture.start")}</text>
+        </button>
+        <text class="cp-output">{output}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
+local ok, recorder = pcall(require, "mesh.recorder")
+
+available = false
+recording = false
+elapsed = ""
+output = ""
+
+local function tick()
+    if recording and recorder.started_at > 0 then
+        elapsed = icons.duration(os.time() - recorder.started_at)
+    else
+        elapsed = ""
+    end
+end
+
+effect(function()
+    available = ok and recorder.available
+    recording = available and recorder.recording
+    output = available and recorder.output ~= "" and t("capture.saved_to", { path = recorder.output }) or (available and "" or t("capture.unavailable"))
+    tick()
+end)
+task.every(1000, tick, { align = "second" })
+
+function onToggle()
+    if available then recorder.toggle() end
+end
+</script>
+
+<style>
+    .cp-capture { width: 100%; height: 100%; gap: 16px; padding: 8px; align-items: center; }
+
+    .cp-status {
+        width: 100%;
+        flex-grow: 1;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+        color: var(--island-text-muted);
+    }
+
+    .cp-status.cp-status-on { color: var(--color-error); }
+    .cp-status-glyph { width: 40px; height: 40px; color: inherit; }
+    .cp-status-glyph.cp-status-glyph-on { animation: cp-record-pulse 1200ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate; }
+
+    @keyframes cp-record-pulse {
+        0% { opacity: 1; }
+        100% { opacity: 0.35; }
+    }
+
+    .cp-status-title { height: auto; font-size: 20px; font-weight: 700; color: var(--island-text); }
+    .cp-status-time { height: auto; font-size: 28px; font-weight: 300; color: var(--island-text); }
+
+    .cp-record {
+        width: 220px;
+        height: 52px;
+        gap: 10px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 26px;
+        background: var(--island-accent);
+        color: var(--island-on-accent);
+        transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .cp-record:active { transform: scale(0.96); }
+    .cp-record.cp-record-on { background: var(--color-error); color: var(--color-on-error); }
+    .cp-record-glyph { width: 22px; height: 22px; color: inherit; }
+    .cp-record-text { font-size: 15px; font-weight: 700; color: inherit; }
+    .cp-output { font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+</style>
