@@ -958,7 +958,7 @@ local function window_stepper(id, key, hi)
             own[key] = value
             write_provider_setting(COMPOSITOR_MODULE, "window", own)
         end,
-        disabled = function() return compositor == nil end,
+        disabled = function() return compositor == nil or compositor.available ~= true end,
     })
 end
 
@@ -972,22 +972,26 @@ end
 -- Shown only in a shell that runs a compositor provider.
 LISTS.appearance_windows = function()
     if compositor == nil then return {} end
+    -- The status leads: without Hyprland the values below are read-only.
+    local absent = function() return compositor.available ~= true end
     return { { id = "windows", title = "pref.section.windows", copy = "pref.section.windows.copy", rows = {
+        info("windows_status", windows_status),
         sw("windows_managed", {
             get = function() return compositor.enabled end,
             set = function(value) write_provider_setting(COMPOSITOR_MODULE, "enabled", value) end,
+            disabled = absent,
         }),
         sw("windows_follow_theme", {
             get = function() return window_look().follows_theme ~= false end,
             set = function(value)
                 write_provider_setting(COMPOSITOR_MODULE, "window", value and {} or theme_seeded({}))
             end,
+            disabled = absent,
         }),
         window_stepper("window_radius", "rounding", 64),
         window_stepper("window_border", "border_size", 16),
         window_stepper("window_gap_inner", "gaps_in", 64),
         window_stepper("window_gap_outer", "gaps_out", 128),
-        info("windows_status", windows_status),
     } } }
 end
 

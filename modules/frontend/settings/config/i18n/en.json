@@ -453,7 +453,7 @@
   "pref.window_gap_outer": "Space at the screen edges",
   "pref.window_gap_outer.copy": "Between windows and the edge of the screen or a bar.",
   "pref.windows_status": "Status",
-  "pref.windows_status.no_hyprland": "Hyprland is not running. These settings apply when it is.",
+  "pref.windows_status.no_hyprland": "Hyprland is not running, so these values are read-only. Change them from a Hyprland session.",
   "pref.windows_status.off": "Off. Hyprland keeps its own window look.",
   "pref.windows_status.applied": "Applied to Hyprland.",
   "pref.thick_focus_ring": "Thick focus ring",

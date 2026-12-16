@@ -452,7 +452,7 @@
   "pref.window_gap_outer": "Medzera pri okrajoch obrazovky",
   "pref.window_gap_outer.copy": "Medzi oknami a okrajom obrazovky alebo panelom.",
   "pref.windows_status": "Stav",
-  "pref.windows_status.no_hyprland": "Hyprland nebeží. Nastavenia sa použijú, keď pobeží.",
+  "pref.windows_status.no_hyprland": "Hyprland nebeží, preto sa tieto hodnoty dajú len čítať. Zmeníte ich v relácii Hyprlandu.",
   "pref.windows_status.off": "Vypnuté. Hyprland si ponechá vlastný vzhľad okien.",
   "pref.windows_status.applied": "Použité v Hyprlande.",
   "pref.thick_focus_ring": "Hrubý rám zamerania",
