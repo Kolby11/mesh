@@ -54,7 +54,7 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local network = optional("mesh.network")
 local power = optional("mesh.power")
 local system = optional("mesh.system")
@@ -134,13 +134,13 @@ net = computed(function()
 end)
 
 audio_ready = computed(function()
-    return audio ~= nil and audio.available
+    return audio.volume().available
 end)
 
 volume = computed(function()
-    local level = audio_ready and math.clamp(math.floor(audio.percent + 0.5), 0, 100) or 0
-    local muted = audio_ready and audio.muted
-    local lit = muted and 0 or math.floor(level / 10 + 0.5)
+    local output = audio.volume()
+    local level, muted = output.percent, output.muted
+    local lit = math.floor(output.level / 10 + 0.5)
     local cells = {}
     for index = 1, 10 do
         cells[index] = {
@@ -201,11 +201,11 @@ function onWorkspace(id)
 end
 
 function onVolume(value)
-    if audio_ready then audio.set_volume("default", value) end
+    audio.set(value)
 end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onSettings()

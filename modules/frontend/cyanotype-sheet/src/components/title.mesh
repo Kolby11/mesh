@@ -154,7 +154,7 @@ local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
 local power = require("mesh.power")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local media = require("mesh.media")
 local notifications = require("mesh.notifications")
 local system_ok, system = pcall(require, "mesh.system")
@@ -246,13 +246,13 @@ end
 
 effect(function()
     local list = {}
-    local volume = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
-    local muted = audio.muted
+    local output = audio.volume()
+    local volume, muted = output.percent, output.muted
     vol_meter = {
         label = t("dims.vol"),
-        width = dimension_width(muted and 0 or volume),
-        caption = audio.available ~= true and "—" or muted and t("dims.muted") or (tostring(volume) .. " %"),
-        hint = audio.available ~= true and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
+        width = dimension_width(output.level),
+        caption = not output.available and "—" or muted and t("dims.muted") or (tostring(volume) .. " %"),
+        hint = not output.available and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
         alert = muted,
     }
     local on_battery = power.available and (power.level > 0 or power.charging)
@@ -360,16 +360,16 @@ function openSettings()
 end
 
 function onMeter(id)
-    if id == "vol" and audio.available then audio.toggle_mute() end
+    if id == "vol" then audio.toggle_mute() end
 end
 
 function onMeterScroll(id, event)
-    if id ~= "vol" or not audio.available then return end
+    if id ~= "vol" then return end
     local delta = event and event.delta and event.delta.y or 0
     if delta < 0 then
-        audio.volume_up()
+        audio.raise()
     elseif delta > 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 

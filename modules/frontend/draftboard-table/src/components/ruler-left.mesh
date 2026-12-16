@@ -60,7 +60,7 @@ local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
 local power = require("mesh.power")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local notifications = require("mesh.notifications")
 
 local SLOTS = 5
@@ -140,25 +140,17 @@ effect(function()
 end)
 
 effect(function()
-    audio_ready = audio.available
+    local output = audio.volume()
+    audio_ready = output.available
+    volume_glyph = output.icon
     if not audio_ready then
-        volume_glyph = "audio-volume-muted"
         volume_label = "—"
         volume_hint = t("ruler.volume_unavailable")
         return
     end
-    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
-    if audio.muted or level == 0 then
-        volume_glyph = "audio-volume-muted"
-    elseif level < 34 then
-        volume_glyph = "audio-volume-low"
-    elseif level < 67 then
-        volume_glyph = "audio-volume-medium"
-    else
-        volume_glyph = "audio-volume-high"
-    end
-    volume_label = audio.muted and t("ruler.muted") or (tostring(level) .. "%")
-    volume_hint = audio.muted and t("ruler.volume_muted_hint") or t("ruler.volume_hint", { value = tostring(level) })
+    local level = output.percent
+    volume_label = output.muted and t("ruler.muted") or (tostring(level) .. "%")
+    volume_hint = output.muted and t("ruler.volume_muted_hint") or t("ruler.volume_hint", { value = tostring(level) })
 end)
 
 effect(function()
@@ -192,16 +184,15 @@ function onSheet(id)
 end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if not audio_ready then return end
     local delta = event and event.delta and event.delta.y or 0
     if delta < 0 then
-        audio.volume_up()
+        audio.raise()
     elseif delta > 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 

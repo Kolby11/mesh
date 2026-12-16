@@ -17,17 +17,18 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 volume_open = false
 
 effect(function()
-    audio_ready = audio.available
-    volume = math.floor(audio.percent + 0.5)
-    muted = audio_ready and audio.muted
-    volume_figure = audio_ready and mesh.locale.format_percent(volume) or "—"
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    muted = output.muted
+    volume_figure = audio_ready and output.text or "—"
 end)
 
 function onVolumeOpen() end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
-function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function toggleMute() audio.toggle_mute() end
+function setVolume(value) audio.set(value) end
 </script>

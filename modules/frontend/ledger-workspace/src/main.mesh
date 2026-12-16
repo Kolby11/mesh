@@ -239,7 +239,7 @@ local function optional(name)
     return ok and service or nil
 end
 
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = optional("mesh.power")
 local network = optional("mesh.network")
 local system = optional("mesh.system")
@@ -308,18 +308,19 @@ battery = computed(function()
 end)
 
 volume = computed(function()
-    if audio == nil or audio.available ~= true then
+    local output = audio.volume()
+    if not output.available then
         return { value = "—", muted = false, aria = t("entry.volume"), marks = {} }
     end
-    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 150)
+    local level = output.percent
     local marks = {}
-    local filled = math.floor(level / 10 + 0.5)
+    local filled = math.floor(output.level / 10 + 0.5)
     for index = 1, 10 do
-        marks[index] = { id = index, on = not audio.muted and index <= filled }
+        marks[index] = { id = index, on = index <= filled }
     end
     return {
         value = tostring(level),
-        muted = audio.muted,
+        muted = output.muted,
         aria = t("entry.volume_aria", { value = tostring(level) }),
         marks = marks,
     }
@@ -428,17 +429,16 @@ function onWorkspace(id)
 end
 
 function onMute()
-    if audio and audio.available then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if audio == nil or audio.available ~= true then return end
     local delta = event and event.delta or {}
     local dy = tonumber(delta.y) or 0
     if dy > 0 then
-        audio.volume_up()
+        audio.raise()
     elseif dy < 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 
