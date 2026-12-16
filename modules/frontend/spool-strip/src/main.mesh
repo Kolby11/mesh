@@ -95,6 +95,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local VolumeControl = require("@mesh/volume-widget")
+local clock_model = require("@mesh/clock/model")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
 local EndCard = require("./components/end-card.mesh")
@@ -229,16 +230,15 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    date_label = mesh.locale.format_date(now, "full")
-    edge_date = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. "  " .. mesh.locale.format_date(now, "month_day"))
+    local time = clock_model.parts()
+    date_label = mesh.locale.format_date(time.now, "full")
+    edge_date = mesh.locale.upper(time.weekday_short .. "  " .. mesh.locale.format_date(time.now, "month_day"))
     if show_date then
-        timecode = mesh.locale.upper(os.date("%d·%m", now))
-        timecode_caption = mesh.locale.upper(mesh.locale.format_weekday(now))
+        timecode = time.dd .. "·" .. time.mo
+        timecode_caption = mesh.locale.upper(time.weekday_name)
         timecode_label = t("strip.date_label", { date = date_label })
     else
-        timecode = mesh.locale.format_time(now)
+        timecode = time.time
         timecode_caption = t("strip.reel_time")
         timecode_label = t("strip.time_label", { time = timecode, date = date_label })
     end

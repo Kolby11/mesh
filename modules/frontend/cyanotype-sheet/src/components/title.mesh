@@ -147,6 +147,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Revisions = require("./revisions.mesh")
+local clock_model = require("@mesh/clock/model")
 local AudioPopover = require("@mesh/audio-popover")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
@@ -326,13 +327,10 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        time_label = mesh.locale.format_time(now)
-        date_label = string.format("%02d.%02d.%04d", parts.day, parts.month, parts.year)
-    end
-    date_full = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    time_label = parts.time
+    date_label = string.format("%s.%s.%04d", parts.dd, parts.mo, parts.year)
+    date_full = mesh.locale.format_date(parts.now, "full")
 end
 
 tick()

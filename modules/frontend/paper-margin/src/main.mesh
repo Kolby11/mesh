@@ -83,6 +83,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local wm = require("mesh.wm")
 
 local function optional(name)
@@ -194,10 +195,9 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local okDay, day = pcall(os.date, "%A", now)
-    day_label = okDay and day or ""
-    date_label = mesh.locale.format_date(now, "long")
+    local parts = clock_model.parts()
+    day_label = parts.weekday_name
+    date_label = mesh.locale.format_date(parts.now, "long")
 end
 
 tick()

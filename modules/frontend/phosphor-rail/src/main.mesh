@@ -99,6 +99,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local Switcher = require("@mesh/profile-switcher")
 local Launcher = require("./launcher.mesh")
 local Volume = require("./volume.mesh")
@@ -132,15 +133,12 @@ clock_label = ""
 minute_sweep = "0"
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock = mesh.locale.format_time(now)
-        minute_sweep = tostring(math.max(1, parts.min / 60 * 360))
-        weekday = mesh.locale.upper(mesh.locale.format_weekday(now, "short"))
-        date_short = os.date("%d ", now) .. mesh.locale.upper(mesh.locale.format_month(now, "short"))
-    end
-    clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
+    local parts = clock_model.parts()
+    clock = parts.time
+    minute_sweep = tostring(math.max(1, parts.minute / 60 * 360))
+    weekday = mesh.locale.upper(parts.weekday_short)
+    date_short = parts.dd .. " " .. mesh.locale.upper(parts.month_short)
+    clock_label = mesh.locale.format_date(parts.now, "full") .. " " .. clock
 end
 
 tick()

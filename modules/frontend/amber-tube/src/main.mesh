@@ -81,6 +81,7 @@ end
 
 local system = optional("mesh.system")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local media = optional("mesh.media")
 local apps = optional("mesh.apps")
 local notifications = optional("mesh.notifications")
@@ -157,13 +158,11 @@ clock_label = ""
 date_line = ""
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock = mesh.locale.format_time(now)
-        date_line = mesh.locale.upper(mesh.locale.format_date(now, "full")) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yday or 0) })
-    end
-    clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
+    local parts = clock_model.parts()
+    local date = mesh.locale.format_date(parts.now, "full")
+    clock = parts.time
+    date_line = mesh.locale.upper(date) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yearday) })
+    clock_label = date .. " " .. clock
 end
 
 tick()

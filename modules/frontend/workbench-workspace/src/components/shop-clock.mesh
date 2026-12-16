@@ -26,6 +26,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 -- Face geometry: a 196 px dial centred at (98, 98).
 local C = 98
@@ -67,14 +68,12 @@ date_label = ""
 clock_label = ""
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if not ok or not parts then return end
-    hour_turn = string.format("rotate(%.1fdeg)", (parts.hour % 12) * 30 + parts.min * 0.5)
-    minute_turn = string.format("rotate(%ddeg)", parts.min * 6)
-    digital = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short")) .. " · " .. mesh.locale.format_time(now)
-    date_label = mesh.locale.format_date(now, "full")
-    clock_label = t("clock.label", { time = mesh.locale.format_time(now), date = date_label })
+    local parts = clock_model.parts()
+    hour_turn = string.format("rotate(%.1fdeg)", (parts.hour24 % 12) * 30 + parts.minute * 0.5)
+    minute_turn = string.format("rotate(%ddeg)", parts.minute * 6)
+    digital = mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short) .. " · " .. parts.time
+    date_label = mesh.locale.format_date(parts.now, "full")
+    clock_label = t("clock.label", { time = parts.time, date = date_label })
 end
 
 tick()

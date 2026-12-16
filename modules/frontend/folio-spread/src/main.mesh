@@ -126,6 +126,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
     local ok, service = pcall(require, name)
@@ -168,7 +169,6 @@ quote_text = ""
 quote_attribution = ""
 progress_width = "0%"
 timecode_label = ""
-local now = os.time()
 
 contents = {}
 issue_number = ""
@@ -290,18 +290,13 @@ effect(function()
 end)
 
 local function tick()
-    now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock_label = mesh.locale.format_time(now)
-        local okDay, weekday = pcall(os.date, "%A", now)
-        weekday_label = okDay and weekday or ""
-        local okDate, date = pcall(os.date, "%d %B %Y", now)
-        date_label = okDate and date or ""
-        edition_label = parts.hour < 12 and t("masthead.morning") or parts.hour < 18 and t("masthead.afternoon") or t("masthead.late")
-        issue_label = t("issue.number", { volume = roman(parts.year - 2000), number = tostring(parts.yday) })
-        issue_number = tostring(parts.yday)
-    end
+    local time = clock_model.parts()
+    clock_label = time.time
+    weekday_label = time.weekday_name
+    date_label = time.dd .. " " .. time.month_name .. " " .. tostring(time.year)
+    edition_label = time.hour24 < 12 and t("masthead.morning") or time.hour24 < 18 and t("masthead.afternoon") or t("masthead.late")
+    issue_label = t("issue.number", { volume = roman(time.year - 2000), number = tostring(time.yearday) })
+    issue_number = tostring(time.yearday)
 end
 
 tick()

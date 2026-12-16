@@ -68,6 +68,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Breaker = require("./components/breaker.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 
 local function optional(name)
@@ -160,10 +161,9 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    clock_text = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short")) .. "   " .. mesh.locale.format_time(now)
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    clock_text = mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short) .. "   " .. parts.time
+    date_label = mesh.locale.format_date(parts.now, "full")
     clock_label = clock_text
 end
 
