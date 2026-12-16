@@ -43,6 +43,12 @@
             <icon class="status-glyph" class:status-low={battery_low} name={battery_glyph} size="18" hidden={not battery_present} title={battery_label} aria-label={battery_label} />
         </column>
 
+        <column class="quick">
+            <box class="quick-slot"><VolumeControl side="right" surface="var(--color-surface-container)" /></box>
+            <box class="quick-slot"><BrightnessControl side="right" surface="var(--color-surface-container)" /></box>
+            <box class="quick-slot"><Notifications panel={true} side="right" /></box>
+        </column>
+
         <box class="switcher-slot">
             <ProfileSwitcher side="right" trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" />
         </box>
@@ -60,6 +66,9 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeControl = require("@mesh/volume-widget")
+local BrightnessControl = require("@mesh/brightness-widget")
+local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
@@ -350,6 +359,21 @@ end
     .status-glyph { width: 20px; height: 20px; color: var(--color-on-surface); }
     .status-off { color: var(--color-on-surface-variant); }
     .status-low { color: var(--color-error); }
+
+    .quick {
+        width: 34px;
+        gap: 2px;
+        align-items: center;
+        flex-shrink: 0;
+    }
+
+    .quick-slot {
+        width: 34px;
+        height: 34px;
+        justify-content: center;
+        align-items: center;
+        flex-shrink: 0;
+    }
 
     .switcher-slot {
         width: 32px;
