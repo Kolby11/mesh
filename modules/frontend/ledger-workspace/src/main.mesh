@@ -241,6 +241,7 @@ end
 
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local network = optional("mesh.network")
 local system = optional("mesh.system")
 local device = optional("mesh.device")
@@ -407,17 +408,14 @@ letters = computed(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
-        minute = string.format("%02d", parts.min)
-        day_label = tostring(parts.day)
-        month_label = mesh.locale.upper(mesh.locale.format_month(now, "short"))
-        folio_label = t("ledger.folio", { n = tostring(parts.yday) })
-        carried_label = t("ledger.carried", { n = tostring(parts.yday + 1) })
-    end
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    day_label = tostring(parts.day)
+    month_label = mesh.locale.upper(parts.month_short)
+    folio_label = t("ledger.folio", { n = tostring(parts.yearday) })
+    carried_label = t("ledger.carried", { n = tostring(parts.yearday + 1) })
+    date_label = mesh.locale.format_date(parts.now, "full")
     full_date = date_label
 end
 

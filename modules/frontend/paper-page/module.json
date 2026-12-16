@@ -7,6 +7,9 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "modules": {
+        "@mesh/clock": ">=0.1.0"
+      },
       "optionalInterfaces": {
         "mesh.media": ">=1.0",
         "mesh.notifications": ">=1.0",

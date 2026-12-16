@@ -220,6 +220,7 @@ local wm = optional("mesh.wm")
 local media = optional("mesh.media")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local network = optional("mesh.network")
 local notifications = optional("mesh.notifications")
 
@@ -386,20 +387,20 @@ effect(function()
 end)
 
 local function render_counter()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if not ok or not parts then return end
-    local text = show_date and string.format("%02d%02d", parts.month, parts.day)
-        or string.format("%02d%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1), parts.min)
+    local parts = clock_model.parts()
+    local shown = parts.digits
+    if show_date then
+        shown = { string.sub(parts.mo, 1, 1), string.sub(parts.mo, 2, 2), string.sub(parts.dd, 1, 1), string.sub(parts.dd, 2, 2) }
+    end
     local digits = {}
     for index = 1, 4 do
-        digits[index] = { id = index, value = string.sub(text, index, index), gap = index == 2 }
+        digits[index] = { id = index, value = shown[index], gap = index == 2 }
     end
     counter_digits = digits
-    date_label = mesh.locale.format_date(now, "full")
-    lcd_text = show_date and mesh.locale.format_time(now) or mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short"))
+    date_label = mesh.locale.format_date(parts.now, "full")
+    lcd_text = show_date and parts.time or mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short)
     counter_label = show_date and t("deck.counter_date", { date = date_label })
-        or t("deck.counter_time", { time = mesh.locale.format_time(now), date = date_label })
+        or t("deck.counter_time", { time = parts.time, date = date_label })
 end
 
 render_counter()

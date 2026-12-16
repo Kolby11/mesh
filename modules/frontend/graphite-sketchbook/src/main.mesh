@@ -144,6 +144,7 @@
 <script lang="luau">
 local Sketch = require("./components/sketch.mesh")
 local MarginColumn = require("./components/margin.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
 local notifications = require("mesh.notifications")
@@ -297,15 +298,10 @@ local function refresh_calendar(now)
 end
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        time_label = mesh.locale.format_time(now)
-        refresh_calendar(now)
-    end
-    if ok and parts then
-        date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.wday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
-    end
+    local parts = clock_model.parts()
+    time_label = parts.time
+    refresh_calendar(parts.now)
+    date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.weekday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
 end
 
 local function format_clock(seconds)

@@ -70,6 +70,7 @@ local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
@@ -158,13 +159,10 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
-        minute = string.format("%02d", parts.min)
-    end
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 
 tick()

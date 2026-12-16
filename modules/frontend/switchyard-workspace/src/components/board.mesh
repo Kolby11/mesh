@@ -70,6 +70,7 @@ local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
 local network = require("mesh.network")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
 local system = require("mesh.system")
 
@@ -93,18 +94,17 @@ clock_label = ""
 date_label = ""
 weekday = ""
 local function tick()
-    local now = os.time()
+    local parts = clock_model.parts()
     -- Five flaps either way: a 12-hour clock keeps its leading zero.
-    local text = os.date(mesh.locale.hour_cycle() == "h23" and "%H:%M" or "%I:%M", now)
+    local flaps = { parts.digits[1], parts.digits[2], ":", parts.digits[3], parts.digits[4] }
     local list = {}
-    for index = 1, 5 do
-        local char = string.sub(text, index, index)
+    for index, char in flaps do
         list[index] = { id = index, char = char, colon = char == ":" }
     end
     clock_cells = list
-    clock_label = text
-    date_label = mesh.locale.upper(mesh.locale.format_date(now, "medium"))
-    weekday = mesh.locale.upper(t("day." .. tostring(os.date("*t", now).wday)))
+    clock_label = parts.hh .. ":" .. parts.mm
+    date_label = mesh.locale.upper(mesh.locale.format_date(parts.now, "medium"))
+    weekday = mesh.locale.upper(t("day." .. tostring(parts.weekday)))
 end
 tick()
 task.every(60000, tick, { align = "minute" })

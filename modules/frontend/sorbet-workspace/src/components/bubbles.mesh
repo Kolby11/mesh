@@ -110,6 +110,7 @@ local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local media = require("mesh.media")
 local audio = require("@mesh/audio/model")
+local clock_model = require("@mesh/clock/model")
 local network = require("mesh.network")
 local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
@@ -121,13 +122,12 @@ year_label = ""
 date_label = ""
 
 local function tick()
-    local now = os.time()
-    local parts = os.date("*t", now)
-    clock = mesh.locale.format_time(now)
-    weekday = t("day." .. tostring(parts.wday))
-    month_day = mesh.locale.format_date(now, "month_day")
+    local parts = clock_model.parts()
+    clock = parts.time
+    weekday = t("day." .. tostring(parts.weekday))
+    month_day = mesh.locale.format_date(parts.now, "month_day")
     year_label = tostring(parts.year)
-    date_label = mesh.locale.format_date(now, "full")
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 tick()
 task.every(60000, tick, { align = "minute" })

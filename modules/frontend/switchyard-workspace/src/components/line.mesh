@@ -83,11 +83,11 @@
         </button>
 
         <row class="yard-mini-clock" aria-label={clock_label}>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 1, 1)}</text></box>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 2, 2)}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[1]}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[2]}</text></box>
             <text class="yard-mini-colon">:</text>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 4, 4)}</text></box>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 5, 5)}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[3]}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[4]}</text></box>
         </row>
 
         <button class="yard-buffer" ref="yardPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
@@ -113,16 +113,15 @@ local wm = require("mesh.wm")
 local audio = require("@mesh/audio/model")
 local network = require("mesh.network")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
 
-clock = "00:00"
+clock_digits = { "0", "0", "0", "0" }
 clock_label = ""
 local function tick()
-    local now = os.time()
-    local parts = os.date("*t", now)
-    local hour = mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1
-    clock = string.format("%02d:%02d", hour, parts.min)
-    clock_label = mesh.locale.format_time(now)
+    local parts = clock_model.parts()
+    clock_digits = parts.digits
+    clock_label = parts.time
 end
 tick()
 task.every(60000, tick, { align = "minute" })

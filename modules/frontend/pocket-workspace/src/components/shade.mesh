@@ -162,6 +162,7 @@ local media = require("mesh.media")
 local audio = require("@mesh/audio/model")
 local network = require("mesh.network")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
 local session = require("mesh.session")
 local bluetooth = require("@mesh/bluetooth/model")
@@ -178,12 +179,12 @@ weekday = ""
 date_label = ""
 
 local function tick()
-    local now = os.time()
-    clock = mesh.locale.format_time(now)
-    hours = os.date(mesh.locale.hour_cycle() == "h23" and "%H" or "%I", now)
-    minutes = os.date("%M", now)
-    weekday = t("day." .. tostring(os.date("*t", now).wday))
-    date_label = mesh.locale.format_date(now, "long")
+    local time = clock_model.parts()
+    clock = time.time
+    hours = time.hh
+    minutes = time.mm
+    weekday = t("day." .. tostring(time.weekday))
+    date_label = mesh.locale.format_date(time.now, "long")
 end
 tick()
 task.every(60000, tick, { align = "minute" })

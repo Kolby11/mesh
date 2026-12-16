@@ -44,6 +44,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local network = require("mesh.network")
 local media = require("mesh.media")
 local apps = require("mesh.apps")
@@ -76,10 +77,10 @@ date_label = ""
 clock_label = ""
 
 local function tick()
-    local now = os.time()
-    hours = os.date(mesh.locale.hour_cycle() == "h23" and "%H" or "%I", now)
-    minutes = os.date("%M", now)
-    date_label = mesh.locale.format_date(now, "full")
+    local time = clock_model.parts()
+    hours = time.hh
+    minutes = time.mm
+    date_label = mesh.locale.format_date(time.now, "full")
     clock_label = hours .. ":" .. minutes .. ", " .. date_label
 end
 tick()
