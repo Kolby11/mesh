@@ -49,7 +49,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local icons = require("@mesh/dynamic-island/icons")
-local ok_media, media = pcall(require, "mesh.media")
+local media = require("@mesh/media/model")
 local ok_weather, weather = pcall(require, "mesh.weather")
 
 onopen = nil
@@ -84,16 +84,13 @@ effect(function()
     tool_label = (timer and t("clock.timer") or t("clock.stopwatch")) .. " " .. tool_value
 end)
 
-if ok_media then
-    effect(function()
-        local has = media.available and media.title ~= ""
-        track = has and media.title or t("media.idle")
-        artist = has and media.artist or t("media.idle_detail")
-        art = has and media.art_path or ""
-    end)
-else
-    track, artist = t("media.idle"), t("media.idle_detail")
-end
+effect(function()
+    local now = media.now_playing()
+    local has = now.has_track
+    track = has and now.title or t("media.idle")
+    artist = has and now.artist or t("media.idle_detail")
+    art = has and now.art or ""
+end)
 
 if ok_weather then
     effect(function()

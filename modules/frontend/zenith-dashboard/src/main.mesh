@@ -155,7 +155,7 @@
 local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 local system = require("mesh.system")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local weather = require("mesh.weather")
 local device_ok, device = pcall(require, "mesh.device")
 if not device_ok then device = nil end
@@ -191,11 +191,6 @@ length_label = "0:00"
 
 function onTab(id)
     page = id
-end
-
-local function clock_text(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
 end
 
 local function duration(seconds)
@@ -324,22 +319,21 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    art = media_ready and media.art_path or ""
-    track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and media.artist or ""
-    track_album = media_ready and media.album or ""
-    player_label = media_ready and media.player or t("media.title")
-    local length = media_ready and media.length or 0
-    local position = media_ready and media.position or 0
-    progress = length > 0 and math.floor(math.clamp(position / length, 0, 1) * 1000) or 0
-    elapsed_label = clock_text(position)
-    length_label = clock_text(length)
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    art = media_ready and track.art or ""
+    track_title = media_ready and track.title or t("media.idle")
+    track_artist = media_ready and track.artist or ""
+    track_album = media_ready and track.album or ""
+    player_label = media_ready and track.player or t("media.title")
+    progress = media_ready and math.floor(track.progress * 1000) or 0
+    elapsed_label = media.duration(media_ready and track.position or 0)
+    length_label = media.duration(media_ready and track.length or 0)
 end)
 
 function onPrevious() media.previous() end
-function onPlayPause() media.play_pause() end
+function onPlayPause() media.toggle() end
 function onNext() media.next() end
 
 function onClose()

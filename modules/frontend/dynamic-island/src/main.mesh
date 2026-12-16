@@ -60,7 +60,7 @@
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
-local ok_media, media = pcall(require, "mesh.media")
+local media = require("@mesh/media/model")
 local ok_notifications, notifications = pcall(require, "mesh.notifications")
 local ok_wm, wm = pcall(require, "mesh.wm")
 local ok_recorder, recorder = pcall(require, "mesh.recorder")
@@ -543,20 +543,19 @@ if ok_wm then
     end)
 end
 
-if ok_media then
-    effect(function()
-        if not media.available then
-            last_title = nil
-            return
-        end
-        local title = media.title
-        if last_title ~= nil and title ~= "" and title ~= last_title then
-            local progress = media.length > 0 and math.clamp(media.position / media.length, 0, 1) or -1
-            showEvent("media", "audio-x-generic", title, media.artist ~= "" and media.artist or t("event.now_playing"), progress)
-        end
-        last_title = title
-    end)
-end
+effect(function()
+    local track = media.now_playing()
+    if not track.available then
+        last_title = nil
+        return
+    end
+    local title = track.title
+    if last_title ~= nil and title ~= "" and title ~= last_title then
+        local progress = track.length > 0 and track.progress or -1
+        showEvent("media", "audio-x-generic", title, track.artist ~= "" and track.artist or t("event.now_playing"), progress)
+    end
+    last_title = title
+end)
 
 if ok_notifications and notifications.PopupShown then
     notifications.PopupShown:on(function(popup)

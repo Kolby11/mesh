@@ -8,7 +8,7 @@
   </row>
 </template>
 <script lang="luau">
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 available = false
 playing = false
 title = "Nothing playing"
@@ -18,11 +18,12 @@ clock_time = ""
 clock_day = ""
 clock_date = ""
 effect(function()
- available = media.available and media.title ~= ""
- title = available and media.title or "Nothing playing"
- artist = available and media.artist or ""
- art = available and media.art_path or ""
- playing = available and media.playback_state == "playing"
+ local track = media.now_playing()
+ available = track.has_track
+ title = available and track.title or "Nothing playing"
+ artist = available and track.artist or ""
+ art = available and track.art or ""
+ playing = track.playing
 end)
 local function updateClock()
  clock_time = mesh.locale.format_time(os.time())
@@ -32,7 +33,7 @@ end
 updateClock()
 task.every(60000, updateClock, { align = "minute" })
 function previous() media.previous() end
-function toggle() media.play_pause() end
+function toggle() media.toggle() end
 function nextTrack() media.next() end
 </script>
 <style>

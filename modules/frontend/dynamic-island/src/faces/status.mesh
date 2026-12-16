@@ -62,7 +62,7 @@
 local t = import("mesh.i18n", "t")
 local icons = require("@mesh/dynamic-island/icons")
 local audio = require("@mesh/audio/model")
-local ok_media, media = pcall(require, "mesh.media")
+local media = require("@mesh/media/model")
 local ok_wm, wm = pcall(require, "mesh.wm")
 local network = require("@mesh/network/model")
 local bluetooth = require("@mesh/bluetooth/model")
@@ -135,13 +135,12 @@ if ok_wm then
     end)
 end
 
-if ok_media then
-    effect(function()
-        has_track = media.available and media.title ~= ""
-        playing = has_track and media.playback_state == "playing"
-        track = has_track and media.title or ""
-    end)
-end
+effect(function()
+    local now = media.now_playing()
+    has_track = now.has_track
+    playing = now.playing
+    track = has_track and now.title or ""
+end)
 
 if ok_weather then
     effect(function()

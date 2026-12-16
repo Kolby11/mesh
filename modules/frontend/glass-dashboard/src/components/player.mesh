@@ -32,7 +32,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 -- The spectrum binds the service's levels directly: one node, no per-bar state.
 visualizer = require("mesh.visualizer")
 
@@ -51,18 +51,8 @@ local function clock(seconds)
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
-local function position_now()
-    local value = media.position
-    local sampled_at = media.updated_at
-    if media.playback_state == "playing" and sampled_at > 0 then
-        value += math.max(0, os.time() - sampled_at)
-    end
-    local total = media.length
-    return total > 0 and math.min(value, total) or value
-end
-
 local function update_progress()
-    position = math.floor(position_now())
+    position = math.floor(media.position())
     position_text = clock(position)
 end
 
@@ -82,26 +72,24 @@ local function tick_while_playing()
 end
 
 effect(function()
-    has_track = media.available and media.title ~= ""
-    playing = has_track and media.playback_state == "playing"
-    title = has_track and media.title or t("player.idle")
-    artist = has_track and media.artist or ""
-    art = has_track and media.art_path or ""
-    length = math.max(1, math.floor(media.length))
-    length_text = clock(media.length)
+    local track = media.now_playing()
+    has_track = track.has_track
+    playing = track.playing
+    title = has_track and track.title or t("player.idle")
+    artist = has_track and track.artist or ""
+    art = has_track and track.art or ""
+    length = math.max(1, math.floor(track.length))
+    length_text = clock(track.length)
     update_progress()
     if playing then tick_while_playing() end
 end)
 
 function onSeek(value)
-    local target = tonumber(type(value) == "table" and value.value or value)
-    if target then
-        media.seek(target)
-    end
+    media.seek(type(value) == "table" and value.value or value)
 end
 
 function onPrevious() media.previous() end
-function onToggle() media.play_pause() end
+function onToggle() media.toggle() end
 function onNext() media.next() end
 </script>
 
