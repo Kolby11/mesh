@@ -204,8 +204,8 @@ October log.
 
 ## Adaptive component ecosystem
 
-One widget in any shell and any design language: context keys, patterns and skins (gated bet), language/palette axes, fit report, anchored overlays, morph forms.
-[Design](../.planning/todos/pending/2026-12-16-adaptive-component-ecosystem.md) (§7 migration plan, §8 kill gate, §10 owner questions).
+One widget in any shell and any design language: context keys, layered layout preferences (dock side), patterns, skins and content templates, language/palette axes, fit report and composition lint, anchored overlays, morph forms.
+[Design](../.planning/todos/pending/2026-12-16-adaptive-component-ecosystem.md) (§7 execution plan and module inventory, §12 code findings). Approved in full 2026-12-16; in progress by lanes 1–13.
 
 ## Module system rethink
 

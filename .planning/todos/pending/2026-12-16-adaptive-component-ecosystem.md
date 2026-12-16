@@ -1,8 +1,9 @@
 # Adaptive component ecosystem: one widget, any shell, any design language
 
-**Status:** design, 2026-12-16. Nothing implemented. No module, config, spec or
-code was changed. This note needs a backlog line linking to it before it counts
-as open work (the no-orphans rule).
+**Status:** approved for full implementation, 2026-12-16 (owner decision, §10).
+The design was checked against the Rust code the same day (§12); where the code
+contradicts an example in §3, §12 wins. Execution follows the lane plan in §7.
+Nothing is implemented yet.
 
 **Builds on:** [module system rethink](2026-12-16-module-system-rethink.md)
 (bundles, reuse ladder, domain modules, models, host presets) and
@@ -502,7 +503,7 @@ every other surface (Settings, launcher, menus) resolves from the user's. Two
 look scopes, each an ordinary immutable theme snapshot. Surfaces already keep
 their own theme snapshot across a profile switch
 ([overview](../../../docs/architecture/overview.md)), so per-surface snapshots
-exist as machinery; how far that generalizes is unverified (§10).
+exist as machinery; §12 records how far that generalizes.
 
 A third-party widget placed in Amber's status line is inside Amber's look
 scope, so it gets Amber's tokens, context and skins. That is the whole goal in
@@ -713,6 +714,299 @@ Use the highest rung that works. `doctor --fit` names the rung.
 Rungs 0–2 are N + M. From rung 3 down the cost is per pair, and the ladder's
 job is to make reaching those rungs rare.
 
+### 3.11 Composition: content templates, priority, rhythm, composition lint
+
+Added 2026-12-16 at the owner's request. §3.2 and §3.3 make a widget speak the
+shell's idioms. They do not make ten widgets from ten authors look *composed*:
+same title position, same spacing steps, same amount of content in the same
+size of slot. iOS widgets and Live Activities, Android notification templates
+and GNOME quick-settings tiles get that by letting the system own the
+arrangement of common shapes while the app supplies content. Four additions do
+the same here. None adds a new kind of thing.
+
+#### Content templates
+
+**A template is a pattern.** Same `mesh.patterns` map, same skins, same
+selection ladder, same default-skin rule. The only difference is what the
+contract describes:
+
+| | Idiom pattern (§3.3) | Template pattern |
+| --- | --- | --- |
+| Presents | one value (`level`, `readout`, `indicator`, `action`, `selector`) | a widget shape made of content pieces |
+| Contract lists | props of the value | named **content pieces**, each with a tier |
+| Skin owns | how the idiom is drawn | **arrangement**: where each piece goes, which pieces a form shows, spacing between them |
+| View supplies | the value | semantic content, never layout |
+| Marked by | (default) | `"class": "template"` |
+
+First template set. `entry`, `tile` and `sheet` move here from the §3.3 table;
+`bar-item`, `card`, `osd` and `notification` are new.
+
+| Template | Shape | Used today by |
+| --- | --- | --- |
+| `bar-item` | one cell of a bar, rail or dock | every `*-widget`, the status cells of 20 shell bars |
+| `tile` | a toggle or status tile with an optional expansion | `quick-settings`, `glass-bar` control center, `pocket-workspace` toggles |
+| `card` | a titled block on a dashboard or desktop | `glass-dashboard`, `glass-widgets`, `orbit-widgets`, `zenith-dashboard` |
+| `entry` | a row: leading, title, subtitle, trailing | launcher results, network and device lists, Settings rows |
+| `osd` | a transient level or state flash | `level-osd`, `zenith-osd` |
+| `notification` | app, title, body, time, actions | `glass-notifications`, the notification panes of 12 shells |
+| `sheet` | a transient panel with a title and content | popovers, flyouts |
+
+**Content pieces are one shared vocabulary**, so a view written for `tile`
+moves to `card` by changing the tag:
+
+| Piece | Carries | Passed as |
+| --- | --- | --- |
+| `icon` | a semantic icon name | prop |
+| `title` | what this is | prop |
+| `value` | the primary reading, preformatted | prop |
+| `secondary` | one supporting line | prop |
+| `meta` | a time, count or badge | prop |
+| `media` | artwork or a picture | named slot |
+| `primary` | a rich primary region (a `<Level>`, a chart) | named slot |
+| `actions` | up to N `<Action>` instances | named slot |
+| `detail` | everything else | named slot |
+
+Rule: **text, icon and state pieces are props; rich pieces are named slots; a
+filled slot replaces the prop of the same piece.** Props are what the template
+can truncate, restyle, reorder and read out; slots are for content the template
+only places.
+
+```json
+"mesh.pattern.tile": {
+  "version": "1.0", "class": "template", "default": "@mesh/skins:tile",
+  "content": {
+    "icon":      { "type": "icon",   "tier": "essential" },
+    "title":     { "type": "string", "tier": "essential", "required": true },
+    "value":     { "type": "string", "tier": "essential" },
+    "secondary": { "type": "string", "tier": "useful" },
+    "meta":      { "type": "string", "tier": "detail" },
+    "primary":   { "slot": true, "tier": "essential" },
+    "actions":   { "slot": true, "tier": "useful",
+                   "accepts": ["mesh.pattern.action"], "max": 3 },
+    "detail":    { "slot": true, "tier": "detail" }
+  },
+  "props": {
+    "state":  { "type": "enum", "options": ["normal", "active", "warning", "critical", "unavailable"], "default": "normal" },
+    "toggle": { "type": "bool", "default": false }
+  },
+  "callbacks": ["onactivate", "onexpand"],
+  "semantics": { "role": "group", "role.toggle": "switch",
+                 "name": "title", "value": "value", "description": "secondary" },
+  "forms": ["compact", "regular", "expanded"]
+}
+```
+
+```html
+<!-- @mesh/audio  src/tile.mesh : the whole quick-settings tile -->
+<template>
+  <Tile title={t("audio.output")} value={vol.text} secondary={vol.device}
+        icon={vol.icon} state={vol.state} toggle onactivate={vol.toggle_mute}>
+    <Level slot="primary" value={vol.percent} max={100} label={vol.label}
+           adjustable onchange={vol.set} />
+    <Devices slot="detail" />
+  </Tile>
+</template>
+<script lang="luau">
+local Tile    = require("mesh.pattern.tile@>=1.0")
+local Level   = require("mesh.pattern.level@>=1.0")
+local Devices = require("./devices.mesh")
+local vol     = require("@mesh/audio/model").volume()
+</script>
+```
+
+A template skin is an ordinary skin. It reads `props.<piece>` and places the
+slots; `slots.<name>` is true when the view filled that slot.
+
+```html
+<!-- @mesh/skins  src/tile.mesh (default skin, abridged) -->
+<template>
+  <button class="tile" part="frame" onclick={onactivate}>
+    <row class="head">
+      <icon part="icon" name={props.icon} />
+      <text part="title" class="title">{props.title}</text>
+      <text part="meta" priority="detail">{props.meta}</text>
+    </row>
+    {#if slots.primary} <slot name="primary" />
+    {:else} <text part="value" class="value">{props.value}</text> {/if}
+    <text part="secondary" priority="useful">{props.secondary}</text>
+    <row part="actions" priority="useful"><slot name="actions" /></row>
+    <box part="detail" priority="detail"><slot name="detail" /></box>
+  </button>
+</template>
+```
+
+How it relates to the rest:
+
+- **Language binding** is the existing `skins` map. Amber binds `tile` to a
+  box-drawing frame with the title set into the top border; Tapedeck binds
+  `bar-item` to an engraved faceplate module with the label underneath; Glass
+  binds nothing and gets the default skins restyled by tokens.
+- **Part names equal piece names.** Every template skin puts `part="<piece>"`
+  on the node that shows the piece, so user stylesheets and overlay ops (§3.7)
+  address `title`, `value`, `actions` the same way under every language. Doctor
+  checks it (`template_skin_missing_part`).
+- **A region may name its template**: `"mesh.panel.item": { "template":
+  "mesh.pattern.bar-item" }`. It is advice to authors and a fit-report line
+  ("arrangement is the widget's own"), never a requirement.
+- **Templates are optional**, like every pattern. A bespoke widget keeps its own
+  markup and still gets tokens, context, priority (below) and idiom skins for
+  any `<Level>` it uses. Art-directed private chrome is unaffected. `rawIdioms`
+  never guesses that markup "should have been a tile"; only an explicit region
+  `template` produces a fit line.
+- **Rejected: data-only contributions** (a manifest entry binding model fields
+  to a template with no view). Choosing which model field is the title and
+  localizing it is presentation logic (00 §5) and takes ten lines of view.
+
+#### Priority tiers
+
+Content is tagged `essential`, `useful` or `detail`. The slot, the density and
+the language decide how many tiers show. This is the same negotiation as
+`form`, one level finer: `form` picks the shape, priority picks how much goes
+in it.
+
+- **Tagging.** A template contract gives every piece a default tier. A view may
+  override one on the instance (`priority:secondary="essential"`). Bespoke
+  markup tags any element or component instance with `priority="useful"`.
+  Untagged content is `essential`.
+- **Budget.** A seventh context key, `content`: `essential` < `useful` <
+  `detail`. A node shows when its tier is at or below the budget.
+- **Who sets the budget.** By default nobody: it is derived from `form` and
+  `density` by a table in the contract. A language may replace rows of the
+  table (`"context": { "content": { "compact": "useful" } }`); a region may set
+  it outright (`context:content="essential"`); the user can set it per
+  placement like any context key.
+
+  | `form` \ `density` | `compact` | `regular` | `spacious` |
+  | --- | --- | --- | --- |
+  | `glyph` | essential | essential | essential |
+  | `compact` | essential | essential | useful |
+  | `regular` | essential | useful | detail |
+  | `expanded` | useful | detail | detail |
+
+- **Cost.** None new. `priority` is a node attribute compared with the node's
+  inherited context set during style resolution; a node over budget resolves as
+  hidden, the same way the `hidden` attribute does. A budget change is a context
+  change (§3.2 change classes).
+- **Accessibility.** A hidden node leaves the semantic tree, so anything a
+  template's `semantics` block names must be `essential`; the wrapper then
+  carries name and value however little is drawn
+  (`template_semantics_not_essential`).
+
+#### Rhythm tokens
+
+What a language needs to own for layouts to look composed, checked against
+contract 1.2 (240 roles, flat list, no grouping):
+
+| Need | In 1.2 | Added in 1.3 |
+| --- | --- | --- |
+| Spacing scale | `--spacing-{xs,sm,md,lg,xl,2xl,3xl,4xl}`, `--spacing-inset-{compact,comfortable,loose}` | nothing |
+| Type scale | `--typography-size-{xs…3xl}`; `--typography-scale-<role>-<step>-{size,weight,line-height}` | nothing |
+| Line height | `--typography-line-height-{tight,normal,relaxed}` and per type step | nothing |
+| Tracking | `--typography-tracking-{tight,normal,wide}` | nothing |
+| Grid unit | none | `--rhythm-unit` (length, default `4px`) |
+| Baseline | none | `--rhythm-baseline` (length, default `4px`) |
+| Type-scale ratio | none | `--typography-scale-ratio` (number, default `1.2`) |
+| Minimum target | none | `--control-target-min` (length, default `32px`) |
+| Label case | none | `--typography-label-transform` (default `none`) |
+| Numeric figures | none | `--typography-numeric-features` (default `tnum`) |
+
+So 1.3 adds six scalar roles in all: the three §3.2 already listed and three
+rhythm roles. Notes:
+
+- Every 1.3 default is a literal, because a contract test requires a default to
+  read only roles from an older minor version.
+- `--typography-scale-ratio` does not redefine the shipped size roles. It states
+  the language's ratio so the lint can accept an in-between size and so a
+  language can be generated from a base size and a ratio later.
+- `rhythm.*` and `control.*` become reserved token namespaces; no shipped
+  module token uses them.
+- Region size budgets (below) are written in rhythm units, so one budget is
+  right under a 4 px language and a 6 px language.
+
+#### Composition lint
+
+Part of the fit report (§3.6): `doctor --fit` prints a `composition` block, and
+`--strict` makes findings fail the command for CI. Static checks read the same
+component AST scan as the adaptation record; measured checks need the headless
+run and are labelled.
+
+| Check | Status | How | Kind |
+| --- | --- | --- | --- |
+| Spacing off scale | `spacing_off_scale` | a literal length in `padding`, `margin`, `gap` or an inset that is neither a spacing role's value under the language nor a multiple of `--rhythm-unit` | static |
+| Text off type scale | `type_off_scale` | a literal `font-size` that is neither a size role's value nor base × ratio^n within half a pixel | static |
+| Grid break | `grid_break` | a fixed `width`/`height`/`min-*`/`max-*` literal that is not a multiple of `--rhythm-unit`; measured: a laid-out box off the unit grid | static, then measured |
+| Slot budget overflow | `slot_budget_overflow` | content extent against the region's `budget` for each form at each density | measured; static when sizes are literal |
+| Target too small | `target_below_minimum` | an interactive node under `--control-target-min` | measured |
+| No essential content | `essential_tier_missing` | a contribution to a region that can ask for `glyph` or `compact` with nothing tagged essential | static |
+| Dead tier | `tier_never_visible` | content tagged `detail` in a view whose regions never reach that budget | static |
+
+A token reference passes by construction, so a widget written with
+`var(--spacing-*)` and the type roles is clean under every language. The
+`/* mesh-allow-literal */` escape comment silences these as it does the
+hard-coded colour check.
+
+A region contract states its budget per form, in rhythm units along the
+region's main and cross axes; an omitted axis is unbounded:
+
+```json
+"mesh.panel.item": {
+  "version": "1.1", "multiple": true, "template": "mesh.pattern.bar-item",
+  "context": { "orientation": true, "edge": true, "density": true,
+               "form": ["glyph", "compact", "regular"] },
+  "budget":  { "glyph":   { "main": 8,  "cross": 8 },
+               "compact": { "main": 40, "cross": 8 },
+               "regular": { "main": 80, "cross": 8 } }
+}
+```
+
+The lint is a report, like the rest of fit. An art-directed shell that sets a
+headline at 173 px on purpose says so with `/* mesh-allow-literal */` or declares
+`independent`.
+
+#### Ladder and rules, updated
+
+- Rule 2 (§1) now covers quantity as well as kind: a region asks for a budget,
+  a view offers tiers, the resolver shows what fits.
+- The ladder (§3.10) keeps its rungs. Rung 2 reads "pattern and template
+  skins"; priority and rhythm are rung 0 and rung 1 behaviour (tokens and
+  context) and cost the author one attribute per optional node.
+
+### 3.12 Side placement is a user preference
+
+Added 2026-12-16 at the owner's request: "I like the dock when it is on the
+side to be on the left side of the screen; can this be configured by the user
+preference and not by the layout itself."
+
+**Today.** Compositions hard-code `surface.anchor: "left" | "right"` on roots
+(Bubblegum puts the bar left and notifications right; Cyanotype, Draftboard,
+Meridian and Phosphor use left; about fifteen use right). Widgets then restate
+the side in props: `right_aligned` on `glass-notifications` (set by eleven
+compositions), `side=` on the launcher, the profile switcher and the popovers
+(38 UI modules mention a side prop), `edge` props on Zenith's drawers.
+
+**Design.**
+
+| Piece | Rule |
+| --- | --- |
+| Role | A root may state what it is: `"role": "dock" \| "panel" \| "notifications" \| "dashboard"`, in `mesh.surface` (the module's default) or on `compose.roots.<id>`. `dock` is a bar, rail or dock the user thinks of as "the dock". Only `dock` drives a rule today; the others are recorded so later preferences and pickers have something to key on. No role, no effect |
+| Preference | `shell.layout.dock_side: "left" \| "right" \| "layout"`. Resolved in layers, lowest to highest: (1) the layout's own design (the composition's anchors); (2) the user's global default, in the shared settings layer, applied to every shell, default `"layout"` ("as designed"); (3) a per-shell override in that profile's settings, stored like other profile-scoped configuration; absent means "use the default". A composition may not set it (`compose.settings.shell.layout` is a diagnostic): its design is its anchors |
+| General mechanism | `shell.layout.*` is the **user layout preferences** section. Every key in it resolves through the same three layers, has an "as designed" value, and reports which layer supplied the effective value. `dock_side` is the first key; a later one (notification side, bar edge) adds a key and a rule, not a mechanism |
+| Mirroring | When the composition's `dock` root sits on a side edge and that edge differs from the effective preference, **every** left/right anchor of that composition's roots is mirrored, with their left/right margins and insets, so the layout stays coherent (a notification column that was opposite the dock stays opposite). Top and bottom docks, and compositions with no `dock` root, are untouched |
+| Explicit wins | A per-root `surface` override the user wrote in their profile is applied after mirroring |
+| Widgets follow the edge | The surface publishes its real edge as the `edge` context key (§3.2) and derives `orientation` from it. Widgets take popover side, alignment and launcher direction from `@context (edge: …)` or `context.edge`. `right_aligned`, the `side=` restatements and the composition props that feed them are deleted, with no aliases |
+| Live | Changing either layer re-places the surfaces through the transaction a composition or profile placement change uses. Exclusive zones come from the surface's edge, so they follow; the generated Hyprland include and surface-geometry provider read the placed surfaces and must be checked to follow |
+| Settings | Shown like other per-profile settings: the global default ("Side dock position: Left / Right / As designed"), then "This shell: Use default / Left / Right / As designed", and which layer is in effect |
+
+This is the first user-visible use of the `edge` key, so it ships at the start
+of lane 1 (preference, roles, mirroring, CSS-only deletions); lane 2b removes
+the `side=` props that need the script read.
+
+Why mirror the whole composition instead of moving one root: an art-directed
+layout is designed as a whole, and moving only the rail would put it under the
+notification column in half the shells. Why a role instead of guessing from
+the anchor: a left-anchored notification shade is not a dock, and core should
+not infer intent from geometry.
+
 ---
 
 ## 4. Tooling surfaces
@@ -856,15 +1150,18 @@ activities are the domain modules everyone else uses.
 | Chapter | Change |
 | --- | --- |
 | **00** | §3 vocabulary: add *pattern*, *skin*, *context*, *model*, *view*, *design language*, *palette*, *overlay*; state the interface:provider :: pattern:skin symmetry. §4: add "a pattern carries semantics above elements and is not an element"; semantics come from the pattern wrapper. §6: themes provide tokens, context and skin bindings and remain data. |
-| **01** | §3: `mesh.uses.patterns`, `mesh.provides.skins`, `mesh.patterns` in interface modules, `provides.components`/`libraries` (rethink). §4.3: extension points gain `context` and `signals`; contributions gain `presents`. New §4.5 Patterns. §5.2: `compose.context`, `compose.skins`, `compose.views`, `nodeSlots[].skins`; `themeBinding: paired` defined as a look scope. §7: skin modules hold no capabilities; view-swap subset rule. §9: the new diagnostics. No new module kind. |
+| **01** | §3: `mesh.uses.patterns`, `mesh.provides.skins`, `mesh.patterns` in interface modules, `provides.components`/`libraries` (rethink). §4.3: extension points gain `context` and `signals`; contributions gain `presents`. New §4.5 Patterns. §5.2: `compose.context`, `compose.skins`, `compose.views`, `nodeSlots[].skins`; root `role` and side mirroring (§3.12); `themeBinding: paired` defined as a look scope. §7: skin modules hold no capabilities; view-swap subset rule. §9: the new diagnostics. No new module kind. |
 | **02** | Partial fork (`module eject`) beside the whole-module fork; adaptation record in bundle manifest and index entries; install review prints fit. |
 | **03** | §1: `context` in script and template; pattern tags via `require`. §2.1: slots set context; overlay ops as a second persisted placement record. New §2.3: forms and `morph`. §4: the skin selection ladder beside the prop ladder. |
 | **04** | §1: one language and at most one palette. §2: manifest `context`, `skins`, `views`, `palette`, `palettes`. §2.1: contract 1.3 (context vocabulary, three scalar roles). §3: cascade adds the context set and the skin table. §6.1: `@context`. §7: coherence enforcement folds into the fit report. §8: `theme skins`, `doctor --fit`. |
-| **08** | `shell.theme.palette`, `shell.theme.context`, `<module>.overlays`, per-placement `skins`. §5: generated controls from the adaptation record. |
+| **08** | `shell.layout.*` user layout preferences (global default plus per-profile override; `dock_side`). `shell.theme.palette`, `shell.theme.context`, `<module>.overlays`, per-placement `skins`. §5: generated controls from the adaptation record. |
 | **docs/frontend** | `mesh-syntax.md`: `@context`, `context:` attributes, pattern use, `morph`. A new guide, "Making a widget fit every shell", built around the ladder in §3.10. `docs/README.md` lists it. |
 
 ### What gets deleted
 
+- Side props that restate the surface edge: `right_aligned` on
+  `glass-notifications`, `side=` on launchers, switchers and popovers, `edge`
+  props on Zenith's drawers (§3.12).
 - Layout booleans that restate context: `compact`, `rail`, `lcd` on
   `glass-bar`'s clock; `side` props that restate `edge`.
 - Colour-forwarding props: the nine `menu_*` props on `@mesh/profile-menu` and
@@ -885,37 +1182,161 @@ activities are the domain modules everyone else uses.
 
 ---
 
-## 7. Migration plan
+## 7. Final execution plan
 
-Sizes as in the rethink: S under a day, M a few days, L a week or more. Each
-step ships alone and leaves the tree working. `R<n>` refers to the rethink's
-steps; landed so far are R1, R8, part of R2 and the declaration half of R11.
-Module edits happen in a worktree.
+Approved 2026-12-16: everything in §3 is implemented, across every current
+module, composition and profile. This replaces the earlier 14-step migration
+table (git keeps it); its steps map onto the lanes below. `R<n>` are the
+rethink's steps. Each lane has a self-contained brief; the briefs name files
+and functions from the §12 verification.
 
-| # | Step | Size | Core | Modules | Deletes |
-| --- | --- | --- | --- | --- | --- |
-| 1 | **Context v1.** Contract 1.3 `context` section; `@context` gate; `context:` on slots and instances; `context.*` in script; theme manifest `context`; `shell.theme.context`; `compose.context`. Supersedes R6's slot context. | M | style resolver, compiler, theme compose, LSP | `navigation-bar` slots set orientation and form; Material sets nothing | `compact`/`rail`/`lcd` and `side` props as they are ported |
-| 2 | **Adaptation record and static fit.** Compiler emits the record; `module api`; `doctor --fit`; inspector provenance view. | M | compiler, doctor, LSP | none | `hardcoded_color…` as a standalone diagnostic |
-| 3 | **Models** (R4, already next in the backlog). | S each | none | six domain models | duplicated tick, clamp, threshold, label code; `@mesh/volume-presentation` |
-| 4 | **Pattern prototype, with a kill gate.** `mesh.patterns` in interface modules, `require("mesh.pattern.…")`, `provides.skins`, theme `skins`, the resolved table, default skins. Three patterns (`level`, `readout`, `indicator`), three views (volume, clock, battery), four languages (Material, Glass, Amber, Tapedeck). Exit criteria in §8. | L | graph, compiler, frontend runtime, theme compose | `@mesh/patterns-interface`, `@mesh/skins`, two skin packs | nothing until the gate passes |
-| 5 | **Pattern semantics wrapper** and the other five patterns. | L | elements/accessibility, doctor | default skins | per-skin role and aria boilerplate |
-| 6 | **Domain modules on patterns** (R5): `@mesh/audio`, `clock`, `power`, `workspaces`, `network`, `media`, each contributing one view to several regions. | M | named exports (R5) | ~12 domain modules | nine `*-widget` modules, their popovers, manifests, catalogs, approvals |
-| 7 | **Language and palette axes.** `palette: true`, `palettes`, `shell.theme.palette`; Settings pickers; mark Nord, Gruvbox, Catppuccin, Tokyo Night as palettes. | M | theme compose, settings schema | four themes re-labelled; Settings › Appearance | per-palette copies of non-colour values, if any remain |
-| 8 | **Look scope for `paired`.** Shell roots resolve from the paired language. | M | per-surface theme snapshot | art-directed shells drop ink tokens | `@mesh/crt-material`; ink halves of `--deck-*`, `--ledger-*` and similar |
-| 9 | **Rebuild art-directed shells on skins**, one shell per commit with a headless gallery diff: Amber, Tapedeck, Phosphor first. Then standard shells onto region slots (R7). | L per shell | none | skin packs; chrome modules shrink | private cells, needles, ladders, clocks, workspace strips |
-| 10 | **View swap.** `presents`, `compose.views`, theme `views` recommendation, the capability-subset check. | S–M | graph | none | `compose.slots.replace` uses that were really view swaps |
-| 11 | **Overrides.** Overlay ops in the compiler and settings schema; `module eject` with merge base; `module diff --upstream`. | M | compiler, package engine | Settings per-placement controls | hand-edited whole-module forks made for one-line changes |
-| 12 | **Forms and morph.** `morph` identity in the layout animator; `signals` on region contracts; `mesh.island.activity`; a reference island shell. Needs layout animation stage 3. | M–L | layout animator, extension points | island shell; media/audio/notifications contribute | the owner's Quickshell island config |
-| 13 | **Measured fit and pre-download fit.** `headless-shell fit` and `matrix`; adaptation record in `bundle.json` and the index (needs R10, R12). | M | headless harness, package engine | none | manual gallery checks as the only cross-theme test |
-| 14 | **Generated palettes** from a seed or the wallpaper. Optional. | S–M | theme foundation | Settings control | hand-made palette variants that differ only in hue |
+### 7.1 Lanes
 
-Order. Steps 1–3 pay back at once and commit to nothing unusual; do them
-first. Step 4 is the bet and has a gate. Steps 5, 6 and 9 are the payoff and
-depend on the gate. Steps 7, 10, 11 are independent of the bet. Step 12 can
-start after step 1.
+| Lane | Delivers | Kind | Size | Needs |
+| ---: | --- | --- | --- | --- |
+| 1 | **Dock side preference first** (§3.12: roles, `shell.layout.dock_side`, mirroring, `edge` at the surface root). Then **context, style side.** Contract 1.3 (context vocabulary with `content`, six scalar roles); context sets on nodes; `@context` in component and theme CSS; theme manifest `context`; `shell.theme.context`; `compose.context`; priority resolution; `text-transform`; `font-feature-settings`; LSP CSS completions | Rust (theme, elements style, config) | L | — |
+| 2 | **Composition groundwork.** 2a: child content projection into default and named slots; named component exports (R5). 2b: `context:` attributes on slots and instances, `context` and `slots` in script and template, region contract `context`/`budget`/`template`, memo and instance keys | Rust (component parser, compiler, frontend runtime) | L | 2b needs 1 |
+| 3 | **Domain models** (R4): audio, brightness, clock, power, network, media, workspaces; then system, weather, notifications, bluetooth. Ports every duplicate of that logic | modules | S per model, M per port wave | — |
+| 4 | **Patterns, skins, templates.** `mesh.patterns`, `uses.patterns`, `provides.skins`, theme `skins`, `compose.skins`, the resolved table, `require("mesh.pattern.…")`, wrapper semantics and role-driven keys, skin capability rule, `@mesh/patterns-interface`, default skins in `@mesh/skins`, forms | Rust (module, compiler, runtime, elements a11y) + two new modules | L | 1, 2 |
+| 5 | **Fit.** 5a: adaptation record, `module api`, `doctor --fit` for tokens and context, composition lint (static). 5b: pattern and template lines, `theme skins`, inspector provenance, LSP code lens and quick fixes | Rust (component scan, graph, CLI, LSP) | M + M | 5a needs 1; 5b needs 4 |
+| 6 | **Language and palette; look scopes.** 6a: `palette`, `palettes`, `shell.theme.palette`, Settings pickers, four themes become palettes. 6b: `paired` as a look scope; hand-written theme pins leave the profiles | Rust (theme, shell runtime, config) + Settings, themes | M + M | 6a needs 1; 6b needs 4 |
+| 7 | **Domain modules on patterns** (R5, R6): region contracts, generic `@mesh/panel`, every shared widget as a view over its model | modules | L | 3, 4 |
+| 8 | **Skin packs and art-directed shells**, one shell per commit | modules | L per shell | 7; token deletions need 6b |
+| 9 | **Standard shells and apps** onto region slots, views and templates (R7) | modules | L | 7 |
+| 10 | **View swap, signals, overlays, eject** | Rust (graph, compiler, runtime, package engine, CLI) + Settings controls | L | 4, 5b |
+| 11 | **Forms, morph, island** | Rust (layout animator, runtime tree) + island modules | M–L | 10; layout animation stage 3 |
+| 12 | **Measured fit, headless matrix, record in bundles** | Rust (runtime, CLI) + `tools/headless-shell` | M | 5b; bundle part needs R10 |
+| 13 | **Generated palettes** | Rust (theme) + Settings | S–M | 6a |
 
-Per the no-compatibility rule, renamed props and removed manifest fields are
-rejected with a migration diagnostic, not aliased.
+### 7.2 Schedule
+
+At most two lanes compile Rust at a time. Lanes in one column never edit the
+same file except for the one-line registrations their briefs name. Module lanes
+do not build: they run `tools/headless-shell` with `MESH_HEADLESS_BINARY`
+pointing at a release binary built from `main` after the last core merge.
+
+| Phase | Rust slot A | Rust slot B | Modules |
+| ---: | --- | --- | --- |
+| 1 | Lane 1 | Lane 2a | Lane 3 (models, first wave) |
+| 2 | Lane 6a | Lane 2b | Lane 3 (ports, second wave) |
+| 3 | Lane 5a | Lane 4 | Lane 3 finishes |
+| — | **Pattern checkpoint** (§8): volume, clock, battery under Material, Glass, Amber, Tapedeck | | |
+| 4 | Lane 6b | Lane 5b | Lane 7 |
+| 5 | Lane 12 | Lane 10 | Lanes 8 and 9 (one shell per commit) |
+| 6 | Lane 13 | Lane 11 | Lanes 8 and 9 finish; island port |
+
+The checkpoint is the §8 gate with a changed consequence. The owner approved
+the whole plan, so a failed criterion does not cancel lanes 7–9; it triggers
+that criterion's fallback (disclosure moves to the view, a skin splits, the
+wrapper gains a missing behaviour) and is recorded in the log with its numbers
+before lane 7 starts.
+
+### 7.3 Rules for every lane
+
+- Work in a git worktree under `.claude/worktrees/`. The live shell hot-reloads
+  the main checkout; never edit `modules/` or `config/` there. Never delete
+  `target/release` in the main checkout.
+- One domain, one shell or one mechanism per commit, each leaving the tree
+  working. Module ports carry a `headless-shell gallery` before/after for the
+  profiles they touch. No bulk mechanical port.
+- No compatibility aliases. A renamed prop, a removed manifest field or a
+  retired module id is rejected with a migration diagnostic.
+- Spec chapters and guides change in the same commit as the behaviour (§6
+  lists them); the log entry is written when a lane lands; this note's rows
+  are deleted from the backlog as they finish.
+- Performance claims carry their measurement (build profile, workload, ranges)
+  in `.planning/log/performance-log.md`. Lanes 1, 2 and 4 touch hot paths and
+  run the existing gates before merging.
+- Hand-editing stays possible everywhere: every skin, view and model is plain
+  source in a module; patterns and templates are a default, never a ceiling.
+
+### 7.4 Inventory: where every UI module goes
+
+Lines are `.mesh` plus script, 2026-12-16. "Roots" is the number of
+compositions that root the module.
+
+**Shared widgets become domain modules** (lane 3 writes the model, lane 7 the
+views; the old module is deleted in the commit that ports its last consumer).
+
+| Today | Lines | Becomes |
+| --- | ---: | --- |
+| `volume-widget`, `audio-popover`, `volume-presentation` (library) | 184, 160, 40 | `@mesh/audio`: model `volume`; views `volume` (`bar-item` + `level`, devices in `detail`), `tile`, `osd` |
+| `brightness-widget` | 227 | `@mesh/brightness`: model; views `brightness` (`bar-item` + `level`), `tile`, `osd` |
+| `battery-widget` | 145 | `@mesh/power`: model `battery`; views `battery` (`bar-item` + `level`), `tile` |
+| `clock-widget` | 106 | `@mesh/clock`: model; views `clock` (`bar-item` + `readout`), `card` |
+| `media-pill` | 112 | `@mesh/media`: model; views `now-playing` (`bar-item`), `card`, island activity (lane 11) |
+| `workspaces-widget`, `window-title-widget` | 178, 53 | `@mesh/workspaces`: model; views `workspaces` (`selector`), `window-title` (`readout`) |
+| `dnd-widget`, `glass-notifications` (16 roots) | 363, 442 | `@mesh/notifications`: model; views `dnd` (`bar-item`, `tile`), the toast surface on the `notification` template |
+| `language-widget`, `language-popover` | 121, 320 | `@mesh/language`: view (`bar-item` + `selector` in a `sheet`) |
+| `theme-widget`, `theme-selector` | 98, 446 | `@mesh/appearance`: view (`bar-item` + `selector`); gains palette and density |
+| `settings-widget`, `quick-settings` | 91, 313 | `@mesh/quick-settings`: `bar-item` opening a `sheet` that hosts `mesh.dashboard.card` tiles from the domain modules |
+| `profile-switcher`, `profile-menu` | 120, 411 | one `@mesh/profile-switcher` (`bar-item` + `sheet` of `entry` rows); the nine `menu_*` colour props go |
+| `app-launcher` | 217 | stays; trigger on `bar-item`, results on `entry` |
+| `level-osd` (6 roots) | 86 | host of `mesh.overlay.osd`; audio and brightness contribute `osd` views |
+| `navigation-bar` | 154 | `@mesh/panel`: the generic region host; slots write `orientation`, `edge`, `form` |
+| `shared` (`@mesh/bubble-options`) | 650 | stays a public component; the default `selector` skin's expanded form uses it |
+| (new) | — | `@mesh/network` (`indicator`, `entry` list), `@mesh/system` (`level`, `readout`), `@mesh/weather` (`readout`, `card`), `@mesh/bluetooth` (`indicator`, `tile`) |
+
+**Art-directed shells** (lane 8). Chrome stays private and hand-authored;
+domain cells become region slots; each shell's idioms become a skin pack. The
+skin list is the starting point taken from each shell's description; the lane
+confirms it against the markup before writing.
+
+| Shell | Private modules (lines) | Skin pack and first skins | Stays bespoke chrome |
+| --- | --- | --- | --- |
+| Amber CRT | `amber-status` 337, `amber-tube` 550, `amber-console` 658 | `@mesh/amber-skins`: cells `level`, bracket `readout`, field `indicator`, digit `selector`, box-frame `tile`/`card` | bezel, scanlines, command line, job and log printouts |
+| Phosphor | `phosphor-rail` 1134, `phosphor-scope` 820, `phosphor-workspace` 443 | `@mesh/phosphor-skins`: round-gauge `level`, chronometer `readout`, channel `selector` | graticule, radar scope, oscilloscope |
+| Tapedeck | `tapedeck-deck` 1428, `tapedeck-room` 63 | `@mesh/tapedeck-skins`: needle `level`, ladder `level`, counter `readout`, piano-key `selector`, transport `action`, faceplate `bar-item` | faceplate, cassette well, room |
+| Cyanotype | `cyanotype-sheet` 1468 | `@mesh/cyanotype-skins`: title-block `readout`/`indicator`, sheet-number `selector` | drawing border, flange drawing |
+| Draftboard | `draftboard-table` 1423, `draftboard-workspace` 398 | `@mesh/draftboard-skins`: ruler-tick `level`, tab-stop `selector`, time-cursor `readout` | rulers, cutting mat, tool drawer |
+| Folio | `folio-spread` 689, `folio-footnotes` 375 | `@mesh/folio-skins`: footnote `indicator`/`readout`, page-number `selector`, pull-quote `card` | spread, masthead, contents page |
+| Graphite | `graphite-sketchbook` 1562 | `@mesh/graphite-skins`: doodle `indicator`, circled-number `selector`, taped `card` | sketchbook page, perspective study |
+| Kiln | `kiln-workspace` 1091 | `@mesh/kiln-skins`: dial `level`, glazed `tile`/`card`, pot `action` | tile wall, shelf |
+| Ledger | `ledger-workspace` 961, `ledger-desk` 119 | `@mesh/ledger-skins`: ruled `entry`, tabular `readout`, index-tab `selector` | page, blotter |
+| Nocturne | `nocturne-moon` 920, `nocturne-sky` 112 | `@mesh/nocturne-skins`: moon-phase `selector`, earthshine `readout`, rim `indicator` | moon, sky, night panel |
+| Paper | `paper-margin` 470, `paper-page` 507 | `@mesh/paper-skins`: hairline `indicator`, typographic `readout`, agenda `entry` | page, margin reveal |
+| Pocket | `pocket-workspace` 961 | `@mesh/pocket-skins`: round-toggle `tile`, fat-slider `level`, shade `notification` | lock-screen clock, shade |
+| Prose | `prose-shell` 1656, `prose-page` 98 | `@mesh/prose-skins`: phrase `readout`/`indicator`/`action` (`glyphs: label`) | the paragraph and its grammar |
+| Sorbet | `sorbet-workspace` 655 | `@mesh/sorbet-skins`: bubble `bar-item`/`tile`, bubble `level` | wallpaper, bubble cluster motion |
+| Spool | `spool-strip` 712, `spool-theater` 108, `spool-workspace` 371 | `@mesh/spool-skins`: frame `selector`, timecode `readout`, edge-print `indicator`, subtitle `notification` | film strip, curtains, reel |
+| Switchyard | `switchyard-workspace` 920 | `@mesh/switchyard-skins`: station `selector`, signal-lamp `indicator`, split-flap `readout` | transit map, line, board frame |
+| Workbench | `workbench-shelf` 512, `workbench-workspace` 1261 | `@mesh/workbench-skins`: tape-measure `level`, spirit-level `level`, bin `selector`, tag `indicator`, clipboard `notification` | pegboard, shelf, tools |
+| Bubblegum | none (extends Glass) | none; language context only | — |
+
+`@mesh/crt-material` is deleted when both Amber and Phosphor resolve through
+their look scope (lane 6b).
+
+**Standard shells and apps** (lane 9). They keep their chrome and take the
+shared views into region slots; their own idioms use patterns with default
+skins.
+
+| Module | Lines | Port |
+| --- | ---: | --- |
+| `glass-bar` | 2529 | chrome kept; status cells become slots; control center, notification center, music, weather, recorder leave as `mesh.dashboard.card` / `mesh.panel.popover` contributions of their domain modules; `desktop_layout` becomes three compositions; `compact`/`rail`/`lcd` props go |
+| `glass-dashboard`, `glass-widgets` | 1107, 2134 | hosts of `mesh.dashboard.card` and `mesh.desktop.widget`; cards become `card` views in domain modules |
+| `glass-dock`, `glass-power`, `glass-controls` | 319, 157, 126 | dock is a region host with `action` items; power menu on `sheet` + `action`; `glass-controls` deleted if the default skins cover it |
+| `zenith-bar`, `zenith-dashboard`, `zenith-osd`, `zenith-session`, `zenith-frame` | 774, 776, 209, 166, 83 | bar and dashboard become hosts with `context:orientation="vertical"`; OSD hosts `mesh.overlay.osd`; session on `sheet` + `action`; frame stays |
+| `orbit-bar`, `orbit-widgets`, `halo-orb`, `meridian-ribbon`, `meridian-console`, `material-workspace` | 143, 178, 74, 81, 131, 261 | thin arrangements: replaced by `@mesh/panel` plus `nodeSlots` where nothing else remains, otherwise hosts |
+| `prism-shelf` (2 roots), `observatory-instruments` | 289, 348 | hosts; instruments become `card` views with `level`/`readout` |
+| `settings` (26 roots) | 5336 | stays an app; rows on `entry`, sliders on `level`; Appearance gains language, palette, density, motion and fit (lanes 6a, 5b, 10) |
+| `lock-screen` (26 roots) | 466 | clock and media from models; notifications on the `notification` template |
+| `keybind-help`, `cheatsheet` | 175, 147 | rows on `entry` |
+| `radial-launcher`, `drawing-canvas` | 256, 100 | bespoke by identity; models only |
+| `wallpaper-carousel`, `wallpaper-parallax`, `glass-wallpapers`, `glass-wallpaper` | 339, 470, 513, 42 | bespoke; tokens and context only |
+| `debug-inspector`, `composition-editor` | 1935, 535 | devtools; gain the context, skin and provenance views (lane 5b) and fit badges and overlay controls (lane 10) |
+| `blur-test`, `opacity-test`, `text-selection-proof`, `touch-gesture-proof` | 57–104 | fixtures; untouched |
+
+**Themes.** `nord`, `gruvbox-dark`, `catppuccin-mocha` and `tokyo-night` become
+palettes (lane 6a). The other 27 are languages; each art-directed one gains
+`context` and `skins` in the commit that ports its shell (lane 8).
+
+**In flight elsewhere.** An uncommitted `@mesh/dynamic-island` (about 4,800
+lines: five faces and fourteen panels in one module), an `island` composition
+and an `onyx` theme sit in the worktree `agent-a4a9d0e3e31f25644`. Lane 11 does
+not write a second island. It takes that module as the reference shell once it
+lands and converts its faces into `mesh.island.activity` contributions of the
+domain modules and its panels into `expanded` forms, keeping the pill and the
+arbiter as private chrome.
 
 ---
 
@@ -935,10 +1356,11 @@ rejected with a migration diagnostic, not aliased.
 | **Fit becomes a stick to beat authors with** | Scores invite ranking | Reasons, not a bare number; `independent` is respected; fit is relative to the user's language, not a global grade. |
 | **Churn in 88 UI modules** | The 2026-12-13 bulk redesign shows the cost | One domain and one shell per commit, each with a gallery diff; no bulk mechanical port. |
 
-### Kill gate for the pattern bet (end of step 4)
+### Pattern checkpoint (end of lane 4)
 
-Continue only if all hold; otherwise keep steps 1–3, 7, 10–12 and fall back to
-views over models as the main reuse rung.
+Written as a kill gate before the owner approved the whole plan. It is now a
+checkpoint: every criterion is measured and logged, and a failed one triggers
+its fallback (§7.2) instead of stopping lanes 7–9.
 
 1. Volume, clock and battery under Glass, Amber, Tapedeck and Material are
    judged by the owner to be at least as good as today's private versions, in
@@ -1006,7 +1428,26 @@ B1 fails.
 
 ---
 
-## 10. Open questions for the owner
+## 10. Owner decisions
+
+**Decided 2026-12-16: all recommendations accepted; full implementation
+approved.** The owner accepts the recommended answer to each of the fourteen
+questions below and asks for everything in this note to be implemented across
+every current component, layout, composition and profile, plus the composition
+additions in §3.11 (content templates, priority tiers, rhythm tokens,
+composition lint). The questions stay as the record of what was decided; the
+bold recommendation in each is the decision.
+
+Where the code check in §12 changed how a decision is carried out:
+
+| Decision | Carried out as |
+| --- | --- |
+| 1 (pattern bet, "through the gate") | the gate is a checkpoint with fallbacks, not a stop (§7.2) |
+| 3 (three patterns first) | lane 4 ships `level`, `readout`, `indicator` first, then the remaining idioms and the templates of §3.11 as lane 7's ports need them |
+| 7 (`paired` as a look scope) | the scope is a root surface with its popups and everything embedded in it; a shared menu opened from a paired bar takes the shell's look (§12, row 10) |
+| 9 (overlay `order`) | a compile-time reorder of named siblings; CSS `order` is not added (§12, row 13) |
+| 11 (default skins in `@mesh/base`) | a `@mesh/skins` module named by each pattern's `default` field, until bundles exist (§12, row 7) |
+| 14 (skin capabilities) | a manifest rule beside the existing composition and library rules (§12, row 8) |
 
 1. **Take the pattern bet (B1)?** **Recommend yes, through the step 4 gate.**
    It is the only proposal here that addresses "sometimes the theme is not
@@ -1068,12 +1509,54 @@ B1 fails.
   implementations are estimates from those files.
 - `mesh-shell doctor --grain` was run from the release binary on 2026-12-16;
   §8's baselines come from it and from the rethink's §1.
-- Not verified against the Rust code: whether theme snapshots can be scoped per
-  surface in steady state (step 8); whether a component can pass child content
-  into a named slot of an imported component (needed for `detail`); whether
-  `text-transform` and flex `order` exist (not listed in `css-coverage.md`);
-  whether contribution manifests can be validated for an empty capability set
-  at install; the real cost of remounting pattern instances on a theme switch.
-  Each step that depends on one starts by checking it.
+- The five items first listed here as unverified (per-surface theme snapshots,
+  named-slot content, `text-transform` and flex `order`, empty capability
+  sets, remount cost) were checked on 2026-12-16; results are in §12.
 - Prior-art comparisons are from general knowledge. Nothing was built or run
   beyond the grain report.
+
+---
+
+## 12. Verification against the code (2026-12-16)
+
+Read-only check of the Rust tree at `951df4d0`–`cd6d6d83`; nothing was built.
+Paths are under `crates/core/` unless they start with `crates/tools/`. Where a
+row contradicts an example in §3, this section is the design.
+
+### The five items §11 listed
+
+| Question | Answer | Evidence | Consequence |
+| --- | --- | --- | --- |
+| Can theme snapshots be scoped per surface in steady state? | **Partly.** Per-component routing exists; the lifecycle does not | `ComponentRuntime.pinned_theme` (`shell/src/shell/types.rs`) is set only during a profile handoff; five paint and input sites read `pinned_theme` else the active theme; `mark_components_theme_changed` (`shell/src/shell/runtime/theme.rs`) skips pinned components. Style caches hold 16 theme revisions (`ui/elements/src/style/resolve/cache.rs`), but `retain_latest_theme_style_caches` keeps one at idle. One `ThemeEngine` and one `ThemeWatchState` on `Shell` | Look scopes are a medium change in the shell runtime (lane 6b): a second engine and watch state, scope-aware restyle and reload, cache retention for every live revision. A component and its popups share one theme, so the scope is the root surface |
+| Can a parent pass child content into a named slot of an imported component? | **No, and not into a default slot either** | `ComponentRef.children` is parsed and validated, then dropped: `render_import` (`frontend/compiler/src/lib.rs` trait, `frontend/runtime/src/component/composition.rs`) takes no children. `<slot>` only hosts extension-point contributions (`render_slot`). An unknown attribute such as `slot=` on a component instance is a compile error (`validate_component_import_props`, `frontend/compiler/src/compile.rs`) | Content projection is new core work and comes before patterns (lane 2a). The `detail` slot and every template depend on it |
+| Do `text-transform` and flex `order` exist? | **No and no.** `font-feature-settings` is not a CSS property either; only a `font-features` attribute | No match for `text-transform`; `order` is absent from `STYLE_PROFILE_PROPERTIES` and Taffy 0.10 has no such field | Lane 1 adds `text-transform` (it changes shaping, so it is a layout property) and a CSS `font-feature-settings` onto the existing attribute path. CSS `order` is not added |
+| Can a module be validated for an empty capability set? | **Yes, the same way two kinds already are** | `MeshModuleSection::validate` (`extension/module/src/package/module_manifest.rs`) rejects any capability on a composition and required capabilities on a library | The skin rule is a third kind-scoped rule in the same function (lane 4) |
+| What does remounting pattern instances on a theme switch cost? | **Only the changed instances' mount and unmount** | A theme switch already clears memo, retained tree and layout and forces a tree rebuild (`ShellComponent::theme_changed`); script state and embedded runtimes survive; `retire_unrendered_keyed_instances` unmounts instances whose key is gone | The instance key must include the resolved skin, or a swapped skin reuses the old runtime (lane 4). Measure in the checkpoint |
+
+### Other mechanisms the plan relies on
+
+| # | Assumed in §3 | Found | Decision |
+| ---: | --- | --- | --- |
+| 1 | `@context` works like `@container` | A container condition is one value per tree (`StyleContext`, `ContainerKey`); a context set is per node. Unknown at-rules arrive as `Rule::Custom` with raw text (`foundation/theme/src/css.rs`); component CSS rejects them (`ui/component/src/parser/styles.rs`); a second matcher runs at compile time (`frontend/compiler/src/style.rs`) | The context set id is a field of `ParentInheritedStyle` and of the node's match attributes, so the shipped inherited-value invalidation and memo validation carry it. Both matchers and both rule structs gain the condition |
+| 2 | Theme CSS may use `@context` | Theme CSS rejects every at-rule except `@module` and `@keyframes`; `:root` tokens are flattened into one global token map at parse; `ThemeStyleRule` has no condition and is serialized | Themes get **context token layers**: `@context (…) { :root { … } }` lowers to conditional token sets. Layers matching the surface root's set fold in at theme compose; a node that writes context injects the matching layers as inherited custom properties |
+| 3 | `motion` is a context key the accessibility writer sets | Reduced motion is `motion_policy.reduced_motion` on the component and affects animation only; no style rule can see it | Lane 1 writes `motion` from that policy at the surface root |
+| 4 | Contract 1.3 gains a `context` section | The contract is a flat list of 240 roles with no sections; unknown top-level keys are silently ignored; a test requires post-1.0 defaults to read only older roles | `SemanticTokenContract` gains a typed `context` map; 1.3 role defaults are literals |
+| 5 | Pattern props use `"float = 0"`, `"enum(a, b) = a"`, `"string?"` | That grammar does not exist. Service contracts use `TypeExpr` (`extension/service/src/contract.rs`); component props use `PropType` (`ui/component/src/lib.rs`: size, number, int, bool, enum, string, color, token, duration, icon), and only those can cross into a component | Pattern contracts use the component vocabulary as JSON objects: `{ "type": "enum", "options": […], "default": … }`, `"required": true` instead of `?`. A skin declares only its extra props. List inputs (`selector` items) travel the way `BubbleOptions`' `items` does today |
+| 6 | `require("mesh.pattern.level@>=1.0")` yields a component tag | Any `mesh.*` require is classified as a service interface, and a tag naming an interface is a compile error, in five places | A new import target `Pattern { name, version }`, recognised before the interface branch |
+| 7 | Default skins live in `@mesh/base` | No such module; bundles (R9) are not built | A `@mesh/skins` UI module; each pattern contract names its default (`"default": "@mesh/skins:level"`) |
+| 8 | `mesh.patterns` sits beside contracts in an interface module | An interface module must declare `mesh.interface` or `mesh.extensionPoints` or it fails validation; module manifest structs do not reject unknown fields, so a typo is silent outside the LSP | Validation accepts a patterns-only interface module; the LSP schema lists the new keys |
+| 9 | The wrapper takes role, name and value from the contract; arrow keys step | The wrapper carries no data-driven semantics; slider stepping and button activation test the element tag, not the role; `meter` maps to `ProgressBar` and there is no meter role | Lane 4 sets wrapper semantics in `render_import`, makes range and activation keys role-driven for pattern wrappers, and adds a meter role |
+| 10 | Under `paired`, Settings, launcher and menus take the user's look | Child popups are painted by the parent component with its theme | The scope is the root surface, its popups and everything embedded in it. Separate roots (Settings, the launcher surface) take the user's look; a shared menu embedded in a paired bar takes the shell's |
+| 11 | `shell.theme.context` and `shell.theme.palette` are plain settings | Any key under a profile's `shell.theme` except `stylesheet` counts as a theme pin (`profile_pins_theme`), and releasing a pin wipes it; `compose.settings.shell.theme` is a validation error; `CompositionSpec` rejects unknown fields | `context` is exempt from the pin rule; `compose.context`, `compose.skins`, `compose.views` are first-class `CompositionSpec` fields |
+| 12 | The adaptation record is emitted by the compiler into the installed graph | `mesh-core-module` cannot depend on the compiler. The graph already scans `.mesh` ASTs through `mesh-core-component` (`installed_graph/scan.rs`) for colour literals, token reads and parts | The record is derived in `mesh-core-component` and collected by that scan |
+| 13 | Overlay `order` uses CSS `order` or a reorder | No CSS `order`; `compose.slots.<slot>.order` already reorders contributions | `order` reorders named siblings (slot items, template pieces, parts under one parent) at compile time |
+| 14 | `signals` flow from a contribution to its host | No channel exists in either direction; `render_slot` passes only JSON props; slot attributes must be static | Greenfield in lanes 2b (context down) and 10 (signals up) |
+| 15 | A view swaps by declaring `presents`; domain modules export several components | No named component exports; `require("@scope/name/file")` is always a library file | Lane 2a adds `provides.components` named exports (R5), resolved before library files |
+| 16 | `themes which` shows provenance | The command is `mesh-shell theme` with `coverage` and `tokens`; provenance is `ThemeProvenance`. `doctor` accepts exactly one mode. `config eject` already exists with another meaning | `theme skins` and `doctor --fit` are new; the partial fork is `module eject` and reuses `merge3` with a per-file base |
+| 17 | `morph` pairs outgoing and incoming nodes | Node identity is the structural path; a new node has no previous rect and lands at once | A `@morph:<name>` identity segment, as keyed loops have, plus a per-surface name → last rect map |
+| 18 | Models are shared state | A library is loaded per component context with the consumer's grants; `computed`, `effect` and `task` work in it | A model is a per-consumer view over shared service state; nothing in a model may assume one instance. A `computed` reads as a value only when assigned to a component global, so a model exports pure functions and the view writes `vol = computed(audio.volume)`, not `local vol = model.volume()` as in §3.3 |
+| 19 | LSP completes `@context (` | The LSP has no at-rule completion; a cursor inside an at-rule prelude is classified as a property | A new style context and prelude detection (lane 1) |
+
+Nothing found removes a mechanism from the design. Rows 2, 5, 9 and the
+content-projection row add core work that §7's first draft did not count; the
+lane plan includes it.
