@@ -17,5 +17,9 @@
   "notes.index_hint": "Otvoriť aplikáciu",
   "notes.settings": "Nastavenia",
   "pages.label": "Pracovné plochy",
-  "pages.page": "Strana {id}"
+  "pages.page": "Strana {id}",
+  "notes.letters_held": "{letters}, pozdržané",
+  "notes.letters_hold": "Listy sú na dvojstrane. Kliknutím pozdržíte nové (nerušiť)",
+  "notes.letters_release": "Nové listy sú pozdržané (nerušiť). Kliknutím ich pustíte",
+  "notes.letters_unavailable": "Upozornenia nie sú dostupné"
 }

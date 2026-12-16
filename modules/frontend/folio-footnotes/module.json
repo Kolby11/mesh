@@ -37,6 +37,7 @@
         "service.audio.control",
         "service.network.read",
         "service.notifications.read",
+        "service.notifications.control",
         "service.power.read",
         "service.system.read",
         "service.wm.read",

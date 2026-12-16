@@ -17,5 +17,9 @@
   "notes.index_hint": "Open an application",
   "notes.settings": "Settings",
   "pages.label": "Workspaces",
-  "pages.page": "Page {id}"
+  "pages.page": "Page {id}",
+  "notes.letters_held": "{letters}, held",
+  "notes.letters_hold": "Letters are on the spread. Click to hold new ones (do not disturb)",
+  "notes.letters_release": "New letters are held (do not disturb). Click to let them through",
+  "notes.letters_unavailable": "Notifications unavailable"
 }
