@@ -1,7 +1,7 @@
 {
   "name": "@mesh/app-launcher",
   "version": "0.1.0",
-  "description": "Searchable application launcher popover for shell bars and shelves.",
+  "description": "Searchable application launcher popover for shell bars and shelves, plus a navigation-bar button that opens it.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -39,6 +39,21 @@
           "locale": "sk",
           "path": "config/i18n/sk.json"
         }
+      ]
+    },
+    "provides": {
+      "extensionPoints": {
+        "mesh.navigation.item": [
+          {
+            "id": "launcher",
+            "entry": "src/nav-item.mesh"
+          }
+        ]
+      }
+    },
+    "iconRequirements": {
+      "required": [
+        "applications-all"
       ]
     }
   }

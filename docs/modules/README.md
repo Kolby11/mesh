@@ -15,7 +15,7 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | Module | Placement | Entrypoint | Purpose |
 | --- | --- | --- | --- |
 | `@mesh/navigation-bar` | surface | `src/main.mesh` | Top bar with start/center/end `mesh.navigation.item` regions; defaults place the widget modules below |
-| `@mesh/workspaces-widget`, `@mesh/window-title-widget`, `@mesh/clock-widget`, `@mesh/brightness-widget`, `@mesh/volume-widget`, `@mesh/dnd-widget`, `@mesh/theme-widget`, `@mesh/language-widget`, `@mesh/battery-widget`, `@mesh/settings-widget` | embedded | `src/main.mesh` | Independent `mesh.navigation.item` contributions any bar can host; per-instance props come from profile placements |
+| `@mesh/workspaces-widget`, `@mesh/window-title-widget`, `@mesh/clock-widget`, `@mesh/brightness-widget`, `@mesh/volume-widget`, `@mesh/dnd-widget`, `@mesh/theme-widget`, `@mesh/language-widget`, `@mesh/battery-widget`, `@mesh/settings-widget` | embedded | `src/main.mesh` | Independent `mesh.navigation.item` contributions any bar can host; per-instance props come from profile placements. `@mesh/dnd-widget` toggles do-not-disturb, or with `panel` opens the notification list with a do-not-disturb switch and clear-all |
 | `@mesh/media-pill` | embedded | `src/main.mesh` | Compact now-playing pill with play/pause and a live elapsed time, written in TypeScript: the reference for `mesh.use`, method calls and `mesh.every` in JS components; a `mesh.navigation.item` contribution |
 | `@mesh/audio-popover` | embedded | `src/main.mesh` | Audio control surface |
 | `@mesh/quick-settings` | embedded | `src/main.mesh` | Quick settings surface |
@@ -29,7 +29,7 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | `@mesh/language-popover` | embedded | `src/main.mesh` | Embeddable language chooser |
 | `@mesh/theme-selector` | embedded | `src/main.mesh` | Embeddable theme chooser |
 | `@mesh/prism-shelf` | surface | `src/main.mesh` | Bottom workspace and status capsule with an app launcher and tiled control center |
-| `@mesh/glass-bar` | surface | `src/main.mesh` | Floating panels, menu strip, taskbar or workspace rail. The clock opens one panel with notifications beside the date, month calendar and day cards; also hosts live audio/brightness controls |
+| `@mesh/glass-bar` | surface | `src/main.mesh` | Floating panels, menu strip, taskbar or workspace rail. The clock opens one panel with notifications beside the date, month calendar and day cards, and a bell pill opens the notification list on its own; also hosts live audio/brightness controls |
 | `@mesh/observatory-instruments` | surface | `src/main.mesh` | CPU trace, charge estimate, transfer rates, day/year progress, forecast and interactive lunar almanac |
 | `@mesh/glass-widgets` | surface | `src/main.mesh` | Desktop widget board: media, weather, clock, computer stats and notes widgets placed freely and saved per instance. Edit mode drags widgets, resizes them by a corner knob or S/M/L presets inside the card, removes them, and adds more from a widget library; other layouts show fixed cards |
 | `@mesh/keybind-help` | surface | `src/main.mesh` | Keyboard shortcuts window opened by `F1`, listing every binding by surface |
@@ -40,7 +40,7 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | `@mesh/glass-power` | surface | `src/main.mesh` | Hidden right-edge power panel: hovering the middle of the edge slides out sleep, restart and power off; restart and power off need a second click |
 | `@mesh/halo-orb` | surface | `src/main.mesh` | Always-visible pill with the time, an orb that toggles the radial launcher, a Settings button and the shell switcher |
 | `@mesh/glass-dock` | surface | `src/main.mesh` | Glass shelf of app icons with running dots and the launchers after a separator, neighboring-icon magnification, compact shelf or vertical application rail |
-| `@mesh/app-launcher` | embedded | `src/main.mesh` | Searchable grid and list launcher. Enter in search opens the first match. Shift+Tab reaches Grid then List. Tab or Down enters results, arrows navigate, and Enter opens the focused app. Escape returns to the launcher button. The host chooses which side of its trigger it opens on |
+| `@mesh/app-launcher` | embedded | `src/main.mesh` | Searchable grid and list launcher. Enter in search opens the first match. Shift+Tab reaches Grid then List. Tab or Down enters results, arrows navigate, and Enter opens the focused app. Escape returns to the launcher button. The host chooses which side of its trigger it opens on. Its `launcher` `mesh.navigation.item` (`src/nav-item.mesh`) is a bar button that opens it |
 | `@mesh/level-osd` | surface | `src/main.mesh` | Brief volume and brightness indicator driven by live service changes |
 | `@mesh/zenith-frame` | surface | `src/main.mesh` | Screen frame with rounded inner corners. The default instance paints it on the bottom layer; `edge` instances (`top`, `right`, `bottom`) reserve those strips so windows sit inside. Hovering the middle of the top strip opens the Zenith dashboard |
 | `@mesh/zenith-bar` | surface | `src/main.mesh` | Vertical bar forming the frame's left edge: launcher, workspace dots with a travelling active pill, the active window title read top to bottom, a stacked clock that opens a calendar panel growing out of the bar beside it (date, weather, browsable month, a button into the dashboard), network, Bluetooth and battery status, the shell switcher and a power button that toggles the session drawer |
@@ -249,7 +249,7 @@ desktop layout. See [module-system §5](../spec/01-module-system.md).
 | `@mesh/zenith-desktop` | composition | Zenith frame, left bar, top dashboard drawer, right session and level drawers, notification toasts, wallpaper and Settings; recommends the Zenith theme. Activate with `mesh-shell profile use zenith`. |
 | `@mesh/amber-crt-desktop` | composition | Amber terminal tube, status line and command line, and Settings; recommends the Amber CRT theme |
 | `@mesh/phosphor-desktop` | composition | Phosphor instrument rail, radar and oscilloscope desktop, instrument lab drawer and Settings; recommends the Phosphor theme |
-| `@mesh/desk` | composition | The default desktop: a top navigation bar and a settings window, bound to the PipeWire and backlight providers |
+| `@mesh/desk` | composition | The default desktop: a top navigation bar (app launcher, shell switcher, workspaces; brightness, volume, notifications, theme, battery and settings) over the theme-coloured `@mesh/glass-wallpaper`, notification toasts and a settings window, bound to the PipeWire and backlight providers |
 
 ## Module anatomy
 

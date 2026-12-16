@@ -4,5 +4,12 @@
   "dnd.waiting": "{count} waiting",
   "dnd.toggle_on": "Turn on do not disturb",
   "dnd.toggle_off": "Turn off do not disturb",
-  "dnd.unavailable": "Notifications unavailable"
+  "dnd.unavailable": "Notifications unavailable",
+  "dnd.title": "Notifications",
+  "dnd.clear": "Clear all",
+  "dnd.mode": "Do not disturb",
+  "dnd.mode_on": "Popups are held until you turn it off",
+  "dnd.mode_off": "New notifications pop up",
+  "dnd.empty": "No notifications",
+  "dnd.dismiss": "Dismiss"
 }
