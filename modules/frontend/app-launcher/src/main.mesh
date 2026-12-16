@@ -9,7 +9,7 @@
 </props>
 
 <template>
-    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.side == "right" and props.gap or 0} offset-y={props.side == "top" and -props.gap or props.side == "bottom" and props.gap or 0} open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("launcher.title")}>
+    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.side == "right" and props.gap or 0} offset-y={props.side == "top" and -props.gap or props.side == "bottom" and props.gap or 0} open-on="click" grab="click" aria-label={t("launcher.title")}>
         <column class="launcher" class:launcher-grid={grid} style:background-image={props.surface}>
             <row class="heading">
                 <text class="title">{t("launcher.title")}</text>
@@ -121,13 +121,6 @@ effect(function()
     count_label = tostring(#list)
     empty_label = query == "" and t("launcher.empty") or t("launcher.no_match")
 end)
--- A launcher nested in another popover (Paper's margin drawer) is opened by a
--- press on that popover's surface, which core does not accept as the grab
--- credential, so the popup opened without a grab or initial focus and typing
--- went nowhere. The field can take focus once its popup exists.
-function onOpenChange(event)
-    if event.open then task.delay(80, function() refs.search:focus() end) end
-end
 function onSearch(value) query = tostring(value or "") end
 function onList() grid = false end
 function onGrid() grid = true end

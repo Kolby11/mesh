@@ -648,3 +648,63 @@ fn pressing_a_tooltip_owner_dismisses_its_tooltip() {
     input(&mut component, ComponentInput::PointerMove { x: x + 1.0, y });
     assert!(!component.tooltip_visible && component.hover_start.is_none());
 }
+
+/// Paper's launcher opens from inside the margin drawer. Focus enters the
+/// popover that just opened, not the first control of the one containing it.
+#[test]
+fn a_popover_opened_inside_another_takes_focus_itself() {
+    let mut component = host(
+        r#"
+<template>
+    <popover open={open} class="shell" anchor-ref="trigger" open-on="click" aria-label="Drawer">
+        <column class="panel">
+            <input class="outer-field" aria-label="Outer" />
+            <button class="launch" ref="launch" aria-label="Launch" />
+            <popover open={launcher} class="launcher" anchor-ref="launch" open-on="click" aria-label="Launcher">
+                <column class="launcher-panel">
+                    <button class="first" aria-label="First" />
+                    <input class="search" aria-label="Search" />
+                </column>
+            </popover>
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+open = false
+launcher = false
+</script>
+<style>
+.shell, .launcher { width: fit; height: fit; }
+.panel, .launcher-panel { width: 80px; height: fit; }
+.outer-field, .search { width: 60px; height: 20px; }
+.launch, .first { width: 20px; height: 20px; }
+</style>
+"#,
+    );
+    let enter = |component: &mut FrontendSurfaceComponent| {
+        input(
+            component,
+            ComponentInput::KeyPressed {
+                key: "Enter".into(),
+                modifiers: KeyModifiers::default(),
+            },
+        );
+        repaint(component);
+        repaint(component);
+    };
+    component.focused_key = Some(class_key(&component, "trigger"));
+    enter(&mut component);
+    assert_eq!(
+        component.focused_key.as_deref(),
+        Some(class_key(&component, "outer-field").as_str())
+    );
+
+    component.focused_key = Some(class_key(&component, "launch"));
+    enter(&mut component);
+    assert_eq!(component.child_surface_requests().len(), 2, "both popovers are open");
+    assert_eq!(
+        component.focused_key.as_deref(),
+        Some(class_key(&component, "search").as_str()),
+        "focus enters the launcher's search field"
+    );
+}

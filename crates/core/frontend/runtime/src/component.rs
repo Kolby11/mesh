@@ -749,6 +749,17 @@ pub(super) struct TapRecord {
     pub(super) point: (f32, f32),
 }
 
+/// Where focus goes once an opened embedded popover can take it.
+#[derive(Debug, Clone)]
+pub(crate) struct PendingPopoverFocus {
+    /// Whether the focus shows its ring: only when the keyboard opened it.
+    visible: bool,
+    /// The popover that opened, when known. Without it focus enters the
+    /// innermost open popover, which is the one just opened inside another.
+    popover_key: Option<String>,
+}
+
+
 pub struct FrontendSurfaceComponent {
     /// Runtime instance identity. Defaults to the module's declared surface id
     /// and is replaced by a profile root key for composed instances.
@@ -908,9 +919,8 @@ pub struct FrontendSurfaceComponent {
     dispatching_key_press: bool,
     /// An embedded `<popover>` opened by a press or a key, or revealed by an
     /// `aria-haspopup` button. On the following paint, focus moves to its
-    /// initial target; the flag says whether that focus shows its ring,
-    /// which it does only when the keyboard opened it.
-    pending_embedded_popover_focus: Option<bool>,
+    /// initial target.
+    pending_embedded_popover_focus: Option<PendingPopoverFocus>,
     /// Trigger key to restore after Escape closes an embedded popover.
     embedded_popover_return_focus: Option<String>,
     /// Set by Escape and consumed after the close state reaches the next tree.

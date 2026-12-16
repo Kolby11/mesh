@@ -17,3 +17,4 @@ mod quick_settings;
 mod real_surfaces;
 mod scroll_contract;
 mod service;
+mod style_scope;

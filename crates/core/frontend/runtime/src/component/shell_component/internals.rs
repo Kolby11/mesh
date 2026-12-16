@@ -17,22 +17,27 @@ impl FrontendSurfaceComponent {
             }
             return;
         }
-        let Some(visible) = self.pending_embedded_popover_focus.take() else {
+        let Some(pending) = self.pending_embedded_popover_focus.take() else {
             // The tree walk only decides whether to forget a return target.
             if self.embedded_popover_return_focus.is_some() && !contains_open_popover(tree) {
                 self.embedded_popover_return_focus = None;
             }
             return;
         };
+        let visible = pending.visible;
 
-        let Some(popover) = open_popover(tree) else {
+        let popover = match pending.popover_key.as_deref() {
+            Some(key) => find_node_by_key(tree, key).filter(|node| node.is_popover_open()),
+            None => innermost_open_popover(tree),
+        };
+        let Some(popover) = popover else {
             return;
         };
         // A promoted popover's content becomes focusable only once its popup
         // surface is configured, which can be a paint after it opens; keep
         // the request until then rather than leaving focus on the trigger.
         let Some(key) = mesh_core_interaction::initial_focus_target(tree, popover) else {
-            self.pending_embedded_popover_focus = Some(visible);
+            self.pending_embedded_popover_focus = Some(pending);
             return;
         };
         {
@@ -600,11 +605,14 @@ impl FrontendSurfaceComponent {
     }
 }
 
-pub(super) fn open_popover(node: &WidgetNode) -> Option<&WidgetNode> {
-    if source_element_tag(node) == "popover" && node.is_popover_open() {
-        return Some(node);
+/// The deepest open popover on the first open branch: a popover opened inside
+/// another one rather than the one containing it.
+pub(super) fn innermost_open_popover(node: &WidgetNode) -> Option<&WidgetNode> {
+    let nested = node.children.iter().find_map(innermost_open_popover);
+    if nested.is_some() {
+        return nested;
     }
-    node.children.iter().find_map(open_popover)
+    (source_element_tag(node) == "popover" && node.is_popover_open()).then_some(node)
 }
 
 pub(super) fn contains_open_popover(node: &WidgetNode) -> bool {

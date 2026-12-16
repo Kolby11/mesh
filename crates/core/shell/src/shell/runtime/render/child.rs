@@ -379,7 +379,7 @@ impl Shell {
                         .popup_config
                         .is_none()
                 {
-                    self.take_pending_popup_grab(parent_surface_id)
+                    self.take_pending_popup_grab(index)
                 } else {
                     None
                 };

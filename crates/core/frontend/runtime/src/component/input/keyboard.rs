@@ -487,7 +487,10 @@ impl FrontendSurfaceComponent {
             .get(Prop::AriaHaspopup)
             .is_some_and(|value| value == "true" || value == "menu")
         {
-            self.pending_embedded_popover_focus = Some(true);
+            self.pending_embedded_popover_focus = Some(crate::component::PendingPopoverFocus {
+                visible: true,
+                popover_key: None,
+            });
         }
         self.call_resolved_node_handler(target.node, "click", &[event])
     }

@@ -170,17 +170,28 @@ impl FrontendSurfaceComponent {
         }
         if self.cached_restyle_rules.is_none() {
             self.cached_restyle_rules_contribution_count = current_contribution_count;
+            // Every module's rules stay on the nodes its own templates
+            // authored: a class two modules share (`.nav-button`) never
+            // carries one module's declarations, or its `prop()` values, onto
+            // the other's elements. Components within one module share its
+            // rules.
             let mut rules = Vec::new();
-
-            if let Some(style) = self.compiled.component.style.as_ref() {
-                rules.extend(style.rules.iter().cloned());
-            }
-
-            for component in self.compiled.all_local_components() {
-                if let Some(style) = component.style.as_ref() {
-                    rules.extend(style.rules.iter().cloned());
-                }
-            }
+            let extend_module_rules =
+                |rules: &mut Vec<mesh_core_component::style::StyleRule>,
+                 compiled: &mesh_core_frontend::CompiledFrontendModule| {
+                    let owner = mesh_core_component::style::ModuleScope::intern(
+                        &compiled.manifest.package.id,
+                    );
+                    let styles = std::iter::once(&*compiled.component)
+                        .chain(compiled.all_local_components())
+                        .filter_map(|component| component.style.as_ref());
+                    for style in styles {
+                        rules.extend(
+                            style.rules.iter().map(|rule| scoped_to_module(rule, &owner)),
+                        );
+                    }
+                };
+            extend_module_rules(&mut rules, &self.compiled);
             let mut imported_module_ids: Vec<_> = self
                 .compiled
                 .module_component_imports
@@ -189,12 +200,7 @@ impl FrontendSurfaceComponent {
                 .cloned()
                 .collect();
             // Extension-point contributions are alternate compiled roots of
-            // this surface's module. They are not local components and do not
-            // appear in the primary entrypoint's import map, but their CSS is
-            // still part of the rendered tree. Keep it in the retained
-            // restyle rule set or the first click/hover repaint will resolve
-            // those nodes from theme defaults and drop their authored
-            // dimensions and interaction styles.
+            // their source module, rendered into this surface's tree.
             let contribution_entries: Vec<_> = self
                 .frontend_catalog
                 .contribution_entries_for_host(self.id())
@@ -202,14 +208,7 @@ impl FrontendSurfaceComponent {
                 .cloned()
                 .collect();
             for compiled in &contribution_entries {
-                if let Some(style) = compiled.component.style.as_ref() {
-                    rules.extend(style.rules.iter().cloned());
-                }
-                for component in compiled.all_local_components() {
-                    if let Some(style) = component.style.as_ref() {
-                        rules.extend(style.rules.iter().cloned());
-                    }
-                }
+                extend_module_rules(&mut rules, compiled);
                 imported_module_ids.extend(
                     compiled
                         .module_component_imports
@@ -239,18 +238,7 @@ impl FrontendSurfaceComponent {
                 let Some(entry) = self.frontend_catalog.modules.get(&module_id) else {
                     continue;
                 };
-                // An imported module's styles stay on its own nodes, as they
-                // do when its subtree is built; otherwise a class it shares
-                // with the host (`.status`) restyles the host's elements.
-                let owner = entry.compiled.manifest.package.id.as_str();
-                if let Some(style) = entry.compiled.component.style.as_ref() {
-                    rules.extend(style.rules.iter().map(|rule| scoped_to_module(rule, owner)));
-                }
-                for component in entry.compiled.all_local_components() {
-                    if let Some(style) = component.style.as_ref() {
-                        rules.extend(style.rules.iter().map(|rule| scoped_to_module(rule, owner)));
-                    }
-                }
+                extend_module_rules(&mut rules, &entry.compiled);
                 imported_module_ids.extend(
                     entry
                         .compiled
@@ -2282,11 +2270,11 @@ fn layer_surface_request_size(
 
 fn scoped_to_module(
     rule: &mesh_core_component::style::StyleRule,
-    module_id: &str,
+    module_id: &mesh_core_component::style::ModuleScope,
 ) -> mesh_core_component::style::StyleRule {
-    use mesh_core_component::style::Selector;
-    fn scope(selector: &Selector, module_id: &str) -> Selector {
-        let owner = Selector::Module(module_id.to_owned());
+    use mesh_core_component::style::{ModuleScope, Selector};
+    fn scope(selector: &Selector, module_id: &ModuleScope) -> Selector {
+        let owner = Selector::Module(module_id.clone());
         match selector {
             // A part's host carries the module; the part node itself has none.
             Selector::PseudoElement(host, part) => {
