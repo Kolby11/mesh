@@ -11,7 +11,7 @@
                 <box class="quick-slot"><BrightnessControl surface="var(--color-surface-container)" /></box>
                 <box class="quick-slot"><Notifications panel={true} /></box>
             </row>
-            <ProfileSwitcher />
+            <ProfileSwitcher menu_surface="var(--color-surface-container)" />
         </row>
         <row class="workspace">
             <column class="rail" role="toolbar" aria-label={t("desktop")}>

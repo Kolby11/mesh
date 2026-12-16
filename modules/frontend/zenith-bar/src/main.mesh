@@ -50,7 +50,7 @@
         </column>
 
         <box class="switcher-slot">
-            <ProfileSwitcher side="right" trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" />
+            <ProfileSwitcher side="right" trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
         </box>
 
         <button class="settings" onclick={onSettings} title={t("bar.settings")} aria-label={t("bar.settings")}>
