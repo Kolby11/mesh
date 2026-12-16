@@ -137,7 +137,7 @@ function onQuiet() if ready then notifications.set_dnd(not dnd) end end
     }
 
     .clip-quiet:hover { background: rgba(0, 0, 0, 0.06); }
-    .clip-quiet-on { background: #2a2522; /* mesh-allow-literal */ }
+    .clip-quiet-on, .clip-quiet-on:hover { background: #2a2522; /* mesh-allow-literal */ }
 
     .clip-quiet-text {
         height: 16px;

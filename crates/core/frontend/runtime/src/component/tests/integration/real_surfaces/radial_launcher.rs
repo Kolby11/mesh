@@ -215,7 +215,7 @@ fn app_wedges_highlight_under_the_pointer() {
         collect_text_content(first_node_by_class(tree, "hub-hint").unwrap(), &mut hint);
         assert_eq!(
             hint.concat(),
-            if expected_hover { "Alpha" } else { "Press F to search apps" }
+            if expected_hover { "Alpha" } else { "" }
         );
         pixels.get_pixel(x as u32, y as u32)
     };
@@ -243,10 +243,10 @@ fn type_key(component: &mut FrontendSurfaceComponent, (width, height): (u32, u32
     }
 }
 
-/// F opens the search field; letters typed before a frame has shown it are
-/// held and land in the field rather than being dropped.
+/// The search field takes focus when the ring opens, so the first letter
+/// typed filters the ring rather than being consumed as a command.
 #[test]
-fn search_keeps_letters_typed_before_the_field_is_shown() {
+fn typing_searches_from_the_first_letter() {
     let size = (900, 700);
     let mut component = mount_launcher();
     set_apps(
@@ -254,22 +254,17 @@ fn search_keeps_letters_typed_before_the_field_is_shown() {
         &[("a", "Alpha")],
         &[("a", "Alpha"), ("f", "Firefox"), ("fm", "Files"), ("t", "Terminal")],
     );
+    // As when the shell shows the surface.
+    component.pending_auto_focus = true;
     paint_launcher(&mut component, size.0, size.1);
     assert_eq!(app_wedges(&component).len(), 1, "the ring starts with pinned and running apps");
 
-    for key in ['f', 'i'] {
+    for key in ['f', 'i', 'r'] {
         type_key(&mut component, size, key);
     }
     paint_launcher(&mut component, size.0, size.1);
-    component.tick().unwrap();
-    type_key(&mut component, size, 'l');
-    paint_launcher(&mut component, size.0, size.1);
-    assert_eq!(
-        component.input_values.values().collect::<Vec<_>>(),
-        ["il"],
-        "F is the command that opens search, not a typed letter"
-    );
-    assert_eq!(ring_names(&component), ["Files"]);
+    assert_eq!(component.input_values.values().collect::<Vec<_>>(), ["fir"]);
+    assert_eq!(ring_names(&component), ["Firefox"]);
 }
 
 #[test]

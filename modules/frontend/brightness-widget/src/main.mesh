@@ -8,22 +8,28 @@
 </props>
 
 <template>
-  <stack class="brightness-shell" class:brightness-unavailable={not brightness_available}>
+  <stack class="brightness-shell">
     <button
       ref="brightnessButton"
       class="brightness-button"
+      class:brightness-button-unavailable={not brightness_available}
       onscroll={onBrightnessScroll}
       ontwofingerscroll={onBrightnessScroll}
       aria-haspopup="true"
-      title={t('nav.brightness') .. ' ' .. brightness_label}
-      aria-label={t('nav.brightness') .. ' ' .. brightness_label}
+      title={brightness_available and t('nav.brightness') .. ' ' .. brightness_label or t('nav.brightness_unavailable')}
+      aria-label={brightness_available and t('nav.brightness') .. ' ' .. brightness_label or t('nav.brightness_unavailable')}
     >
       <icon class="brightness-icon" name="{brightness_icon}" size="18" />
     </button>
     <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor={props.side} gravity={props.side} open-on="hover" aria-label={t('nav.brightness')}>
       <column class="brightness-popover">
-        <slider class="brightness-slider" min="1" max="100" value={brightness_level} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
-        <text class="brightness-percent">{brightness_label}</text>
+        {#if brightness_available}
+          <text class="brightness-caption">{t('nav.brightness')}</text>
+          <slider class="brightness-slider" min="1" max="100" value={brightness_level} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
+          <text class="brightness-percent">{brightness_label}</text>
+        {:else}
+          <text class="brightness-unavailable-copy">{t('nav.brightness_unavailable')}</text>
+        {/if}
       </column>
     </popover>
   </stack>
@@ -31,8 +37,8 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
--- Optional interface: `available` stays false until a mesh.brightness
--- provider publishes state, and the control hides instead of pretending to work.
+-- Optional interface: until a mesh.brightness provider publishes a level (or
+-- with no backlight at all) the control says so instead of pretending to work.
 local brightness = require("mesh.brightness")
 
 brightness_level = 100
@@ -50,7 +56,7 @@ local function normalized_scroll_sensitivity()
 end
 
 local function update_brightness_copy(level)
-    local safe = math.floor(level)
+    local safe = math.floor(math.clamp(tonumber(level) or 0, 0, 100))
     brightness_level = safe
     brightness_label = mesh.locale.format_percent(safe)
 
@@ -66,9 +72,11 @@ local function update_brightness_copy(level)
 end
 
 effect(function(self)
-    brightness_available = brightness.available ~= false
+    brightness_available = brightness.available ~= false and type(brightness.level) == "number"
     if brightness_available then
         update_brightness_copy(brightness.level)
+    else
+        brightness_icon = "display-brightness-medium"
     end
 end)
 
@@ -155,8 +163,20 @@ end
     color: inherit;
 }
 
-.brightness-unavailable {
-    display: none;
+.brightness-button-unavailable {
+    opacity: 0.55;
+}
+
+.brightness-caption {
+    font-size: var(--typography-size-xs);
+    color: var(--color-on-surface-variant);
+}
+
+.brightness-unavailable-copy {
+    max-width: 140px;
+    font-size: var(--typography-size-xs);
+    color: var(--color-on-surface-variant);
+    text-align: center;
 }
 
 .brightness-popover-shell {
@@ -191,11 +211,5 @@ end
     font-weight: 700;
     color: var(--color-on-surface);
     text-align: center;
-}
-
-@container (max-width: 720px) {
-    .brightness-shell {
-        display: none;
-    }
 }
 </style>

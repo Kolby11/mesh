@@ -388,12 +388,24 @@ impl ThemeModePolicy {
         }
 
         match self {
+            // The explicit mode is one preference shared by every theme, so a
+            // theme without it resolves the mode of the same colour scheme,
+            // then its default, instead of becoming unusable.
             Self::Manual => {
-                let mode = explicit_mode.unwrap_or(default_mode);
-                modes
-                    .contains_key(mode)
-                    .then(|| mode.to_string())
-                    .ok_or_else(|| format!("theme has no mode '{mode}'"))
+                let Some(mode) = explicit_mode.map(str::trim).filter(|mode| !mode.is_empty())
+                else {
+                    return Ok(default_mode.to_string());
+                };
+                if modes.contains_key(mode) {
+                    return Ok(mode.to_string());
+                }
+                Ok(modes
+                    .iter()
+                    .find(|(_, descriptor)| {
+                        descriptor.metadata.color_scheme.eq_ignore_ascii_case(mode)
+                    })
+                    .map(|(mode, _)| mode.clone())
+                    .unwrap_or_else(|| default_mode.to_string()))
             }
             Self::FollowSystem => {
                 let Some(system_color_scheme) = system_color_scheme
@@ -3818,6 +3830,51 @@ mod tests {
                 )
                 .unwrap(),
             "dark"
+        );
+    }
+
+    #[test]
+    fn manual_mode_missing_from_a_theme_resolves_a_declared_mode() {
+        let single = ThemePackDescriptor::new(
+            "@mesh/example-theme:night",
+            "@mesh/example-theme",
+            "night",
+            None,
+            "/modules/@mesh/example-theme",
+            [("dark".into(), "themes/dark/theme.css".into())],
+            Some("dark".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            ThemeModePolicy::Manual
+                .select_mode(&single.modes, &single.default_mode, Some("light"), None, 0)
+                .unwrap(),
+            "dark"
+        );
+
+        let named = ThemePackDescriptor::new(
+            "@mesh/example-theme:paper",
+            "@mesh/example-theme",
+            "paper",
+            None,
+            "/modules/@mesh/example-theme",
+            [
+                ("day".into(), "themes/day/theme.css".into()),
+                ("night".into(), "themes/night/theme.css".into()),
+            ],
+            Some("day".into()),
+        )
+        .unwrap()
+        .with_mode_metadata([
+            ("day".into(), ThemeMetadata::new("day", "light", "normal")),
+            ("night".into(), ThemeMetadata::new("night", "dark", "normal")),
+        ])
+        .unwrap();
+        assert_eq!(
+            ThemeModePolicy::Manual
+                .select_mode(&named.modes, &named.default_mode, Some("dark"), None, 0)
+                .unwrap(),
+            "night"
         );
     }
 

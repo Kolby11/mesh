@@ -22,12 +22,14 @@
             <icon name="view-grid" size="14" />
             <Launcher side="top" />
         </button>
+        <ProfileSwitcher side="top" trigger_color="var(--color-on-surface)" />
     </row>
 </template>
 
 <script lang="luau">
 local Controls = require("./controls.mesh")
 local Launcher = require("@mesh/app-launcher")
+local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local power = require("mesh.power")

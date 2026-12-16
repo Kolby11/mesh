@@ -161,7 +161,7 @@ function setLight(value) if light_ready then brightness.set(value) end end
     .tile { border-radius: 16px; padding: 15px; gap: 8px; background: var(--color-surface-container-high); }
     .clock-tile { width: 100%; height: 165px; gap: 2px; padding: 10px 16px; }
     .tools { width: 100%; justify-content: flex-end; }
-    .clock { font-size: 50px; font-weight: 350; height: 64px; color: var(--color-on-surface); }
+    .clock { font-size: 38px; font-weight: 350; height: 52px; white-space: nowrap; color: var(--color-on-surface); }
     .caption { font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
     .label { font-size: 15px; font-weight: 550; color: var(--color-on-surface); text-overflow: ellipsis; }
     .gauges { width: 100%; height: 90px; justify-content: center; gap: 10px; }
@@ -179,7 +179,7 @@ function setLight(value) if light_ready then brightness.set(value) end end
     .copy { gap: 2px; }
     .transport { gap: 2px; }
     .glyph { width: 30px; height: 28px; justify-content: center; align-items: center; padding: 0; border-radius: 10px; background: transparent; }
-    .level { flex-basis: 0; gap: 7px; }
+    .level { flex-basis: 0; gap: 18px; }
     .level-value { min-width: 36px; text-align: right; }
     .slider { flex-grow: 1; min-width: 0; height: 32px; padding: 0; }
     .footer { justify-content: space-between; }

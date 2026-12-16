@@ -1,3 +1,4 @@
 {
-  "nav.brightness": "Brightness"
+  "nav.brightness": "Brightness",
+  "nav.brightness_unavailable": "Brightness unavailable"
 }

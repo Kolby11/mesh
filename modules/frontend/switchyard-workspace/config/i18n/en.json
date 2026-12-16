@@ -47,6 +47,7 @@
   "media.pause": "Pause",
   "media.now": "Now playing: {title}",
   "volume.label": "Sound",
+  "volume.none": "No audio device",
   "volume.mute": "Mute",
   "volume.unmute": "Unmute",
   "notes.label": "Messages",

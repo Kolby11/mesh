@@ -165,7 +165,7 @@ effect(function()
     volume = math.floor((audio.percent or 0) + 0.5)
     local muted = not audio_ready or audio.muted == true or volume == 0
     snd_state = muted and "red" or volume < 25 and "amber" or "green"
-    snd_label = t("signal.snd_long", { value = muted and t("status.muted") or mesh.locale.format_percent(volume) })
+    snd_label = t("signal.snd_long", { value = not audio_ready and t("volume.none") or muted and t("status.muted") or mesh.locale.format_percent(volume) })
 end)
 
 effect(function()

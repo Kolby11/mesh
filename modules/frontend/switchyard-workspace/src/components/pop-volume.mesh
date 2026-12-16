@@ -6,11 +6,15 @@
                 <box class="yard-fill" />
                 <text class="yard-panel-figure">{volume_figure}</text>
             </row>
-            <slider class="yard-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume.label")} />
-            <button class="yard-chip yard-chip-wide" onclick={toggleMute} disabled={not audio_ready} aria-pressed={muted}>
-                <icon name={muted and "audio-volume-muted" or "audio-volume-high"} size="16" />
-                <text>{muted and t("volume.unmute") or t("volume.mute")}</text>
-            </button>
+            {#if audio_ready}
+                <slider class="yard-slider" value={volume} min="0" max="100" onchange={setVolume} aria-label={t("volume.label")} />
+                <button class="yard-chip yard-chip-wide" onclick={toggleMute} aria-pressed={muted}>
+                    <icon name={muted and "audio-volume-muted" or "audio-volume-high"} size="16" />
+                    <text>{muted and t("volume.unmute") or t("volume.mute")}</text>
+                </button>
+            {:else}
+                <text class="yard-empty">{t("volume.none")}</text>
+            {/if}
         </column>
     </popover>
 </template>
@@ -24,7 +28,7 @@ effect(function()
     audio_ready = audio.available == true
     volume = math.floor((audio.percent or 0) + 0.5)
     muted = audio_ready and audio.muted == true
-    volume_figure = mesh.locale.format_percent(volume)
+    volume_figure = audio_ready and mesh.locale.format_percent(volume) or "—"
 end)
 
 function onVolumeOpen() end

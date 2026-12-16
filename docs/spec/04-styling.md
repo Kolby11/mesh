@@ -400,6 +400,10 @@ Through the settings store ([08](08-settings.md)), generated UI, and CLI:
 }
 ```
 
+**Shipped:** `mode` is one preference shared by every theme. A theme that does
+not declare that mode resolves the mode whose color scheme has that name, then
+its default mode, so a light-only theme never makes the selection invalid.
+
 `tokens` is the sparse user override layer of the cascade (§3). An override of a
 token family entry (`@mesh/glass-material.glass.backdrop.panel`) reaches every
 module that uses the family. `mesh.theme.set_tokens({ name: value | null })`

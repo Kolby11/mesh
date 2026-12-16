@@ -122,6 +122,8 @@
                     <row class="tb-profile-row">
                         <text class="tb-value">{t("tb.issue_value")}</text>
                         <box class="ct-grow" />
+                        <box class="tb-slot"><BrightnessControl side="top" ink="var(--color-on-surface)" surface="var(--color-surface)" /></box>
+                        <box class="tb-slot"><DndControl ink="var(--color-on-surface)" /></box>
                         <button class="tb-gear" onclick={openSettings} title={t("tb.settings")} aria-label={t("tb.settings")}>
                             <icon class="tb-gear-glyph" name="settings" size="18" />
                         </button>
@@ -146,6 +148,8 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Revisions = require("./revisions.mesh")
 local AudioPopover = require("@mesh/audio-popover")
+local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local network = require("mesh.network")
@@ -650,6 +654,7 @@ end
 
     .tb-gear:hover { border-color: var(--sheet-ink); background: var(--color-surface-container-high); }
     .tb-gear-glyph { width: 18px; height: 18px; color: inherit; }
+    .tb-slot { width: 28px; height: 28px; }
 
     .tb-index:hover { background: var(--color-surface-container-high); }
     .tb-index:active,

@@ -1,7 +1,6 @@
 <template>
     <box class="overlay">
         <button class="scrim" onclick={onClose} keybind="close" onkeybind={onEscape} aria-label={t("launcher.close")} tabindex="-1" />
-        <button class="key-sink" keybind="search" onkeybind={onSearch} aria-label={t("launcher.search")} tabindex="-1" />
         <box class="stage" aria-label={t("launcher.title")}>
             <box class="halo" />
             <DrawingCanvas
@@ -25,9 +24,9 @@
             <shape class="hub" type="sector">
                 <text class="hub-time">{clock_time}</text>
                 <text class="hub-date">{clock_date}</text>
-                <input class="hub-search" ref="search" value={query} oninput={onQuery} onkeydown={onSearchKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} hidden={not searching} />
-                <text class="hub-more" hidden={not searching}>{match_note}</text>
-                <text class="hub-hint" hidden={searching}>{hint ~= "" and hint or t("launcher.idle_hint")}</text>
+                <input class="hub-search" value={query} oninput={onQuery} onkeydown={onSearchKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
+                <text class="hub-more" hidden={query == ""}>{match_note}</text>
+                <text class="hub-hint" hidden={query ~= ""}>{hint}</text>
             </shape>
         </box>
     </box>
@@ -53,7 +52,6 @@ ring = {}
 match_note = ""
 hint = ""
 query = ""
-searching = false
 clock_time = ""
 clock_date = ""
 media_ready = false
@@ -85,11 +83,13 @@ local function sourceApps()
     return matches
 end
 
--- A wedge's label runs along an arc of radius 227; at 12 px a character is
--- about 6.2 px wide. Longer names end at a word boundary with an ellipsis
--- rather than being clipped mid-word by the path's end.
-local function fit_label(name, degrees)
-    local limit = math.floor(227 * math.rad(degrees) / 6.2)
+-- A wedge's label sits level under its icon so it reads upright on the
+-- ring's sides too; at 12 px a character is about 7.4 px wide. Longer names
+-- end at a word boundary with an ellipsis rather than mid-word.
+local LABEL_WIDTH = 96
+local CHAR_WIDTH = 7.4
+local function fit_label(name)
+    local limit = math.floor(LABEL_WIDTH / CHAR_WIDTH)
     if (utf8.len(name) or #name) <= limit then return name end
     local cut = utf8.offset(name, limit + 1) or (limit + 1)
     local head = string.sub(name, 1, cut - 1)
@@ -119,10 +119,9 @@ effect(function()
             local icon = app.icon or ""
             local middle = from + width / 2
             local x, y = path.point(CENTRE, CENTRE, ART_RADIUS, middle)
-            local label_start, label_end = start + 2, finish - 2
-            if math.cos(math.rad(middle)) < 0 then
-                label_start, label_end = label_end, label_start
-            end
+            local label = fit_label(app.name or "")
+            local label_width = math.min(LABEL_WIDTH, (utf8.len(label) or #label) * CHAR_WIDTH)
+            local label_y = y + ART_SIZE / 2 + 14
             local art = {
                 {
                     id = "app-icon",
@@ -139,8 +138,8 @@ effect(function()
                     kind = "text",
                     width = CENTRE * 2,
                     height = CENTRE * 2,
-                    text = fit_label(app.name or "", math.abs(label_end - label_start)),
-                    text_path = path.circle_arc(CENTRE, CENTRE, 227, label_start, label_end),
+                    text = label,
+                    text_path = string.format("M %.1f %.1f L %.1f %.1f", x - label_width / 2, label_y, x + label_width / 2 + 8, label_y),
                     view_box = "0 0 520 520",
                     style = "font-size: 12px; color: var(--color-on-surface)",
                 },
@@ -188,25 +187,18 @@ end
 updateClock()
 task.every(60000, updateClock, { align = "minute" })
 
-local function endSearch()
-    searching = false
-    query = ""
-end
-
+-- The search field is the surface's first editable field, so it takes focus
+-- whenever the ring opens and typing filters the ring at once.
 function onClose()
-    endSearch()
+    query = ""
     mesh.shell.hide_surface(SURFACE)
 end
 function onEscape()
-    if searching then
-        endSearch()
+    if query ~= "" then
+        query = ""
     else
         onClose()
     end
-end
-function onSearch()
-    searching = true
-    refs.search:focus()
 end
 function onQuery(value) query = tostring(value or "") end
 function onSearchKey(event)
@@ -243,8 +235,6 @@ function nextTrack() if media_ready then media.next() end end
     .halo { position: absolute; left: -220px; top: -220px; width: 960px; height: 960px; pointer-events: none; border-radius: var(--radius-full); background: radial-gradient(circle closest-side, color-mix(in srgb, var(--color-primary) 34%, transparent) 0%, color-mix(in srgb, var(--color-primary) 22%, transparent) 54%, transparent 100%); opacity: 1; transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
     .halo.mesh-surface-entering { opacity: 0; }
     .halo.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
-
-    .key-sink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; background: transparent; opacity: 0; }
 
     .stage { position: relative; width: 520px; height: 520px; background: transparent; }
 

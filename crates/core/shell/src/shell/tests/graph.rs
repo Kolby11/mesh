@@ -1158,6 +1158,27 @@ fn profile_scoped_settings_write_does_not_reactivate_the_graph() {
 }
 
 #[test]
+fn settings_write_keeps_composition_settings_and_resolves_an_undeclared_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    assert_eq!(shell.settings_store.shell().fonts.ui_family.as_deref(), Some("first"));
+
+    // The fixture theme declares only "default": a shared "light" preference
+    // must not make the theme candidate invalid.
+    let mut requests = shell.apply_set_theme_mode("light").unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+
+    assert_eq!(shell.settings.theme.mode.as_deref(), Some("light"));
+    assert_eq!(shell.theme.active_snapshot().mode, "default");
+    assert_eq!(
+        shell.settings_store.shell().fonts.ui_family.as_deref(),
+        Some("first"),
+        "a profile settings write dropped the composition's settings layer"
+    );
+}
+
+#[test]
 fn idle_profile_authoring_edits_reconcile_without_graph_changes() {
     for change in ["pointer", "remove", "profile"] {
         let dir = tempfile::tempdir().unwrap();

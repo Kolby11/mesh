@@ -29,11 +29,15 @@
             <column class="settings-group appearance-card">
                 <row class="settings-group-row">
                     <text class="settings-group-label">{t('appearance.mode')}</text>
-                    <row class="glass-style-options" aria-label={t('appearance.mode')}>
-                        {#for mode in available_modes key={mode.name}}
-                            <button class="glass-style-option" class:glass-style-option-active={mode.active} aria-pressed={mode.active} onclick={onMode(mode.name)}><text>{mode.label}</text></button>
-                        {/for}
-                    </row>
+                    {#if #available_modes > 1}
+                        <row class="glass-style-options" aria-label={t('appearance.mode')}>
+                            {#for mode in available_modes key={mode.name}}
+                                <button class="glass-style-option" class:glass-style-option-active={mode.active} aria-pressed={mode.active} onclick={onMode(mode.name)}><text class="glass-style-label" class:glass-style-label-active={mode.active}>{mode.label}</text></button>
+                            {/for}
+                        </row>
+                    {:else}
+                        <text class="settings-group-value">{single_mode_note}</text>
+                    {/if}
                 </row>
                 <box class="settings-group-divider" />
                 <row class="settings-group-row">
@@ -228,6 +232,7 @@ fonts_open = false
 icon_theme_name = ""
 accent_value = ""
 available_modes = {}
+single_mode_note = ""
 wallpaper_rows = {}
 wallpaper_limit = 6
 wallpaper_more_hidden = true
@@ -532,6 +537,7 @@ local function sync_theme(theme_id)
     end
     theme_rows = rows
     available_modes = modes
+    single_mode_note = modes[1] and t("appearance.mode.only", { mode = modes[1].label }) or ""
     has_other_themes = more
 end
 
@@ -794,13 +800,6 @@ end
         color: var(--glass-settings-text);
     }
 
-    .theme-option-active,
-    .theme-option-active:hover {
-        background: transparent;
-        background-image: var(--glass-settings-selected);
-        border-color: var(--glass-control-rim-focus);
-    }
-
     .theme-option:hover {
         background-image: linear-gradient(to bottom, var(--glass-control-fill-hover), var(--glass-control-fill-hover));
         border-color: var(--glass-control-rim-hover);
@@ -810,8 +809,13 @@ end
         background: var(--glass-control-fill-pressed);
     }
 
+    /* After the hover and pressed rules: the selected card keeps its fill, and
+    the text on it its selected foreground, while the pointer is over it. */
     .theme-option-active,
-    .theme-option-active:hover {
+    .theme-option-active:hover,
+    .theme-option-active:active {
+        background: transparent;
+        background-image: var(--glass-settings-selected);
         border-width: 2px;
         border-color: var(--color-primary);
     }
@@ -960,6 +964,11 @@ end
         color: var(--row-icon-color, var(--color-on-primary));
     }
 
+    .settings-group-value {
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
+    }
+
     .glass-style-options {
         flex-shrink: 0;
         gap: 2px;
@@ -984,7 +993,7 @@ end
 
     .glass-style-option-active,
     .glass-style-option-active:hover {
-        background: var(--glass-settings-inset);
+        background: var(--color-primary);
         box-shadow: 0 1px 3px #0000001f;
     }
 
@@ -996,7 +1005,7 @@ end
     }
 
     .glass-style-label-active {
-        color: var(--color-primary);
+        color: var(--color-on-primary);
     }
 
     .glass-strength {

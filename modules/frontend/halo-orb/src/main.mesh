@@ -11,6 +11,7 @@
             <row class="quick">
                 <VolumeControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
                 <BrightnessControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
+                <DndControl ink="var(--color-on-surface)" />
             </row>
             <button class="tool" onclick={onSettings} title={t("orb.settings")} aria-label={t("orb.settings")}>
                 <icon class="tool-glyph" name="settings" size="20" />
@@ -26,6 +27,7 @@
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 
 time_label = "00:00"

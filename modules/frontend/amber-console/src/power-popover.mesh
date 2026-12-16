@@ -26,6 +26,10 @@ function toggle()
     open = not open
 end
 
+function close()
+    open = false
+end
+
 local function run(action)
     open = false
     if ready and action then action() end

@@ -1,0 +1,8 @@
+{
+  "dnd.on": "Nerušiť je zapnuté: upozornenia sú pozdržané",
+  "dnd.off": "Upozornenia zapnuté",
+  "dnd.waiting": "Čaká: {count}",
+  "dnd.toggle_on": "Zapnúť režim nerušiť",
+  "dnd.toggle_off": "Vypnúť režim nerušiť",
+  "dnd.unavailable": "Upozornenia nie sú dostupné"
+}

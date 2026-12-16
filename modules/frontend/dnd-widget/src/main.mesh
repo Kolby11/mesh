@@ -1,0 +1,106 @@
+<props>
+{
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
+    active_ink = { type = "color", default = "var(--color-primary)", label = "Foreground while do not disturb is on" },
+}
+</props>
+
+<template>
+  <button
+    class="dnd-button"
+    class:dnd-button-on={dnd}
+    class:dnd-button-unavailable={not ready}
+    onclick={onToggle}
+    disabled={not ready}
+    aria-pressed={dnd}
+    title={tooltip}
+    aria-label={label}
+  >
+    <icon class="dnd-icon" name={dnd and "notifications-disabled" or "notifications"} size="18" />
+    <text class="dnd-count" hidden={count == 0}>{count_text}</text>
+  </button>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local notifications = require("mesh.notifications")
+
+ready = false
+dnd = false
+count = 0
+count_text = ""
+tooltip = ""
+label = ""
+
+effect(function()
+    ready = notifications.available == true
+    dnd = ready and notifications.dnd == true
+    local list = ready and notifications.notifications or {}
+    count = type(list) == "table" and #list or 0
+    count_text = count > 99 and "99+" or tostring(count)
+    if not ready then
+        tooltip = t("dnd.unavailable")
+        label = tooltip
+        return
+    end
+    local state = dnd and t("dnd.on") or t("dnd.off")
+    if count > 0 then
+        state = state .. " · " .. t("dnd.waiting", { count = count_text })
+    end
+    tooltip = state
+    label = state .. ". " .. (dnd and t("dnd.toggle_off") or t("dnd.toggle_on"))
+end)
+
+function onToggle()
+    if ready then notifications.set_dnd(not dnd) end
+end
+</script>
+
+<style>
+.dnd-button {
+    position: relative;
+    height: 100%;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+    justify-content: center;
+    align-items: center;
+    padding: 0;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: prop(ink);
+}
+
+.dnd-button:hover {
+    color: var(--color-on-surface);
+}
+
+.dnd-button-on,
+.dnd-button-on:hover {
+    color: prop(active_ink);
+}
+
+.dnd-button-unavailable {
+    opacity: 0.55;
+}
+
+.dnd-icon {
+    width: 18px;
+    height: 18px;
+    color: inherit;
+}
+
+.dnd-count {
+    position: absolute;
+    top: 0;
+    right: -2px;
+    min-width: 14px;
+    height: 14px;
+    padding-inline: 3px;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    font-size: 9px;
+    font-weight: 700;
+    text-align: center;
+}
+</style>

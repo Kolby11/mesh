@@ -2087,7 +2087,8 @@ end
         font-size: var(--typography-size-sm);
     }
     .pref-choice:hover { background-color: var(--color-surface-bright); }
-    .pref-choice-active { background-color: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
+    .pref-choice-active,
+    .pref-choice-active:hover { background-color: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
     .pref-choice:disabled { opacity: 0.4; }
 
     .pref-action {

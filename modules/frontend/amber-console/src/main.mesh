@@ -285,8 +285,12 @@ function onKey(event)
             run(query)
         end
     elseif key == "Escape" then
+        -- The F4 and F10 menus open from keybinds while focus stays in the
+        -- command line, so Escape here closes them too.
         query = ""
         console_open = false
+        if switcher then switcher.close() end
+        if power_menu then power_menu.close() end
         focus_command()
     elseif key == "ArrowDown" and #matches > 0 then
         selected = math.min(selected + 1, #matches)
