@@ -214,8 +214,8 @@ models shared across shells, host presets.
 [Design](../.planning/todos/pending/2026-12-16-module-system-rethink.md) (§7
 migration plan, §8 open questions for the owner).
 
-- [ ] Step needing no new concept first: domain models for
-      clock/audio/power/workspaces/media/network (step 4).
+- [ ] Domain models (step 4, ecosystem lane 3): audio, brightness and power are in. Still to write and port: clock, network, media, workspaces, then system, weather, notifications, bluetooth; `settings` `prefs-page.mesh` still reads power and brightness directly.
+- [ ] A retiring surface that re-renders during a profile switch resolves `require("@scope/name/…")` against the incoming profile's library roots: Glass's status row fails with "no Luau library" for `@mesh/power` while fading out into Material. Bind library roots when the component mounts, as icon lookups are.
 - [ ] Step 2 is partial (75 of 327 bindings removed): sole-provider inference covers only required `uses.interfaces`, and most shell UI declares domain interfaces optional, so 226 bindings are the only thing that starts their providers. Either let activation start a sole provider for optional interfaces (spec 01 §5) or move them to step 3's host preset.
 - [ ] Owner decisions in §8 (bundle name and file, host preset, theme binding,
       shells kept in core) before steps 3, 5–7 and 9–14.
