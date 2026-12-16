@@ -12,5 +12,8 @@
   "launcher.placeholder": "Find an app",
   "keybind.search.label": "Search applications",
   "keybind.search.description": "Filter the ring by application name",
-  "launcher.idle_hint": "Press F to search apps"
+  "launcher.idle_hint": "Press F to search apps",
+  "launcher.more": "{shown} of {total} apps · keep typing",
+  "launcher.matches": "Searching all apps",
+  "launcher.no_match": "No app matches"
 }

@@ -12,5 +12,8 @@
   "launcher.placeholder": "Nájsť aplikáciu",
   "keybind.search.label": "Hľadať aplikácie",
   "keybind.search.description": "Filtruje kruh podľa názvu aplikácie",
-  "launcher.idle_hint": "Stlačte F a hľadajte aplikácie"
+  "launcher.idle_hint": "Stlačte F a hľadajte aplikácie",
+  "launcher.more": "{shown} z {total} aplikácií · píšte ďalej",
+  "launcher.matches": "Hľadá vo všetkých aplikáciách",
+  "launcher.no_match": "Žiadna aplikácia"
 }
