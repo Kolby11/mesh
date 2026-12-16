@@ -417,3 +417,13 @@ tooltip {
     --wallpaper-glow-secondary: none;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Transit lines: thick orange for the focused window, blue for the rest. */
+:root {
+  --window-radius: 4px;
+  --window-border-width: 3px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: color-mix(in srgb, var(--color-secondary) 60%, transparent);
+}

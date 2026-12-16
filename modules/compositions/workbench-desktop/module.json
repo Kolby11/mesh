@@ -84,6 +84,10 @@
           "fonts": {
             "ui_family": "FantasqueSansM Nerd Font"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {

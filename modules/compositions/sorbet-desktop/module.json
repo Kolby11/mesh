@@ -123,6 +123,10 @@
               "right_aligned": false
             }
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

@@ -546,3 +546,14 @@ switch::thumb {
     --controls-link-radius: 4px;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square screens framed in projector amber with the dark house shadow. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 8px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+  --window-blur: 0px;
+}

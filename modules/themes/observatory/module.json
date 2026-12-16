@@ -20,7 +20,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.1",
+          "tokenContract": "1.2",
           "recommends": {
             "composition": "@mesh/observatory-desktop",
             "fonts": [

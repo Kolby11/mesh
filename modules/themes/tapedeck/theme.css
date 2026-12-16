@@ -546,3 +546,14 @@ switch::thumb {
     --controls-link-radius: 3px;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square faceplates with an engraved edge and the listening room's soft shadow. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 8px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline);
+  --window-blur: 0px;
+}

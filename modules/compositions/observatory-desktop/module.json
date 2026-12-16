@@ -97,6 +97,10 @@
           "fonts": {
             "ui_family": "Noto Sans"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

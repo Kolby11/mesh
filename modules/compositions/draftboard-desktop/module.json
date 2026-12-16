@@ -82,6 +82,10 @@
           "fonts": {
             "ui_family": "Gabarito"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {

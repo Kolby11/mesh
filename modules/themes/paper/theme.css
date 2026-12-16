@@ -419,3 +419,15 @@ tooltip {
     --toast-radius: 0px;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square pages ruled in ink: hairline borders, no shadow, no blur. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 1px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-on-surface);
+  --window-border-inactive: var(--color-outline-variant);
+  --window-shadow: none;
+  --window-blur: 0px;
+}

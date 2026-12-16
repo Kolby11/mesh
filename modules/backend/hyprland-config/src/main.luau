@@ -13,6 +13,10 @@
 -- Hyprland's Lua state as `MESH_GLASS` and `MESH_GLASS_APPLY()`, so
 -- `@mesh/hyprland-wm` can change strength and layer glass through the same
 -- definition. `themes` holds per-theme overrides of any other setting.
+--
+-- Window decoration follows the theme's `--window-*` tokens (04 §2.1); the
+-- `window` setting holds the user's own values, each of which beats the
+-- theme's.
 
 state = {
     available = false,
@@ -28,6 +32,7 @@ state = {
     theme_settings = {},
     glass_plugin = "",
     glass_loaded = false,
+    window = {},
 }
 
 local APPLY_MS = 50
@@ -185,14 +190,68 @@ local function token(tokens, ...)
     return nil
 end
 
+-- `--window-*` contract defaults (04 §2.1), for a token map that lacks them.
+local WINDOW_DEFAULTS = {
+    ["window.radius"] = "var(--radius-lg)",
+    ["window.border.width"] = "var(--border-width-thin)",
+    ["window.border.active"] = "color-mix(in srgb, var(--color-primary) 80%, transparent)",
+    ["window.border.inactive"] = "color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
+    ["window.gap.inner"] = "var(--spacing-xs)",
+    ["window.gap.outer"] = "var(--spacing-sm)",
+    ["window.shadow"] = "var(--shadow-umbra-lg)",
+    ["window.blur"] = "var(--effect-backdrop-blur-surface-radius)",
+}
+
+-- Theme values arrive raw, so `var(--x)` and `var(--x, fallback)` are
+-- resolved here. A canonical token name is its CSS name with dots for dashes
+-- (`radius.lg` is `--radius-lg`).
+local function css_names(tokens)
+    local names = {}
+    if type(tokens) ~= "table" then return names end
+    for name, value in tokens do
+        if type(name) == "string" and name:sub(1, 1) ~= "@" then
+            names["--" .. name:gsub("%.", "-")] = value
+        end
+    end
+    return names
+end
+
+local function resolve(names, value)
+    if type(value) == "number" then return tostring(value) end
+    if type(value) ~= "string" then return nil end
+    for _ = 1, 8 do
+        if not value:find("var(", 1, true) then return value end
+        local missing = false
+        value = value:gsub("var%(%s*(%-%-[%w%-]+)%s*,?%s*([^()]-)%)", function(name, fallback)
+            local found = names[name]
+            if found ~= nil then return tostring(found) end
+            if fallback ~= "" then return fallback end
+            missing = true
+            return ""
+        end)
+        if missing then return nil end
+    end
+    return nil
+end
+
 local function hex2(value)
     return string.format("%02x", clamp(math.floor(value + 0.5), 0, 255))
 end
 
--- CSS color -> { r, g, b, a } in 0..255, or nil for anything else.
+-- CSS color -> { r, g, b, a } in 0..255, or nil for anything else. Besides
+-- hex and rgb(a), `transparent` and the contract defaults' form
+-- `color-mix(in srgb, <color> <p>%, transparent)` are understood.
 function parse_color(value)
     if type(value) ~= "string" then return nil end
     value = value:match("^%s*(.-)%s*$"):lower()
+    if value == "transparent" then return { 0, 0, 0, 0 } end
+    local mixed, percent = value:match("^color%-mix%(%s*in%s+srgb%s*,%s*(.-)%s+([%d%.]+)%%%s*,%s*transparent%s*%)$")
+    if mixed then
+        local color = parse_color(mixed)
+        if not color then return nil end
+        color[4] = color[4] * clamp((tonumber(percent) or 100) / 100, 0, 1)
+        return color
+    end
     local hex = value:match("^#(%x+)$")
     if hex then
         if #hex == 3 or #hex == 4 then
@@ -232,9 +291,18 @@ local function hypr_color(value, alpha)
     return "rgba(" .. hex2(color[1]) .. hex2(color[2]) .. hex2(color[3]) .. hex2(a) .. ")"
 end
 
--- `0 10px 30px rgba(...)` -> offset, blur range and color.
+-- The first layer of a CSS box shadow, `0 10px 30px rgba(...)` -> offset,
+-- blur, spread and color; nil for `none` or anything unparseable.
 local function parse_shadow(value)
     if type(value) ~= "string" then return nil end
+    local depth, cut = 0, nil
+    for index = 1, #value do
+        local char = value:sub(index, index)
+        if char == "(" then depth += 1
+        elseif char == ")" then depth -= 1
+        elseif char == "," and depth == 0 then cut = index break end
+    end
+    if cut then value = value:sub(1, cut - 1) end
     local color = value:match("(rgba?%b())") or value:match("(#%x+)")
     local rest = color and value:gsub("rgba?%b()", ""):gsub("#%x+", "") or value
     local lengths = {}
@@ -242,7 +310,7 @@ local function parse_shadow(value)
         lengths[#lengths + 1] = tonumber(length)
     end
     if #lengths < 2 then return nil end
-    return { x = lengths[1], y = lengths[2], blur = lengths[3] or 0, color = color }
+    return { x = lengths[1], y = lengths[2], blur = lengths[3] or 0, spread = lengths[4] or 0, color = color }
 end
 
 -- `cubic-bezier(a, b, c, d)` -> { {a, b}, {c, d} }.
@@ -353,45 +421,119 @@ local function keybind_lines(binds, out, bound)
     end
 end
 
-local function appearance(config, tokens, parts)
+local function round(value)
+    return value and math.floor(value + 0.5) or nil
+end
+
+local function length(value, hi)
+    local parsed = number(value)
+    return parsed and round(clamp(parsed, 0, hi)) or nil
+end
+
+-- Overrides in the `window` setting: each one replaces the theme's value.
+WINDOW_KEYS = {
+    "rounding", "border_size", "gaps_in", "gaps_out", "active_border", "inactive_border",
+    "shadow", "shadow_color", "shadow_range", "blur", "blur_size", "blur_passes",
+}
+
+--- The active theme's window look from its `--window-*` tokens, in Hyprland
+--- units. Unparseable values are nil and leave Hyprland's own value.
+function theme_window(tokens)
+    local names = css_names(tokens)
+    local function read(name)
+        local value = token(tokens, name)
+        if value == nil then value = WINDOW_DEFAULTS[name] end
+        return resolve(names, value)
+    end
+    local shadow = parse_shadow(read("window.shadow"))
+    local blur = number(read("window.blur"))
+    return {
+        rounding = length(read("window.radius"), 64),
+        border_size = length(read("window.border.width"), 16),
+        gaps_in = length(read("window.gap.inner"), 64),
+        gaps_out = length(read("window.gap.outer"), 128),
+        active_border = hypr_color(read("window.border.active")),
+        inactive_border = hypr_color(read("window.border.inactive")),
+        shadow = shadow ~= nil,
+        shadow_shape = shadow,
+        shadow_color = (shadow and hypr_color(shadow.color)) or hypr_color(resolve(names, token(tokens, "color.shadow")), 0.35),
+        blur = blur ~= nil and blur > 0,
+        blur_radius = blur,
+    }
+end
+
+--- The window look in effect: the theme's, with each value the `window`
+--- setting holds laid over it. `follows_theme` is true when it holds none.
+function effective_window(config, tokens)
+    local look = theme_window(tokens)
+    local own = type(config.window) == "table" and config.window or {}
+    local follows = true
+    for _, key in WINDOW_KEYS do
+        if own[key] ~= nil then follows = false end
+    end
+    look.theme = {
+        rounding = look.rounding, border_size = look.border_size, gaps_in = look.gaps_in,
+        gaps_out = look.gaps_out, shadow = look.shadow, blur = look.blur,
+    }
+    look.follows_theme = follows
+    look.rounding = override(own, "rounding", 0, 64) and round(override(own, "rounding", 0, 64)) or look.rounding
+    look.border_size = override(own, "border_size", 0, 16) and round(override(own, "border_size", 0, 16)) or look.border_size
+    look.gaps_in = override(own, "gaps_in", 0, 64) and round(override(own, "gaps_in", 0, 64)) or look.gaps_in
+    look.gaps_out = override(own, "gaps_out", 0, 128) and round(override(own, "gaps_out", 0, 128)) or look.gaps_out
+    look.active_border = color_override(own, "active_border") or look.active_border
+    look.inactive_border = color_override(own, "inactive_border") or look.inactive_border
+    look.shadow_color = color_override(own, "shadow_color") or look.shadow_color
+    if type(own.shadow) == "boolean" then look.shadow = own.shadow end
+    look.shadow_range = override(own, "shadow_range", 0, 200)
+    if type(own.blur) == "boolean" then look.blur = own.blur end
+    local radius = look.blur_radius or 0
+    look.blur_size = override(own, "blur_size", 1, 40) or clamp(math.floor(radius / 3 + 0.5), 1, 40)
+    look.blur_passes = override(own, "blur_passes", 1, 6) or (radius > 16 and 3 or 2)
+    return look
+end
+
+-- Hyprland grows a shadow by `range` on every side, then offsets it. A sharp
+-- CSS drop shadow (`5px 5px 0`) shows only below and right of the box, so part
+-- of the offset becomes range that stays hidden behind the window.
+local function shadow_geometry(shape, range_override)
+    shape = shape or { x = 0, y = 4, blur = 12, spread = 0 }
+    if shape.blur > 0 then
+        return range_override or round(shape.blur), { round(shape.x), round(shape.y) }, false
+    end
+    local inset = math.floor(math.min(math.abs(shape.x), math.abs(shape.y)) / 2)
+    local function toward_zero(offset)
+        if offset > 0 then return offset - inset end
+        if offset < 0 then return offset + inset end
+        return 0
+    end
+    return range_override or round(math.max(0, shape.spread) + inset),
+        { round(toward_zero(shape.x)), round(toward_zero(shape.y)) }, true
+end
+
+local function appearance(config, tokens, parts, look)
     local values = {}
     if parts.colors then
-        local active = color_override(config, "active_border")
-            or hypr_color(token(tokens, "color.primary"), 0.8)
-        local inactive = color_override(config, "inactive_border")
-            or hypr_color(token(tokens, "color.outline-variant", "color.outline"), 0.5)
-        set_path(values, { "general", "col", "active_border" }, active)
-        set_path(values, { "general", "col", "inactive_border" }, inactive)
+        set_path(values, { "general", "col", "active_border" }, look.active_border)
+        set_path(values, { "general", "col", "inactive_border" }, look.inactive_border)
         set_path(values, { "misc", "background_color" }, hypr_color(token(tokens, "color.background", "color.surface"), 1))
-        local shadow = parse_shadow(token(tokens, "shadow.umbra.lg", "shadow.umbra.md"))
-        local shadow_color = color_override(config, "shadow_color")
-            or (shadow and hypr_color(shadow.color))
-            or hypr_color(token(tokens, "color.shadow"), 0.35)
-        set_path(values, { "decoration", "shadow", "color" }, shadow_color)
+        set_path(values, { "decoration", "shadow", "color" }, look.shadow_color)
     end
     if parts.decoration then
-        local rounding = override(config, "rounding", 0, 64)
-            or (number(token(tokens, "radius.lg")) and clamp(number(token(tokens, "radius.lg")), 0, 64))
-        set_path(values, { "decoration", "rounding" }, rounding and math.floor(rounding + 0.5))
-        local border = override(config, "border_size", 0, 16)
-            or (number(token(tokens, "border.width.thin")) and clamp(number(token(tokens, "border.width.thin")), 0, 16))
-        set_path(values, { "general", "border_size" }, border and math.floor(border + 0.5))
-        local gaps_in = override(config, "gaps_in", 0, 64) or number(token(tokens, "spacing.xs"))
-        local gaps_out = override(config, "gaps_out", 0, 128) or number(token(tokens, "spacing.sm"))
-        set_path(values, { "general", "gaps_in" }, gaps_in and math.floor(gaps_in + 0.5))
-        set_path(values, { "general", "gaps_out" }, gaps_out and math.floor(gaps_out + 0.5))
-        local radius = number(token(tokens, "effect.backdrop.blur.surface.radius"))
-        local blur_size = override(config, "blur_size", 1, 40) or (radius and clamp(math.floor(radius / 3 + 0.5), 1, 40)) or 8
-        local blur_passes = override(config, "blur_passes", 1, 6) or ((radius and radius > 16) and 3 or 2)
-        set_path(values, { "decoration", "blur", "enabled" }, true)
-        set_path(values, { "decoration", "blur", "size" }, math.floor(blur_size))
-        set_path(values, { "decoration", "blur", "passes" }, math.floor(blur_passes))
-        local shadow = parse_shadow(token(tokens, "shadow.umbra.lg", "shadow.umbra.md"))
-        set_path(values, { "decoration", "shadow", "enabled" }, true)
-        local range = override(config, "shadow_range", 0, 200) or (shadow and shadow.blur)
-        set_path(values, { "decoration", "shadow", "range" }, range and math.floor(range + 0.5))
-        if shadow then
-            set_path(values, { "decoration", "shadow", "offset" }, { math.floor(shadow.x + 0.5), math.floor(shadow.y + 0.5) })
+        set_path(values, { "decoration", "rounding" }, look.rounding)
+        set_path(values, { "general", "border_size" }, look.border_size)
+        set_path(values, { "general", "gaps_in" }, look.gaps_in)
+        set_path(values, { "general", "gaps_out" }, look.gaps_out)
+        set_path(values, { "decoration", "blur", "enabled" }, look.blur)
+        if look.blur then
+            set_path(values, { "decoration", "blur", "size" }, math.floor(look.blur_size))
+            set_path(values, { "decoration", "blur", "passes" }, math.floor(look.blur_passes))
+        end
+        set_path(values, { "decoration", "shadow", "enabled" }, look.shadow)
+        if look.shadow then
+            local range, offset, sharp = shadow_geometry(look.shadow_shape, look.shadow_range)
+            set_path(values, { "decoration", "shadow", "range" }, range)
+            set_path(values, { "decoration", "shadow", "offset" }, offset)
+            set_path(values, { "decoration", "shadow", "sharp" }, sharp)
         end
     end
     if parts.rendering then
@@ -525,15 +667,24 @@ function effective_settings(config)
     for key, value in overrides do
         if not THEME_EXEMPT[key] then merged[key] = value end
     end
+    -- A theme's window values lie over the profile's one by one.
+    if type(config.window) == "table" and type(overrides.window) == "table" then
+        local window = {}
+        for key, value in config.window do window[key] = value end
+        for key, value in overrides.window do window[key] = value end
+        merged.window = window
+    end
     return merged, theme
 end
 
 --- Builds the Hyprland Lua for `config` (the provider settings) and `tokens`
---- (the active theme's token map). Returns `{ file, live, binds, bound }`:
+--- (the active theme's token map). Returns `{ file, live, binds, bound,
+--- parts, window }`:
 --- `file` is the include written to disk; `live` is what `hyprctl eval`
 --- applies (the same minus rules, which Hyprland only appends, and the
---- startup plugin load); `bound` lists the chords the binds take. With the
---- `glass` part on, `plugin` is the hyprglass library the include loads.
+--- startup plugin load); `bound` lists the chords the binds take; `window`
+--- is the window look in effect beside the theme's. With the `glass` part on,
+--- `plugin` is the hyprglass library the include loads.
 function generate_config(config, tokens, plugin)
     config = effective_settings(config)
     local parts = {}
@@ -551,7 +702,8 @@ function generate_config(config, tokens, plugin)
     if parts.keybinds then
         keybind_lines(binds, body, bound)
     end
-    local values = appearance(config, tokens, parts)
+    local look = effective_window(config, tokens)
+    local values = appearance(config, tokens, parts, look)
     if next(values) ~= nil then
         body[#body + 1] = "hl.config(" .. lua_value(values) .. ")"
     end
@@ -573,7 +725,17 @@ function generate_config(config, tokens, plugin)
     local file = table.concat(header, "\n") .. "\n"
         .. (#preamble > 0 and (table.concat(preamble, "\n") .. "\n") or "")
         .. live .. (#rules > 0 and ("\n" .. table.concat(rules, "\n")) or "") .. "\n"
-    return { file = file, live = live, binds = binds, bound = bound, parts = parts }
+    local window = {
+        follows_theme = look.follows_theme,
+        rounding = look.rounding,
+        border_size = look.border_size,
+        gaps_in = look.gaps_in,
+        gaps_out = look.gaps_out,
+        shadow = look.shadow,
+        blur = look.blur,
+        theme = look.theme,
+    }
+    return { file = file, live = live, binds = binds, bound = bound, parts = parts, window = window }
 end
 
 local DISABLED_FILE = "-- Generated by MESH (@mesh/hyprland-config). The integration is off;\n"
@@ -606,6 +768,7 @@ end
 
 local function publish(config, generated, theme)
     state.enabled = flag(config, "enabled", false)
+    state.window = generated.window
     state.parts = generated.parts
     state.theme = theme
     state.theme_settings = type(config.themes) == "table" and config.themes or {}
@@ -665,10 +828,15 @@ local function release_plugin(storage)
 end
 
 local function sync(self, force)
-    if not state.available then return end
     local raw = settings()
     local config, theme = effective_settings(raw)
     local shell = type(raw.__shell) == "table" and raw.__shell or {}
+    -- Outside Hyprland the state still follows settings and theme, so
+    -- Settings shows the window look that applies once Hyprland runs.
+    if not state.available then
+        publish(raw, generate_config(raw, shell.theme_tokens), theme)
+        return
+    end
     state.glass_plugin = plugin_path(config)
     local generated = generate_config(raw, shell.theme_tokens, state.glass_plugin)
     publish(raw, generated, theme)

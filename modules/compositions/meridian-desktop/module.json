@@ -103,6 +103,10 @@
           "fonts": {
             "ui_family": "TeX Gyre Heros Cn"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

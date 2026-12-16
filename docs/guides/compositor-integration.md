@@ -9,8 +9,11 @@ things with Hyprland:
    Lua include with MESH binds and appearance taken from the active MESH
    theme, and rewrites it whenever the theme, mode or its settings change.
 
-Both are opt-in; the `@mesh/glass` shell turns them on for itself. With the
-integration off, MESH writes nothing to Hyprland.
+Both are opt-in per shell. Every shipped shell turns the generated
+configuration on for window colors and decoration, so switching shells
+switches the window look; only `@mesh/glass` (and the shells extending it)
+also binds keys and drives liquid glass. With the integration off, MESH writes
+nothing to Hyprland.
 
 ## Binding keys by hand
 
@@ -32,8 +35,8 @@ command. `mesh-shell keys help` toggles the keybind help window.
 
 ## Generated configuration
 
-Turn it on in **Settings → Keyboard → Compositor (Hyprland)**, or in the
-settings file:
+Turn it on or off in **Settings → Appearance → Windows** or
+**Settings → Keyboard → Compositor (Hyprland)**, or in the settings file:
 
 ```json
 "@mesh/hyprland-config": { "enabled": true }
@@ -41,7 +44,9 @@ settings file:
 
 The settings UI writes the active profile's settings; put the namespace in
 the shared settings file to use the same values in every profile. The backend
-runs in every shipped composition that uses the Hyprland providers.
+runs in every shipped composition that uses the Hyprland providers, and each
+seeds `{"enabled": true, "keybinds": false}` in its `compose.settings`
+(`@mesh/glass`: `{"enabled": true, "glass": true}`, keybinds on).
 
 While it is enabled, the backend:
 
@@ -55,8 +60,12 @@ While it is enabled, the backend:
   line the live values last until the next reload. Delete the two added lines
   to undo it. MESH edits no other file of yours.
 
-The file loads last, so its values win over earlier ones. Each MESH bind first
-runs `hl.unbind` on its chord, replacing what your config bound there.
+The loader line sits at the end of `hyprland.lua`, so the include runs after
+your own settings and its values win over them; anything you set after that
+line, or in a file sourced after it, wins over MESH. Live, `hyprctl eval` sets
+the same values on top of whatever Hyprland holds. MESH sets only the values
+its parts list below; everything else stays yours. Each MESH bind first runs
+`hl.unbind` on its chord, replacing what your config bound there.
 
 ### Parts
 
@@ -64,7 +73,7 @@ runs `hl.unbind` on its chord, replacing what your config bound there.
 | ------- | ------- | -------------- |
 | `keybinds` | on | One bind per `bind_*` setting, plus `extra_binds` |
 | `colors` | on | Active and inactive border, shadow and background colors |
-| `decoration` | on | Rounding, border width, gaps, blur size and passes, shadow range and offset |
+| `decoration` | on | Rounding, border width, gaps, blur, shadow on/off, range, offset and sharpness |
 | `animations` | off | `mesh_standard`/`mesh_decelerate`/`mesh_accelerate` curves and window, fade, border and workspace animations |
 | `rendering` | off | Window opacity, dimming, and layer rules: no compositor animation on `@mesh/*` surfaces and blur on `:blur` surfaces |
 | `glass` | off (on in `@mesh/glass`) | Loads the hyprglass plugin, defines the `mesh` presets and binds MESH's glass layers to them |
@@ -119,8 +128,8 @@ values. Any setting except `enabled` can be overridden there, binds included:
 "@mesh/hyprland-config": {
   "enabled": true,
   "themes": {
-    "@mesh/liquid-glass:liquid-glass": { "glass": true, "rounding": 22, "bind_launcher": "SUPER + Space" },
-    "@mesh/amber-crt:amber-crt": { "glass": false, "rounding": 0 }
+    "@mesh/liquid-glass:liquid-glass": { "glass": true, "window": { "rounding": 22 }, "bind_launcher": "SUPER + Space" },
+    "@mesh/amber-crt:amber-crt": { "glass": false, "window": { "gaps_out": 0 } }
   }
 }
 ```
@@ -129,25 +138,54 @@ In **Settings → Keyboard → Compositor**, **Only for this theme** sends the
 card's edits to the active theme's entry, and **Clear this theme's settings**
 removes it.
 
-### Theme mapping
+### Window look
+
+Window decoration comes from the theme's window look, the `--window-*`
+tokens of [04 §2.1](../spec/04-styling.md#21-semantic-token-contract). A theme
+that sets none gets the contract defaults, which reproduce the older mapping
+(`--radius-lg`, `--border-width-thin`, `--spacing-xs`/`sm`, the primary and
+outline-variant colors at 80 % and 50 %, `--shadow-umbra-lg`, the surface
+backdrop blur).
 
 | Hyprland value | Theme token |
 | -------------- | ----------- |
-| `general.col.active_border` | `--color-primary` at 80 % alpha |
-| `general.col.inactive_border` | `--color-outline-variant` at 50 % alpha |
+| `decoration.rounding` | `--window-radius` |
+| `general.border_size` | `--window-border-width` |
+| `general.col.active_border` / `inactive_border` | `--window-border-active` / `--window-border-inactive` |
+| `general.gaps_in` / `gaps_out` | `--window-gap-inner` / `--window-gap-outer` |
+| `decoration.shadow` | `--window-shadow`: `none` turns it off; a zero blur gives a `sharp` shadow whose range and offset show the CSS offset below and right of the window |
+| `decoration.blur` | `--window-blur`: `0` turns it off, otherwise size and passes follow the radius |
 | `misc.background_color` | `--color-background` |
-| `decoration.shadow` | `--shadow-umbra-lg` (offset, blur, color) |
-| `decoration.rounding` | `--radius-lg` |
-| `general.border_size` | `--border-width-thin` |
-| `general.gaps_in` / `gaps_out` | `--spacing-xs` / `--spacing-sm` |
-| `decoration.blur` | `--effect-backdrop-blur-surface-radius` |
 | curves and speeds | `--animation-curves-bezier-*`, `--animation-duration-*` |
 
-Every value has an override setting (`rounding`, `border_size`, `gaps_in`,
-`gaps_out`, `active_border`, `inactive_border`, `shadow_color`,
-`shadow_range`, `blur_size`, `blur_passes`, `active_opacity`,
-`inactive_opacity`, `dim_inactive`, `dim_strength`, `animation_speed`). Unset
-values follow the theme.
+Shipped themes set it to match their art: the terminal, paper, print and
+ledger themes draw square windows with solid rules and no shadow or blur;
+glass and Material-surface themes keep the rounded defaults.
+
+Your own values go in the `window` object, and each one replaces the theme's;
+an empty object follows the theme again. **Settings → Appearance → Windows**
+edits corner radius, border width and both gaps there, with **Follow the
+theme** clearing it:
+
+```json
+"@mesh/hyprland-config": {
+  "enabled": true,
+  "window": { "rounding": 0, "border_size": 2, "gaps_in": 4, "gaps_out": 8 }
+}
+```
+
+`window` also takes `active_border`, `inactive_border`, `shadow` (boolean),
+`shadow_color`, `shadow_range`, `blur` (boolean), `blur_size` and
+`blur_passes`. A `themes` entry may hold its own `window`, whose values lie
+over the profile's one by one. The rendering overrides (`active_opacity`,
+`inactive_opacity`, `dim_inactive`, `dim_strength`) and `animation_speed`
+stay top-level settings.
+
+Switching theme or shell regenerates the include: a provider kept across a
+profile switch receives the new theme through its ambient context, and one
+restarted with other settings writes on its first poll. Outside Hyprland the
+provider writes nothing, but its `window` state still follows the theme and
+settings, so the Settings page shows the values that will apply.
 
 ### Binds
 

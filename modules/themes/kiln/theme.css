@@ -417,3 +417,13 @@ tooltip {
     --wallpaper-glow-secondary: none;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Glazed tiles: barely rounded, set apart by grout-wide gaps. */
+:root {
+  --window-radius: 2px;
+  --window-border-width: 2px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+}

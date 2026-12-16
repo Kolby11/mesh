@@ -402,3 +402,15 @@ tooltip {
     --glass-shadow-lens: none;
   }
 }
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square terminal panes: a solid amber rule, no shadow, no blur. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 8px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline-variant);
+  --window-shadow: none;
+  --window-blur: 0px;
+}

@@ -1345,7 +1345,9 @@ locks and unlocks through the core fallback.
   `theme_is_dark` and `locale`. A backend granted `theme.read` also receives
   `theme_tokens`, the active theme's resolved token map keyed by canonical
   dotted names (`color.primary`, `radius.lg`). Theme, mode and token commits
-  update running backends in place and run their `on_poll` once.
+  update running backends in place and run their `on_poll` once. A backend a
+  profile switch restarts starts with the switched-to profile's context,
+  including its token map.
 - Backends expose `start(self)` (setup, poll registration), optional
   `on_poll(self)`, `on_command_<method>()` returning `{ ok = true }` /
   `{ ok = false, error = "…" }`, optional `on_demand(self, active)` for a
