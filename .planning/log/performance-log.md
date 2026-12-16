@@ -12712,3 +12712,30 @@ fade, same build, p50 1.42–1.55 ms, 59/60 (5 runs). Host load average 6–19.
 Parity: `scrolling_inside_a_masked_scroll_matches_a_full_paint` (19 offsets × 3
 scales) and `settings_scroll_repaints_match_full_paint` with the fade. Merged
 main: render lib 511 passed; frontend-runtime 863 / 17, all baseline.
+
+## 2026-12-16 — Icon-pack fonts are mapped instead of copied
+
+`e9563500` · area: resources, icons. Icon-pack preparation read each pack font
+into a Vec and copied it into an `Arc<[u8]>` kept for the session; the
+15,073,268-byte Material Symbols font was the largest live-heap site at Desk
+(14.7 of 73.1 MB, gperftools heap profile, all backends, locally raised frame
+budget) with a 30 MB transient on every preparation. Pack fonts are now private
+read-only mappings (`SharedBytes`, contained no-follow open); re-preparing an
+unchanged file keeps the mapping; 0.7–0.8 MiB of it is resident.
+
+Profiling build, `tools/headless-shell` 1920×1080, GPU, Glass → Desk → Glass →
+Desk, 20 s after wait-idle, 4 before / 3 after sessions, MiB:
+
+| Step | VmRSS before | after | RssAnon before | after |
+| --- | --- | --- | --- | --- |
+| Glass settled | 302.5–311.5 | 288.2–289.1 | 183.2–192.5 | 167.6–168.7 |
+| Desk | 290.8–311.7 | 272.1–276.0 | 170.7–192.1 | 150.7–154.6 |
+| Glass again | 331.2–346.8 | 317.4–321.0 | 210.5–226.3 | 195.1–198.7 |
+| Desk after round trip | 302.3–327.0 | 290.0–292.5 | 182.2–207.4 | 168.6–171.7 |
+
+RssFile +1.2 MiB. Remaining heap at Desk: Luau 14.9 MB (backends 11.8),
+compiled catalog 7.1 (parse-memo duplicate ASTs 3.9), glyph pages 5.1, Mesa
+shader compile and dmabuf ~9, module discovery and graph 8.3. RssFile: libLLVM
+57.6 MiB (Pss 8.2), mesh-shell text 37.8 MiB private, libgallium 14.7. Idle
+Glass ~8% CPU in headless sway, 22% of samples in polling helper processes
+(`pgrep`, `wpctl`, `hyprctl`). Shell lib 518, render lib 511, frontend 118+3.
