@@ -112,7 +112,7 @@ local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local audio = require("@mesh/audio/model")
 local network = require("mesh.network")
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 
 clock = "00:00"
@@ -170,9 +170,9 @@ effect(function()
 end)
 
 effect(function()
-    local present = power.available and (power.level > 0 or power.charging)
-    local level = present and math.floor(power.level + 0.5) or 100
-    pwr_state = (not present or power.charging) and "green" or level < 20 and "red" or level < 50 and "amber" or "green"
+    local cell = power.battery()
+    local present, level = cell.present, cell.percent
+    pwr_state = (not present or cell.charging) and "green" or level < 20 and "red" or level < 50 and "amber" or "green"
     pwr_label = t("signal.pwr_long", { value = present and mesh.locale.format_percent(level) or t("status.mains") })
 end)
 

@@ -92,7 +92,7 @@ local wm = optional("mesh.wm")
 local media = optional("mesh.media")
 local audio = require("@mesh/audio/model")
 local network = optional("mesh.network")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local power_profile = optional("mesh.power-profile")
 local session = optional("mesh.session")
 local weather = optional("mesh.weather")
@@ -281,8 +281,7 @@ end
 -- UPower reports an empty level, not unavailability, on machines without a
 -- battery; a discharging battery at 0% would not be running this shell.
 local function has_battery()
-    if not power or power.available ~= true then return false end
-    return power.charging or power.level > 0
+    return power.battery().present
 end
 
 local function workspace_name(id)
@@ -423,17 +422,18 @@ local function sentence_status()
         end
     end
     local battery = { key = "battery", hint = t("hint.battery"), popup = true }
-    if has_battery() then
-        local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    local cell = power.battery()
+    if cell.present then
+        local level = cell.percent
         battery.text = percent(level)
-        battery.alert = level <= 15 and power.charging ~= true
-        if power.charging then
+        battery.alert = cell.low
+        if cell.charging then
             clauses[#clauses + 1] = { t("status.battery_charging"), { battery = battery } }
         elseif level >= 99 then
             battery.text = t("battery.full")
             clauses[#clauses + 1] = { t("status.battery_full"), { battery = battery } }
-        elseif power.time_remaining_minutes > 0 then
-            clauses[#clauses + 1] = { t("status.battery_left", { left = duration(power.time_remaining_minutes) }), { battery = battery } }
+        elseif cell.minutes > 0 then
+            clauses[#clauses + 1] = { t("status.battery_left", { left = duration(cell.minutes) }), { battery = battery } }
         else
             clauses[#clauses + 1] = { t("status.battery"), { battery = battery } }
         end
@@ -1059,15 +1059,16 @@ end)
 
 power_lines = computed(function()
     local lines = {}
-    if has_battery() then
-        local level = tostring(math.clamp(math.floor(power.level + 0.5), 0, 100))
-        if power.charging then
+    local cell = power.battery()
+    if cell.present then
+        local level = tostring(cell.percent)
+        if cell.charging then
             lines[#lines + 1] = sentence("p1", t("power.charging", { level = level }))
-            if power.time_to_full_minutes > 0 then
-                lines[#lines + 1] = sentence("p1b", t("power.full_in", { left = duration(power.time_to_full_minutes) }))
+            if cell.minutes > 0 then
+                lines[#lines + 1] = sentence("p1b", t("power.full_in", { left = duration(cell.minutes) }))
             end
-        elseif power.time_remaining_minutes > 0 then
-            lines[#lines + 1] = sentence("p1", t("power.draining", { level = level, left = duration(power.time_remaining_minutes) }))
+        elseif cell.minutes > 0 then
+            lines[#lines + 1] = sentence("p1", t("power.draining", { level = level, left = duration(cell.minutes) }))
         else
             lines[#lines + 1] = sentence("p1", t("power.level_only", { level = level }))
         end

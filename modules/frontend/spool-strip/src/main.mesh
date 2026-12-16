@@ -108,7 +108,7 @@ end
 local wm = optional("mesh.wm")
 local media = optional("mesh.media")
 local audio = require("@mesh/audio/model")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 
 -- Rounded perforations along both edges of the film, one every 22 logical
@@ -207,9 +207,9 @@ end)
 
 effect(function()
     local parts = {}
-    if power ~= nil and power.available then
-        local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-        parts[#parts + 1] = (power.charging and "CHG " or "BAT ") .. tostring(level) .. "%"
+    local cell = power.battery()
+    if cell.present then
+        parts[#parts + 1] = (cell.charging and "CHG " or "BAT ") .. tostring(cell.percent) .. "%"
     else
         parts[#parts + 1] = "AC"
     end

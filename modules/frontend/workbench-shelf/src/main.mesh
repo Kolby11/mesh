@@ -77,7 +77,7 @@ end
 
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 
 bins = {}
@@ -120,20 +120,17 @@ effect(function()
 end)
 
 effect(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         battery_glyph = "battery-full-charging"
         battery_text = t("shelf.ac")
         battery_label = t("shelf.mains")
         return
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
-    battery_glyph = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
+    local level = cell.percent
+    battery_glyph = cell.icon
     battery_text = string.format("%d%%", level)
-    battery_label = t(power.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
+    battery_label = t(cell.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
 end)
 
 effect(function()
