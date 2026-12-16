@@ -373,13 +373,13 @@ fn shipped_orbit_widget_cards_share_the_column_through_flex_grow() {
             .unwrap_or_else(|| panic!("{class} rendered"))
             .layout
     };
-    let (market, activity, usage) = (
-        card("market-card"),
-        card("activity-card"),
+    let (inbox, weather, usage) = (
+        card("inbox-card"),
+        card("weather-card"),
         card("usage-card"),
     );
-    assert_eq!(market.width, 500.0);
-    assert_eq!((activity.width, usage.width), (242.0, 242.0));
-    assert_eq!(activity.x, market.x);
-    assert_eq!(usage.x + usage.width, market.x + market.width);
+    assert_eq!(inbox.width, 500.0);
+    assert_eq!((weather.width, usage.width), (242.0, 242.0));
+    assert_eq!(weather.x, inbox.x);
+    assert_eq!(usage.x + usage.width, inbox.x + inbox.width);
 }

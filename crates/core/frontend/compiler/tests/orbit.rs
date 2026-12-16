@@ -14,7 +14,7 @@ fn orbit_components_compile() {
         let components: &[&str] = if name == "orbit-bar" {
             &["WorkspaceStrip", "Island", "StatusStrip"]
         } else {
-            &["MarketCard", "ActivityCard", "UsageCard"]
+            &["InboxCard", "WeatherCard", "UsageCard"]
         };
         for component in components {
             assert!(
