@@ -1,7 +1,7 @@
 {
   "name": "@mesh/halo-orb",
   "version": "0.1.0",
-  "description": "Always-visible pill with the time, an orb that opens the radial launcher, a Settings button and the shell switcher.",
+  "description": "Always-visible pill with the time and date, an orb that opens the radial launcher, volume and brightness controls, a Settings button and the shell switcher.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -18,7 +18,9 @@
       ],
       "modules": {
         "@mesh/profile-switcher": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0"
+        "@mesh/radial-launcher": ">=0.1.0",
+        "@mesh/volume-widget": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0"
       }
     },
     "entry": "src/main.mesh",

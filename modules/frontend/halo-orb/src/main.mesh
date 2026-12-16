@@ -8,6 +8,10 @@
             <button class="orb" onclick={onToggle} keybind="launcher" onkeybind={onToggle} title={t("orb.apps")} aria-label={t("orb.apps")}>
                 <icon class="orb-glyph" name="view-grid" size="24" />
             </button>
+            <row class="quick">
+                <VolumeControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
+                <BrightnessControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
+            </row>
             <button class="tool" onclick={onSettings} title={t("orb.settings")} aria-label={t("orb.settings")}>
                 <icon class="tool-glyph" name="settings" size="20" />
             </button>
@@ -20,6 +24,8 @@
 
 <script lang="luau">
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeControl = require("@mesh/volume-widget")
+local BrightnessControl = require("@mesh/brightness-widget")
 local t = import("mesh.i18n", "t")
 
 time_label = "00:00"
@@ -70,5 +76,6 @@ end
     .tool { width: 40px; height: 40px; padding: 0; justify-content: center; align-items: center; border-radius: 999px; background: transparent; color: var(--color-on-surface); }
     .tool:hover, .tool:focus-visible { background: var(--color-surface-container-high); }
     .tool-glyph { width: 20px; height: 20px; color: inherit; }
+    .quick { height: 40px; gap: 0; align-items: center; }
     .switcher-slot { width: 40px; height: 40px; flex-shrink: 0; }
 </style>
