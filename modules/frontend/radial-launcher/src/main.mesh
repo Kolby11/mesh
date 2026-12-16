@@ -211,10 +211,7 @@ function onEscape()
 end
 function onSearch()
     searching = true
-    task.spawn(function()
-        task.sleep(1)
-        refs.search:focus()
-    end)
+    refs.search:focus()
 end
 function onQuery(value) query = tostring(value or "") end
 function onSearchKey(event)

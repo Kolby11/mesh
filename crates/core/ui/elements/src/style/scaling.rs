@@ -46,7 +46,12 @@ impl ComputedStyle {
         ] {
             dim(value, factor);
         }
-        for value in [&mut self.padding, &mut self.margin, &mut self.border_width] {
+        for value in [
+            &mut self.padding,
+            &mut self.margin,
+            &mut self.border_width,
+            &mut self.scroll_margin,
+        ] {
             edges(value, factor);
         }
         corners(&mut self.border_radius, factor);

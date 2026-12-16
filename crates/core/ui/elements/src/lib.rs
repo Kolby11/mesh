@@ -1,3 +1,6 @@
+// `css_property_table!` munches one declaration arm per recursion step.
+#![recursion_limit = "256"]
+
 pub mod accessibility;
 pub mod attributes;
 pub mod bounds_index;

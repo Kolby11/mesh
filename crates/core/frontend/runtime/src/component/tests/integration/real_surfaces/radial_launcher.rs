@@ -226,44 +226,50 @@ fn app_wedges_highlight_under_the_pointer() {
     assert_eq!(settled_fill(ComponentInput::PointerLeave, false), rest);
 }
 
+fn ring_names(component: &FrontendSurfaceComponent) -> Vec<String> {
+    app_wedges(component)
+        .iter()
+        .filter_map(|wedge| wedge.attributes.get(Prop::AriaLabel).cloned())
+        .collect()
+}
+
+fn type_key(component: &mut FrontendSurfaceComponent, (width, height): (u32, u32), key: char) {
+    for input in [
+        ComponentInput::KeyPressed { key: key.to_string(), modifiers: Default::default() },
+        ComponentInput::TextInput { text: key.to_string() },
+        ComponentInput::KeyReleased { key: key.to_string(), modifiers: Default::default() },
+    ] {
+        component.handle_input(&default_theme(), width, height, input).unwrap();
+    }
+}
+
+/// F opens the search field; letters typed before a frame has shown it are
+/// held and land in the field rather than being dropped.
 #[test]
-fn search_filters_the_ring_to_matching_installed_apps() {
-    let (width, height) = (900, 700);
+fn search_keeps_letters_typed_before_the_field_is_shown() {
+    let size = (900, 700);
     let mut component = mount_launcher();
     set_apps(
         &mut component,
         &[("a", "Alpha")],
         &[("a", "Alpha"), ("f", "Firefox"), ("fm", "Files"), ("t", "Terminal")],
     );
-    paint_launcher(&mut component, width, height);
+    paint_launcher(&mut component, size.0, size.1);
     assert_eq!(app_wedges(&component).len(), 1, "the ring starts with pinned and running apps");
 
-    component
-        .handle_input(
-            &default_theme(),
-            width,
-            height,
-            ComponentInput::KeyPressed { key: "f".into(), modifiers: Default::default() },
-        )
-        .unwrap();
-    paint_launcher(&mut component, width, height);
-    let due = component.next_script_task_deadline().expect("focus task is scheduled");
-    component.run_due_script_tasks(due).unwrap();
-    paint_launcher(&mut component, width, height);
-    component
-        .handle_input(
-            &default_theme(),
-            width,
-            height,
-            ComponentInput::TextInput { text: "fi".into() },
-        )
-        .unwrap();
-    paint_launcher(&mut component, width, height);
-    let names: Vec<_> = app_wedges(&component)
-        .iter()
-        .filter_map(|wedge| wedge.attributes.get(Prop::AriaLabel).cloned())
-        .collect();
-    assert_eq!(names, ["Firefox", "Files"]);
+    for key in ['f', 'i'] {
+        type_key(&mut component, size, key);
+    }
+    paint_launcher(&mut component, size.0, size.1);
+    component.tick().unwrap();
+    type_key(&mut component, size, 'l');
+    paint_launcher(&mut component, size.0, size.1);
+    assert_eq!(
+        component.input_values.values().collect::<Vec<_>>(),
+        ["il"],
+        "F is the command that opens search, not a typed letter"
+    );
+    assert_eq!(ring_names(&component), ["Files"]);
 }
 
 #[test]

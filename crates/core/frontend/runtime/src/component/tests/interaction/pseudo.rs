@@ -614,6 +614,89 @@ fn surface_auto_focus_does_not_paint_a_focus_ring() {
     assert!(component.focus_visible_key.is_none());
 }
 
+fn auto_focused_column(first_tag: &str) -> FrontendSurfaceComponent {
+    let mut component = test_frontend_component("<template><box /></template>");
+    let tree = root_with(vec![
+        event_node(first_tag, "root/0", 0.0, 0.0, 80.0, 24.0, &[]),
+        event_node("button", "root/1", 0.0, 32.0, 80.0, 24.0, &[]),
+        event_node("button", "root/2", 0.0, 64.0, 80.0, 24.0, &[]),
+    ]);
+    component.pending_auto_focus = true;
+    component.apply_pending_auto_focus(&tree);
+    component.last_tree = Some(tree);
+    component
+}
+
+fn press_tab(component: &mut FrontendSurfaceComponent, shift: bool) {
+    let modifiers = KeyModifiers {
+        shift,
+        ..KeyModifiers::default()
+    };
+    component
+        .handle_input(
+            &default_theme(),
+            240,
+            160,
+            ComponentInput::KeyPressed {
+                key: "Tab".into(),
+                modifiers,
+            },
+        )
+        .unwrap();
+}
+
+/// Auto focus seeds the leading control without a ring; the first Tab must
+/// show that control rather than step past it unseen.
+#[test]
+fn first_tab_after_auto_focus_shows_the_leading_control() {
+    let mut component = auto_focused_column("button");
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+    assert_eq!(component.focus_visible_key.as_deref(), Some("root/0"));
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/1"));
+    press_tab(&mut component, true);
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+}
+
+#[test]
+fn first_shift_tab_after_auto_focus_reaches_the_last_control() {
+    let mut component = auto_focused_column("button");
+    press_tab(&mut component, true);
+    assert_eq!(component.focused_key.as_deref(), Some("root/2"));
+    assert_eq!(component.focus_visible_key.as_deref(), Some("root/2"));
+}
+
+/// A caret already shows a focused field, so Tab leaves it as usual.
+#[test]
+fn first_tab_after_auto_focus_leaves_an_editable_field() {
+    let mut component = auto_focused_column("input");
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/1"));
+}
+
+/// A click on the seeded control makes it the user's own focus: Tab moves on.
+#[test]
+fn tab_after_clicking_the_auto_focused_control_moves_on() {
+    let mut component = auto_focused_column("button");
+    component
+        .handle_input(
+            &default_theme(),
+            240,
+            160,
+            ComponentInput::PointerButton {
+                button: 0x110,
+                x: 8.0,
+                y: 8.0,
+                pressed: true,
+            },
+        )
+        .unwrap();
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/1"));
+}
+
 #[test]
 fn keyboard_navigation_tab_orders_by_visual_position_and_wraps() {
     let mut component = test_frontend_component("<template><box /></template>");
