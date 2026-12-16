@@ -74,5 +74,7 @@
   "weekday_full.5": "thursday",
   "weekday_full.6": "friday",
   "weekday_full.7": "saturday",
-  "date.line": "{weekday}, {day} {month}"
+  "date.line": "{weekday}, {day} {month}",
+  "margin.settings": "settings",
+  "margin.settings_hint": "Open Settings"
 }

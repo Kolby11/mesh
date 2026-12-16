@@ -47,5 +47,6 @@
   "session.confirm": "Yes",
   "session.ask_suspend": "Sleep now?",
   "session.ask_reboot": "Restart now?",
-  "session.ask_poweroff": "Shut down now?"
+  "session.ask_poweroff": "Shut down now?",
+  "moon.network_settings": "Open Settings"
 }

@@ -47,5 +47,6 @@
   "session.confirm": "Áno",
   "session.ask_suspend": "Uspať teraz?",
   "session.ask_reboot": "Reštartovať teraz?",
-  "session.ask_poweroff": "Vypnúť teraz?"
+  "session.ask_poweroff": "Vypnúť teraz?",
+  "moon.network_settings": "Otvoriť Nastavenia"
 }

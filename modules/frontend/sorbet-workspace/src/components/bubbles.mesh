@@ -248,7 +248,7 @@ end
     .sorbet-b-apps { right: 292px; top: 244px; width: 78px; height: 78px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-sky) 36%, var(--sorbet-sky-deep) 170%); animation-delay: 300ms; }
     .sorbet-b-notes { right: 152px; top: 268px; width: 76px; height: 76px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-peach) 30%, var(--sorbet-strawberry-deep) 150%); animation-delay: 360ms; }
     .sorbet-b-power { right: 44px; top: 306px; width: 64px; height: 64px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 30%, var(--sorbet-plum-soft) 140%); animation-delay: 420ms; }
-    .sorbet-b-settings { right: 128px; top: 354px; width: 58px; height: 58px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-mint) 34%, var(--sorbet-mint-deep) 150%); animation-delay: 540ms; }
+    .sorbet-b-settings { right: 124px; top: 344px; width: 66px; height: 66px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-mint) 34%, var(--sorbet-mint-deep) 150%); animation-delay: 540ms; }
     .sorbet-b-profile { right: 236px; top: 326px; width: 60px; height: 60px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-cream) 40%, var(--sorbet-peach) 150%); animation-delay: 480ms; }
 
     .sorbet-face { flex-shrink: 0; gap: 0; justify-content: center; align-items: center; }

@@ -50,5 +50,7 @@
   "weekday.6": "Pi",
   "weekday.7": "So",
   "ruler.apps_short": "APKY",
-  "plan.label": "PÔDORYS · PODLAŽIE 01 · 1:100"
+  "plan.label": "PÔDORYS · PODLAŽIE 01 · 1:100",
+  "ruler.settings": "NAST.",
+  "ruler.settings_hint": "Otvoriť Nastavenia"
 }

@@ -1,6 +1,9 @@
 <props>
 {
     scroll_sensitivity = { type = "number", default = 5, min = 1, max = 100, step = 1 },
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
+    surface = { type = "color", default = "var(--color-surface-container)" },
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
 }
 </props>
 
@@ -17,7 +20,7 @@
     >
       <icon class="brightness-icon" name="{brightness_icon}" size="18" />
     </button>
-    <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor="bottom" gravity="bottom" open-on="hover" aria-label={t('nav.brightness')}>
+    <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor={props.side} gravity={props.side} open-on="hover" aria-label={t('nav.brightness')}>
       <column class="brightness-popover">
         <slider class="brightness-slider" min="1" max="100" value={brightness_level} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
         <text class="brightness-percent">{brightness_label}</text>
@@ -121,7 +124,7 @@ end
     padding: 0;
     border-radius: var(--radius-full);
     background: transparent;
-    color: var(--color-on-surface-variant);
+    color: prop(ink);
     border-width: 2px;
     border-style: solid;
     border-color: transparent;
@@ -159,7 +162,7 @@ end
 .brightness-popover-shell {
     width: fit-content;
     height: fit-content;
-    padding: 0 var(--spacing-sm) var(--spacing-sm) var(--spacing-sm);
+    padding: var(--spacing-sm);
     background: transparent;
     opacity: 1;
     transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
@@ -174,7 +177,7 @@ end
     padding: var(--spacing-sm);
     align-items: center;
     border-radius: var(--radius-lg);
-    background-color: var(--color-surface-container);
+    background-color: prop(surface);
     color: var(--color-on-surface);
 }
 

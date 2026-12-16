@@ -11,9 +11,13 @@
   "charging": "Nabíjanie",
   "onBattery": "Napájanie z batérie",
   "noBattery": "Bez batérie",
-  "on": "ZAPNUTÉ",
-  "silenced": "STLMENÉ",
+  "on": "ZOBRAZUJÚ SA",
+  "silenced": "NERUŠIŤ",
   "silence": "Stlmiť vyskakovacie upozornenia, počet: {n}",
   "alerts_hint": "Upozornenia sa zobrazujú. Kliknutím ich stlmíte",
-  "quiet_hint": "Upozornenia sú stlmené. Kliknutím ich povolíte"
+  "quiet_hint": "Upozornenia sú stlmené. Kliknutím ich povolíte",
+  "previous": "Predchádzajúca skladba",
+  "empty": "prázdna",
+  "window_one": "1 okno",
+  "window_many": "okná: {w}"
 }

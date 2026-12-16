@@ -9,7 +9,7 @@
             <slider class="kiln-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume.label")} />
             <button class="kiln-chip kiln-chip-wide" onclick={toggleMute} disabled={not audio_ready} aria-pressed={muted}>
                 <icon name={muted and "audio-volume-muted" or "audio-volume-high"} size="16" />
-                <text>{muted and t("volume.unmute") or t("volume.mute")}</text>
+                <text>{not audio_ready and t("volume.none") or muted and t("volume.unmute") or t("volume.mute")}</text>
             </button>
         </column>
     </popover>
@@ -24,7 +24,7 @@ effect(function()
     audio_ready = audio.available == true
     volume = math.floor((audio.percent or 0) + 0.5)
     muted = audio_ready and audio.muted == true
-    volume_figure = mesh.locale.format_percent(volume)
+    volume_figure = audio_ready and mesh.locale.format_percent(volume) or "—"
 end)
 
 function onVolumeOpen() end

@@ -24,8 +24,8 @@
           "recommends": {
             "composition": "@mesh/meridian-desktop",
             "fonts": [
-              "Barlow Condensed",
-              "Noto Sans"
+              "TeX Gyre Heros Cn",
+              "Barlow Condensed"
             ],
             "icons": [
               "Papirus-Dark"

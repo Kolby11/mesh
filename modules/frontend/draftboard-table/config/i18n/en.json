@@ -50,5 +50,7 @@
   "weekday.6": "Fri",
   "weekday.7": "Sat",
   "ruler.apps_short": "APPS",
-  "plan.label": "PLAN · LEVEL 01 · 1:100"
+  "plan.label": "PLAN · LEVEL 01 · 1:100",
+  "ruler.settings": "SETUP",
+  "ruler.settings_hint": "Open Settings"
 }

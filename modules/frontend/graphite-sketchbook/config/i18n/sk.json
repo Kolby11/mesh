@@ -74,5 +74,7 @@
   "weekday_full.5": "štvrtok",
   "weekday_full.6": "piatok",
   "weekday_full.7": "sobota",
-  "date.line": "{weekday}, {day}. {month}"
+  "date.line": "{weekday}, {day}. {month}",
+  "margin.settings": "nastavenia",
+  "margin.settings_hint": "Otvoriť Nastavenia"
 }

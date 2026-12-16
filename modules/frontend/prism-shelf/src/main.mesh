@@ -11,6 +11,7 @@
             <text class="stat" hidden={load == ""}>{load}</text>
             <text class="stat memory" hidden={ram == ""}>{ram}</text>
             <text class="time">{clock}</text>
+            <text class="stat date">{date}</text>
             <icon name={network_icon} size="15" />
             <icon name={sound_icon} size="15" />
             <icon name="battery-good" size="16" hidden={battery == ""} />
@@ -34,11 +35,16 @@ local system = require("mesh.system")
 local network = require("mesh.network")
 local audio = require("mesh.audio")
 
-clock = mesh.locale.format_time(os.time())
+local function tick()
+    local now = os.time()
+    clock = mesh.locale.format_time(now)
+    date = mesh.locale.format_weekday(now, "short") .. " " .. mesh.locale.format_date(now, "month_day")
+end
+tick()
 task.spawn(function()
     while true do
         task.sleep((60 - os.time() % 60) * 1000)
-        clock = mesh.locale.format_time(os.time())
+        tick()
     end
 end)
 
@@ -85,5 +91,6 @@ end
     .stat { font-size: 11px; color: var(--color-on-surface-variant); }
     .time { font-size: 15px; font-weight: 550; color: var(--color-on-surface); }
     .summary:hover, .apps:hover, .space:hover { background: var(--color-surface-container-high); }
+    .date { margin-left: -4px; }
     @container (max-width: 420px) { .memory { display: none; } }
 </style>
