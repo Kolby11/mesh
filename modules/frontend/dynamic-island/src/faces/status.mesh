@@ -1,0 +1,355 @@
+<template>
+    <box class="st-status" onclick={openHome} title={t("face.status.open")} aria-label={t("face.status.open")}>
+        <row class={tabs_open and "st-status-row st-status-row-away" or "st-status-row"}>
+            <row class="st-side">
+                <button class="st-glyph-button" onclick={onTabs} aria-label={t("face.tabs")} title={t("face.tabs")}>
+                    <icon class="st-glyph" name="view-grid" size="20" />
+                </button>
+                <button class="st-clock" onclick={openClock} aria-label={t("face.clock", { time = time_label })}>
+                    <text class="st-clock-text" font-features="tnum">{time_label}</text>
+                </button>
+                <button class="st-workspaces" onclick={openWorkspaces} aria-label={t("face.workspaces")}>
+                    {#for pill in pills key={pill.id}}
+                        <box class={pill.class} />
+                    {/for}
+                </button>
+            </row>
+            <button class={has_track and "st-media-mini" or "st-media-mini st-media-mini-empty"} onclick={openMedia} aria-label={t("face.media", { title = track })}>
+                <row class="st-eq" aria-hidden="true">
+                    <box class={playing and "st-eq-bar st-eq-bar-1 st-eq-on" or "st-eq-bar"} />
+                    <box class={playing and "st-eq-bar st-eq-bar-2 st-eq-on" or "st-eq-bar"} />
+                    <box class={playing and "st-eq-bar st-eq-bar-3 st-eq-on" or "st-eq-bar"} />
+                </row>
+                <text class="st-media-text">{track}</text>
+            </button>
+            <row class="st-side">
+                {#if weather_label ~= ""}
+                    <button class="st-status-item" onclick={openWeather} aria-label={t("face.weather", { value = weather_label })}>
+                        <icon class="st-glyph" name={weather_icon} size="20" />
+                        <text class="st-status-text">{weather_label}</text>
+                    </button>
+                {/if}
+                <button class="st-glyph-button" onclick={openWifi} aria-label={network_label} title={network_label}>
+                    <icon class="st-glyph" name={network_icon} size="20" />
+                </button>
+                {#if bluetooth_on ~= nil}
+                    <button class="st-glyph-button" class:glyph-dim={not bluetooth_on} onclick={openBluetooth} aria-label={t("face.bluetooth")} title={t("face.bluetooth")}>
+                        <icon class="st-glyph" name="bluetooth" size="20" />
+                    </button>
+                {/if}
+                <button class="st-glyph-button" onclick={openAudio} aria-label={volume_label} title={volume_label}>
+                    <icon class="st-glyph" name={volume_icon} size="20" />
+                </button>
+                {#if battery_label ~= ""}
+                    <button class="st-status-item" onclick={openSystem} aria-label={t("face.battery", { value = battery_label })}>
+                        <icon class="st-glyph" name={battery_icon} size="20" />
+                        <text class="st-status-text">{battery_label}</text>
+                    </button>
+                {/if}
+            </row>
+        </row>
+        <row class={tabs_open and "st-tabs" or "st-tabs st-tabs-away"} aria-hidden={not tabs_open}>
+            {#for tab in tab_items key={tab.id}}
+                <button class="st-tab" onclick={pick(tab.id)} aria-label={tab.label} title={tab.label}>
+                    <icon class="st-tab-glyph" name={tab.icon} size="20" />
+                </button>
+            {/for}
+        </row>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local volume = require("@mesh/volume-presentation/volume")
+local icons = require("@mesh/dynamic-island/icons")
+local ok_audio, audio = pcall(require, "mesh.audio")
+local ok_media, media = pcall(require, "mesh.media")
+local ok_wm, wm = pcall(require, "mesh.wm")
+local ok_network, network = pcall(require, "mesh.network")
+local ok_bluetooth, bluetooth = pcall(require, "mesh.bluetooth")
+local ok_power, power = pcall(require, "mesh.power")
+local ok_weather, weather = pcall(require, "mesh.weather")
+
+onopen = nil
+ontabs = nil
+tabs = {}
+tabs_open = false
+
+time_label = "00:00"
+pills = {}
+has_track = false
+playing = false
+track = ""
+weather_label = ""
+weather_icon = "weather-few-clouds"
+network_icon = "network-wireless-offline"
+network_label = ""
+bluetooth_on = nil
+volume_icon = "audio-volume-high"
+volume_label = ""
+battery_icon = "battery-good"
+battery_label = ""
+tab_items = {}
+
+local WORKSPACE_PILLS = 8
+
+local function open(name, page)
+    if onopen then onopen(name, page) end
+end
+
+local function tick()
+    time_label = mesh.locale.format_time(os.time())
+end
+tick()
+task.every(1000, tick, { align = "second" })
+
+effect(function()
+    local items = {}
+    for _, id in tabs do
+        table.insert(items, { id = id, icon = icons.panel(id), label = t("panel." .. id) })
+    end
+    tab_items = items
+end)
+
+if ok_wm then
+    effect(function()
+        local active = wm.available and wm.active_workspace or 1
+        local occupied = {}
+        local count = WORKSPACE_PILLS
+        if wm.available then
+            for _, workspace in wm.workspaces do
+                if workspace.windows > 0 then occupied[workspace.id] = true end
+                if workspace.id > count and workspace.id <= 20 then count = workspace.id end
+            end
+        end
+        local list = {}
+        for id = 1, count do
+            local class = "st-pill"
+            if id == active then
+                class = "st-pill st-pill-active"
+            elseif occupied[id] then
+                class = "st-pill st-pill-occupied"
+            end
+            table.insert(list, { id = id, class = class })
+        end
+        pills = list
+    end)
+end
+
+if ok_media then
+    effect(function()
+        has_track = media.available and media.title ~= ""
+        playing = has_track and media.playback_state == "playing"
+        track = has_track and media.title or ""
+    end)
+end
+
+if ok_weather then
+    effect(function()
+        if not weather.available or weather.updated_at <= 0 then
+            weather_label = ""
+            return
+        end
+        weather_label = string.format("%d°", math.round(weather.temperature))
+        weather_icon = icons.weather(weather.condition, weather.is_day)
+    end)
+end
+
+if ok_network then
+    effect(function()
+        network_icon = icons.network(network)
+        network_label = icons.network_label(network, t)
+    end)
+end
+
+if ok_bluetooth then
+    effect(function()
+        bluetooth_on = if bluetooth.available then bluetooth.powered else nil
+    end)
+end
+
+if ok_audio then
+    effect(function()
+        local value = audio.available and volume.percent(audio.percent) or 0
+        volume_icon = volume.icon(value, audio.muted)
+        volume_label = audio.muted and t("event.muted") or t("face.volume", { value = value })
+    end)
+end
+
+if ok_power then
+    effect(function()
+        local present = power.available and (power.energy_full_watt_hours > 0 or power.level > 0)
+        battery_label = present and string.format("%d%%", math.round(power.level)) or ""
+        battery_icon = icons.battery(power.level, power.charging)
+    end)
+end
+
+function openHome() open("home") end
+function openClock() open("clock") end
+function openWorkspaces() open("workspaces") end
+function openMedia() open("media") end
+function openWeather() open("weather") end
+function openWifi() open("controls", "wifi") end
+function openBluetooth() open("controls", "bluetooth") end
+function openAudio() open("controls", "audio") end
+function openSystem() open("system") end
+
+function onTabs()
+    if ontabs then ontabs() end
+end
+
+function pick(id)
+    open(id)
+end
+</script>
+
+<style>
+    .st-status {
+        width: 100%;
+        height: 100%;
+        padding: 0 14px;
+        align-items: center;
+    }
+
+    .st-status-row {
+        position: absolute;
+        left: 14px;
+        right: 14px;
+        top: 7px;
+        height: 32px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        opacity: 1;
+        transform: translateY(0px);
+        transition: opacity 260ms cubic-bezier(0.33, 1, 0.68, 1), transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Quick tabs drop in from the top; the status row sinks out below. */
+    .st-status-row.st-status-row-away {
+        opacity: 0;
+        transform: translateY(14px);
+        pointer-events: none;
+    }
+
+    .st-side {
+        height: 32px;
+        gap: 4px;
+        align-items: center;
+        flex-shrink: 0;
+    }
+
+    .st-glyph-button, .st-status-item, .st-clock, .st-workspaces, .st-media-mini {
+        height: 32px;
+        padding: 0 6px;
+        gap: 5px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .st-glyph-button:hover, .st-status-item:hover, .st-clock:hover, .st-workspaces:hover, .st-media-mini:hover {
+        background: var(--island-tile);
+    }
+
+    .st-glyph { width: 21px; height: 21px; color: inherit; }
+    .st-glyph-dim { color: var(--island-text-muted); }
+
+    .st-clock-text, .st-status-text {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--island-text);
+    }
+
+    .st-clock-text { font-size: 17px; font-weight: 700; }
+
+    .st-workspaces { gap: 5px; padding: 0 8px; }
+
+    .st-pill {
+        width: 5px;
+        height: 5px;
+        border-radius: 3px;
+        background: color-mix(in srgb, var(--island-text-muted) 28%, transparent);
+        transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 130ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .st-pill.st-pill-occupied { background: color-mix(in srgb, var(--island-text) 65%, transparent); }
+    .st-pill.st-pill-active { width: 14px; background: var(--island-accent); }
+
+    .st-media-mini {
+        flex-shrink: 1;
+        min-width: 0;
+        max-width: 200px;
+        gap: 8px;
+        padding: 0 10px;
+    }
+
+    .st-media-mini.st-media-mini-empty { opacity: 0; pointer-events: none; }
+
+    .st-media-text {
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--island-text);
+    }
+
+    .st-eq { width: 14px; height: 12px; gap: 2px; align-items: flex-end; flex-shrink: 0; }
+
+    .st-eq-bar {
+        width: 2px;
+        height: 12px;
+        border-radius: 1px;
+        background: var(--island-accent);
+        transform-origin: 50% 100%;
+        transform: scaleY(0.34);
+    }
+
+    .st-eq-bar-1.st-eq-on { animation: st-eq-bounce 300ms cubic-bezier(0.37, 0, 0.63, 1) 0ms infinite alternate; }
+    .st-eq-bar-2.st-eq-on { animation: st-eq-bounce 400ms cubic-bezier(0.37, 0, 0.63, 1) 120ms infinite alternate; }
+    .st-eq-bar-3.st-eq-on { animation: st-eq-bounce 500ms cubic-bezier(0.37, 0, 0.63, 1) 60ms infinite alternate; }
+
+    @keyframes st-eq-bounce {
+        0% { transform: scaleY(0.34); }
+        100% { transform: scaleY(1); }
+    }
+
+    .st-tabs {
+        position: absolute;
+        left: 14px;
+        right: 14px;
+        top: 7px;
+        height: 32px;
+        gap: 6px;
+        align-items: center;
+        justify-content: center;
+        opacity: 1;
+        transform: translateY(0px);
+        transition: opacity 260ms cubic-bezier(0.33, 1, 0.68, 1), transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .st-tabs.st-tabs-away {
+        opacity: 0;
+        transform: translateY(-18px);
+        pointer-events: none;
+    }
+
+    .st-tab {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .st-tab:hover { background: var(--island-accent); color: var(--island-on-accent); transform: scale(1.06); }
+    .st-tab-glyph { width: 20px; height: 20px; color: inherit; }
+</style>

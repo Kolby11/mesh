@@ -1,0 +1,175 @@
+<template>
+    <column class="hm-home">
+        <row class="hm-tiles">
+            <button class="hm-tile hm-clock-tile" onclick={openClock} aria-label={t("home.clock", { time = time_label, date = date_label })}>
+                <text class="hm-clock-time" font-features="tnum">{time_label}</text>
+                <text class="hm-clock-date">{date_label}</text>
+            </button>
+            <button class="hm-tile" onclick={openTimer} aria-label={tool_label}>
+                <row class="hm-tile-head">
+                    <icon class="hm-tile-glyph" name={timer and "timer" or "stopwatch"} size="20" />
+                    <text class="hm-tile-title">{timer and t("clock.timer") or t("clock.stopwatch")}</text>
+                </row>
+                <text class={running and "hm-tool-value hm-tool-running" or "hm-tool-value"} font-features="tnum">{tool_value}</text>
+                <text class="hm-tile-note">{running and t("clock.running") or t("clock.paused")}</text>
+            </button>
+        </row>
+        <row class="hm-tiles">
+            <button class="hm-tile" onclick={openMedia} aria-label={t("face.media", { title = track })}>
+                <row class="hm-tile-head">
+                    <icon class="hm-tile-glyph" name="audio-x-generic" size="20" />
+                    <text class="hm-tile-title">{t("panel.media")}</text>
+                </row>
+                <row class="hm-media-row">
+                    <box class="hm-art">
+                        {#if art ~= ""}
+                            <image class="hm-art-image" src={art} alt="" />
+                        {:else}
+                            <icon class="hm-art-glyph" name="audio-x-generic" size="24" />
+                        {/if}
+                    </box>
+                    <column class="hm-media-copy">
+                        <text class="hm-media-title">{track}</text>
+                        <text class="hm-tile-note">{artist}</text>
+                    </column>
+                </row>
+            </button>
+            <button class="hm-tile" onclick={openWeather} aria-label={weather_label}>
+                <row class="hm-tile-head">
+                    <icon class="hm-tile-glyph" name={weather_icon} size="20" />
+                    <text class="hm-tile-title">{location}</text>
+                </row>
+                <text class="hm-weather-temp">{temperature}</text>
+                <text class="hm-tile-note">{weather_label}</text>
+            </button>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
+local ok_media, media = pcall(require, "mesh.media")
+local ok_weather, weather = pcall(require, "mesh.weather")
+
+onopen = nil
+tools = {}
+
+time_label = ""
+date_label = ""
+timer = true
+running = false
+tool_value = "0:00"
+tool_label = ""
+track = ""
+artist = ""
+art = ""
+location = ""
+temperature = "--"
+weather_icon = "weather-few-clouds"
+weather_label = ""
+
+local function tick()
+    local now = os.time()
+    time_label = mesh.locale.format_time(now)
+    date_label = mesh.locale.format_date(now, "full")
+end
+tick()
+task.every(1000, tick, { align = "second" })
+
+effect(function()
+    timer = (tools.tab or "timer") == "timer"
+    running = if timer then tools.timer_running == true else tools.stopwatch_running == true
+    tool_value = icons.duration(if timer then tools.timer_left else tools.stopwatch)
+    tool_label = (timer and t("clock.timer") or t("clock.stopwatch")) .. " " .. tool_value
+end)
+
+if ok_media then
+    effect(function()
+        local has = media.available and media.title ~= ""
+        track = has and media.title or t("media.idle")
+        artist = has and media.artist or t("media.idle_detail")
+        art = has and media.art_path or ""
+    end)
+else
+    track, artist = t("media.idle"), t("media.idle_detail")
+end
+
+if ok_weather then
+    effect(function()
+        if not weather.available or weather.updated_at <= 0 then
+            location, temperature, weather_label = t("panel.weather"), "--", t("weather.unavailable")
+            return
+        end
+        location = weather.location ~= "" and weather.location or t("panel.weather")
+        temperature = string.format("%d°", math.round(weather.temperature))
+        weather_icon = icons.weather(weather.condition, weather.is_day)
+        local range = ""
+        if weather.high ~= nil and weather.low ~= nil then
+            range = " · " .. t("weather.high_low", { high = math.round(weather.high), low = math.round(weather.low) })
+        end
+        weather_label = weather.condition .. range
+    end)
+else
+    location, weather_label = t("panel.weather"), t("weather.unavailable")
+end
+
+local function open(name)
+    if onopen then onopen(name) end
+end
+
+function openClock() open("calendar") end
+function openTimer() open("clock") end
+function openMedia() open("media") end
+function openWeather() open("weather") end
+</script>
+
+<style>
+    .hm-home { width: 100%; height: 100%; gap: 8px; }
+    .hm-tiles { flex-grow: 1; gap: 8px; }
+
+    .hm-tile {
+        flex-grow: 1;
+        flex-basis: 0px;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: flex-start;
+        padding: 16px;
+        gap: 6px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .hm-tile:hover { background: var(--island-tile-hover); }
+    .hm-tile:active { transform: scale(0.98); }
+    .hm-tile-head { gap: 8px; align-items: center; }
+    .hm-tile-glyph { width: 20px; height: 20px; color: var(--island-accent); }
+    .hm-tile-title { font-size: 13px; font-weight: 600; color: var(--island-text-muted); }
+    .hm-tile-note { font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .hm-clock-tile { justify-content: center; }
+    .hm-clock-time { font-size: 52px; font-weight: 300; height: auto; color: var(--island-text); }
+    .hm-clock-date { font-size: 14px; color: var(--island-text-muted); }
+    .hm-tool-value { margin-top: 10px; height: auto; font-size: 40px; font-weight: 300; color: var(--island-text); }
+    .hm-tool-value.hm-tool-running { color: var(--island-accent); }
+    .hm-media-row { width: 100%; margin-top: 10px; gap: 12px; align-items: center; }
+
+    .hm-art {
+        width: 64px;
+        height: 64px;
+        flex-shrink: 0;
+        border-radius: 12px;
+        overflow: hidden;
+        align-items: center;
+        justify-content: center;
+        background: var(--island-tile);
+        color: var(--island-text-muted);
+    }
+
+    .hm-art-image { width: 64px; height: 64px; }
+    .hm-art-glyph { width: 24px; height: 24px; color: inherit; }
+    .hm-media-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; gap: 2px; }
+    .hm-media-title { font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .hm-weather-temp { margin-top: 8px; font-size: 48px; font-weight: 300; height: auto; color: var(--island-text); }
+</style>

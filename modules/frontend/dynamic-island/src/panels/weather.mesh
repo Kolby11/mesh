@@ -1,0 +1,182 @@
+<template>
+    <column class="wx-weather">
+        {#if not ready}
+            <column class="wx-empty">
+                <icon class="wx-empty-glyph" name="weather-few-clouds" size="48" />
+                <text class="wx-empty-text">{t("weather.unavailable")}</text>
+            </column>
+        {:else}
+            <row class="wx-hero">
+                <column class="wx-now">
+                    <text class="wx-place">{location}</text>
+                    <row class="wx-reading">
+                        <icon class="wx-hero-glyph" name={icon} size="88" />
+                        <text class="wx-temperature">{temperature}</text>
+                    </row>
+                    <text class="wx-condition">{condition}</text>
+                    <text class="wx-feels">{feels}</text>
+                </column>
+                <row class="wx-facts">
+                    {#for fact in facts key={fact.id}}
+                        <column class="wx-fact">
+                            <row class="wx-fact-head">
+                                <icon class="wx-fact-glyph" name={fact.icon} size="18" />
+                                <text class="wx-fact-label">{fact.label}</text>
+                            </row>
+                            <text class="wx-fact-value">{fact.value}</text>
+                        </column>
+                    {/for}
+                </row>
+            </row>
+            <row class="wx-hours">
+                {#for hour in hours key={hour.key}}
+                    <column class="wx-hour">
+                        <text class="wx-hour-time">{hour.time}</text>
+                        <icon class="wx-hour-glyph" name={hour.icon} size="24" />
+                        <text class="wx-hour-temp">{hour.temperature}</text>
+                    </column>
+                {/for}
+            </row>
+            <row class="wx-days">
+                {#for day in days key={day.key}}
+                    <column class="wx-day">
+                        <text class="wx-day-name">{day.name}</text>
+                        <icon class="wx-day-glyph" name={day.icon} size="26" />
+                        <text class="wx-day-high">{day.high}</text>
+                        <text class="wx-day-low">{day.low}</text>
+                    </column>
+                {/for}
+            </row>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
+local ok, weather = pcall(require, "mesh.weather")
+
+ready = false
+location = ""
+temperature = ""
+condition = ""
+feels = ""
+icon = "weather-few-clouds"
+facts = {}
+hours = {}
+days = {}
+
+local function degrees(value)
+    return value ~= nil and string.format("%d°", math.round(value)) or "--"
+end
+
+effect(function()
+    ready = ok and weather.available and weather.updated_at > 0
+    if not ready then return end
+    location = weather.location
+    temperature = degrees(weather.temperature)
+    condition = weather.condition
+    feels = t("weather.feels", { value = degrees(weather.feels_like) })
+    icon = icons.weather(weather.condition, weather.is_day)
+    local list = {}
+    local function fact(id, glyph, value)
+        if value ~= nil then
+            table.insert(list, { id = id, icon = glyph, label = t("weather." .. id), value = value })
+        end
+    end
+    fact("range", "go-up", weather.high ~= nil and (degrees(weather.high) .. " / " .. degrees(weather.low)) or nil)
+    fact("humidity", "water-drop", weather.humidity ~= nil and string.format("%d%%", math.round(weather.humidity)) or nil)
+    fact("wind", "weather-windy", weather.wind_speed ~= nil and t("weather.wind_value", { value = math.round(weather.wind_speed) }) or nil)
+    fact("uv", "weather-clear", weather.uv_max ~= nil and string.format("%.1f", weather.uv_max) or nil)
+    fact("sunrise", "weather-clear", weather.sunrise ~= nil and mesh.locale.format_time(weather.sunrise) or nil)
+    fact("sunset", "weather-clear-night", weather.sunset ~= nil and mesh.locale.format_time(weather.sunset) or nil)
+    facts = list
+    local upcoming = {}
+    local now = os.time()
+    for _, entry in weather.hourly do
+        if entry.time >= now - 3600 and #upcoming < 12 then
+            table.insert(upcoming, {
+                key = entry.time,
+                time = mesh.locale.format_time(entry.time),
+                icon = icons.weather(entry.condition, nil),
+                temperature = degrees(entry.temperature),
+            })
+        end
+    end
+    hours = upcoming
+    local week = {}
+    for index, entry in weather.daily or {} do
+        if index <= 7 then
+            table.insert(week, {
+                key = entry.time,
+                name = index == 1 and t("weather.today") or mesh.locale.format_weekday(entry.time, "short"),
+                icon = icons.weather(entry.condition, true),
+                high = degrees(entry.high),
+                low = degrees(entry.low),
+            })
+        end
+    end
+    days = week
+end)
+</script>
+
+<style>
+    .wx-weather { width: 100%; height: 100%; gap: 14px; padding: 6px; }
+    .wx-empty { flex-grow: 1; gap: 10px; align-items: center; justify-content: center; }
+    .wx-empty-glyph { width: 48px; height: 48px; color: var(--island-text-muted); }
+    .wx-empty-text { font-size: 15px; color: var(--island-text-muted); }
+    .wx-hero { height: 250px; gap: 20px; justify-content: space-between; }
+    .wx-now { flex-grow: 1; gap: 4px; padding: 10px; }
+    .wx-place { height: auto; font-size: 22px; font-weight: 700; color: var(--island-text); }
+    .wx-reading { gap: 14px; align-items: center; }
+    .wx-hero-glyph { width: 88px; height: 88px; color: var(--island-accent); }
+    .wx-temperature { height: auto; font-size: 96px; font-weight: 300; color: var(--island-text); }
+    .wx-condition { height: auto; font-size: 18px; font-weight: 600; color: var(--island-text); }
+    .wx-feels { font-size: 13px; color: var(--island-text-muted); }
+    .wx-facts { gap: 8px; flex-wrap: wrap; }
+
+    .wx-fact {
+        width: 180px;
+        flex-shrink: 0;
+        height: 76px;
+        padding: 12px 14px;
+        gap: 4px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .wx-fact-head { gap: 6px; align-items: center; }
+    .wx-fact-glyph { width: 18px; height: 18px; color: var(--island-accent); }
+    .wx-fact-label { font-size: 12px; color: var(--island-text-muted); }
+    .wx-fact-value { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
+
+    .wx-hours {
+        height: 130px;
+        gap: 4px;
+        padding: 12px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .wx-hour { flex-grow: 1; flex-basis: 0px; gap: 8px; align-items: center; justify-content: center; }
+    .wx-hour-time { font-size: 12px; color: var(--island-text-muted); }
+    .wx-hour-glyph { width: 24px; height: 24px; color: var(--island-text); }
+    .wx-hour-temp { font-size: 15px; font-weight: 700; color: var(--island-text); }
+    .wx-days { flex-grow: 1; gap: 8px; }
+
+    .wx-day {
+        flex-grow: 1;
+        flex-basis: 0px;
+        gap: 6px;
+        padding: 12px 8px;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .wx-day-name { font-size: 13px; font-weight: 600; color: var(--island-text-muted); }
+    .wx-day-glyph { width: 26px; height: 26px; color: var(--island-accent); }
+    .wx-day-high { font-size: 17px; font-weight: 700; color: var(--island-text); }
+    .wx-day-low { font-size: 13px; color: var(--island-text-muted); }
+</style>

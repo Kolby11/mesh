@@ -2173,6 +2173,13 @@ pub trait ShellComponent: Send {
     fn content_input_size(&self) -> Option<(u32, u32)> {
         None
     }
+    /// Where the content takes pointer input, in content coordinates, when its
+    /// root declares `pointer-events: none`: the bounding box of the nodes that
+    /// still receive pointer input, empty when none do. `None` keeps the whole
+    /// content rect interactive.
+    fn pointer_input_rect(&self) -> Option<DamageRect> {
+        None
+    }
     /// Whether the surface root asked for the whole output (`height: 100%` on
     /// a top/bottom surface). Its zero height is then a deliberate span, not
     /// a missing measurement.

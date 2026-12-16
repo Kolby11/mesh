@@ -139,6 +139,23 @@ October log.
 - [ ] **RT-06:** Per-context budget counters and heap attribution on the shared
       frontend VM.
 
+## Dynamic island follow-ups (found 2026-12-16)
+
+- [ ] **Island panels from compositor binds:** `@mesh/dynamic-island` panels open only from the island
+      itself; Hyprland binds cannot name a panel because surface IPC toggles visibility, not a module
+      action. Add a generic module-action IPC entry point, then bind launcher/search/clock keys to it.
+- [ ] **Outside-click dismissal for layer surfaces:** an expanded island closes on Escape or its own
+      controls, not on a click elsewhere; a layer-shell root has no outside-pointer signal. Needs a
+      core focus-grab or outside-press event for top-level surfaces (popups already have one).
+- [ ] **Island feature gaps against the DynamicShell reference:** window-preview overview, clipboard
+      history, screenshot/OCR and recording flows in Capture, the file shelf, notes, the shortcuts panel,
+      a shader reveal on open, and one island per output. AI chat and translate were skipped by design.
+- [ ] **Clipping boxes scroll on the wheel:** `overflow: hidden` content that overflows by a pixel
+      becomes a wheel scroll container (`scroll/overflow_cache.rs`), unlike CSS, and eats the wheel
+      from an ancestor `onscroll`. The island keeps its faces inside the box (tested) to avoid it.
+- [ ] **Combined keybind strings:** a `contributes.keybinds` trigger written `"key": "ctrl+Tab"`
+      loads but never matches; only `"modifiers": ["ctrl"]` works. Reject or parse the combined form.
+
 ## Glass shell follow-ups (found 2026-10-20)
 
 - [ ] Restyle the Glass profile's layout after the liquid-glass desktop reference: one frosted top bar with system readouts, tray and a quick-icons pill, a top-right control center of pill tiles, and a left column of media, clock, weather and calendar widgets. The frosted material and its tokens have landed; the bar, control center and widget layout have not. [Design](../.planning/todos/pending/2026-12-09-liquid-glass-desktop.md).

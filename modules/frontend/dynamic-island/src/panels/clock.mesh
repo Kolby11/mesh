@@ -1,0 +1,183 @@
+<template>
+    <column class="ck-clock">
+        <row class="ck-head">
+            <column class="ck-now">
+                <text class="ck-now-time" font-features="tnum">{time_label}</text>
+                <text class="ck-now-date">{date_label}</text>
+            </column>
+            <row class="ck-tabs" role="tablist">
+                <button class={timer and "ck-tab ck-tab-on" or "ck-tab"} role="tab" aria-selected={timer} onclick={selectTimer}>
+                    <icon class="ck-tab-glyph" name="timer" size="18" />
+                    <text class="ck-tab-text">{t("clock.timer")}</text>
+                </button>
+                <button class={timer and "ck-tab" or "ck-tab ck-tab-on"} role="tab" aria-selected={not timer} onclick={selectStopwatch}>
+                    <icon class="ck-tab-glyph" name="stopwatch" size="18" />
+                    <text class="ck-tab-text">{t("clock.stopwatch")}</text>
+                </button>
+            </row>
+        </row>
+        <column class="ck-dial">
+            <text class={running and "ck-value ck-value-running" or "ck-value"} font-features="tnum">{value_label}</text>
+            <progress class="ck-ring" value={progress} max="1000" hidden={not timer} aria-hidden="true" />
+        </column>
+        {#if timer}
+            <row class="ck-presets">
+                {#for preset in presets key={preset.minutes}}
+                    <button class={preset.on and "ck-preset ck-preset-on" or "ck-preset"} onclick={startPreset(preset.minutes)} aria-label={preset.label}>
+                        <text class="ck-preset-text">{preset.short}</text>
+                    </button>
+                {/for}
+            </row>
+        {/if}
+        <row class="ck-actions">
+            <button class="ck-action" onclick={onReset} aria-label={t("clock.reset")} title={t("clock.reset")}>
+                <icon class="ck-action-glyph" name="view-refresh" size="24" />
+            </button>
+            <button class="ck-action ck-action-main" onclick={onToggle} aria-label={running and t("clock.pause") or t("clock.start")}>
+                <icon class="ck-action-main-glyph" name={running and "media-playback-pause" or "media-playback-start"} size="30" />
+            </button>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
+
+tools = {}
+ontoggle = nil
+onreset = nil
+onpreset = nil
+ontab = nil
+
+time_label = ""
+date_label = ""
+timer = true
+running = false
+value_label = "0:00"
+progress = 0
+presets = {}
+
+local PRESETS = { 1, 5, 10, 25 }
+
+local function tick()
+    local now = os.time()
+    time_label = mesh.locale.format_time(now)
+    date_label = mesh.locale.format_date(now, "full")
+end
+tick()
+task.every(1000, tick, { align = "second" })
+
+effect(function()
+    timer = (tools.tab or "timer") == "timer"
+    if timer then
+        running = tools.timer_running == true
+        value_label = icons.duration(tools.timer_left)
+        local total = tonumber(tools.timer_total) or 0
+        progress = total > 0 and math.floor((tools.timer_left or 0) / total * 1000) or 0
+    else
+        running = tools.stopwatch_running == true
+        value_label = icons.duration(tools.stopwatch)
+        progress = 0
+    end
+    local list = {}
+    for _, minutes in PRESETS do
+        table.insert(list, {
+            minutes = minutes,
+            short = t("clock.minutes_short", { count = minutes }),
+            label = t("clock.preset", { count = minutes }),
+            on = timer and tools.timer_total == minutes * 60,
+        })
+    end
+    presets = list
+end)
+
+local function tool()
+    return timer and "timer" or "stopwatch"
+end
+
+function selectTimer()
+    if ontab then ontab("timer") end
+end
+
+function selectStopwatch()
+    if ontab then ontab("stopwatch") end
+end
+
+function onToggle()
+    if ontoggle then ontoggle(tool()) end
+end
+
+function onReset()
+    if onreset then onreset(tool()) end
+end
+
+function startPreset(minutes)
+    if onpreset then onpreset(minutes * 60) end
+end
+</script>
+
+<style>
+    .ck-clock { width: 100%; height: 100%; gap: 14px; padding: 6px; }
+    .ck-head { justify-content: space-between; align-items: flex-start; }
+    .ck-now { gap: 2px; }
+    .ck-now-time { height: auto; font-size: 28px; font-weight: 700; color: var(--island-text); }
+    .ck-now-date { font-size: 13px; color: var(--island-text-muted); }
+    .ck-tabs { gap: 4px; padding: 4px; border-radius: 20px; background: var(--island-tile); }
+
+    .ck-tab {
+        height: 32px;
+        padding: 0 12px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 16px;
+        background: transparent;
+        color: var(--island-text-muted);
+        transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), color 180ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ck-tab:hover { color: var(--island-text); }
+    .ck-tab.ck-tab-on { background: var(--island-accent); color: var(--island-on-accent); }
+    .ck-tab-glyph { width: 18px; height: 18px; color: inherit; }
+    .ck-tab-text { font-size: 13px; font-weight: 600; color: inherit; }
+    .ck-dial { flex-grow: 1; gap: 14px; align-items: center; justify-content: center; }
+    .ck-value { height: auto; font-size: 92px; font-weight: 300; color: var(--island-text); transition: color 220ms cubic-bezier(0.2, 0, 0, 1); }
+    .ck-value.ck-value-running { color: var(--island-accent); }
+    .ck-ring { width: 360px; height: 6px; }
+    .ck-ring::track { background: var(--island-tile); border-radius: 3px; }
+    .ck-ring::fill { background: var(--island-accent); border-radius: 3px; transition: width 900ms linear; }
+    .ck-presets { gap: 8px; justify-content: center; }
+
+    .ck-preset {
+        width: 72px;
+        height: 36px;
+        justify-content: center;
+        border-radius: 18px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ck-preset:hover { background: var(--island-tile-hover); }
+    .ck-preset.ck-preset-on { border: 1px solid var(--island-accent); }
+    .ck-preset-text { font-size: 13px; font-weight: 600; color: inherit; }
+    .ck-actions { gap: 16px; justify-content: center; align-items: center; padding-bottom: 6px; }
+
+    .ck-action {
+        width: 52px;
+        height: 52px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 26px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ck-action:hover { background: var(--island-tile-hover); }
+    .ck-action:active { transform: scale(0.94); }
+    .ck-action.ck-action-main { width: 68px; height: 68px; border-radius: 34px; background: var(--island-accent); color: var(--island-on-accent); }
+    .ck-action-glyph { width: 24px; height: 24px; color: inherit; }
+    .ck-action-main-glyph { width: 30px; height: 30px; color: inherit; }
+</style>

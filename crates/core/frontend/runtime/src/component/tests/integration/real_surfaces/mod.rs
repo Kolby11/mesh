@@ -5,6 +5,7 @@ mod bubbles;
 mod commands;
 mod glass;
 mod hover;
+mod island;
 mod inspector;
 mod cheatsheet;
 mod keybind_help;

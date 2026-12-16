@@ -117,7 +117,16 @@
             "go-down": "ms/arrow_downward",
             "go-up": "ms/arrow_upward",
             "avatar-default": "ms/person",
-            "audio-visualizer": "ms/graphic_eq"
+            "audio-visualizer": "ms/graphic_eq",
+            "x-office-calendar": "ms/calendar_month",
+            "timer": "ms/timer",
+            "stopwatch": "ms/av_timer",
+            "audio-input-microphone": "ms/mic",
+            "microphone-disabled": "ms/mic_off",
+            "power-profile": "ms/speed",
+            "night-light": "ms/dark_mode",
+            "weather-windy": "ms/air",
+            "media-playback-stop": "ms/stop"
           }
         }
       ]

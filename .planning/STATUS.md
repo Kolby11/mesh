@@ -5,6 +5,7 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
+- **Dynamic island (2026-12-16, worktree lane, not merged):** `@mesh/dynamic-island`, `@mesh/onyx`, `@mesh/island` and the `island` profile, after the owner's DynamicShell Quickshell island; verified headless and in a fixture test. Needs a live Hyprland check: click-through around the island, blur, workspace/audio activities (2026-12 log).
 - **Live replay:** check search and visibility flags if the zero-sized Settings tab recurs on battery.
 
 - **Agent lanes (2026-12-14/15), merged:** style scoping, contract names, locale formatters, border colours, CSS `em` gaps/`currentColor`/input height/`text-shadow`/`line-clamp`, text wrapping at `max-width`, spanning-root first measurement, effects on table reassignment, `{#x}`, exec helpers bound to the shell, theme contrast, profile-menu styling and filtering, Zenith clock panel, Settings Shell Layout previews and states, visual sweep fixes. In flight: `prop()` inside promoted popovers + module-token prop values; Settings › Modules data without the debug overlay. Release binary rebuilt 19:58 from main; the owner's live shell (started 12:36) predates all of it. None checked on live Hyprland. Agent worktrees build in their own `target/`.

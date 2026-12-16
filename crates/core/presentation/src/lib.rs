@@ -420,6 +420,7 @@ struct TestingBackend {
     popup_configure_error: Option<String>,
     popup_configs: HashMap<String, PopupConfig>,
     surface_configs: HashMap<String, SurfaceConfig>,
+    pointer_input_rects: HashMap<String, DamageRect>,
     surface_config_history: Vec<(String, SurfaceConfig)>,
     destroyed_popups: Vec<String>,
     destroyed_surfaces: Vec<String>,
@@ -1784,6 +1785,28 @@ impl PresentationEngine {
         }
     }
 
+    /// Narrow a surface's pointer input to `pointer_rect`, given in content
+    /// coordinates, or restore the whole content rect with `None`. The shell
+    /// pushes this before every present; it applies from the next commit.
+    pub fn update_pointer_input_rect(&mut self, surface_id: &str, pointer_rect: Option<DamageRect>) {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => {
+                bridge.update_pointer_input_rect(surface_id, pointer_rect)
+            }
+            Backend::Testing(backend) => match pointer_rect {
+                Some(rect) => {
+                    backend
+                        .pointer_input_rects
+                        .insert(surface_id.to_string(), rect);
+                }
+                None => {
+                    backend.pointer_input_rects.remove(surface_id);
+                }
+            },
+            Backend::DevWindow(_) => {}
+        }
+    }
+
     /// Look up a mapped layer by the active output connector and the namespace
     /// originally sent to layer-shell. Both identifiers must be available.
     pub fn with_layer_placement_identity<T>(
@@ -1848,7 +1871,9 @@ impl PresentationEngine {
     /// from the reserve it declared in its [`SurfaceConfig`]/[`PopupConfig`]
     /// (see [`SurfacePadding`]) so that inflating a surface and confining its
     /// input cannot come apart — they are the same decision, expressed once.
-    /// This accessor exists so tests can assert the result.
+    /// Content that restricts its own pointer area narrows it further through
+    /// [`Self::update_pointer_input_rect`]. This accessor exists so tests can
+    /// assert the result.
     pub fn input_region(&self, surface_id: &str) -> Option<DamageRect> {
         match &self.backend {
             Backend::WaylandSurface(bridge) => bridge.input_region(surface_id),
@@ -1858,7 +1883,11 @@ impl PresentationEngine {
                 .get(surface_id)
                 .and_then(|cfg| {
                     let (width, height) = cfg.surface_size();
-                    cfg.padding().content_rect(width, height)
+                    let content = cfg.padding().content_rect(width, height)?;
+                    Some(match backend.pointer_input_rects.get(surface_id) {
+                        Some(pointer) => restrict_to_pointer_rect(content, *pointer),
+                        None => content,
+                    })
                 })
                 .or_else(|| {
                     backend.popup_configs.get(surface_id).and_then(|cfg| {
@@ -3461,5 +3490,23 @@ mod tests {
             WindowEvent::PointerMove { ref surface_id, x, y }
                 if surface_id.as_ref() == "panel" && (x, y) == (3.0, 3.0)
         ));
+    }
+}
+
+/// `content` narrowed to `pointer`, which is relative to the content origin.
+/// An empty result keeps the content origin, so it still reads as "no input".
+pub(crate) fn restrict_to_pointer_rect(
+    content: DamageRect,
+    pointer: DamageRect,
+) -> DamageRect {
+    let left = pointer.x.min(content.width);
+    let top = pointer.y.min(content.height);
+    let right = pointer.x.saturating_add(pointer.width).min(content.width).max(left);
+    let bottom = pointer.y.saturating_add(pointer.height).min(content.height).max(top);
+    DamageRect {
+        x: content.x + left,
+        y: content.y + top,
+        width: right - left,
+        height: bottom - top,
     }
 }

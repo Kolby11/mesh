@@ -1,0 +1,70 @@
+<template>
+    <row class="cf-tool-face" onclick={openClock} aria-label={toolName() .. " " .. valueLabel()}>
+        <icon class="cf-tool-glyph" name={isTimer() and "timer" or "stopwatch"} size="22" />
+        <column class="cf-copy">
+            <text class="cf-name">{toolName()}</text>
+            <text class={isRunning() and "cf-value cf-value-running" or "cf-value"} font-features="tnum">{valueLabel()}</text>
+        </column>
+        <button class="cf-action" onclick={onToggle} aria-label={isRunning() and t("clock.pause") or t("clock.start")} title={isRunning() and t("clock.pause") or t("clock.start")}>
+            <icon class="cf-action-glyph" name={isRunning() and "media-playback-pause" or "media-playback-start"} size="20" />
+        </button>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
+
+onopen = nil
+ontoggle = nil
+tools = {}
+
+function isTimer()
+    return (tools.tab or "timer") == "timer"
+end
+
+function isRunning()
+    if isTimer() then return tools.timer_running == true end
+    return tools.stopwatch_running == true
+end
+
+function toolName()
+    return isTimer() and t("clock.timer") or t("clock.stopwatch")
+end
+
+function valueLabel()
+    return icons.duration(if isTimer() then tools.timer_left else tools.stopwatch)
+end
+
+function openClock()
+    if onopen then onopen("clock") end
+end
+
+function onToggle()
+    if ontoggle then ontoggle(isTimer() and "timer" or "stopwatch") end
+end
+</script>
+
+<style>
+    .cf-tool-face { width: 100%; height: 100%; padding: 0 10px 0 14px; gap: 12px; align-items: center; }
+    .cf-tool-glyph { width: 22px; height: 22px; flex-shrink: 0; color: var(--island-text); }
+    .cf-copy { flex-grow: 1; gap: 0; justify-content: center; }
+    .cf-name { height: auto; font-size: 14px; font-weight: 700; color: var(--island-text); }
+    .cf-value { height: auto; font-size: 11px; color: var(--island-text-muted); }
+    .cf-value.cf-value-running { color: var(--island-accent); }
+
+    .cf-action {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 16px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .cf-action:hover { background: var(--island-tile-hover); }
+    .cf-action-glyph { width: 20px; height: 20px; color: inherit; }
+</style>
