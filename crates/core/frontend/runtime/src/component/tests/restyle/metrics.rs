@@ -384,7 +384,7 @@ box { width: 80px; height: 100px; box-shadow: 0 4px 0 #111111; }
         )
         .unwrap();
     assert_eq!(component.measured_size, Some((300, 100)));
-    assert_eq!(component.bottom_paint_overflow, 13);
+    assert_eq!(component.paint_overflow.bottom, 13);
     component.request_paint();
     component
         .paint_raster(
@@ -394,7 +394,69 @@ box { width: 80px; height: 100px; box-shadow: 0 4px 0 #111111; }
             1.0,
         )
         .unwrap();
-    assert_eq!(component.bottom_paint_overflow, 13);
+    assert_eq!(component.paint_overflow.bottom, 13);
+}
+
+#[test]
+fn root_shadow_is_reported_on_every_side_and_painted_at_the_content_origin() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+column { width: 200px; height: 100px; background: #ffffff; box-shadow: 0 10px 20px #000000; }
+</style>
+<template>
+  <column />
+</template>
+"#,
+    );
+    component.surface_layout.edge = mesh_core_wayland::Edge::Right;
+    let mut pixels = PixelBuffer::new(200, 100);
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(200, 100),
+            &mut pixels,
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(
+        component.paint_overflow,
+        mesh_core_frontend_shell_adapter::PaintOverflow {
+            left: 60,
+            top: 50,
+            right: 60,
+            bottom: 70,
+        },
+        "blur reaches three radii past the offset box"
+    );
+
+    component.request_paint();
+    let mut padded = PixelBuffer::new(320, 220);
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::padded((200, 100), (320, 220)).with_content_origin((60, 50)),
+            &mut padded,
+            1.0,
+        )
+        .unwrap();
+    let root = &component.last_tree.as_ref().unwrap().children[0];
+    assert_eq!((root.layout.x, root.layout.y), (60.0, 50.0));
+    assert_eq!((root.layout.width, root.layout.height), (200.0, 100.0));
+    assert_eq!(component.measured_size, Some((200, 100)));
+    let alpha = |x: u32, y: u32| padded.get_pixel(x, y).a;
+    let inside = padded.get_pixel(160, 100);
+    assert!(
+        inside.r > 200 && inside.a > 150,
+        "the root paints inside the content box: {inside:?}"
+    );
+    let outside = padded.get_pixel(30, 30);
+    assert!(
+        outside.r < 100 || outside.a < 100,
+        "the content no longer starts at the buffer origin: {outside:?}"
+    );
+    assert!(alpha(160, 165) > 0, "the shadow paints into the bottom reserve");
+    assert!(alpha(52, 110) > 0, "the shadow paints into the left reserve");
 }
 
 /// A docked side rail of `height: 100%` measured its content before the

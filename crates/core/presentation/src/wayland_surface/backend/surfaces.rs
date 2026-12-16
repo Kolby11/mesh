@@ -424,10 +424,20 @@ impl WaylandSurfaceBackend {
     pub fn configure_popup(
         &mut self,
         surface_id: &str,
-        config: PopupConfig,
+        mut config: PopupConfig,
     ) -> Result<(), PresentationError> {
         if let Some(error) = self.state.connection_lost_error() {
             return Err(error);
+        }
+        // Positioner anchors are relative to the parent's window geometry. A
+        // window's buffer can carry a paint reserve before its content, while
+        // the anchor arrives in buffer coordinates.
+        if let Some(parent) = self.state.surfaces.get(&config.parent_surface_id)
+            && let WaylandRole::Window(role) = &parent.role
+            && let Some(geometry) = role.applied_geometry
+        {
+            config.placement.anchor_rect.0 -= geometry.x as i32;
+            config.placement.anchor_rect.1 -= geometry.y as i32;
         }
         // An existing popup is repositioned in place rather than recreated, so
         // anchor moves (exclusive-zone/output changes) don't tear it down. Do

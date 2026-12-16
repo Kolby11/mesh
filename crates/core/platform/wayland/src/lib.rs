@@ -99,6 +99,14 @@ pub struct WindowStates {
     pub tiled: bool,
 }
 
+impl WindowStates {
+    /// Neither maximized, fullscreen nor tiled: the window floats free of the
+    /// output edges and its neighbours.
+    pub fn floating(&self) -> bool {
+        !(self.maximized || self.fullscreen || self.tiled)
+    }
+}
+
 /// Abstracted shell surface that maps to compositor-specific protocols.
 pub trait ShellSurface {
     fn anchor(&mut self, edge: Edge);

@@ -316,7 +316,16 @@ configured height; a fit or fixed height is requested as measured. Top-anchored 
 measured height reserve buffer space down to the lowest visible effect across
 all widgets, including transformed shadows. Core recomputes this space when
 widgets change, even if the layout height stays fixed. The reserve leaves
-layout, the exclusive zone and the input region unchanged. The show/hide
+layout, the exclusive zone and the input region unchanged. Every top-level
+surface likewise gets transparent room for its root's own `box-shadow`,
+outline and `filter` blur (up to 256 logical pixels a side): none on an axis
+it spans, equal room on both sides of an axis it is centred on, and on a side
+pinned to an output edge only as much as that side's margin, which gives the
+room up so the content does not move (a positive exclusive zone grows by the
+same amount). A floating window gets room on every side and sets its
+`xdg_surface` window geometry to the content; a maximized, fullscreen or tiled
+window gets none. The content keeps its place and its input region in either
+role. The show/hide
 transition is a CSS `transition` on the root. There are no manifest sizing
 fields and no compatibility aliases. See [03 — Components](03-components.md).
 

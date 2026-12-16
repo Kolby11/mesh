@@ -434,17 +434,16 @@ impl Shell {
                 // Compare all copy fields before cloning namespace (the only heap field).
                 let size_policy = self.components[index].parent.surface_size_policy;
                 let layer = surface.layer.unwrap_or(Layer::Top);
-                // Keep desktop effects and tooltip overflow out of layout and
+                // Keep painted effects and tooltip overflow out of layout and
                 // input. Only the presentation extent carries the reserve.
-                let spans = (surface.width == 0, surface.height == 0);
-                let bottom_overflow = self.components[index].component.bottom_paint_overflow();
+                let paint_overflow = self.components[index].component.paint_overflow();
+                let floating_window = self.presentation_engine.window_states(&surface_id).floating();
                 let (requested_width, requested_height, _) = surface_geometry_with_overlay_reserve(
                     &surface_id,
-                    surface.role,
-                    surface.edge,
+                    surface,
                     (surface.width, surface.height),
-                    bottom_overflow,
-                    spans,
+                    paint_overflow,
+                    floating_window,
                     self.presentation_engine.popup_supported(),
                 );
                 // `render()` may have just completed a measurement by updating
@@ -468,13 +467,14 @@ impl Shell {
                 })?;
                 let (_, _, configured_padding) = surface_geometry_with_overlay_reserve(
                     &surface_id,
-                    surface.role,
-                    surface.edge,
+                    surface,
                     (content.width(), content.height()),
-                    bottom_overflow,
-                    spans,
+                    paint_overflow,
+                    floating_window,
                     self.presentation_engine.popup_supported(),
                 );
+                let ([margin_top, margin_right, margin_bottom, margin_left], exclusive_zone) =
+                    margins_after_reserve(surface, configured_padding);
                 let extent =
                     ConfiguredSurfaceExtent::from_content_and_padding(content, configured_padding)
                         .map_err(|error| {
@@ -502,13 +502,13 @@ impl Shell {
                     size_policy,
                     extent,
                     wire_size,
-                    exclusive_zone: surface.exclusive_zone,
+                    exclusive_zone,
                     keyboard_mode: surface.keyboard_mode,
                     namespace: surface_id.clone(),
-                    margin_top: surface.margin_top,
-                    margin_right: surface.margin_right,
-                    margin_bottom: surface.margin_bottom,
-                    margin_left: surface.margin_left,
+                    margin_top,
+                    margin_right,
+                    margin_bottom,
+                    margin_left,
                     blur: surface.blur,
                     center: surface.center,
                     policy_revision: 0,
@@ -836,26 +836,23 @@ impl Shell {
                         SurfaceExtent::padded(extent_content, (width, height))
                     }
                 } else {
-                    let (role, edge, spans) = self
+                    let floating_window =
+                        self.presentation_engine.window_states(&surface_id).floating();
+                    let paint_overflow = self.components[index].component.paint_overflow();
+                    let (padded_width, padded_height, padding) = self
                         .surfaces
                         .get(&surface_id)
                         .map(|surface| {
-                            (
-                                surface.role,
-                                surface.edge,
-                                (surface.width == 0, surface.height == 0),
+                            surface_geometry_with_overlay_reserve(
+                                &surface_id,
+                                surface,
+                                (width, height),
+                                paint_overflow,
+                                floating_window,
+                                self.presentation_engine.popup_supported(),
                             )
                         })
-                        .unwrap_or_default();
-                    let (padded_width, padded_height, _) = surface_geometry_with_overlay_reserve(
-                        &surface_id,
-                        role,
-                        edge,
-                        (width, height),
-                        bottom_overflow,
-                        spans,
-                        self.presentation_engine.popup_supported(),
-                    );
+                        .unwrap_or((width, height, SurfacePadding::default()));
                     let (padded_width, padded_height) = match configured_layer_buffer {
                         Some((buffer_width, buffer_height)) => (
                             padded_width.min(buffer_width.max(width)),
@@ -864,6 +861,7 @@ impl Shell {
                         None => (padded_width, padded_height),
                     };
                     SurfaceExtent::padded(extent_content, (padded_width, padded_height))
+                        .with_content_origin((padding.left, padding.top))
                         .bound_by_compositor(compositor_bound)
                 };
                 (paint_width, paint_height) = paint_extent.padded;
@@ -981,7 +979,7 @@ impl Shell {
                 // pass, so the configure it owes goes out in this frame instead
                 // of a later one.
                 if (!self.components[index].component.wants_immediate_rerender()
-                    && self.components[index].component.bottom_paint_overflow() == bottom_overflow
+                    && self.components[index].component.paint_overflow() == paint_overflow
                     && !defer_popup_create
                     && !first_layer_configure
                     && !unmeasured_configure)

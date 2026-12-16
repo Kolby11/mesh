@@ -9,7 +9,7 @@ use mesh_core_frontend_shell_adapter::{
     ComponentError, ComponentInput, ComponentProfilingRecord, CoreEvent, CoreRequest,
     FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameRevisions,
     FrontendInvalidation, FrontendPaintMetadata, FrontendServiceSnapshot, KeyModifiers,
-    ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
+    PaintOverflow, ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
 };
 use mesh_core_config::SettingsStore;
 use mesh_core_interaction::{
@@ -1053,7 +1053,10 @@ pub struct FrontendSurfaceComponent {
     /// The last completed measurement, kept while `measured_size` is cleared
     /// for a re-measure so layer requests do not fall back to zero.
     last_measured_size: Option<(u32, u32)>,
-    bottom_paint_overflow: u32,
+    paint_overflow: PaintOverflow,
+    /// Where the shell placed the content inside the padded buffer; the
+    /// synthetic surface root pads its layout by this much.
+    surface_content_origin: (u32, u32),
     /// Per axis: this paint has no size for the surface, only a stand-in, so
     /// the synthetic surface root is laid out `auto` on that axis and the
     /// content measures itself. Written by `paint`, read by `finalize_tree`.
@@ -1648,7 +1651,8 @@ impl FrontendSurfaceComponent {
             active_theme_stale: Cell::new(true),
             measured_size: None,
             last_measured_size: None,
-            bottom_paint_overflow: 0,
+            paint_overflow: PaintOverflow::default(),
+            surface_content_origin: (0, 0),
             unmeasured_root_axes: (false, false),
             last_definite_root_size: (None, None),
             initial_style_container_size: None,

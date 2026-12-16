@@ -232,6 +232,22 @@ pub enum ChildSurfaceKind {
     Tooltip,
 }
 
+/// Paint-only overshoot of a surface root beyond its content box, in logical
+/// pixels per side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct PaintOverflow {
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
+impl PaintOverflow {
+    pub fn is_zero(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The two sizes a surface paints against, which are not the same size.
 ///
 /// `content` is the UI's own extent: what the component lays out into, what the
@@ -256,6 +272,10 @@ pub struct SurfaceExtent {
     /// Logical size of the buffer, i.e. `content` plus its declared reserve.
     /// Never smaller than `content`.
     pub padded: (u32, u32),
+    /// Where `content` starts inside `padded`: the leading (left, top) part of
+    /// the reserve. The component lays its root out at this offset, so layout,
+    /// input and damage coordinates all stay buffer-local.
+    content_origin: (u32, u32),
     /// The content values are generous bounds for an intrinsic first layout,
     /// rather than sizes the shell is allowed to stamp onto the surface root.
     /// This is used while a promoted popup is measuring before its first
@@ -274,6 +294,7 @@ impl SurfaceExtent {
         Self {
             content: (width, height),
             padded: (width, height),
+            content_origin: (0, 0),
             intrinsic_bound: false,
             compositor_bound: false,
         }
@@ -286,6 +307,7 @@ impl SurfaceExtent {
         Self {
             content,
             padded: (padded.0.max(content.0), padded.1.max(content.1)),
+            content_origin: (0, 0),
             intrinsic_bound: false,
             compositor_bound: false,
         }
@@ -301,9 +323,24 @@ impl SurfaceExtent {
         Self {
             content: bound,
             padded: bound,
+            content_origin: (0, 0),
             intrinsic_bound: true,
             compositor_bound: false,
         }
+    }
+
+    /// Place `content` at `origin` inside `padded`, clamped so the content
+    /// never extends past the buffer.
+    pub fn with_content_origin(mut self, origin: (u32, u32)) -> Self {
+        self.content_origin = (
+            origin.0.min(self.padded.0.saturating_sub(self.content.0)),
+            origin.1.min(self.padded.1.saturating_sub(self.content.1)),
+        );
+        self
+    }
+
+    pub fn content_origin(&self) -> (u32, u32) {
+        self.content_origin
     }
 
     /// Mark `content` as decided by the compositor. See
@@ -2216,9 +2253,11 @@ pub trait ShellComponent: Send {
     fn set_entering_child_keys_from_slice(&mut self, keys: &[&str]) {
         self.set_entering_child_keys(keys.iter().map(|key| (*key).to_owned()).collect());
     }
-    /// Logical pixels below the measured content needed by visible desktop effects.
-    fn bottom_paint_overflow(&self) -> u32 {
-        0
+    /// Logical pixels on each side of the surface root that its painted
+    /// effects (the root's own `box-shadow`/`filter`, and for desktop layers
+    /// its subtree below the content) need outside the content box.
+    fn paint_overflow(&self) -> PaintOverflow {
+        PaintOverflow::default()
     }
 
     /// Best-known logical content size for surface sizing: the measured content

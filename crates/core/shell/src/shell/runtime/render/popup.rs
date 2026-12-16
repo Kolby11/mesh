@@ -1,5 +1,7 @@
 use super::*;
 
+use mesh_core_frontend_shell_adapter::PaintOverflow;
+
 /// The compositor-facing size of a parent surface whose content measures
 /// `width` x `height`, together with the [`SurfacePadding`] that size implies.
 ///
@@ -10,33 +12,23 @@ use super::*;
 /// Returning the inflated size and the reserve as one value is what makes the
 /// two impossible to change independently — the reserve is not an extra step
 /// somebody can forget, it is the second half of the return type. `SurfaceEntry`
-/// then derives the input region from the padding on every commit.
+/// then derives the input region (and a window's `xdg_surface` geometry) from
+/// the padding on every commit.
 ///
-/// Window surfaces get no reserve. A toplevel's size *is* its content size — it
-/// is what the compositor pins, decorates, tiles, and reports — so padding the
-/// buffer would make the window measurably larger than the UI inside it. A
-/// tooltip that needs to escape a window's bounds is an `xdg_popup`, the same
-/// primitive `<popover>` already promotes to.
-///
-/// The reserve is trailing (content at the buffer origin), so it is dropped on
-/// the axis of a bottom or right anchor: there it would sit between the content
-/// and the screen edge and push a dock off that edge by the reserve. It is also
-/// dropped on an axis the surface `spans` (its size there is whatever the
-/// compositor configures): the configure already covers the output, so the
-/// reserve could only come out of the content, leaving a full-screen overlay
-/// short of the screen edge by the reserve.
-///
-/// With `xdg_popup` support, tooltips can leave the surface but desktop
-/// shadows still need their own reserve below the content.
+/// Two reserves combine. The tooltip reserve (only without `xdg_popup`
+/// support) is trailing, as before. The paint reserve gives the root's
+/// painted effects ([`PaintOverflow`]) room on every side; see
+/// [`paint_reserve`] for how anchors and margins bound it.
 pub(super) fn surface_geometry_with_overlay_reserve(
     surface_id: &str,
-    role: SurfaceRole,
-    edge: Option<mesh_core_wayland::Edge>,
+    surface: &StubSurface,
     (width, height): (u32, u32),
-    bottom_overflow: u32,
-    spans: (bool, bool),
+    overflow: PaintOverflow,
+    floating_window: bool,
     popup_supported: bool,
 ) -> (u32, u32, SurfacePadding) {
+    let role = surface.role;
+    let spans = (surface.width == 0, surface.height == 0);
     let (extra_w, extra_h) = if popup_supported
         || surface_id == DEBUG_INSPECTOR_SURFACE_ID
         || role == SurfaceRole::Window
@@ -48,25 +40,173 @@ pub(super) fn surface_geometry_with_overlay_reserve(
             if spans.0 { 0 } else { extra_w },
             if spans.1 { 0 } else { extra_h },
         );
-        match edge {
+        match surface.edge {
             Some(mesh_core_wayland::Edge::Bottom) => (extra_w, 0),
             Some(mesh_core_wayland::Edge::Right) => (0, extra_h),
             _ => (extra_w, extra_h),
         }
     };
-    let extra_h = if role == SurfaceRole::Layer
-        && edge == Some(mesh_core_wayland::Edge::Top)
-        && !spans.1
-    {
-        extra_h.max(bottom_overflow)
+    let paint = if surface_id == DEBUG_INSPECTOR_SURFACE_ID {
+        SurfacePadding::default()
     } else {
-        extra_h
+        paint_reserve(surface, overflow, floating_window)
+    };
+    let padding = SurfacePadding {
+        left: paint.left,
+        top: paint.top,
+        right: paint.right.max(extra_w),
+        bottom: paint.bottom.max(extra_h),
     };
     (
-        width.saturating_add(extra_w),
-        height.saturating_add(extra_h),
-        SurfacePadding::trailing(extra_w, extra_h),
+        width
+            .saturating_add(padding.left)
+            .saturating_add(padding.right),
+        height
+            .saturating_add(padding.top)
+            .saturating_add(padding.bottom),
+        padding,
     )
+}
+
+/// Which edges of the output a surface is pinned to, as (left, top, right,
+/// bottom), mirroring the presentation layer's layer-shell anchor mapping.
+fn surface_anchors(surface: &StubSurface) -> (bool, bool, bool, bool) {
+    use mesh_core_wayland::Edge;
+    let spans_height = surface.height == 0;
+    match surface.edge {
+        Some(Edge::Top | Edge::Bottom) if spans_height => (true, true, true, true),
+        Some(Edge::Top) => (true, true, true, false),
+        Some(Edge::Bottom) => (true, false, true, true),
+        Some(Edge::Left) if spans_height || surface.center => (true, true, false, true),
+        Some(Edge::Right) if spans_height || surface.center => (false, true, true, true),
+        Some(Edge::Left) => (true, true, false, false),
+        Some(Edge::Right) => (false, true, true, false),
+        None => (false, false, false, false),
+    }
+}
+
+/// Transparent room for a top-level surface's painted root effects.
+///
+/// - An axis the surface spans gets none: its size there is the output's.
+/// - An axis pinned to both edges (or neither) centres the surface, so both
+///   sides get the larger overshoot and the content stays where it was.
+/// - A side pinned to one edge only takes room out of that side's margin
+///   ([`margins_after_reserve`] gives the margin up), so the content stays
+///   put and a surface flush with the output edge gets none there.
+/// - A window has no anchors: its `xdg_surface` geometry names the content,
+///   so every side is free. A maximized, fullscreen or tiled window gets no
+///   reserve; it abuts the output or its neighbours.
+pub(super) fn paint_reserve(
+    surface: &StubSurface,
+    overflow: PaintOverflow,
+    floating_window: bool,
+) -> SurfacePadding {
+    if overflow.is_zero() {
+        return SurfacePadding::default();
+    }
+    match surface.role {
+        SurfaceRole::Window => {
+            return if floating_window {
+                SurfacePadding {
+                    left: overflow.left,
+                    top: overflow.top,
+                    right: overflow.right,
+                    bottom: overflow.bottom,
+                }
+            } else {
+                SurfacePadding::default()
+            };
+        }
+        SurfaceRole::Layer => {}
+        _ => return SurfacePadding::default(),
+    }
+    let (anchor_left, anchor_top, anchor_right, anchor_bottom) = surface_anchors(surface);
+    let margin = |value: i32| u32::try_from(value).unwrap_or(0);
+    let axis = |spans: bool,
+                (lead_anchor, lead_overflow, lead_margin): (bool, u32, u32),
+                (trail_anchor, trail_overflow, trail_margin): (bool, u32, u32)| {
+        if spans {
+            (0, 0)
+        } else if lead_anchor == trail_anchor {
+            let both = lead_overflow.max(trail_overflow);
+            (both, both)
+        } else if lead_anchor {
+            (lead_overflow.min(lead_margin), trail_overflow)
+        } else {
+            (lead_overflow, trail_overflow.min(trail_margin))
+        }
+    };
+    let (left, right) = axis(
+        surface.width == 0,
+        (anchor_left, overflow.left, margin(surface.margin_left)),
+        (anchor_right, overflow.right, margin(surface.margin_right)),
+    );
+    let (top, bottom) = axis(
+        surface.height == 0,
+        (anchor_top, overflow.top, margin(surface.margin_top)),
+        (anchor_bottom, overflow.bottom, margin(surface.margin_bottom)),
+    );
+    SurfacePadding {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+/// Layer-shell margins and exclusive zone once a paint reserve on a
+/// one-sided anchor has been taken out of that side's margin, as
+/// `([top, right, bottom, left], exclusive_zone)`. The exclusive zone grows by
+/// what the anchored edge's margin gave up, so the reserved strip of the
+/// output stays the same.
+pub(super) fn margins_after_reserve(
+    surface: &StubSurface,
+    padding: SurfacePadding,
+) -> ([i32; 4], i32) {
+    let mut margins = [
+        surface.margin_top,
+        surface.margin_right,
+        surface.margin_bottom,
+        surface.margin_left,
+    ];
+    if surface.role != SurfaceRole::Layer {
+        return (margins, surface.exclusive_zone);
+    }
+    let (anchor_left, anchor_top, anchor_right, anchor_bottom) = surface_anchors(surface);
+    let one_sided = |lead: bool, trail: bool| lead != trail;
+    let give = |margin: &mut i32, taken: u32| {
+        let taken = i32::try_from(taken).unwrap_or(i32::MAX).min((*margin).max(0));
+        *margin -= taken;
+        taken
+    };
+    let mut given = [0; 4];
+    if one_sided(anchor_top, anchor_bottom) && surface.height != 0 {
+        if anchor_top {
+            given[0] = give(&mut margins[0], padding.top);
+        } else {
+            given[2] = give(&mut margins[2], padding.bottom);
+        }
+    }
+    if one_sided(anchor_left, anchor_right) && surface.width != 0 {
+        if anchor_right {
+            given[1] = give(&mut margins[1], padding.right);
+        } else {
+            given[3] = give(&mut margins[3], padding.left);
+        }
+    }
+    let exclusive_zone = if surface.exclusive_zone > 0 {
+        let edge_given = match surface.edge {
+            Some(mesh_core_wayland::Edge::Top) => given[0],
+            Some(mesh_core_wayland::Edge::Right) => given[1],
+            Some(mesh_core_wayland::Edge::Bottom) => given[2],
+            Some(mesh_core_wayland::Edge::Left) => given[3],
+            None => 0,
+        };
+        surface.exclusive_zone.saturating_add(edge_given)
+    } else {
+        surface.exclusive_zone
+    };
+    (margins, exclusive_zone)
 }
 
 pub(super) fn map_popover_anchor(anchor: PopoverAnchor) -> PopupAnchor {
@@ -139,9 +279,10 @@ pub(super) fn compute_opaque_rect_for_root(
         return None;
     }
 
+    // A paint reserve can place the root away from the buffer origin.
     Some(DamageRect {
-        x: 0,
-        y: 0,
+        x: root.node.layout.x.max(0.0) as u32,
+        y: root.node.layout.y.max(0.0) as u32,
         width: surface_width.max(1),
         height: surface_height.max(1),
     })
@@ -150,18 +291,46 @@ pub(super) fn compute_opaque_rect_for_root(
 #[cfg(test)]
 mod overlay_reserve_tests {
     use super::*;
-    use mesh_core_wayland::Edge;
+    use mesh_core_wayland::{Edge, KeyboardMode, StubSurface, WindowOptions};
+
+    fn surface(role: SurfaceRole, edge: Option<Edge>, size: (u32, u32)) -> StubSurface {
+        StubSurface {
+            visible: true,
+            width: size.0,
+            height: size.1,
+            edge,
+            layer: None,
+            exclusive_zone: 0,
+            keyboard_mode: KeyboardMode::None,
+            margin_top: 0,
+            margin_right: 0,
+            margin_bottom: 0,
+            margin_left: 0,
+            blur: false,
+            center: false,
+            role,
+            window: WindowOptions::default(),
+        }
+    }
+
+    fn overflow(left: u32, top: u32, right: u32, bottom: u32) -> PaintOverflow {
+        PaintOverflow {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
 
     #[test]
     fn reserve_is_dropped_on_the_axis_of_a_bottom_or_right_anchor() {
         let reserve = |edge| {
             let (w, h, padding) = surface_geometry_with_overlay_reserve(
                 "@test/dock",
-                SurfaceRole::Layer,
-                edge,
+                &surface(SurfaceRole::Layer, edge, (120, 80)),
                 (120, 80),
-                0,
-                (false, false),
+                PaintOverflow::default(),
+                false,
                 false,
             );
             (w, h, padding.right, padding.bottom)
@@ -196,25 +365,23 @@ mod overlay_reserve_tests {
     fn reserve_is_dropped_on_an_axis_the_surface_spans() {
         let (_, height, padding) = surface_geometry_with_overlay_reserve(
             "@test/dashboard",
-            SurfaceRole::Layer,
-            Some(Edge::Top),
+            &surface(SurfaceRole::Layer, Some(Edge::Top), (0, 0)),
             (2880, 1800),
-            0,
-            (true, true),
+            overflow(20, 20, 20, 20),
+            false,
             false,
         );
         assert_eq!(
-            (height, padding.bottom),
-            (1800, 0),
+            (height, padding.bottom, padding.left),
+            (1800, 0, 0),
             "a full-output overlay keeps the whole configure for its content"
         );
         let (width, _, padding) = surface_geometry_with_overlay_reserve(
             "@test/narrow",
-            SurfaceRole::Layer,
-            Some(Edge::Top),
+            &surface(SurfaceRole::Layer, Some(Edge::Top), (0, 40)),
             (100, 40),
-            0,
-            (true, false),
+            PaintOverflow::default(),
+            false,
             false,
         );
         assert_eq!((width, padding.right), (100, 0));
@@ -225,11 +392,10 @@ mod overlay_reserve_tests {
     fn desktop_visual_overflow_reserves_only_noninteractive_pixels() {
         let (width, height, padding) = surface_geometry_with_overlay_reserve(
             "@test/cards",
-            SurfaceRole::Layer,
-            Some(Edge::Top),
+            &surface(SurfaceRole::Layer, Some(Edge::Top), (0, 248)),
             (1600, 248),
-            6,
-            (true, false),
+            overflow(0, 0, 0, 6),
+            false,
             true,
         );
         assert_eq!((width, height), (1600, 254));
@@ -241,14 +407,97 @@ mod overlay_reserve_tests {
     fn no_reserve_when_tooltips_can_be_popups() {
         let (width, height, padding) = surface_geometry_with_overlay_reserve(
             "@test/bar",
-            SurfaceRole::Layer,
-            Some(Edge::Top),
+            &surface(SurfaceRole::Layer, Some(Edge::Top), (120, 48)),
             (120, 48),
-            0,
-            (false, false),
+            PaintOverflow::default(),
+            false,
             true,
         );
         assert_eq!((width, height), (120, 48));
         assert_eq!((padding.right, padding.bottom), (0, 0));
+    }
+
+    #[test]
+    fn root_shadow_gets_room_on_every_free_side_of_a_layer() {
+        // Settings: pinned to the top-right corner with a 12px margin, and a
+        // `0 24px 60px` card shadow.
+        let mut settings = surface(SurfaceRole::Layer, Some(Edge::Right), (1280, 880));
+        settings.margin_top = 12;
+        settings.margin_right = 12;
+        let shadow = overflow(60, 36, 60, 84);
+        let (width, height, padding) = surface_geometry_with_overlay_reserve(
+            "@test/settings",
+            &settings,
+            (1280, 880),
+            shadow,
+            false,
+            true,
+        );
+        assert_eq!(
+            padding,
+            SurfacePadding {
+                left: 60,
+                top: 12,
+                right: 12,
+                bottom: 84,
+            },
+            "pinned sides take room only from their margin"
+        );
+        assert_eq!((width, height), (1280 + 72, 880 + 96));
+        assert_eq!(
+            padding.content_rect(width, height),
+            Some(DamageRect {
+                x: 60,
+                y: 12,
+                width: 1280,
+                height: 880,
+            }),
+            "input and window geometry stay on the content"
+        );
+        let (margins, exclusive_zone) = margins_after_reserve(&settings, padding);
+        assert_eq!(margins, [0, 0, 0, 0], "the content stays where it was");
+        assert_eq!(exclusive_zone, 0);
+    }
+
+    #[test]
+    fn a_centred_axis_reserves_both_sides_equally() {
+        let mut centred = surface(SurfaceRole::Layer, Some(Edge::Right), (300, 200));
+        centred.center = true;
+        let padding = paint_reserve(&centred, overflow(4, 10, 0, 30), false);
+        assert_eq!((padding.top, padding.bottom), (30, 30));
+        assert_eq!((padding.left, padding.right), (4, 0));
+    }
+
+    #[test]
+    fn an_exclusive_bar_keeps_its_reserved_strip() {
+        let mut bar = surface(SurfaceRole::Layer, Some(Edge::Top), (0, 40));
+        bar.margin_top = 8;
+        bar.exclusive_zone = 48;
+        let padding = paint_reserve(&bar, overflow(10, 5, 10, 20), false);
+        assert_eq!(padding, SurfacePadding {
+            left: 0,
+            top: 5,
+            right: 0,
+            bottom: 20,
+        });
+        let (margins, exclusive_zone) = margins_after_reserve(&bar, padding);
+        assert_eq!(margins[0], 3);
+        assert_eq!(exclusive_zone, 53);
+    }
+
+    #[test]
+    fn only_a_floating_window_gets_a_paint_reserve() {
+        let window = surface(SurfaceRole::Window, None, (800, 600));
+        let shadow = overflow(8, 8, 8, 16);
+        assert_eq!(
+            paint_reserve(&window, shadow, true),
+            SurfacePadding {
+                left: 8,
+                top: 8,
+                right: 8,
+                bottom: 16,
+            }
+        );
+        assert!(paint_reserve(&window, shadow, false).is_zero());
     }
 }

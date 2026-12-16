@@ -302,7 +302,7 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
     let theme = themed("bubblegum", "Bubblegum");
     let frame = |component: &mut FrontendSurfaceComponent| {
         let size = component.measured_size.unwrap_or((1920, 1000));
-        let padded = (size.0, size.1 + component.bottom_paint_overflow);
+        let padded = (size.0, size.1 + component.paint_overflow.bottom);
         let mut pixels = PixelBuffer::new(padded.0, padded.1);
         component.request_paint();
         component
@@ -323,7 +323,7 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
         );
         frame(&mut component);
         assert_eq!(component.measured_size, Some(size));
-        assert_eq!(component.bottom_paint_overflow, if active { 6 } else { 0 });
+        assert_eq!(component.paint_overflow.bottom, if active { 6 } else { 0 });
         let pixels = frame(&mut component);
         if active {
             let strip = card(&component, "spectrum-strip");
