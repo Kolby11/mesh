@@ -789,6 +789,9 @@ end
         min-width: 112px;
         flex-basis: 18%;
         flex-grow: 1;
+        /* A sixth card (the active theme outside the five suggestions) wraps
+        alone; the cap keeps it card-sized instead of a full-width banner. */
+        max-width: 19.5%;
         gap: var(--spacing-sm);
         padding: var(--spacing-sm);
         border-radius: var(--glass-radius-card);
