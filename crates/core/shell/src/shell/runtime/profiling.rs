@@ -646,6 +646,9 @@ impl Shell {
         if !self.profiling_enabled() {
             return;
         }
+        if let Some(trace) = self.interaction_trace.as_mut() {
+            trace.stage("shell", stage.label(), duration);
+        }
         self.profiling
             .record_shell_stage(stage, duration, trigger_kind);
     }
@@ -660,6 +663,9 @@ impl Shell {
     ) {
         if !self.profiling_enabled() {
             return;
+        }
+        if let Some(trace) = self.interaction_trace.as_mut() {
+            trace.stage(surface_id, stage.label(), duration);
         }
         self.profiling
             .record_surface_stage(surface_id, module_id, stage, duration, trigger_kind);

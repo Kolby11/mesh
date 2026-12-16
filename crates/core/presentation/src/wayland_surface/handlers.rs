@@ -718,6 +718,7 @@ impl Dispatch<WpPresentationFeedback, super::state::PresentationFeedbackData, St
             .presentation_samples
             .push_back(super::state::PresentationSample {
                 surface_id: data.surface_id.clone(),
+                committed_at: data.committed_at,
                 commit_to_event: data.committed_at.elapsed(),
                 refresh_nanos,
                 discarded,

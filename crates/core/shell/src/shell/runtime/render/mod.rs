@@ -1193,6 +1193,9 @@ impl Shell {
     /// repaint the whole surface.
     fn record_presentation_latency(&mut self) {
         for sample in self.presentation_engine.take_presentation_samples() {
+            if let Some(trace) = self.interaction_trace.as_mut() {
+                trace.commit(&sample);
+            }
             let module_id = self
                 .component_target_for_surface(&sample.surface_id)
                 .map(|(index, _)| self.components[index].surface_id.as_str().to_owned());
