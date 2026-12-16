@@ -46,6 +46,9 @@ frontend roots, executes service/component Luau, renders surfaces, and handles
 Wayland events. Declared-icon diagnostics and the resource explanation's icon
 resolutions stay off that path: mount checks run on a background thread once
 every visible surface has painted, and the explanation resolves on first request.
+Resolving a configured profile at startup loads the installed graph once and
+hands it to the first discovery; the wallpaper decodes on a thread meanwhile,
+and the first render waits for it.
 
 Shell tree builds defer layout until runtime annotation and the final cascade
 are applied. Overflow then uses that geometry. Component memo entries preserve

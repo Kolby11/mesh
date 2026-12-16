@@ -272,6 +272,16 @@ fn blur_quality_from_settings(
     }
 }
 
+impl Shell {
+    pub(in crate::shell) fn finish_backdrop_load(&mut self) {
+        if let Some(load) = self.backdrop_load.take()
+            && load.join().is_err()
+        {
+            tracing::warn!("backdrop image load panicked; refraction disabled");
+        }
+    }
+}
+
 /// Load the image `backdrop-filter: refract()` samples. A missing or
 /// unreadable file is reported and leaves refraction off rather than failing
 /// the settings change.
@@ -754,6 +764,12 @@ pub struct Shell {
     queued_profile_switch: Option<profile::QueuedProfileSwitch>,
     profile_handoff: Option<profile::ProfileHandoff>,
     startup_timeline: Option<timeline::PhaseTimeline>,
+    /// The graph loaded while resolving the startup profile, kept for the
+    /// first discovery.
+    startup_graph: Option<InstalledModuleGraph>,
+    /// The startup wallpaper decode, joined before anything paints or
+    /// replaces the backdrop.
+    backdrop_load: Option<std::thread::JoinHandle<()>>,
     /// Diagnostic checks skipped at mount, waiting for the first frames.
     pending_mount_checks: Vec<Box<dyn FnOnce() + Send>>,
     switch_timeline: Option<timeline::PhaseTimeline>,

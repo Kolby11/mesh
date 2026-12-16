@@ -64,6 +64,7 @@ impl Shell {
     }
 
     pub(in crate::shell) fn render_components_inner(&mut self) -> Result<(), ShellRunError> {
+        self.finish_backdrop_load();
         let backdrop_policy = if self.presentation_engine.supports_compositor_backdrop_blur() {
             BackdropBlurPolicy::CompositorRegion
         } else if mesh_core_render::paint_backend_supports_backdrop_blur() {

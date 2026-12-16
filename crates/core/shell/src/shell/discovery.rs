@@ -1654,28 +1654,45 @@ pub(in crate::shell) fn resolve_profile(
     Ok(resolved)
 }
 
+#[cfg(test)]
 pub(in crate::shell) fn startup_composition(
     graph_path: &Path,
 ) -> (ShellCompositionMode, Option<(String, ShellProfile)>) {
+    let (mode, profile, _) = startup_composition_with_graph(graph_path);
+    (mode, profile)
+}
+
+/// The configured composition, plus the installed graph when resolving the
+/// profile had to load it. That graph is the one discovery would load next,
+/// so the shell keeps it rather than reading every module twice.
+pub(in crate::shell) fn startup_composition_with_graph(
+    graph_path: &Path,
+) -> (
+    ShellCompositionMode,
+    Option<(String, ShellProfile)>,
+    Option<InstalledModuleGraph>,
+) {
+    let mut loaded_graph = None;
     match load_configured_profile(graph_path).and_then(|configured| {
         configured
             .map(|(id, profile)| {
                 if profile.from.is_none() {
                     return Ok((id, profile));
                 }
-                let graph = mesh_core_module::package::load_authoring_snapshot_for_profile(
-                    graph_path, &profile,
-                )?;
-                Ok((id, resolve_profile(&profile, &graph)?))
+                let graph = load_installed_module_graph_candidate(graph_path, None)?;
+                let resolved = resolve_profile(&profile, &graph)?;
+                loaded_graph = Some(graph);
+                Ok((id, resolved))
             })
             .transpose()
     }) {
-        Ok(None) => (ShellCompositionMode::LegacyNoProfile, None),
+        Ok(None) => (ShellCompositionMode::LegacyNoProfile, None, loaded_graph),
         Ok(Some((profile_id, profile))) => (
             ShellCompositionMode::ConfiguredProfile {
                 id: profile_id.clone(),
             },
             Some((profile_id, profile)),
+            loaded_graph,
         ),
         Err(error) => (
             ShellCompositionMode::Recovery {
@@ -1684,6 +1701,7 @@ pub(in crate::shell) fn startup_composition(
                     graph_path.display()
                 ),
             },
+            None,
             None,
         ),
     }
@@ -1732,10 +1750,12 @@ impl Shell {
                 CapabilityPolicy::default()
             });
         timeline.mark("settings loaded");
-        let (mut composition_mode, mut active_profile) = startup_composition(&graph_path);
+        let (mut composition_mode, mut active_profile, mut startup_graph) =
+            startup_composition_with_graph(&graph_path);
         timeline.mark("profile resolved");
         if let Some(error) = package_recovery_error {
             active_profile = None;
+            startup_graph = None;
             composition_mode = ShellCompositionMode::Recovery {
                 reason: format!("interrupted package transaction could not be recovered: {error}"),
             };
@@ -1764,7 +1784,17 @@ impl Shell {
         mesh_core_config::log_settings_diagnostics("settings", settings_store.diagnostics());
         let settings = mesh_core_config::resolve_shell_locale_settings(settings_store.shell());
 
-        apply_backdrop_settings(&settings.render.backdrop);
+        // The wallpaper decodes while the graph loads and compiles; the
+        // first render waits for it.
+        let backdrop = settings.render.backdrop.clone();
+        let backdrop_load = std::thread::Builder::new()
+            .name("mesh-backdrop-load".into())
+            .spawn(move || apply_backdrop_settings(&backdrop))
+            .inspect_err(|error| tracing::debug!("decoding the backdrop inline: {error}"))
+            .ok();
+        if backdrop_load.is_none() {
+            apply_backdrop_settings(&settings.render.backdrop);
+        }
         let (theme, theme_watch) = default_theme_state(&settings);
         timeline.mark("default theme parsed");
         let locale = LocaleEngine::with_fallback_locale(
@@ -1886,6 +1916,8 @@ impl Shell {
             queued_profile_switch: None,
             profile_handoff: None,
             startup_timeline: Some(timeline),
+            startup_graph,
+            backdrop_load,
             pending_mount_checks: Vec::new(),
             switch_timeline: None,
             pending_graph_reconciliation: false,
@@ -2004,10 +2036,12 @@ impl Shell {
             );
             return;
         }
-        let graph = match load_installed_module_graph_candidate(
-            graph_path,
-            self.installed_module_graph.as_ref(),
-        ) {
+        let preloaded = self.startup_graph.take().filter(|_| {
+            self.installed_module_graph.is_none() && graph_path == installed_module_graph_path()
+        });
+        let graph = match preloaded.map(Ok).unwrap_or_else(|| {
+            load_installed_module_graph_candidate(graph_path, self.installed_module_graph.as_ref())
+        }) {
             Ok(graph) => graph,
             Err(error) => {
                 let message = format!(

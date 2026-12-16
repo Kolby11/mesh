@@ -576,6 +576,7 @@ impl Shell {
         }
 
         self.reconcile_icon_shell_default();
+        self.finish_backdrop_load();
         super::apply_backdrop_settings(&self.settings.render.backdrop);
         if wallpaper_changed {
             self.schedule_heap_reclaim();
