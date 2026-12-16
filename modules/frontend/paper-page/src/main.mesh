@@ -131,28 +131,28 @@ effect(function()
         weather_label = ""
         return
     end
-    local place = weather.location or ""
+    local place = weather.location
     weather_label = t(place ~= "" and "weather.line" or "weather.line_here", {
-        temperature = string.format("%d°", math.floor((weather.temperature or 0) + 0.5)),
-        condition = t("weather." .. (weather.condition or "clear")),
-        place = weather.location or "",
+        temperature = string.format("%d°", math.floor(weather.temperature + 0.5)),
+        condition = t("weather." .. weather.condition),
+        place = weather.location,
     })
 end)
 
 effect(function()
-    if media == nil or media.available ~= true or (media.title or "") == "" then
+    if media == nil or media.available ~= true or media.title == "" then
         listening_label = t("listening.none")
         return
     end
-    local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+    local artist = media.artist ~= "" and media.artist or media.player
     local key = media.playback_state == "playing" and "listening.playing" or "listening.paused"
     listening_label = t(key, { title = media.title, artist = artist })
 end)
 
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available == true then
-        for _, note in notifications.notifications or {} do
+    if notifications ~= nil and notifications.available then
+        for _, note in notifications.notifications do
             if #list >= 4 then break end
             local ok, stamp = pcall(os.date, "%H:%M", math.floor(note.time or 0))
             list[#list + 1] = {

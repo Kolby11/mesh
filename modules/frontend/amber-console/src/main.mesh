@@ -77,8 +77,8 @@ local catalog = {}
 effect(function()
     local source = {}
     if apps ~= nil then
-        local installed = apps.installed or {}
-        source = #installed > 0 and installed or apps.apps or {}
+        local installed = apps.installed
+        source = #installed > 0 and installed or apps.apps
     end
     local rows = {}
     for _, app in source do

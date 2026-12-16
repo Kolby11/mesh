@@ -159,12 +159,12 @@ compositor_scope_detail = ""
 local bind_drafts = {}
 
 effect(function()
-    compositor_available = has_compositor and compositor.available == true
+    compositor_available = has_compositor and compositor.available
     if not compositor_available then return end
-    compositor_enabled = compositor.enabled == true
-    compositor_include_installed = compositor.include_installed == true
-    compositor_error = compositor.error or ""
-    local path = compositor.config_path or ""
+    compositor_enabled = compositor.enabled
+    compositor_include_installed = compositor.include_installed
+    compositor_error = compositor.error
+    local path = compositor.config_path
     if not compositor_enabled then
         compositor_status = t('compositor.status.off')
     elseif compositor_include_installed then
@@ -172,20 +172,20 @@ effect(function()
     else
         compositor_status = t('compositor.status.not_loaded', { path = path })
     end
-    compositor_theme = compositor.theme or ""
-    compositor_theme_settings = compositor.theme_settings or {}
+    compositor_theme = compositor.theme
+    compositor_theme_settings = compositor.theme_settings
     local overrides = 0
     for _ in compositor_theme_settings[compositor_theme] or {} do overrides += 1 end
     compositor_theme_overrides = overrides
     compositor_scope_detail = t('compositor.theme_scope.detail', { theme = compositor_theme, count = overrides })
-    local parts = compositor.parts or {}
+    local parts = compositor.parts
     local rows = {}
     for _, part in COMPOSITOR_PARTS do
         table.insert(rows, { id = part.id, label = part.label, detail = part.detail, on = parts[part.id] == true })
     end
     compositor_parts = rows
     local binds = {}
-    for _, bind in compositor.binds or {} do
+    for _, bind in compositor.binds do
         if bind.action ~= "extra" then
             table.insert(binds, { action = bind.action, label = bind.label, keys = bind.keys or "", command = "mesh-shell " .. (bind.command or "") })
         end

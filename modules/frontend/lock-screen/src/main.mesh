@@ -206,7 +206,7 @@ function onKey(event)
 end
 
 function hasMedia()
-    return media.available == true and (media.title or "") ~= ""
+    return media.available and media.title ~= ""
 end
 
 function mediaPlaying()
@@ -214,9 +214,9 @@ function mediaPlaying()
 end
 
 function mediaTitle()
-    local artist = media.artist or ""
-    if artist == "" then return media.title or "" end
-    return (media.title or "") .. " — " .. artist
+    local artist = media.artist
+    if artist == "" then return media.title end
+    return media.title .. " — " .. artist
 end
 
 function mediaAction()
@@ -230,7 +230,7 @@ end
 -- Only the count is shown: notification content stays private while locked.
 function notificationCount()
     if notifications.available ~= true then return 0 end
-    return #(notifications.notifications or {})
+    return #notifications.notifications
 end
 
 function notificationText()

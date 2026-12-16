@@ -9,7 +9,7 @@
 local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
 effect(function()
-    ready = media.available and (media.title or "") ~= ""
+    ready = media.available and media.title ~= ""
     title = ready and media.title or t("silent")
     playing = ready and media.playback_state == "playing"
 end)

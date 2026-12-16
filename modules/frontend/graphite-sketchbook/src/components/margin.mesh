@@ -171,7 +171,7 @@ effect(function()
     local highest = SLOTS
     local active = wm.available and wm.active_workspace or 1
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 9))
@@ -193,7 +193,7 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" or network.kind == nil then
+    if network.available ~= true or network.kind == "none" then
         network_label = t("margin.offline")
         network_hint = t("margin.offline_hint")
         wifi_strong = ""
@@ -202,24 +202,24 @@ effect(function()
         network_hint = t("margin.wired_hint")
         wifi_strong = wifi_arcs(3)
     else
-        local signal = network.signal or 0
+        local signal = network.signal
         local bars = signal >= 66 and 3 or signal >= 33 and 2 or 1
         network_label = tostring(signal) .. "%"
-        local name = (network.ssid or "") ~= "" and network.ssid or "Wi-Fi"
+        local name = network.ssid ~= "" and network.ssid or "Wi-Fi"
         network_hint = t("margin.wifi_hint", { name = name, signal = tostring(signal) })
         wifi_strong = wifi_arcs(bars)
     end
 end)
 
 effect(function()
-    audio_ready = audio.available == true
+    audio_ready = audio.available
     if not audio_ready then
         volume_label = "—"
         volume_hint = t("margin.volume_unavailable")
         waves_strong = ""
         return
     end
-    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
     if audio.muted then
         volume_label = t("margin.muted")
         volume_hint = t("margin.volume_muted_hint")
@@ -232,14 +232,14 @@ effect(function()
 end)
 
 effect(function()
-    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+    if power.available ~= true or (power.level <= 0 and not power.charging) then
         battery_fill = 30
         battery_label = t("margin.mains")
         battery_hint = t("margin.mains_hint")
         battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_fill = math.max(2, math.floor(30 * level / 100 + 0.5))
     battery_low = level <= 15 and not power.charging
     battery_label = tostring(level) .. "%" .. (power.charging and "+" or "")
@@ -247,8 +247,8 @@ effect(function()
 end)
 
 effect(function()
-    local count = #(notifications.notifications or {})
-    dnd = notifications.dnd == true
+    local count = #notifications.notifications
+    dnd = notifications.dnd
     notes_label = dnd and t("margin.shh") or tostring(count)
     notes_hint = dnd and t("margin.quiet_on_hint") or t("margin.notes_hint", { count = tostring(count) })
 end)

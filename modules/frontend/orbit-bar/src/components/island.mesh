@@ -18,10 +18,10 @@ clock_time = ""
 clock_day = ""
 clock_date = ""
 effect(function()
- available = media.available == true and (media.title or "") ~= ""
+ available = media.available and media.title ~= ""
  title = available and media.title or "Nothing playing"
- artist = available and (media.artist or "") or ""
- art = available and (media.art_path or "") or ""
+ artist = available and media.artist or ""
+ art = available and media.art_path or ""
  playing = available and media.playback_state == "playing"
 end)
 local function updateClock()

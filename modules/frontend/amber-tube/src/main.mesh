@@ -177,11 +177,11 @@ power_line = ""
 temp_line = ""
 
 effect(function()
-    local ready = system ~= nil and system.available == true
+    local ready = system ~= nil and system.available
     if ready then
-        local cpu = system.cpu or 0
+        local cpu = system.cpu
         cpu_line = string.format("CPU %s %3d%%", meter(cpu), math.floor(cpu + 0.5))
-        cpu_spark = "HST [" .. sparkline(system.cpu_history or {}, CELLS) .. "]"
+        cpu_spark = "HST [" .. sparkline(system.cpu_history, CELLS) .. "]"
         local memory = percent(system.memory_used, system.memory_total)
         mem_line = string.format("MEM %s %sG", meter(memory), gib(system.memory_used))
         local disk = percent(system.disk_used, system.disk_total)
@@ -201,7 +201,7 @@ effect(function()
         power_line = "PWR " .. meter(100) .. " AC"
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     power_line = string.format("BAT %s %3d%%%s", meter(level), level, power.charging and " +" or "")
 end)
 
@@ -217,11 +217,11 @@ local function media_status()
 end
 
 local function media_position()
-    local position = media.position or 0
-    if media_status() == "playing" and (media.updated_at or 0) > 0 then
+    local position = media.position
+    if media_status() == "playing" and media.updated_at > 0 then
         position += os.time() - media.updated_at
     end
-    local length = media.length or 0
+    local length = media.length
     return length > 0 and math.min(position, length) or position, length
 end
 
@@ -241,13 +241,13 @@ local function draw_progress()
 end
 
 effect(function()
-    media_ready = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_ready = media ~= nil and media.available and media.title ~= ""
     playing = media_ready and media_status() == "playing"
     if media_ready then
         local state = playing and "PLAY >" or media_status() == "paused" and "PAUSE ‖" or "STOP ■"
-        track_line = state .. "  " .. mesh.locale.upper(media.title or "")
-        local artist = media.artist or ""
-        local album = media.album or ""
+        track_line = state .. "  " .. mesh.locale.upper(media.title)
+        local artist = media.artist
+        local album = media.album
         track_sub = mesh.locale.upper(artist ~= "" and album ~= "" and (artist .. " / " .. album) or artist ~= "" and artist or album)
     else
         track_line = t("tube.no_media")
@@ -267,8 +267,8 @@ jobs = {}
 has_jobs = false
 effect(function()
     local list = {}
-    if apps ~= nil and apps.available == true then
-        for _, app in apps.apps or {} do
+    if apps ~= nil and apps.available then
+        for _, app in apps.apps do
             if app.running then
                 local index = #list + 1
                 local windows = tonumber(app.windows) or 0
@@ -291,8 +291,8 @@ has_messages = false
 many_messages = false
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available == true then
-        for _, note in notifications.notifications or {} do
+    if notifications ~= nil and notifications.available then
+        for _, note in notifications.notifications do
             local stamp = note.time and mesh.locale.format_time(math.floor(note.time)) or "--:--"
             local source = mesh.locale.upper(note.app_name or "")
             local summary = note.summary or ""

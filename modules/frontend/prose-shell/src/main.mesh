@@ -296,7 +296,7 @@ end
 -- battery; a discharging battery at 0% would not be running this shell.
 local function has_battery()
     if not power or power.available ~= true then return false end
-    return power.charging == true or (tonumber(power.level) or 0) > 0
+    return power.charging or power.level > 0
 end
 
 local function workspace_name(id)
@@ -320,7 +320,7 @@ local function sentence_weather()
     if not weather or weather.available ~= true then
         return {}
     end
-    local place = weather.location or ""
+    local place = weather.location
     local template = place ~= "" and t("weather.sentence", { place = place }) or t("weather.sentence_bare")
     return expand("weather", template, {
         weather = {
@@ -333,7 +333,7 @@ end
 
 local function sentence_desk()
     local ws = nil
-    if wm and wm.available == true and (tonumber(wm.active_workspace) or 0) > 0 then
+    if wm and wm.available and wm.active_workspace > 0 then
         local id = wm.active_workspace
         ws = {
             text = id <= 10 and t("ws.phrase", { n = t("ws.word." .. id) }) or t("ws.phrase_number", { n = tostring(id) }),
@@ -344,8 +344,8 @@ local function sentence_desk()
     end
     local state = "quiet"
     local track = nil
-    if media and media.available == true and (media.title or "") ~= "" then
-        local artist = media.artist or ""
+    if media and media.available and media.title ~= "" then
+        local artist = media.artist
         local playing = media_state() == "playing"
         state = playing and "play" or "pause"
         track = {
@@ -366,8 +366,8 @@ end
 
 local function sentence_apps()
     local running = {}
-    if apps and apps.available == true then
-        for _, app in apps.apps or {} do
+    if apps and apps.available then
+        for _, app in apps.apps do
             if app.running == true and (app.name or "") ~= "" then
                 running[#running + 1] = app
             end
@@ -411,8 +411,8 @@ end
 
 local function sentence_status()
     local clauses = {}
-    if audio and audio.available == true then
-        if audio.muted == true then
+    if audio and audio.available then
+        if audio.muted then
             clauses[#clauses + 1] = { t("status.muted"), { volume = { text = t("volume.muted"), hint = t("hint.volume"), popup = true, scroll = true } } }
         else
             clauses[#clauses + 1] = { t("status.volume"), { volume = { text = percent(audio.percent), hint = t("hint.volume"), popup = true, scroll = true } } }
@@ -420,10 +420,10 @@ local function sentence_status()
     else
         clauses[#clauses + 1] = { t("status.no_sound"), {} }
     end
-    if network and network.available == true then
-        local kind = network.kind or "none"
+    if network and network.available then
+        local kind = network.kind
         local net = { hint = t("hint.net"), popup = true }
-        if kind == "wifi" and (network.ssid or "") ~= "" then
+        if kind == "wifi" and network.ssid ~= "" then
             net.text = clip(network.ssid, 28)
             clauses[#clauses + 1] = { t("status.wifi"), { net = net } }
         elseif kind == "ethernet" then
@@ -437,15 +437,15 @@ local function sentence_status()
     end
     local battery = { key = "battery", hint = t("hint.battery"), popup = true }
     if has_battery() then
-        local level = math.clamp(math.floor((tonumber(power.level) or 0) + 0.5), 0, 100)
+        local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
         battery.text = percent(level)
         battery.alert = level <= 15 and power.charging ~= true
-        if power.charging == true then
+        if power.charging then
             clauses[#clauses + 1] = { t("status.battery_charging"), { battery = battery } }
         elseif level >= 99 then
             battery.text = t("battery.full")
             clauses[#clauses + 1] = { t("status.battery_full"), { battery = battery } }
-        elseif (tonumber(power.time_remaining_minutes) or 0) > 0 then
+        elseif power.time_remaining_minutes > 0 then
             clauses[#clauses + 1] = { t("status.battery_left", { left = duration(power.time_remaining_minutes) }), { battery = battery } }
         else
             clauses[#clauses + 1] = { t("status.battery"), { battery = battery } }
@@ -461,7 +461,7 @@ local function sentence_notes()
     if not notifications or notifications.available ~= true then
         return {}
     end
-    local count = #(notifications.notifications or {})
+    local count = #notifications.notifications
     local notes
     if count > 0 then
         notes = expand("notes", t("notes.sentence"), {
@@ -479,7 +479,7 @@ local function sentence_notes()
     end
     -- Do not disturb is its own sentence, so switching it rewrites one word
     -- of equal width instead of the sentence before it.
-    local hushed = notifications.dnd == true
+    local hushed = notifications.dnd
     return concat(notes, expand("dnd", t("notes.popups"), {
         dnd = {
             key = "hushed",
@@ -549,13 +549,13 @@ end)
 
 function onPhrase(key, event)
     if key == "track" then
-        if media and media.available == true then media.play_pause() end
+        if media and media.available then media.play_pause() end
     elseif key == "hushed" then
         if notifications then notifications.set_dnd(notifications.dnd ~= true) end
     elseif key == "settings" then
         pcall(mesh.shell.show_surface, "@mesh/settings")
     elseif string.sub(key, 1, 4) == "app:" then
-        if apps and apps.available == true then apps.activate(string.sub(key, 5)) end
+        if apps and apps.available then apps.activate(string.sub(key, 5)) end
     end
 end
 
@@ -563,7 +563,7 @@ local last_workspace_scroll = 0
 
 local function known_workspaces()
     local ids = {}
-    local active = wm and tonumber(wm.active_workspace) or 0
+    local active = wm and wm.active_workspace or 0
     for _, workspace in (wm and wm.workspaces) or {} do
         local id = tonumber(workspace.id) or 0
         if id > 0 and not table.find(ids, id) then ids[#ids + 1] = id end
@@ -579,7 +579,7 @@ function onPhraseScroll(key, event)
     if dy == 0 then return end
     if key == "volume" then
         if not audio or audio.available ~= true then return end
-        local level = math.clamp(math.floor((tonumber(audio.percent) or 0) + (dy > 0 and 4 or -4) + 0.5), 0, 100)
+        local level = math.clamp(math.floor(audio.percent + (dy > 0 and 4 or -4) + 0.5), 0, 100)
         audio.set_volume("default", level)
     elseif key == "ws" then
         if not wm or wm.available ~= true then return end
@@ -588,7 +588,7 @@ function onPhraseScroll(key, event)
         last_workspace_scroll = now
         local ids = known_workspaces()
         if #ids == 0 then return end
-        local current = tonumber(wm.active_workspace) or ids[1]
+        local current = wm.active_workspace
         local position = table.find(ids, current) or 1
         local target = ids[math.clamp(position + (dy > 0 and 1 or -1), 1, #ids)]
         if target ~= current then wm.focus_workspace(target) end
@@ -599,8 +599,8 @@ end
 local function catalog()
     local rows = {}
     if apps then
-        local installed = apps.installed or {}
-        local source = #installed > 0 and installed or apps.apps or {}
+        local installed = apps.installed
+        local source = #installed > 0 and installed or apps.apps
         for _, app in source do
             local name = app.name or ""
             if name ~= "" then
@@ -829,8 +829,8 @@ end
 effect(function()
     local now = clock
     local lines = {}
-    local rise = weather and weather.available == true and tonumber(weather.sunrise) or nil
-    local set = weather and weather.available == true and tonumber(weather.sunset) or nil
+    local rise = weather and weather.available and tonumber(weather.sunrise) or nil
+    local set = weather and weather.available and tonumber(weather.sunset) or nil
     if rise and set then
         local args = { rise = mesh.locale.format_time(rise), set = mesh.locale.format_time(set) }
         local key = now < rise and "sun.before" or now < set and "sun.day" or "sun.after"
@@ -887,7 +887,7 @@ effect(function()
         weather_lines = paragraphs({ sentence("wx", t("sun.unknown")) })
         return
     end
-    local place = weather.location or ""
+    local place = weather.location
     weather_head = place ~= "" and (t("weather.heading") .. " · " .. place) or t("weather.heading")
     local lines = {}
     lines[#lines + 1] = sentence("wx1", t("weather.feels", { feels = degrees(weather.feels_like) }))
@@ -901,7 +901,7 @@ effect(function()
         }))
     end
     local later = {}
-    for index, hour in weather.hourly or {} do
+    for index, hour in weather.hourly do
         if index > 3 then break end
         later[#later + 1] = t("weather.later_item", { temp = degrees(hour.temperature), time = mesh.locale.format_time(hour.time) })
     end
@@ -928,7 +928,7 @@ effect(function()
         return
     end
     local ids = known_workspaces()
-    local active = tonumber(wm.active_workspace) or 0
+    local active = wm.active_workspace
     local names, phrases = {}, {}
     for _, id in ids do
         local name = "w" .. id
@@ -943,7 +943,7 @@ end)
 
 function onWorkspacePick(key)
     local id = tonumber(key)
-    if id and wm and wm.available == true then wm.focus_workspace(id) end
+    if id and wm and wm.available then wm.focus_workspace(id) end
     close_note(ws_note)
 end
 
@@ -958,20 +958,20 @@ end)
 
 effect(function()
     local _ = media_tick
-    if not media or media.available ~= true or (media.title or "") == "" then
+    if not media or media.available ~= true or media.title == "" then
         media_lines = {}
         return
     end
     local lines = {}
     local title = { text = clip(media.title, 48), key = "toggle", active = media_state() == "playing" }
     local head = "[title]"
-    if (media.artist or "") ~= "" then head ..= " " .. t("media.by", { artist = media.artist }) end
-    if (media.album or "") ~= "" then head ..= ", " .. t("media.from", { album = media.album }) end
+    if media.artist ~= "" then head ..= " " .. t("media.by", { artist = media.artist }) end
+    if media.album ~= "" then head ..= ", " .. t("media.from", { album = media.album }) end
     lines[#lines + 1] = sentence("m1", head .. ".", { title = title })
-    local length = tonumber(media.length) or 0
+    local length = media.length
     if length > 0 then
-        local position = tonumber(media.position) or 0
-        if media_state() == "playing" and (tonumber(media.updated_at) or 0) > 0 then
+        local position = media.position
+        if media_state() == "playing" and media.updated_at > 0 then
             position += os.time() - media.updated_at
         end
         lines[#lines + 1] = sentence("m2", t("media.progress", { pos = clock_text(math.min(position, length)), len = clock_text(length) }))
@@ -991,8 +991,8 @@ function onMediaPick(key)
 end
 
 effect(function()
-    local level = audio and math.floor((tonumber(audio.percent) or 0) + 0.5) or 0
-    local muted = audio and audio.muted == true
+    local level = audio and math.floor(audio.percent + 0.5) or 0
+    local muted = audio and audio.muted
     local lines = {
         sentence("v1", t("sound.presets"), {
             quiet = { text = t("sound.quiet"), key = "25", active = not muted and level == 25 },
@@ -1017,7 +1017,7 @@ function onSoundPick(key)
     else
         local level = tonumber(key)
         if level then
-            if audio.muted == true then audio.set_muted("default", false) end
+            if audio.muted then audio.set_muted("default", false) end
             audio.set_volume("default", level)
         end
     end
@@ -1029,16 +1029,16 @@ effect(function()
         return
     end
     local lines = {}
-    local kind = network.kind or "none"
-    if kind == "wifi" and (network.ssid or "") ~= "" then
-        lines[#lines + 1] = sentence("n1", t("net.connected", { ssid = network.ssid, signal = tostring(network.signal or 0) }))
+    local kind = network.kind
+    if kind == "wifi" and network.ssid ~= "" then
+        lines[#lines + 1] = sentence("n1", t("net.connected", { ssid = network.ssid, signal = tostring(network.signal) }))
     elseif kind == "ethernet" then
-        lines[#lines + 1] = sentence("n1", t("net.wired_long", { iface = network.interface_name or "" }))
+        lines[#lines + 1] = sentence("n1", t("net.wired_long", { iface = network.interface_name }))
     else
         lines[#lines + 1] = sentence("n1", t("net.offline_long"))
     end
     local names, phrases = {}, {}
-    for _, entry in network.networks or {} do
+    for _, entry in network.networks do
         if #names >= 5 then break end
         if (entry.ssid or "") == "" or entry.connected == true then continue end
         local name = "net" .. (#names + 1)
@@ -1048,7 +1048,7 @@ effect(function()
     if #names > 0 then
         lines[#lines + 1] = sentence("n2", t("net.nearby") .. " " .. list_template(names, t("list.and")) .. ".", phrases)
     end
-    local enabled = network.wifi_enabled ~= false
+    local enabled = network.wifi_enabled
     lines[#lines + 1] = sentence("n3", t(enabled and "net.wifi_on" or "net.wifi_off"), {
         toggle = { text = t(enabled and "net.turn_off" or "net.turn_on"), key = "wifi" },
     })
@@ -1072,13 +1072,13 @@ end)
 effect(function()
     local lines = {}
     if has_battery() then
-        local level = tostring(math.clamp(math.floor((tonumber(power.level) or 0) + 0.5), 0, 100))
-        if power.charging == true then
+        local level = tostring(math.clamp(math.floor(power.level + 0.5), 0, 100))
+        if power.charging then
             lines[#lines + 1] = sentence("p1", t("power.charging", { level = level }))
-            if (tonumber(power.time_to_full_minutes) or 0) > 0 then
+            if power.time_to_full_minutes > 0 then
                 lines[#lines + 1] = sentence("p1b", t("power.full_in", { left = duration(power.time_to_full_minutes) }))
             end
-        elseif (tonumber(power.time_remaining_minutes) or 0) > 0 then
+        elseif power.time_remaining_minutes > 0 then
             lines[#lines + 1] = sentence("p1", t("power.draining", { level = level, left = duration(power.time_remaining_minutes) }))
         else
             lines[#lines + 1] = sentence("p1", t("power.level_only", { level = level }))
@@ -1086,10 +1086,10 @@ effect(function()
     else
         lines[#lines + 1] = sentence("p1", t("power.mains"))
     end
-    if power_profile and power_profile.available == true then
-        local current = power_profile.profile or "balanced"
+    if power_profile and power_profile.available then
+        local current = power_profile.profile
         local others = {}
-        for _, name in power_profile.profiles or { "power-saver", "balanced", "performance" } do
+        for _, name in power_profile.profiles do
             if name ~= current then others[#others + 1] = name end
         end
         if #others >= 2 then
@@ -1100,7 +1100,7 @@ effect(function()
             })
         end
     end
-    if session and session.available == true then
+    if session and session.available then
         if confirming ~= "" then
             lines[#lines + 1] = sentence("p3", t("power.confirm", { action = t("power.confirm." .. confirming) }), {
                 yes = { text = t("power.yes"), key = "confirm", alert = true },
@@ -1139,7 +1139,7 @@ end
 
 function onPowerPick(key)
     if string.sub(key, 1, 8) == "profile:" then
-        if power_profile and power_profile.available == true then power_profile.set_profile(string.sub(key, 9)) end
+        if power_profile and power_profile.available then power_profile.set_profile(string.sub(key, 9)) end
     elseif string.sub(key, 1, 4) == "ask:" then
         confirming = string.sub(key, 5)
     elseif key == "cancel" then
@@ -1148,7 +1148,7 @@ function onPowerPick(key)
         local action = confirming
         confirming = ""
         close_note(power_note)
-        if session and session.available == true then
+        if session and session.available then
             if action == "suspend" then session.suspend()
             elseif action == "reboot" then session.reboot()
             elseif action == "poweroff" then session.poweroff() end
@@ -1173,7 +1173,7 @@ effect(function()
         end
         items[#items + 1] = { id = note.id, tokens = tokens_for }
     end
-    local dnd = notifications and notifications.dnd == true
+    local dnd = notifications and notifications.dnd
     local footer = sentence("nf", t("notes.footer"), {
         clear = { text = t("notes.clear"), key = "clear" },
         hush = { text = t(dnd and "notes.unhush" or "notes.hush"), key = "hush" },

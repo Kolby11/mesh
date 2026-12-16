@@ -159,8 +159,8 @@ effect(function()
     local focused = wm and wm.available and wm.active_window or nil
     local focused_title = focused and (focused.title or focused.class or "") or ""
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 windows[workspace.id] = workspace.windows or 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -188,14 +188,14 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_present = media ~= nil and media.available and media.title ~= ""
     playing = media_present and media.playback_state == "playing"
     if media_present then
         showing_label = playing and t("strip.now_showing") or t("strip.intermission")
         track_title = media.title
-        track_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-        local length = tonumber(media.length) or 0
-        local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.5
+        track_artist = media.artist ~= "" and media.artist or media.player
+        local length = media.length
+        local progress = length > 0 and math.clamp(media.position / length, 0, 1) or 0.5
         reel_film = string.format("%dpx", math.floor(104 - 40 * progress))
     else
         showing_label = t("strip.dark")
@@ -207,20 +207,20 @@ end)
 
 effect(function()
     local parts = {}
-    if power ~= nil and power.available == true then
-        local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    if power ~= nil and power.available then
+        local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
         parts[#parts + 1] = (power.charging and "CHG " or "BAT ") .. tostring(level) .. "%"
     else
         parts[#parts + 1] = "AC"
     end
-    if network ~= nil and network.available == true and network.kind ~= "none" then
+    if network ~= nil and network.available and network.kind ~= "none" then
         parts[#parts + 1] = network.kind == "ethernet" and "LAN"
-            or ("WIFI " .. mesh.locale.upper((network.ssid or "") ~= "" and network.ssid or "") .. " " .. tostring(network.signal or 0))
+            or ("WIFI " .. mesh.locale.upper(network.ssid) .. " " .. tostring(network.signal))
     else
         parts[#parts + 1] = "NO SIGNAL"
     end
-    if audio ~= nil and audio.available == true then
-        parts[#parts + 1] = audio.muted and "VOL MUTE" or ("VOL " .. tostring(math.floor((audio.percent or 0) + 0.5)))
+    if audio ~= nil and audio.available then
+        parts[#parts + 1] = audio.muted and "VOL MUTE" or ("VOL " .. tostring(math.floor(audio.percent + 0.5)))
     else
         parts[#parts + 1] = "NO AUDIO"
     end

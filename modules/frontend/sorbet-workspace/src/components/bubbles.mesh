@@ -137,7 +137,7 @@ effect(function()
     local active = wm.available and wm.active_workspace or 1
     local occupied = {}
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             occupied[workspace.id] = (workspace.windows or 0) > 0
         end
     end
@@ -150,18 +150,18 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
+    media_ready = media.available and media.title ~= ""
     playing = media_ready and media.playback_state == "playing"
     track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and (media.artist or "") or t("media.idle_hint")
-    art = media_ready and (media.art_path or "") or ""
+    track_artist = media_ready and media.artist or t("media.idle_hint")
+    art = media_ready and media.art_path or ""
     music_label = media_ready and t("media.now", { title = media.title }) or t("media.idle")
 end)
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    muted = audio_ready and audio.muted == true
+    audio_ready = audio.available
+    volume = math.floor(audio.percent + 0.5)
+    muted = audio_ready and audio.muted
     volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
         or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
     volume_text = audio_ready and mesh.locale.format_percent(volume) or "–"
@@ -169,21 +169,21 @@ effect(function()
 end)
 
 effect(function()
-    local online = network.available == true and network.kind ~= "none"
+    local online = network.available and network.kind ~= "none"
     network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent"
     network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+        or (network.ssid ~= "" and network.ssid or t("status.wifi"))
+    local present = power.available and (power.level > 0 or power.charging)
+    local level = present and math.clamp(math.floor(power.level + 0.5), 0, 100) or 0
     battery_icon = not present and "battery-full-charging" or power.charging and "battery-full-charging"
         or level >= 80 and "battery-full" or level >= 40 and "battery-good" or level >= 15 and "battery-low" or "battery-caution"
     battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
 end)
 
 effect(function()
-    local ready = notifications.available == true
-    dnd = ready and notifications.dnd == true
-    note_count = ready and #(notifications.notifications or {}) or 0
+    local ready = notifications.available
+    dnd = ready and notifications.dnd
+    note_count = ready and #notifications.notifications or 0
     notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.title")
 end)
 

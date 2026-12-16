@@ -11,8 +11,8 @@
 local t = import("mesh.i18n", "t")
 local notifications = require("mesh.notifications")
 effect(function()
-    muted = notifications.dnd == true
-    count = #(notifications.notifications or {})
+    muted = notifications.dnd
+    count = #notifications.notifications
 end)
 function toggle() notifications.set_dnd(not muted) end
 </script>

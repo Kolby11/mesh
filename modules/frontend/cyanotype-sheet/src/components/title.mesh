@@ -192,7 +192,7 @@ effect(function()
     local highest = SLOTS
     local active = wm.available and wm.active_workspace or 1
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 9))
@@ -214,27 +214,27 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" or network.kind == nil then
+    if network.available ~= true or network.kind == "none" then
         network_label = t("net.none")
         network_hint = t("net.none_hint")
     elseif network.kind == "ethernet" then
         network_label = t("net.wired")
-        network_hint = network.interface_name or ""
+        network_hint = network.interface_name
     else
-        local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
-        network_label = upper(name) .. " · " .. tostring(network.signal or 0) .. "%"
-        network_hint = t("net.wifi_hint", { name = name, signal = tostring(network.signal or 0) })
+        local name = network.ssid ~= "" and network.ssid or t("net.wifi")
+        network_label = upper(name) .. " · " .. tostring(network.signal) .. "%"
+        network_hint = t("net.wifi_hint", { name = name, signal = tostring(network.signal) })
     end
 end)
 
 effect(function()
-    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+    if power.available ~= true or (power.level <= 0 and not power.charging) then
         battery_label = t("pwr.mains")
         battery_hint = t("pwr.mains_hint")
         battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_low = level <= 15 and not power.charging
     battery_label = tostring(level) .. "%" .. (power.charging and (" · " .. t("pwr.charging")) or "")
     battery_hint = t(power.charging and "pwr.hint_charging" or "pwr.hint", { value = tostring(level) })
@@ -246,8 +246,8 @@ end
 
 effect(function()
     local list = {}
-    local volume = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
-    local muted = audio.muted == true
+    local volume = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
+    local muted = audio.muted
     vol_meter = {
         label = t("dims.vol"),
         width = dimension_width(muted and 0 or volume),
@@ -255,8 +255,8 @@ effect(function()
         hint = audio.available ~= true and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
         alert = muted,
     }
-    local on_battery = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = on_battery and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 100
+    local on_battery = power.available and (power.level > 0 or power.charging)
+    local level = on_battery and math.clamp(math.floor(power.level + 0.5), 0, 100) or 100
     list[#list + 1] = {
         id = "pwr",
         label = t("dims.pwr"),
@@ -266,12 +266,12 @@ effect(function()
         alert = on_battery and level <= 15 and not power.charging,
     }
     if system ~= nil then
-        local cpu = math.clamp(math.floor((system.cpu or 0) + 0.5), 0, 100)
+        local cpu = math.clamp(math.floor(system.cpu + 0.5), 0, 100)
         list[#list + 1] = {
             id = "cpu",
             label = t("dims.cpu"),
             width = dimension_width(cpu),
-            caption = system.available == true and (tostring(cpu) .. " %") or "—",
+            caption = system.available and (tostring(cpu) .. " %") or "—",
             hint = t("dims.cpu_hint", { value = tostring(cpu) }),
             alert = cpu >= 90,
         }
@@ -285,14 +285,14 @@ local function format_clock(seconds)
 end
 
 local function refresh_progress()
-    local length = media.length or 0
+    local length = media.length
     if not media_ready or length <= 0 then
         progress_width = "0px"
         progress_label = ""
         return
     end
-    local position = media.position or 0
-    if media.playback_state == "playing" and (media.updated_at or 0) > 0 then
+    local position = media.position
+    if media.playback_state == "playing" and media.updated_at > 0 then
         position += math.max(0, os.time() - media.updated_at)
     end
     position = math.clamp(position, 0, length)
@@ -301,10 +301,10 @@ local function refresh_progress()
 end
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
+    media_ready = media.available and media.title ~= ""
     playing = media_ready and media.playback_state == "playing"
     if media_ready then
-        local artist = (media.artist or "") ~= "" and (" — " .. upper(media.artist)) or ""
+        local artist = media.artist ~= "" and (" — " .. upper(media.artist)) or ""
         media_line = t("media.line", { title = upper(media.title) }) .. artist
     else
         media_line = t("media.silent")
@@ -313,7 +313,7 @@ effect(function()
 end)
 
 effect(function()
-    local items = notifications.notifications or {}
+    local items = notifications.notifications
     revisions_count = #items
     if #items == 0 then
         revisions_line = t("notes.no_revisions")

@@ -307,7 +307,7 @@ effect(function()
     local highest = 5
     local active = wm.active_workspace
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= #NUMERALS then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, workspace.id)
@@ -329,12 +329,12 @@ effect(function()
 end)
 
 effect(function()
-    battery_present = power ~= nil and power.available == true
+    battery_present = power ~= nil and power.available
     if not battery_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_value = tostring(level)
     battery_low = level <= 15 and not power.charging
-    local minutes = power.charging and (power.time_to_full_minutes or 0) or (power.time_remaining_minutes or 0)
+    local minutes = power.charging and power.time_to_full_minutes or power.time_remaining_minutes
     local span = minutes > 0 and string.format("%d h %02d m", math.floor(minutes / 60), math.floor(minutes % 60)) or ""
     if power.charging then
         battery_detail = span ~= "" and t("battery.charging_for", { span = span }) or t("battery.charging")
@@ -351,8 +351,8 @@ effect(function()
         volume_marks = {}
         return
     end
-    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 150)
-    volume_muted = audio.muted == true
+    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 150)
+    volume_muted = audio.muted
     volume_value = tostring(level)
     volume_aria = t("entry.volume_aria", { value = tostring(level) })
     local marks = {}
@@ -371,23 +371,23 @@ effect(function()
     elseif network.kind == "ethernet" then
         network_value = "1"
         network_unit = t("unit.line")
-        network_detail = t("network.wired", { name = network.interface_name or "" })
+        network_detail = t("network.wired", { name = network.interface_name })
     else
-        local signal = math.clamp(network.signal or 0, 0, 100)
+        local signal = math.clamp(network.signal, 0, 100)
         network_value = tostring(signal)
         network_unit = "%"
-        network_detail = (network.ssid or "") ~= "" and network.ssid or t("network.wifi")
+        network_detail = network.ssid ~= "" and network.ssid or t("network.wifi")
     end
 end)
 
 effect(function()
-    system_present = system ~= nil and system.available == true
+    system_present = system ~= nil and system.available
     if not system_present then return end
-    cpu_value = string.format("%d", math.floor((system.cpu or 0) + 0.5))
+    cpu_value = string.format("%d", math.floor(system.cpu + 0.5))
     local gib = 1024 * 1024 * 1024
-    memory_value = string.format("%.1f", (system.memory_used or 0) / gib)
-    memory_detail = t("memory.of", { total = string.format("%.0f", (system.memory_total or 0) / gib) })
-    local minutes = math.floor((system.uptime or 0) / 60)
+    memory_value = string.format("%.1f", system.memory_used / gib)
+    memory_detail = t("memory.of", { total = string.format("%.0f", system.memory_total / gib) })
+    local minutes = math.floor(system.uptime / 60)
     uptime_hours = tostring(math.floor(minutes / 60))
     uptime_minutes = string.format("%02d", minutes % 60)
 end)
@@ -403,11 +403,11 @@ local function clock(seconds)
 end
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_present = media ~= nil and media.available and media.title ~= ""
     if not media_present then return end
     media_playing = media.playback_state == "playing"
-    media_title = media.title or ""
-    media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+    media_title = media.title
+    media_artist = media.artist ~= "" and media.artist or media.player
     media_elapsed = clock(media.position)
     media_state_label = media_playing and t("media.on") or t("media.off")
     media_aria = t("media.aria", { title = media_title })
@@ -415,9 +415,9 @@ end)
 
 effect(function()
     local list = {}
-    local present = notifications ~= nil and notifications.available == true
+    local present = notifications ~= nil and notifications.available
     if present then
-        for _, note in notifications.notifications or {} do
+        for _, note in notifications.notifications do
             if #list >= 6 then break end
             local ok, stamp = pcall(os.date, "%H:%M", math.floor(note.time or 0))
             list[#list + 1] = {
@@ -429,8 +429,8 @@ effect(function()
         end
     end
     notes = list
-    notes_count = present and #(notifications.notifications or {}) or 0
-    dnd = present and notifications.dnd == true
+    notes_count = present and #notifications.notifications or 0
+    dnd = present and notifications.dnd
     notes_detail = notes_count == 0 and t("letters.none") or (dnd and t("letters.held") or t("letters.unread"))
 end)
 

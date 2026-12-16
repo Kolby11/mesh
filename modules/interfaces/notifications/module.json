@@ -18,14 +18,17 @@
           },
           "notifications": {
             "type": "Notification[]",
+            "default": [],
             "description": "Open notifications, newest first"
           },
           "dnd_until": {
             "type": "int",
+            "default": 0,
             "description": "Unix time in seconds when timed Do Not Disturb ends, or zero when no timer is active"
           },
           "dnd": {
             "type": "boolean",
+            "default": false,
             "description": "Do not disturb: new notifications are listed but not popped up, except critical ones"
           }
         },

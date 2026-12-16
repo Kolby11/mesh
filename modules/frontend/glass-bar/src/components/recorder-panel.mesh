@@ -38,13 +38,13 @@ local function tick_while_open()
 end
 
 function render()
-    recording = recorder.available == true and recorder.recording == true
-    output = recorder.output or ""
+    recording = recorder.available and recorder.recording
+    output = recorder.output
     if not recording then
         elapsed = "00:00"
         return
     end
-    local seconds = math.max(0, os.time() - (recorder.started_at or os.time()))
+    local seconds = math.max(0, os.time() - recorder.started_at)
     elapsed = string.format("%02d:%02d", seconds // 60, seconds % 60)
     if open then tick_while_open() end
 end

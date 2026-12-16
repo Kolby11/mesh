@@ -200,7 +200,12 @@ fn real_quick_settings_theme_chips_switch_the_active_theme_mode() {
     catalog.register_contract(mesh_core_service::InterfaceContract {
         interface: "mesh.brightness".into(),
         version: mesh_core_service::parse_contract_version("1.0").unwrap(),
-        state_fields: Vec::new(),
+        state_fields: vec![mesh_core_service::contract::ContractStateField {
+            name: "level".into(),
+            field_type: "float".into(),
+            default: Some(serde_json::json!(0)),
+            ..Default::default()
+        }],
         methods: Vec::new(),
         events: Vec::new(),
         types: Default::default(),

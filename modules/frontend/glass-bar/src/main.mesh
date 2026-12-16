@@ -194,7 +194,7 @@ effect(function()
         window_title = window and window.title or ""
     elseif props.desktop_layout == "tapedeck" or props.desktop_layout == "rail" then
         local running = {}
-        for _, app in apps.apps or {} do
+        for _, app in apps.apps do
             if app.running then
                 running[#running + 1] = {
                     id = app.id,

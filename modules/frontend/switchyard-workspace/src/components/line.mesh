@@ -127,7 +127,7 @@ effect(function()
     local occupied, names = {}, {}
     local highest = 6
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= 10 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 local name = workspace.name or ""
@@ -152,33 +152,33 @@ effect(function()
 end)
 
 effect(function()
-    local online = network.available == true and network.kind ~= "none"
-    local limited = online and network.connectivity ~= nil and network.connectivity ~= "full" and network.connectivity ~= ""
+    local online = network.available and network.kind ~= "none"
+    local limited = online and network.connectivity ~= "full" and network.connectivity ~= ""
     net_state = not online and "red" or limited and "amber" or "green"
     local name = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
+        or (network.ssid ~= "" and network.ssid or t("status.wifi"))
     net_label = t("signal.net_long", { value = name })
 end)
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    local muted = not audio_ready or audio.muted == true or volume == 0
+    audio_ready = audio.available
+    volume = math.floor(audio.percent + 0.5)
+    local muted = not audio_ready or audio.muted or volume == 0
     snd_state = muted and "red" or volume < 25 and "amber" or "green"
     snd_label = t("signal.snd_long", { value = not audio_ready and t("volume.none") or muted and t("status.muted") or mesh.locale.format_percent(volume) })
 end)
 
 effect(function()
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.floor((power.level or 0) + 0.5) or 100
+    local present = power.available and (power.level > 0 or power.charging)
+    local level = present and math.floor(power.level + 0.5) or 100
     pwr_state = (not present or power.charging) and "green" or level < 20 and "red" or level < 50 and "amber" or "green"
     pwr_label = t("signal.pwr_long", { value = present and mesh.locale.format_percent(level) or t("status.mains") })
 end)
 
 effect(function()
-    local ready = notifications.available == true
-    local count = ready and #(notifications.notifications or {}) or 0
-    msg_state = ready and notifications.dnd == true and "red" or count > 0 and "amber" or "green"
+    local ready = notifications.available
+    local count = ready and #notifications.notifications or 0
+    msg_state = ready and notifications.dnd and "red" or count > 0 and "amber" or "green"
     msg_label = t("signal.msg_long", { count = tostring(count) })
 end)
 

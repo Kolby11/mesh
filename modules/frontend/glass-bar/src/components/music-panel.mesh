@@ -54,12 +54,12 @@ local function clock(seconds)
 end
 
 local function position_now()
-    local position = media.position or 0
-    local sampled_at = tonumber(media.updated_at) or 0
+    local position = media.position
+    local sampled_at = media.updated_at
     if media.playback_state == "playing" and sampled_at > 0 then
         position += math.max(0, os.time() - sampled_at)
     end
-    local length = media.length or 0
+    local length = media.length
     return length > 0 and math.min(position, length) or position
 end
 
@@ -84,14 +84,14 @@ local function tick_while_playing()
 end
 
 local function render()
-    has_track = media.available == true and (media.title or "") ~= ""
+    has_track = media.available and media.title ~= ""
     if not has_track then open = false end
     playing = has_track and media.playback_state == "playing"
-    full_title = media.title or ""
-    artist = media.artist or ""
-    album = media.album or ""
-    art = media.art_path or ""
-    duration = media.length or 0
+    full_title = media.title
+    artist = media.artist
+    album = media.album
+    art = media.art_path
+    duration = media.length
     total = clock(duration)
     update_position()
     if playing then tick_while_playing() end

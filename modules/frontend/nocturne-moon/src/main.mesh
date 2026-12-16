@@ -128,8 +128,8 @@ effect(function()
     local occupied = {}
     local active = 1
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -156,21 +156,21 @@ effect(function()
 end)
 
 effect(function()
-    local present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    local present = media ~= nil and media.available and media.title ~= ""
     if not present then
         rim_text = ""
         return
     end
-    local artist = media.artist or ""
+    local artist = media.artist
     local playing = media.playback_state == "playing"
     local mark = playing and "♪  " or "‖  "
     rim_text = mark .. media.title .. (artist ~= "" and ("  ·  " .. artist) or "")
 end)
 
 effect(function()
-    battery_present = power ~= nil and power.available == true
+    battery_present = power ~= nil and power.available
     if not battery_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_glyph = power.charging and "battery-full-charging"
         or level >= 90 and "battery-full"
         or level >= 50 and "battery-good"
@@ -188,19 +188,19 @@ effect(function()
         network_glyph = "network-wired"
         network_label = t("net.wired")
     else
-        local signal = network.signal or 0
+        local signal = network.signal
         network_glyph = signal >= 66 and "network-wireless-signal-excellent"
             or signal >= 33 and "network-wireless-signal-ok"
             or "network-wireless-signal-weak"
-        local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
+        local name = network.ssid ~= "" and network.ssid or t("net.wifi")
         network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
     end
 end)
 
 effect(function()
-    local present = audio ~= nil and audio.available == true
-    local percent = present and math.floor((audio.percent or 0) + 0.5) or 0
-    local muted = present and audio.muted == true
+    local present = audio ~= nil and audio.available
+    local percent = present and math.floor(audio.percent + 0.5) or 0
+    local muted = present and audio.muted
     volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
         or percent < 34 and "audio-volume-low"
         or percent < 67 and "audio-volume-medium"
@@ -214,7 +214,7 @@ end)
 effect(function()
     local count = 0
     if notifications and notifications.available then
-        count = #(notifications.notifications or {})
+        count = #notifications.notifications
     end
     note_count = count
     note_count_text = tostring(count)

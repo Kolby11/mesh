@@ -41,8 +41,8 @@ local notifications = require("mesh.notifications")
 notes_open = false
 
 effect(function()
-    notes_ready = notifications.available == true
-    dnd = notes_ready and notifications.dnd == true
+    notes_ready = notifications.available
+    dnd = notes_ready and notifications.dnd
     local list = {}
     for _, note in (notes_ready and notifications.notifications or {}) do
         list[#list + 1] = {

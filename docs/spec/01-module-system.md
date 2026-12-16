@@ -619,6 +619,22 @@ contract-less binding.
   §5), its proxy reads `available` as `false` and each field as its default,
   and `require` and static imports return that proxy instead of raising. Widening or dropping a range, or
   dropping a default, is a breaking contract change; narrowing is additive.
+- **Shipped — every required state field has a default.** A required field
+  without one would read nil before the first publication, which its type
+  does not allow; `mesh-shell doctor --contracts [--json]` warns about each.
+  A default is the provider's empty state: `false`, `0`, `""`, `[]` or `{}`,
+  or a neutral value of the domain (`media.playback_state` `"stopped"`,
+  `network.kind` `"none"`, `wm.active_workspace` `1`). Where a provider
+  reports no value as zero (`power.time_remaining_minutes`), the default is
+  that zero. A field keeps nil, typed `T?` with no default, only where
+  "not reported" differs from any value: optional `system` sensors and
+  `net_history`, optional `weather` forecast figures and `daily`,
+  `wm.active_window`, `surface-geometry.compositor_refraction`. Consumers
+  read defaulted fields directly (`audio.percent`, not `audio.percent or 0`)
+  and check `available` to tell published data from the default. `available`
+  itself declares no default: it reads `false` while no provider has
+  published, and `true` once one has unless the payload says `false`. The
+  shipped contracts declare a default for every other required field.
 - **Reactive command state.** A method may declare
   `"stateBinding": { "field", "fromArg" }` or
   `"stateBinding": { "field", "toggle": true }`: on successful dispatch the

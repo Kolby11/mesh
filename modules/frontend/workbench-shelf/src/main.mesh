@@ -98,8 +98,8 @@ effect(function()
     local occupied = {}
     local active = 1
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -126,7 +126,7 @@ effect(function()
         battery_label = t("shelf.mains")
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_glyph = power.charging and "battery-full-charging"
         or level >= 90 and "battery-full"
         or level >= 50 and "battery-good"
@@ -144,18 +144,18 @@ effect(function()
         network_glyph = "network-wired"
         network_label = t("shelf.wired")
     else
-        local signal = network.signal or 0
+        local signal = network.signal
         network_glyph = signal >= 66 and "network-wireless-signal-excellent"
             or signal >= 33 and "network-wireless-signal-ok"
             or "network-wireless-signal-weak"
-        network_label = t("shelf.wifi", { name = network.ssid or "", signal = tostring(signal) })
+        network_label = t("shelf.wifi", { name = network.ssid, signal = tostring(signal) })
     end
 end)
 
 effect(function()
-    local present = audio ~= nil and audio.available == true
-    local percent = present and math.floor((audio.percent or 0) + 0.5) or 0
-    local muted = present and audio.muted == true
+    local present = audio ~= nil and audio.available
+    local percent = present and math.floor(audio.percent + 0.5) or 0
+    local muted = present and audio.muted
     volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
         or percent < 50 and "audio-volume-low"
         or "audio-volume-high"

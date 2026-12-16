@@ -18,6 +18,7 @@
           },
           "sections": {
             "type": "Section[]",
+            "default": [],
             "description": "Described keybinds, in config order, grouped by section title"
           }
         },

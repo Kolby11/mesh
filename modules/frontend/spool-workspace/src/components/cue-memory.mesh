@@ -32,7 +32,7 @@ end
 
 effect(function()
     local track = identity()
-    can_mark = media.available and (media.length or 0) > 0 and (media.title or "") ~= ""
+    can_mark = media.available and media.length > 0 and media.title ~= ""
     if not can_mark or not same_track(track) then
         clearCue()
     end
@@ -40,8 +40,8 @@ end)
 
 function mark()
     if not can_mark then return end
-    local seconds = media.position or 0
-    local stamp = media.updated_at or 0
+    local seconds = media.position
+    local stamp = media.updated_at
     if media.playback_state == "playing" and stamp > 0 then
         seconds += math.max(0, os.time() - stamp)
     end

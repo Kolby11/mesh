@@ -50,8 +50,8 @@ local apps = require("mesh.apps")
 
 effect(function()
     local list = {}
-    local source = apps.apps or {}
-    if #source == 0 then source = apps.installed or {} end
+    local source = apps.apps
+    if #source == 0 then source = apps.installed end
     for _, app in source do
         if #list >= 6 then break end
         list[#list + 1] = {
@@ -86,8 +86,8 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+    local present = power.available and (power.level > 0 or power.charging)
+    local level = present and math.clamp(math.floor(power.level + 0.5), 0, 100) or 0
     battery_figure = present and mesh.locale.format_percent(level) or t("status.mains")
     battery_icon = not present and "battery-full-charging" or power.charging and "battery-full-charging"
         or level >= 80 and "battery-full" or level >= 40 and "battery-good" or level >= 15 and "battery-low" or "battery-caution"
@@ -95,17 +95,17 @@ effect(function()
 end)
 
 effect(function()
-    local online = network.available == true and network.kind ~= "none"
+    local online = network.available and network.kind ~= "none"
     network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent"
     network_name = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
+        or (network.ssid ~= "" and network.ssid or t("status.wifi"))
     network_label = network_name
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
+    media_ready = media.available and media.title ~= ""
     playing = media_ready and media.playback_state == "playing"
-    track = media_ready and ((media.artist or "") ~= "" and media.title .. " · " .. media.artist or media.title) or ""
+    track = media_ready and (media.artist ~= "" and media.title .. " · " .. media.artist or media.title) or ""
 end)
 </script>
 

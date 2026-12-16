@@ -15,7 +15,7 @@
 local t = import("mesh.i18n", "t")
 local power = require("mesh.power")
 effect(function()
-    available = power.available == true and type(power.level) == "number"
+    available = power.available
     if not available then return end
     level = mesh.locale.format_percent(math.round(power.level))
     local minutes

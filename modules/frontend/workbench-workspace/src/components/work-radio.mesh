@@ -67,12 +67,12 @@ artist = ""
 needle_left = "26px"
 
 effect(function()
-    present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    present = media ~= nil and media.available and media.title ~= ""
     playing = present and media.playback_state == "playing"
     title = present and media.title or t("radio.static")
-    artist = present and ((media.artist or "") ~= "" and media.artist or (media.player or "")) or t("radio.no_station")
-    local length = present and (tonumber(media.length) or 0) or 0
-    local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.5
+    artist = present and (media.artist ~= "" and media.artist or media.player) or t("radio.no_station")
+    local length = present and media.length or 0
+    local progress = length > 0 and math.clamp(media.position / length, 0, 1) or 0.5
     needle_left = string.format("%dpx", math.floor(26 + progress * 196))
 end)
 

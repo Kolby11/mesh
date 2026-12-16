@@ -11,7 +11,10 @@
       "domain": "tray",
       "relationship": "base",
       "contract": {
-        "state": { "available": "boolean", "items": "Item[]" },
+        "state": {
+          "available": "boolean",
+          "items": { "type": "Item[]", "default": [] }
+        },
         "methods": {
           "activate": "(id: string, x: int, y: int) -> Result",
           "secondary_activate": "(id: string, x: int, y: int) -> Result",

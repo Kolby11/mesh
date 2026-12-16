@@ -26,19 +26,19 @@ temperature = ""
 summary = ""
 
 effect(function()
-    available = weather.available == true
+    available = weather.available
     if not available then
         return
     end
-    local condition = weather.condition or "cloudy"
+    local condition = weather.condition
     if condition == "clear" and weather.is_day == false then
         glyph = "weather-clear-night"
     else
         glyph = GLYPHS[condition] or GLYPHS.cloudy
     end
     -- Whole degrees, as the desktop weather card and the dashboard show them.
-    temperature = string.format("%d°%s", math.floor((weather.temperature or 0) + 0.5), weather.unit or "C")
-    summary = t("weather.summary", { place = weather.location or "", condition = t("weather.condition." .. condition) })
+    temperature = string.format("%d°%s", math.floor(weather.temperature + 0.5), weather.unit)
+    summary = t("weather.summary", { place = weather.location, condition = t("weather.condition." .. condition) })
 end)
 
 -- The dashboard holds the full forecast; its exclusive group hides the other

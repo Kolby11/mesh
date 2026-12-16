@@ -25,9 +25,9 @@ local audio = require("mesh.audio")
 volume_open = false
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    muted = audio_ready and audio.muted == true
+    audio_ready = audio.available
+    volume = math.floor(audio.percent + 0.5)
+    muted = audio_ready and audio.muted
     volume_figure = audio_ready and mesh.locale.format_percent(volume) or "—"
 end)
 

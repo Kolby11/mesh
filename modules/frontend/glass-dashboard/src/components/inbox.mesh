@@ -82,9 +82,9 @@ weather_location = ""
 weather_feels = ""
 
 effect(function()
-    available = notifications.available == true
+    available = notifications.available
     local list = {}
-    for _, item in notifications.notifications or {} do
+    for _, item in notifications.notifications do
         local default_action = nil
         for _, action in item.actions or {} do
             if action.key == "default" then
@@ -105,7 +105,7 @@ effect(function()
     items = list
     count = #list
     count_label = tostring(count)
-    dnd = notifications.dnd == true
+    dnd = notifications.dnd
 end)
 
 effect(function()
@@ -117,12 +117,12 @@ effect(function()
         weather_feels = ""
         return
     end
-    local state = weather.condition or "cloudy"
+    local state = weather.condition
     weather_glyph = (state == "clear" and weather.is_day == false) and "weather-clear-night" or GLYPHS[state] or GLYPHS.cloudy
-    weather_temp = tostring(math.floor((weather.temperature or 0) + 0.5)) .. "°"
+    weather_temp = tostring(math.floor(weather.temperature + 0.5)) .. "°"
     weather_condition = GLYPHS[state] and t("weather." .. state) or state
-    weather_location = weather.location or ""
-    weather_feels = t("weather.feels", { value = tostring(math.floor((weather.feels_like or 0) + 0.5)) })
+    weather_location = weather.location
+    weather_feels = t("weather.feels", { value = tostring(math.floor(weather.feels_like + 0.5)) })
 end)
 
 function onOpen(id, action)

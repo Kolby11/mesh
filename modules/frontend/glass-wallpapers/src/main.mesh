@@ -94,7 +94,7 @@ focused_current = true
 apply_label = ""
 
 local function list()
-    return wallpapers.wallpapers or {}
+    return wallpapers.wallpapers
 end
 
 local function clamp_focus(count)
@@ -126,7 +126,7 @@ effect(function()
     local index = clamp_focus(count)
     local current = theme.backdrop_image or ""
     has_wallpapers = count > 0
-    local directory = wallpapers.directory or ""
+    local directory = wallpapers.directory
     subtitle = has_wallpapers and t("picker.count", { count = count, directory = directory }) or ""
     empty_label = wallpapers.available and t("picker.empty", { directory = directory }) or t("picker.unavailable")
 

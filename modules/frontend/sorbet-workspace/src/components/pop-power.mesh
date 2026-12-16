@@ -24,7 +24,7 @@ power_open = false
 pending = ""
 
 effect(function()
-    session_ready = session.available == true
+    session_ready = session.available
 end)
 
 function onPowerOpen(event)

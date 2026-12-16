@@ -314,14 +314,14 @@ local function format_clock(seconds)
 end
 
 local function refresh_progress()
-    local length = media.length or 0
+    local length = media.length
     if not media_ready or length <= 0 then
         progress_width = "0px"
         progress_label = ""
         return
     end
-    local position = media.position or 0
-    if media.playback_state == "playing" and (media.updated_at or 0) > 0 then
+    local position = media.position
+    if media.playback_state == "playing" and media.updated_at > 0 then
         position += math.max(0, os.time() - media.updated_at)
     end
     position = math.clamp(position, 0, length)
@@ -341,12 +341,12 @@ end
 
 if props.part == "page" then
     effect(function()
-        media_ready = media.available == true and (media.title or "") ~= ""
+        media_ready = media.available and media.title ~= ""
         playing = media_ready and media.playback_state == "playing"
         if media_ready then
             media_lead = playing and t("media.lead_playing") or t("media.lead_paused")
             media_title = media.title
-            media_artist = (media.artist or "") ~= "" and media.artist or t("media.unknown_artist")
+            media_artist = media.artist ~= "" and media.artist or t("media.unknown_artist")
         else
             media_lead = t("media.lead_silent")
             media_title = t("media.silent_title")
@@ -357,7 +357,7 @@ if props.part == "page" then
 
     effect(function()
         local list = {}
-        local items = notifications.notifications or {}
+        local items = notifications.notifications
         for index, item in items do
             if index > 5 then break end
             local summary = (item.summary or "") ~= "" and item.summary or (item.app_name or "")
@@ -372,7 +372,7 @@ if props.part == "page" then
         notes = list
         notes_count = #items
         notes_count_label = #items > 5 and t("notes.more", { count = tostring(#items - 5) }) or ""
-        dnd = notifications.dnd == true
+        dnd = notifications.dnd
     end)
 
     tick()

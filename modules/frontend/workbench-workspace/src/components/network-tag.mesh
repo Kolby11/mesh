@@ -30,18 +30,18 @@ bars = {}
 
 effect(function()
     local lit = 0
-    if network ~= nil and network.available == true and network.kind ~= "none" then
+    if network ~= nil and network.available and network.kind ~= "none" then
         online = true
         if network.kind == "ethernet" then
             lit = 4
             kind_text = t("tag.wired")
-            name_text = (network.interface_name or "") ~= "" and network.interface_name or t("tag.cable")
+            name_text = network.interface_name ~= "" and network.interface_name or t("tag.cable")
             network_label = t("tag.wired")
         else
-            local signal = network.signal or 0
+            local signal = network.signal
             lit = math.clamp(math.ceil(signal / 25), 1, 4)
             kind_text = t("tag.wifi")
-            name_text = (network.ssid or "") ~= "" and network.ssid or t("tag.wifi")
+            name_text = network.ssid ~= "" and network.ssid or t("tag.wifi")
             network_label = t("tag.wifi_value", { name = name_text, signal = tostring(signal) })
         end
     else

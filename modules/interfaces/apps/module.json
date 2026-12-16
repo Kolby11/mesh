@@ -18,10 +18,12 @@
           },
           "apps": {
             "type": "App[]",
+            "default": [],
             "description": "Pinned applications in order, followed by running unpinned ones"
           },
           "installed": {
             "type": "App[]",
+            "default": [],
             "description": "Every launchable desktop entry, sorted by name; empty until indexed"
           }
         },

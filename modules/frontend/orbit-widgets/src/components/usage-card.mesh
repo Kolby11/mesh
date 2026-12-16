@@ -27,7 +27,7 @@ effect(function()
         caption = t("usage.waiting")
         return
     end
-    cpu = mesh.locale.format_percent(math.floor((tonumber(system.cpu) or 0) + 0.5))
+    cpu = mesh.locale.format_percent(math.floor(system.cpu + 0.5))
     caption = t("usage.caption", { used = gib(system.memory_used), total = gib(system.memory_total) })
 end)
 </script>

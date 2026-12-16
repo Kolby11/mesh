@@ -175,7 +175,7 @@ issue_number = ""
 colophon_label = ""
 
 effect(function()
-    local host = device and device.available and (device.hostname or "") or ""
+    local host = device and device.available and device.hostname or ""
     colophon_label = mesh.locale.upper(host ~= "" and t("colophon.host", { host = host }) or t("colophon.plain"))
 end)
 letters = {}
@@ -196,13 +196,13 @@ local function hhmm(stamp)
 end
 
 effect(function()
-    weather_present = weather ~= nil and weather.available == true
+    weather_present = weather ~= nil and weather.available
     if not weather_present then return end
-    weather_temp = string.format("%d°", math.floor((weather.temperature or 0) + 0.5))
-    local condition = t("weather." .. (weather.condition or "clear"))
+    weather_temp = string.format("%d°", math.floor(weather.temperature + 0.5))
+    local condition = t("weather." .. weather.condition)
     local split = utf8.offset(condition, 2) or (#condition + 1)
     weather_condition = mesh.locale.upper(string.sub(condition, 1, split - 1)) .. string.sub(condition, split)
-    weather_place = t("weather.place", { place = weather.location or "" })
+    weather_place = t("weather.place", { place = weather.location })
     local parts = {}
     if weather.high and weather.low then
         parts[#parts + 1] = t("weather.range", { high = string.format("%d°", math.floor(weather.high + 0.5)), low = string.format("%d°", math.floor(weather.low + 0.5)) })
@@ -220,7 +220,7 @@ end
 media_tick = 0
 effect(function()
     local _ = media_tick
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    media_present = media ~= nil and media.available and media.title ~= ""
     if not media_present then
         media_playing = false
         art_present = false
@@ -230,22 +230,22 @@ effect(function()
         return
     end
     media_playing = media.playback_state == "playing"
-    art_src = media.art_path or ""
+    art_src = media.art_path
     art_present = art_src ~= ""
-    art_caption = mesh.locale.upper(media.player or "")
+    art_caption = mesh.locale.upper(media.player)
     media_kicker = media_playing and t("media.kicker_playing") or t("media.kicker_paused")
-    quote_text = media.title or ""
-    local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-    if (media.album or "") ~= "" then
+    quote_text = media.title
+    local artist = media.artist ~= "" and media.artist or media.player
+    if media.album ~= "" then
         quote_attribution = t("media.sign_album", { artist = artist, album = media.album })
     else
         quote_attribution = t("media.sign", { artist = artist })
     end
-    local position = media.position or 0
-    if media_playing and (media.updated_at or 0) > 0 then
+    local position = media.position
+    if media_playing and media.updated_at > 0 then
         position += math.max(0, os.time() - media.updated_at)
     end
-    local length = media.length or 0
+    local length = media.length
     if length > 0 then
         position = math.min(position, length)
         progress_width = string.format("%.2f%%", position / length * 100)
@@ -261,8 +261,8 @@ task.every(1000, function() if media_playing then media_tick += 1 end end)
 effect(function()
     local list = {}
     if apps ~= nil then
-        local source = apps.apps or {}
-        if #source == 0 then source = apps.installed or {} end
+        local source = apps.apps
+        if #source == 0 then source = apps.installed end
         for index, app in source do
             if #list >= 7 then break end
             list[#list + 1] = { id = app.id, name = app.name or app.id, page = tostring(index * 4 + 2) }
@@ -273,8 +273,8 @@ end)
 
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available == true then
-        for _, note in notifications.notifications or {} do
+    if notifications ~= nil and notifications.available then
+        for _, note in notifications.notifications do
             if #list >= 3 then break end
             local body = note.body or ""
             if #body > 140 then body = string.sub(body, 1, 137) .. "…" end

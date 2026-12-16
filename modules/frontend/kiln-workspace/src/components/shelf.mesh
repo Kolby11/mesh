@@ -177,7 +177,7 @@ effect(function()
     local active = wm.available and wm.active_workspace or 1
     local occupied = {}
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             occupied[workspace.id] = (workspace.windows or 0) > 0
         end
     end
@@ -196,15 +196,15 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
+    media_ready = media.available and media.title ~= ""
     playing = media_ready and media.playback_state == "playing"
     media_title = media_ready and t("media.now", { title = media.title }) or t("media.silent")
 end)
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    muted = audio_ready and audio.muted == true
+    audio_ready = audio.available
+    volume = math.floor(audio.percent + 0.5)
+    muted = audio_ready and audio.muted
     local figure = mesh.locale.format_percent(volume)
     volume_icon = (muted or volume == 0) and "audio-volume-muted"
         or volume < 34 and "audio-volume-low"
@@ -221,17 +221,17 @@ effect(function()
         network_icon = "network-wired"
         network_label = t("status.wired")
     else
-        local signal = network.signal or 0
+        local signal = network.signal
         network_icon = signal >= 66 and "network-wireless-signal-excellent"
             or signal >= 33 and "network-wireless-signal-ok"
             or "network-wireless-signal-weak"
-        network_label = t("status.wifi", { name = network.ssid or "", signal = tostring(signal) })
+        network_label = t("status.wifi", { name = network.ssid, signal = tostring(signal) })
     end
 end)
 
 effect(function()
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+    local present = power.available and (power.level > 0 or power.charging)
+    local level = present and math.clamp(math.floor(power.level + 0.5), 0, 100) or 0
     battery_low = present and level <= 15 and not power.charging
     battery_figure = present and tostring(level) or "AC"
     battery_icon = not present and "battery-full-charging"
@@ -244,9 +244,9 @@ effect(function()
 end)
 
 effect(function()
-    local ready = notifications.available == true
-    dnd = ready and notifications.dnd == true
-    note_count = ready and #(notifications.notifications or {}) or 0
+    local ready = notifications.available
+    dnd = ready and notifications.dnd
+    note_count = ready and #notifications.notifications or 0
     notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.label")
 end)
 

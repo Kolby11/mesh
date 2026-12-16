@@ -14,7 +14,7 @@ playing = false
 
 if ok then
     effect(function()
-        ready = media.available == true
+        ready = media.available
         playing = ready and media.playback_state == "playing"
     end)
 end

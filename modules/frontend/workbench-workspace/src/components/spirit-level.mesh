@@ -41,9 +41,9 @@ tape_text = ""
 vial_label = ""
 
 effect(function()
-    ready = audio ~= nil and audio.available == true
-    muted = ready and audio.muted == true
-    local percent = ready and math.floor((audio.percent or 0) + 0.5) or 0
+    ready = audio ~= nil and audio.available
+    muted = ready and audio.muted
+    local percent = ready and math.floor(audio.percent + 0.5) or 0
     bubble = string.format("translate(%dpx, 0px)", math.floor(TRAVEL * (muted and 0 or percent) / 100))
     if not ready then
         tape_text = t("level.tape_none")

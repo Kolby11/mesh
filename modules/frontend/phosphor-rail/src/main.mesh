@@ -152,8 +152,8 @@ effect(function()
     local highest = 5
     local active = 1
     if wm ~= nil and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 10))
@@ -186,9 +186,9 @@ effect(function()
         sys_title = t("rail.sys_offline")
         return
     end
-    local cpu = system.cpu or 0
-    local total = system.memory_total or 0
-    local memory = total > 0 and (system.memory_used or 0) / total * 100 or 0
+    local cpu = system.cpu
+    local total = system.memory_total
+    local memory = total > 0 and system.memory_used / total * 100 or 0
     cpu_end = arc_end(cpu)
     mem_end = arc_end(memory)
     cpu_hot = cpu >= 85
@@ -202,9 +202,9 @@ volume_text = "--"
 volume_title = ""
 muted = false
 effect(function()
-    local ready = audio ~= nil and audio.available == true
-    local level = ready and math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100) or 0
-    muted = ready and audio.muted == true
+    local ready = audio ~= nil and audio.available
+    local level = ready and math.clamp(math.floor(audio.percent + 0.5), 0, 100) or 0
+    muted = ready and audio.muted
     volume_end = arc_end(muted and 0 or level)
     volume_text = ready and tostring(level) or "--"
     volume_title = ready and t("rail.volume", { value = tostring(level) }) or t("rail.no_audio")
@@ -224,7 +224,7 @@ effect(function()
         battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     battery_end = arc_end(level)
     battery_low = level <= 15 and not power.charging
     battery_text = tostring(level)
@@ -245,14 +245,14 @@ effect(function()
         net_text = t("rail.net_eth")
         net_label = t("rail.wired")
     else
-        local signal = math.clamp(network.signal or 0, 0, 100)
+        local signal = math.clamp(network.signal, 0, 100)
         local bars = {}
         for index = 1, 4 do
             bars[index] = signal >= (index - 1) * 25 + 1 and index / 4 or 0
         end
         net_bars = string.format("[%s,%s,%s,%s]", bars[1], bars[2], bars[3], bars[4])
         net_text = string.format("%d%%", signal)
-        net_label = t("rail.wifi", { name = network.ssid or "", signal = tostring(signal) })
+        net_label = t("rail.wifi", { name = network.ssid, signal = tostring(signal) })
     end
 end)
 
@@ -261,8 +261,8 @@ message_count = "0"
 signal_label = ""
 effect(function()
     local count = 0
-    if notifications ~= nil and notifications.available == true then
-        count = #(notifications.notifications or {})
+    if notifications ~= nil and notifications.available then
+        count = #notifications.notifications
     end
     has_messages = count > 0
     message_count = count > 9 and "9+" or tostring(count)

@@ -36,11 +36,11 @@ effect(function()
         caption = t("weather.waiting")
         return
     end
-    local state = weather.condition or "cloudy"
+    local state = weather.condition
     glyph = (state == "clear" and weather.is_day == false) and "weather-clear-night" or GLYPHS[state] or GLYPHS.cloudy
-    temperature = tostring(math.floor((weather.temperature or 0) + 0.5)) .. "°"
+    temperature = tostring(math.floor(weather.temperature + 0.5)) .. "°"
     local condition = GLYPHS[state] and t("weather." .. state) or state
-    local location = weather.location or ""
+    local location = weather.location
     caption = location ~= "" and condition .. " · " .. location or condition
 end)
 </script>

@@ -31,9 +31,9 @@ muted = false
 level_label = "--"
 
 effect(function()
-    ready = audio ~= nil and audio.available == true
-    level = ready and math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100) or 0
-    muted = ready and audio.muted == true
+    ready = audio ~= nil and audio.available
+    level = ready and math.floor(audio.percent + 0.5) or 0
+    muted = ready and audio.muted
     level_label = ready and string.format("%d%%", level) or "--"
 end)
 

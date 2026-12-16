@@ -45,8 +45,8 @@ catalog_revision = 0
 effect(function()
     local rows = {}
     if apps ~= nil then
-        local installed = apps.installed or {}
-        local source = #installed > 0 and installed or apps.apps or {}
+        local installed = apps.installed
+        local source = #installed > 0 and installed or apps.apps
         for _, app in source do
             rows[#rows + 1] = { key = string.lower(app.name or app.id or ""), id = app.id, name = app.name or app.id or "", running = app.running == true }
         end

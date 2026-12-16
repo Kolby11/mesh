@@ -64,9 +64,7 @@ effects_volume = 35
 previews = {}
 local cue_labels = { confirm = "audio.preview_confirm", volume = "audio.preview_volume", notification = "audio.preview_notification" }
 local function supportsCue(cue)
-    if not sound_available then return false end
-    local cues = sounds.cues
-    return type(cues) ~= "table" or table.find(cues, cue) ~= nil
+    return sound_available and table.find(sounds.cues, cue) ~= nil
 end
 
 effect(function()
@@ -75,19 +73,14 @@ effect(function()
     notification_enabled = config.notification_enabled ~= false
     effects_volume = tonumber(config.volume) or 35
     effects_volume_label = mesh.locale.format_percent(effects_volume)
-    sound_available = has_settings and has_sounds and sounds.available == true
+    sound_available = has_settings and has_sounds and sounds.available
     local rows = {}
     if sound_available then
-        local cues = sounds.cues
-        if type(cues) == "table" then
-            for _, cue in cues do
-                if cue_labels[cue] then table.insert(rows, {cue = cue, label = cue_labels[cue]}) end
-            end
-        else
-            table.insert(rows, {cue = "confirm", label = "audio.preview"})
+        for _, cue in sounds.cues do
+            if cue_labels[cue] then table.insert(rows, {cue = cue, label = cue_labels[cue]}) end
         end
     end
-    has_notification_cue = sound_available and type(sounds.cues) == "table" and supportsCue("notification")
+    has_notification_cue = sound_available and supportsCue("notification")
     previews = rows
 end)
 
@@ -163,21 +156,19 @@ effect(function()
         return
     end
 
-    local muted = audio.muted == true
+    local muted = audio.muted
     controls_disabled = false
     audio_status = muted and "audio.output_muted" or "audio.output_active"
     service_pill = muted and "audio.muted" or "common.active"
     service_active = true
 
-    local raw_output = audio.output_name or audio.device_name
-    output_name = (raw_output and tostring(raw_output) ~= "") and tostring(raw_output) or t("audio.default_system_output")
-    local raw_desc = audio.output_description
-    output_description = (raw_desc and tostring(raw_desc) ~= "") and tostring(raw_desc) or t("audio.managed_by_backend")
+    output_name = t("audio.default_system_output")
+    output_description = t("audio.managed_by_backend")
     sync_volume(audio.percent, muted)
 end)
 
 local function can_set_volume()
-    return audio and audio.available ~= false and type(audio.set_volume) == "function"
+    return audio and audio.available
 end
 
 -- The shell paces the backend writes and shows each value to every other
@@ -203,11 +194,7 @@ function onToggleMute()
     if not audio or audio.available == false then
         return
     end
-    if type(audio.set_muted) == "function" then
-        audio.set_muted("default", not (audio.muted == true))
-    elseif type(audio.toggle_mute) == "function" then
-        audio.toggle_mute()
-    end
+    audio.set_muted("default", not audio.muted)
 end
 </script>
 

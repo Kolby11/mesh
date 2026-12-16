@@ -59,14 +59,14 @@ playing = false
 
 local function sourceApps()
     if query == "" then
-        local apps = apps_service.apps or {}
+        local apps = apps_service.apps
         if #apps > 0 then
             return apps
         end
         -- Without window data (no compositor connection yet) the ring still
         -- offers the pinned apps, which launch without it.
         local pinned = {}
-        for _, app in apps_service.installed or {} do
+        for _, app in apps_service.installed do
             if app.pinned then
                 pinned[#pinned + 1] = app
             end
@@ -75,7 +75,7 @@ local function sourceApps()
     end
     local needle = string.lower(query)
     local matches = {}
-    for _, app in apps_service.installed or {} do
+    for _, app in apps_service.installed do
         if string.find(string.lower(app.name or ""), needle, 1, true) then
             matches[#matches + 1] = app
         end
@@ -176,7 +176,7 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available == true
+    media_ready = media.available
     playing = media_ready and media.playback_state == "playing"
 end)
 

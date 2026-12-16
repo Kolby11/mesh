@@ -18,34 +18,42 @@
           },
           "powered": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the adapter is powered"
           },
           "scanning": {
             "type": "boolean",
+            "default": false,
             "description": "Whether discovery is running"
           },
           "adapter_name": {
             "type": "string",
+            "default": "",
             "description": "Adapter alias"
           },
           "paired_devices": {
             "type": "Device[]",
+            "default": [],
             "description": "Paired devices"
           },
           "nearby_devices": {
             "type": "Device[]",
+            "default": [],
             "description": "Discovered devices that are not paired"
           },
           "adapter_address": {
             "type": "string",
+            "default": "",
             "description": "Adapter hardware address"
           },
           "discoverable": {
             "type": "boolean",
+            "default": false,
             "description": "Whether other devices can find this adapter"
           },
           "pairable": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the adapter accepts pairing requests"
           }
         },

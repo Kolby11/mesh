@@ -42,14 +42,14 @@ local function tick_while_recording()
 end
 
 function render()
-    available = recorder.available == true or recorder.recording == true
-    recording = recorder.available == true and recorder.recording == true
+    available = recorder.available or recorder.recording
+    recording = recorder.available and recorder.recording
     if not recording then
         elapsed = "00:00"
         return
     end
     tick_while_recording()
-    local seconds = math.max(0, os.time() - (recorder.started_at or os.time()))
+    local seconds = math.max(0, os.time() - recorder.started_at)
     elapsed = string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 

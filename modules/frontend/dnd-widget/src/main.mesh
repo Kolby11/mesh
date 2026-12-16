@@ -93,8 +93,8 @@ label = ""
 panel_label = ""
 
 effect(function()
-    ready = notifications.available == true
-    dnd = ready and notifications.dnd == true
+    ready = notifications.available
+    dnd = ready and notifications.dnd
     local list = ready and notifications.notifications or {}
     count = type(list) == "table" and #list or 0
     count_text = count > 99 and "99+" or tostring(count)

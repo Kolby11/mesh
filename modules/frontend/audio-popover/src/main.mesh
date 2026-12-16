@@ -30,7 +30,6 @@
                     value={slider_value}
                     orient="vertical"
                     onchange={onVolumeChange}
-                    onrelease={onVolumeRelease}
                 />
             {/if}
             <text class="audio-percent" class:audio-percent-off={not available}>{audio_percent_label}</text>
@@ -46,9 +45,6 @@ open = false
 available = false
 audio_percent_label = "--%"
 slider_value = 0
-volume_dragging = false
-pending_slider_value = nil
-last_sent_slider_value = nil
 
 local function clamp_percent(value)
     local numeric = tonumber(value) or 0
@@ -61,84 +57,25 @@ local function clamp_percent(value)
     return math.floor(numeric + 0.5)
 end
 
-local function sync_audio_copy(percent)
-    local safe = clamp_percent(percent)
-    slider_value = safe
-    audio_percent_label = mesh.locale.format_percent(safe)
-end
-
-if audio and audio.VolumeChanged then
-    audio.VolumeChanged:on(function(event)
-        local percent = clamp_percent(event.level)
-        -- The backend echoing the last value we sent ends a drag that never
-        -- reports a release, such as keyboard slider changes. The pending
-        -- value keeps the displayed position until the backend agrees.
-        if volume_dragging and last_sent_slider_value ~= nil
-            and math.abs(percent - last_sent_slider_value) <= 1 then
-            volume_dragging = false
-            return
-        end
-        -- While the user is actively dragging, keep showing the drag
-        -- position instead of snapping to a stale backend value.
-        if not volume_dragging then
-            pending_slider_value = nil
-            sync_audio_copy(percent)
-        end
-    end)
-end
-
+-- `set_volume` declares a state binding, so a drag step shows in
+-- `audio.percent` at once; the slider follows it without local bookkeeping.
 effect(function(self)
-    available = audio ~= nil and audio.available ~= false
+    available = audio.available
     if not available then
         -- A slider with nothing to drive would read as a broken control.
         audio_percent_label = t("audio.unavailable")
         slider_value = 0
-        volume_dragging = false
-        pending_slider_value = nil
         return
     end
-
-    -- While the slider is mid-drag, keep the drag position
-    -- (already set by onVolumeChange). Don't read from the
-    -- backend until the user releases.
-    if volume_dragging then
-        return
-    end
-
-    local percent = clamp_percent(audio.percent)
-
-    -- If a pending value still exists (drag just ended), converge
-    -- toward the backend value. Once they match, clear the pending
-    -- state so future renders track the backend normally.
-    if pending_slider_value ~= nil then
-        if math.abs(percent - pending_slider_value) <= 2 then
-            pending_slider_value = nil
-        else
-            sync_audio_copy(pending_slider_value)
-            return
-        end
-    end
-
-    sync_audio_copy(percent)
+    slider_value = math.floor(audio.percent + 0.5)
+    audio_percent_label = mesh.locale.format_percent(slider_value)
 end)
 
 function onVolumeChange(value)
     local pct = clamp_percent(value)
-    volume_dragging = true
-    pending_slider_value = pct
-    sync_audio_copy(pct)
-    if audio and audio.available ~= false then
-        if last_sent_slider_value == nil or math.abs(last_sent_slider_value - pct) >= 1 then
-            last_sent_slider_value = pct
-            audio.set_volume("default", pct)
-        end
+    if available and pct ~= slider_value then
+        audio.set_volume("default", pct)
     end
-end
-
-function onVolumeRelease(value)
-    volume_dragging = false
-    pending_slider_value = clamp_percent(value)
-    last_sent_slider_value = nil
 end
 </script>
 

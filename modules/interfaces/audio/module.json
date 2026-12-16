@@ -18,16 +18,19 @@
           },
           "percent": {
             "type": "float",
+            "default": 0,
             "minimum": 0,
             "maximum": 100,
             "description": "Current default output volume as a percentage (0.0-100.0)"
           },
           "muted": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the default output is muted"
           },
           "source_module": {
             "type": "string",
+            "default": "",
             "description": "Backend module ID that emitted this state (runtime-additive)"
           }
         },

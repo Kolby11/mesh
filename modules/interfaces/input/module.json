@@ -18,35 +18,50 @@
           },
           "pointer_speed": {
             "type": "int",
+            "default": 0,
             "description": "Pointer speed from -10 to 10"
           },
           "natural_scroll": {
             "type": "boolean",
+            "default": false,
             "description": "Natural scrolling"
           },
           "tap_to_click": {
             "type": "boolean",
+            "default": true,
             "description": "Tap to click on touchpads"
           },
           "disable_while_typing": {
             "type": "boolean",
+            "default": true,
             "description": "Ignore the touchpad while typing"
           },
           "left_handed": {
             "type": "boolean",
+            "default": false,
             "description": "Swap primary and secondary buttons"
           },
           "cursor_size": {
             "type": "int",
+            "default": 24,
             "description": "Cursor size in pixels"
           }
         },
         "methods": {
           "set_pointer_speed": "(value: int) -> Result",
-          "set_natural_scroll": "(enabled: boolean) -> Result",
+          "set_natural_scroll": {
+            "signature": "(enabled: boolean) -> Result",
+            "stateBinding": { "field": "natural_scroll", "fromArg": "enabled" }
+          },
           "set_tap_to_click": "(enabled: boolean) -> Result",
-          "set_disable_while_typing": "(enabled: boolean) -> Result",
-          "set_left_handed": "(enabled: boolean) -> Result",
+          "set_disable_while_typing": {
+            "signature": "(enabled: boolean) -> Result",
+            "stateBinding": { "field": "disable_while_typing", "fromArg": "enabled" }
+          },
+          "set_left_handed": {
+            "signature": "(enabled: boolean) -> Result",
+            "stateBinding": { "field": "left_handed", "fromArg": "enabled" }
+          },
           "set_cursor_size": "(size: int) -> Result"
         },
         "events": {},

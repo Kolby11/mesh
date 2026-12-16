@@ -34,8 +34,8 @@ count_text = ""
 label = t("notifications.title")
 
 effect(function()
-    local available = notifications.available == true
-    dnd = available and notifications.dnd == true
+    local available = notifications.available
+    dnd = available and notifications.dnd
     local list = available and notifications.notifications or {}
     count = type(list) == "table" and #list or 0
     count_text = count > 99 and "99+" or tostring(count)

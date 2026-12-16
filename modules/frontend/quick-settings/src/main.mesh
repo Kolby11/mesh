@@ -107,14 +107,12 @@ local function sync_lang(is_sk)
 end
 
 effect(function(self)
-    if audio and audio.available then
-        sync_volume(volume.percent(audio.percent), audio.muted or false)
+    if audio.available then
+        sync_volume(volume.percent(audio.percent), audio.muted)
     end
 
-    if brightness and brightness.level ~= nil then
-        brightness_level = math.max(0, math.min(100, math.floor(tonumber(brightness.level) or 100)))
-        brightness_label = mesh.locale.format_percent(brightness_level)
-    end
+    brightness_level = math.floor(brightness.level)
+    brightness_label = mesh.locale.format_percent(brightness_level)
 
     if theme then
         sync_theme(theme.is_dark ~= false)
@@ -134,22 +132,11 @@ end
 
 function onVolumeChange(event)
     local val = math.max(0, math.min(100, math.floor(tonumber(change_value(event)) or 0)))
-    sync_volume(val, false)
-    if audio and type(audio.set_volume) == "function" then
-        audio.set_volume("default", val)
-    end
+    audio.set_volume("default", val)
 end
 
 function onBrightnessChange(event)
-    -- mesh.brightness is optional; without a provider the slider only
-    -- reflects local state and applies nothing.
-    if not brightness then
-        return
-    end
-    local val = math.max(0, math.min(100, math.floor(tonumber(change_value(event)) or 100)))
-    brightness_level = val
-    brightness_label = mesh.locale.format_percent(val)
-    brightness.set(val)
+    brightness.set(math.max(0, math.min(100, math.floor(tonumber(change_value(event)) or 100))))
 end
 
 -- Dark/Light switch the active theme's mode; they never change the theme.

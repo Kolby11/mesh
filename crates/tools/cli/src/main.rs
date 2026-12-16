@@ -2200,20 +2200,35 @@ fn cmd_config_reset(namespace: &str) {
     println!("cleared overrides for {namespace}; declared defaults apply again");
 }
 
+const DOCTOR_USAGE: &str = "usage: mesh-shell doctor <--grain|--contracts> [--json]";
+
 fn cmd_doctor(args: &[String]) {
     let mut grain = false;
+    let mut contracts = false;
     let mut json = false;
     for arg in args {
         match arg.as_str() {
             "--grain" => grain = true,
+            "--contracts" => contracts = true,
             "--json" => json = true,
-            other => exit_error(format!(
-                "unknown doctor option: {other}\nusage: mesh-shell doctor --grain [--json]"
-            )),
+            other => exit_error(format!("unknown doctor option: {other}\n{DOCTOR_USAGE}")),
         }
     }
-    if !grain {
-        exit_error("usage: mesh-shell doctor --grain [--json]");
+    if grain == contracts {
+        exit_error(DOCTOR_USAGE);
+    }
+    if contracts {
+        let snapshot = load_authoring_snapshot();
+        let warnings = contract_default_warnings(snapshot.interface_contracts());
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&warnings).expect("contract warnings serialize")
+            );
+        } else {
+            print!("{}", format_contract_default_warnings(&warnings));
+        }
+        return;
     }
     let report = load_authoring_snapshot().grain_report();
     if json {
@@ -2224,6 +2239,63 @@ fn cmd_doctor(args: &[String]) {
     } else {
         print!("{}", format_grain_report(&report));
     }
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+struct ContractDefaultWarning {
+    interface: String,
+    field: String,
+    #[serde(rename = "type")]
+    field_type: String,
+}
+
+/// Required state fields without a contract `default`, sorted by interface
+/// and field. A contract that does not compile is reported by graph
+/// diagnostics, not here.
+fn contract_default_warnings<'a>(
+    contracts: impl IntoIterator<Item = (&'a String, &'a mesh_core_service::InterfaceContract)>,
+) -> Vec<ContractDefaultWarning> {
+    let mut warnings = contracts
+        .into_iter()
+        .filter_map(|(interface, contract)| {
+            let compiled = contract
+                .compile(mesh_core_service::DeclarationProvenance::unknown())
+                .ok()?;
+            Some(
+                compiled
+                    .state_fields_without_default()
+                    .into_iter()
+                    .map(|field| ContractDefaultWarning {
+                        interface: interface.clone(),
+                        field: field.name.clone(),
+                        field_type: field.type_expr.to_string(),
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    warnings.sort_by(|a, b| (&a.interface, &a.field).cmp(&(&b.interface, &b.field)));
+    warnings
+}
+
+fn format_contract_default_warnings(warnings: &[ContractDefaultWarning]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for warning in warnings {
+        let _ = writeln!(
+            out,
+            "warning: {} state field '{}' ({}) has no default; consumers read nil before the first publication. Declare a \"default\", or type it '{}?' if nil means unknown",
+            warning.interface, warning.field, warning.field_type, warning.field_type
+        );
+    }
+    let _ = writeln!(
+        out,
+        "{} required state field{} without a default",
+        warnings.len(),
+        if warnings.len() == 1 { "" } else { "s" }
+    );
+    out
 }
 
 fn format_grain_report(report: &mesh_core_module::package::GrainReport) -> String {
@@ -2370,6 +2442,8 @@ fn cmd_help() {
     println!("  doctor --grain [--json]  Report how modules are cut: single-consumer modules,");
     println!("            UI modules by rooting compositions, capability counts, and");
     println!("            domain interfaces read without a shared model");
+    println!("  doctor --contracts [--json]  Warn about required interface state fields");
+    println!("            without a contract default");
     println!("  resources Inspect the effective host/module resource snapshot");
     println!("            show                 print the complete snapshot (default)");
     println!("            icons|fonts          print one resource chain");
@@ -2429,6 +2503,39 @@ mod tests {
         assert!(text.contains("rooted by 1     1 modules     120 lines (100%)"));
         assert!(text.contains("median 4, max 4"));
         assert!(text.contains("t.audio") && text.contains("1 of   1 UI readers (no model)"));
+    }
+
+    #[test]
+    fn doctor_contracts_warns_about_required_state_without_a_default() {
+        let contract = |state: serde_json::Value| {
+            mesh_core_service::parse_compiled_contract("t.audio", "1.0", &serde_json::json!({ "state": state }))
+                .unwrap()
+                .to_interface_contract()
+        };
+        let contracts = [
+            (
+                "t.audio".to_string(),
+                contract(serde_json::json!({
+                    "percent": "float",
+                    "muted": { "type": "boolean", "default": false },
+                    "label": "string?",
+                    "source_module": "string"
+                })),
+            ),
+            ("t.clean".to_string(), contract(serde_json::json!({ "level": { "type": "int", "default": 0 } }))),
+        ];
+        let warnings = contract_default_warnings(contracts.iter().map(|(name, c)| (name, c)));
+        assert_eq!(
+            warnings,
+            [ContractDefaultWarning {
+                interface: "t.audio".into(),
+                field: "percent".into(),
+                field_type: "float".into(),
+            }]
+        );
+        let text = format_contract_default_warnings(&warnings);
+        assert!(text.contains("warning: t.audio state field 'percent' (float) has no default"));
+        assert!(text.ends_with("1 required state field without a default\n"));
     }
 
     #[test]
