@@ -72,7 +72,7 @@ local function update_brightness_copy(level)
 end
 
 effect(function(self)
-    brightness_available = brightness.available == true and type(brightness.level) == "number"
+    brightness_available = brightness.available ~= false and type(brightness.level) == "number"
     if brightness_available then
         update_brightness_copy(brightness.level)
     else
