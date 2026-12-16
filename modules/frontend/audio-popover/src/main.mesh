@@ -1,5 +1,6 @@
 <props>
 {
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
     track_width = { type = "size", default = "32px", label = t("var.track_width") },
     track_height = { type = "size", default = "100px", label = t("var.track_height") },
     anim_ms = { type = "duration", default = 120, min = 0, max = 600, label = t("var.anim_ms") },
@@ -15,8 +16,8 @@
         class="audio-popover-shell"
         class:audio-popover-shell-off={not available}
         anchor-ref="volumeButton"
-        anchor="bottom"
-        gravity="bottom"
+        anchor={props.side}
+        gravity={props.side}
         open-on="hover"
         aria-label="Audio controls"
     >
@@ -149,7 +150,7 @@ end
         max-width: 72px;
         min-height: 180px;
         max-height: 260px;
-        padding: 0 var(--spacing-sm) var(--spacing-sm) var(--spacing-sm);
+        padding: var(--spacing-sm);
         background: transparent;
         overflow: visible;
         opacity: 1;
