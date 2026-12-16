@@ -31,6 +31,7 @@ mesh-core-capability = { workspace = true }
 mesh-core-locale = { workspace = true }
 mesh-core-service = { workspace = true }
 mesh-core-resources = { workspace = true }
+mesh-core-theme = { workspace = true }
 
 serde = { workspace = true }
 serde_json = { workspace = true }

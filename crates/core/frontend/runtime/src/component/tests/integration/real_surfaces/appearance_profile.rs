@@ -588,20 +588,7 @@ fn render_loop_frame(
 /// Settings in the glass profile: the liquid-glass pack under the glass
 /// material Settings declares.
 fn glass_settings_theme() -> Theme {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../..")
-        .canonicalize()
-        .unwrap();
-    let pack = mesh_core_theme::load_theme_from_source(
-        &mesh_core_theme::ThemeSourceHandle::new(
-            root.join("modules/themes/liquid-glass"),
-            "theme.css",
-        )
-        .unwrap(),
-        "liquid-glass",
-        "liquid-glass",
-    )
-    .unwrap();
+    let pack = shipped_theme_file("liquid-glass", "theme.css");
     super::settings::settings_material_theme(&pack)
 }
 

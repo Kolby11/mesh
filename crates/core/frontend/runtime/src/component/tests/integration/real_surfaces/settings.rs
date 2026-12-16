@@ -1098,11 +1098,6 @@ pub(super) fn settings_material_theme(pack: &mesh_core_theme::Theme) -> mesh_cor
 
 #[test]
 fn settings_surfaces_follow_the_active_theme_material_policy() {
-    use mesh_core_theme::ThemeSourceHandle;
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../..")
-        .canonicalize()
-        .unwrap();
     let mut surfaces = Vec::new();
     for (name, stylesheet, window_radius) in [
         ("catppuccin-mocha", "theme.css", None),
@@ -1114,12 +1109,7 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
         ("frutiger-aero", "light.css", None),
         ("frutiger-aero", "dark.css", None),
     ] {
-        let pack = mesh_core_theme::load_theme_from_source(
-            &ThemeSourceHandle::new(root.join("modules/themes").join(name), stylesheet).unwrap(),
-            name,
-            name,
-        )
-        .unwrap();
+        let pack = shipped_theme_file(name, stylesheet);
         let theme = settings_material_theme(&pack);
         let mut settings =
             real_frontend_module_component("@mesh/settings", audio_network_catalog());

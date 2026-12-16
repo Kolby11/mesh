@@ -845,6 +845,58 @@ pub fn shipped_default_theme_mode(mode: &str) -> Theme {
         .unwrap_or_else(|err| panic!("failed to load default theme mode {mode}: {err}"))
 }
 
+/// A shipped theme pack's mode, named by its stylesheet, composed over the
+/// themes it extends as the shell's theme catalog loads it.
+pub fn shipped_theme_file(local_id: &str, file: &str) -> Theme {
+    let themes = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../..")
+        .join("modules/themes")
+        .canonicalize()
+        .unwrap();
+    let mut descriptors = Vec::new();
+    let mut wanted = None;
+    for entry in std::fs::read_dir(&themes).unwrap() {
+        let dir = entry.unwrap().path();
+        let Ok(raw) = std::fs::read(dir.join("module.json")) else {
+            continue;
+        };
+        let manifest: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        let module = manifest["name"].as_str().unwrap();
+        for pack in manifest["mesh"]["contributes"]["themes"].as_array().unwrap() {
+            let id = pack["id"].as_str().unwrap();
+            let modes = pack["modes"].as_object().unwrap();
+            if id == local_id {
+                let mode = modes
+                    .iter()
+                    .find(|(_, path)| path.as_str() == Some(file))
+                    .unwrap_or_else(|| panic!("theme {local_id} has no mode in {file}"));
+                wanted = Some((format!("{module}:{id}"), mode.0.clone()));
+            }
+            descriptors.push(
+                mesh_core_theme::ThemePackDescriptor::new(
+                    format!("{module}:{id}"),
+                    module,
+                    id,
+                    None,
+                    &dir,
+                    modes
+                        .iter()
+                        .map(|(mode, path)| (mode.clone(), path.as_str().unwrap().to_string())),
+                    pack["default_mode"].as_str().map(str::to_owned),
+                )
+                .unwrap()
+                .with_extends(pack["extends"].as_str().map(str::to_owned))
+                .unwrap(),
+            );
+        }
+    }
+    let (id, mode) = wanted.unwrap_or_else(|| panic!("no shipped theme {local_id}"));
+    mesh_core_theme::ThemeCatalog::from_descriptors(descriptors)
+        .unwrap()
+        .load_pack(&id, &mode)
+        .unwrap()
+}
+
 pub fn module_material_theme(
     pack: &mesh_core_theme::Theme,
     module: &str,

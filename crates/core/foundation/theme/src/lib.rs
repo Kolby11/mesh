@@ -673,6 +673,9 @@ pub struct ThemePackDescriptor {
     pub modes: BTreeMap<String, ThemeModeDescriptor>,
     pub default_mode: String,
     pub recommends: ThemeRecommendations,
+    /// Scoped identity of the theme this one extends. Its values load first
+    /// and this pack's own CSS overrides them.
+    pub extends: Option<String>,
 }
 
 impl ThemePackDescriptor {
@@ -731,7 +734,33 @@ impl ThemePackDescriptor {
             modes: descriptors,
             default_mode,
             recommends: ThemeRecommendations::default(),
+            extends: None,
         })
+    }
+
+    /// Name the scoped theme this pack extends (`owner-module:local-id`).
+    pub fn with_extends(mut self, extends: Option<String>) -> Result<Self, String> {
+        if let Some(parent) = &extends {
+            if parse_scoped_theme_id(parent).is_none() {
+                return Err(format!(
+                    "theme {} extends '{parent}', which is not a scoped theme id (<module>:<theme>)",
+                    self.id
+                ));
+            }
+            if parent == &self.id {
+                return Err(format!("theme {} cannot extend itself", self.id));
+            }
+        }
+        self.extends = extends;
+        Ok(self)
+    }
+
+    /// The mode of this pack that a derived pack's `mode` composes over: the
+    /// same-named mode when declared, otherwise this pack's default mode.
+    pub fn inherited_mode(&self, mode: &str) -> &ThemeModeDescriptor {
+        self.modes
+            .get(mode)
+            .unwrap_or_else(|| &self.modes[&self.default_mode])
     }
 
     /// Attach the pack's preferred fonts and icon themes. Blank entries are
@@ -854,6 +883,83 @@ impl ThemeCatalog {
 
     pub fn iter(&self) -> impl Iterator<Item = &ThemePackDescriptor> {
         self.descriptors.values()
+    }
+
+    /// The `extends` chain of a theme, base first and ending with the theme
+    /// itself. A missing base or a cycle ends the chain where it breaks; the
+    /// graph reports both as diagnostics.
+    pub fn lineage(&self, id: &str) -> Vec<&ThemePackDescriptor> {
+        let mut chain = Vec::new();
+        let mut next = self.descriptors.get(id);
+        while let Some(descriptor) = next {
+            if chain
+                .iter()
+                .any(|seen: &&ThemePackDescriptor| seen.id == descriptor.id)
+            {
+                break;
+            }
+            chain.push(descriptor);
+            next = descriptor
+                .extends
+                .as_deref()
+                .and_then(|parent| self.descriptors.get(parent));
+        }
+        chain.reverse();
+        chain
+    }
+
+    /// Fingerprint of every source [`Self::load_pack`] reads for this mode.
+    /// A theme that extends nothing keeps its own source fingerprint.
+    pub fn pack_fingerprint(&self, id: &str, mode: &str) -> Result<u64, ThemeError> {
+        let lineage = self.lineage(id);
+        let mut combined = Vec::with_capacity(lineage.len() * 8);
+        for descriptor in &lineage {
+            let source = &descriptor.inherited_mode(mode).source;
+            let fingerprint = source.fingerprint().map_err(|error| ThemeError::Source {
+                path: source.candidate_path(),
+                message: error.to_string(),
+            })?;
+            if lineage.len() == 1 {
+                return Ok(fingerprint);
+            }
+            combined.extend_from_slice(&fingerprint.to_le_bytes());
+        }
+        if combined.is_empty() {
+            return Err(ThemeError::NotFound(id.to_string()));
+        }
+        Ok(fingerprint_bytes(&combined))
+    }
+
+    /// Load one mode of a theme with every theme it extends composed under
+    /// it. Each base contributes its same-named mode, or its default mode
+    /// when it has no such mode.
+    pub fn load_pack(&self, id: &str, mode: &str) -> Result<Theme, ThemeError> {
+        let lineage = self.lineage(id);
+        let Some(selected) = lineage.last() else {
+            return Err(ThemeError::NotFound(id.to_string()));
+        };
+        let selected_mode = selected.mode(mode).ok_or_else(|| {
+            ThemeError::Composition(format!("theme '{}' has no mode '{mode}'", selected.id))
+        })?;
+        let mut pack: Option<Theme> = None;
+        for descriptor in &lineage {
+            let layer_mode = if descriptor.id == selected.id {
+                selected_mode
+            } else {
+                descriptor.inherited_mode(mode)
+            };
+            let layer = load_theme_from_source(
+                &layer_mode.source,
+                &descriptor.id,
+                descriptor.label.as_deref().unwrap_or(&descriptor.local_id),
+            )?;
+            pack = Some(match pack {
+                None if lineage.len() == 1 => layer,
+                None => layer.with_pack_provenance(&descriptor.id, &layer_mode.name),
+                Some(base) => base.inherit(layer, &descriptor.id, &layer_mode.name),
+            });
+        }
+        Ok(pack.expect("lineage contains the selected theme"))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1199,6 +1305,50 @@ impl Theme {
         )
     }
 
+    /// Record every value of a freshly loaded pack as coming from `id`/`mode`,
+    /// so a pack composed over a base keeps each value's own origin.
+    fn with_pack_provenance(mut self, id: &str, mode: &str) -> Self {
+        let source = ThemeProvenance::ThemePack {
+            id: id.to_string(),
+            mode: mode.to_string(),
+        };
+        let mut keys = self.tokens.keys().cloned().collect::<Vec<_>>();
+        for (component, defaults) in &self.defaults.components {
+            keys.extend(defaults.iter().map(|(property, _)| format!("defaults.{component}.{property}")));
+        }
+        keys.extend(self.keyframes.keys().map(|name| format!("keyframes.{name}")));
+        for (module_id, module) in self.modules.iter() {
+            keys.extend(module.tokens.keys().map(|token| format!("{module_id}.{token}")));
+            for (component, defaults) in &module.defaults.components {
+                keys.extend(defaults.iter().map(|(property, _)| {
+                    format!("module:{module_id}.defaults.{component}.{property}")
+                }));
+            }
+        }
+        for key in keys {
+            self.provenance.insert(key, source.clone());
+        }
+        self
+    }
+
+    /// Compose a derived pack over this base: the derived pack's tokens,
+    /// element defaults, keyframes and `@module` values win; its rules follow
+    /// the base's.
+    pub fn inherit(mut self, derived: Theme, id: &str, mode: &str) -> Theme {
+        let source = ThemeProvenance::ThemePack {
+            id: id.to_string(),
+            mode: mode.to_string(),
+        };
+        merge_theme_layer(&mut self, &derived, &source);
+        merge_theme_modules(&mut self, &derived, &source);
+        self.id = derived.id.clone();
+        self.name = derived.name.clone();
+        self.metadata = derived.metadata.clone();
+        flatten_module_tokens_into(&mut self.tokens, &self.modules);
+        self.invalidate_style_snapshot();
+        self
+    }
+
     /// Apply accessibility overrides above the underlying user token layer.
     pub fn compose_layers_with_accessibility(
         base: &Theme,
@@ -1291,6 +1441,13 @@ impl Theme {
             );
         }
         merge_theme_modules(&mut composed, pack, &pack_provenance);
+        // A pack composed over the themes it extends knows which of them
+        // supplied each value. Rule keys are positional and stay with the pack.
+        for (key, source) in pack.provenance.iter() {
+            if !key.starts_with("rules.") && composed.provenance.contains_key(key) {
+                composed.provenance.insert(key.clone(), source.clone());
+            }
+        }
         // Overrides land before families are shared, so overriding a family
         // token (`@mesh/glass-material.glass.rim`) reaches every module that
         // uses the family, not only the family's own entry.
@@ -2004,6 +2161,13 @@ pub enum ThemeError {
     Composition(String),
 }
 
+/// Split a scoped theme id (`@scope/module:theme`) into module and theme ids.
+pub fn parse_scoped_theme_id(id: &str) -> Option<(&str, &str)> {
+    let (module, theme) = id.rsplit_once(':')?;
+    (module.starts_with('@') && module.contains('/') && !theme.trim().is_empty() && !theme.contains('/'))
+        .then_some((module, theme))
+}
+
 pub fn default_theme() -> Theme {
     // Recovery is deliberately independent from the filesystem catalog. A
     // configured or discovered path is not an activation authority, so the
@@ -2040,10 +2204,16 @@ pub fn load_theme_from_source(
 }
 
 fn embedded_default_theme() -> Theme {
+    // Tokyo Night extends Material dark; one stylesheet in that order is the
+    // composed pack.
     let mut theme = parse_theme_css(
         "tokyo-night",
         "Tokyo Night",
-        include_str!("../../../../../modules/themes/tokyo-night/theme.css"),
+        concat!(
+            include_str!("../../../../../modules/themes/material/dark.css"),
+            "\n",
+            include_str!("../../../../../modules/themes/tokyo-night/theme.css"),
+        ),
     )
     .expect("embedded default theme css must be valid");
     let platform = parse_theme_css(
@@ -3675,6 +3845,153 @@ mod tests {
             None,
         )
         .expect("descriptor is valid")
+    }
+
+    fn extends_fixture(name: &str, files: &[(&str, &str, &str)]) -> (PathBuf, ThemeCatalog) {
+        let root = std::env::temp_dir().join(format!(
+            "mesh-theme-extends-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut descriptors = Vec::new();
+        for (local, extends, css) in files {
+            let dir = root.join(local);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("theme.css"), css).unwrap();
+            let owner = format!("@t/{local}");
+            descriptors.push(
+                ThemePackDescriptor::new(
+                    format!("{owner}:{local}"),
+                    owner,
+                    *local,
+                    None,
+                    dir,
+                    [("dark".into(), "theme.css".into())],
+                    None,
+                )
+                .unwrap()
+                .with_extends((!extends.is_empty()).then(|| extends.to_string()))
+                .unwrap(),
+            );
+        }
+        (root, ThemeCatalog::from_descriptors(descriptors).unwrap())
+    }
+
+    #[test]
+    fn an_extending_theme_composes_over_its_base() {
+        let (root, catalog) = extends_fixture(
+            "compose",
+            &[
+                (
+                    "base",
+                    "",
+                    ":root { --color-primary: #111111; --spacing-md: 8; }\n\
+                     button { padding: 10; background: var(--color-primary); }\n\
+                     slider::thumb { background: #000000; }\n\
+                     @module \"@t/widget\" { :root { --widget-fill: #222222; --widget-rim: #333333; } }",
+                ),
+                (
+                    "nord",
+                    "@t/base:base",
+                    ":root { --color-primary: #88c0d0; }\n\
+                     button { padding: 12; }\n\
+                     @module \"@t/widget\" { :root { --widget-fill: #444444; } }",
+                ),
+            ],
+        );
+        assert_eq!(
+            catalog
+                .lineage("@t/nord:nord")
+                .iter()
+                .map(|descriptor| descriptor.id.as_str())
+                .collect::<Vec<_>>(),
+            ["@t/base:base", "@t/nord:nord"]
+        );
+        let pack = catalog.load_pack("@t/nord:nord", "dark").unwrap();
+        assert_eq!(pack.id, "@t/nord:nord");
+        let token = |name: &str| pack.resolve_token_value(name).unwrap().map(|value| value.to_string());
+        assert_eq!(token("color.primary").as_deref(), Some("#88c0d0"));
+        assert_eq!(token("spacing.md").as_deref(), Some("8"));
+        assert_eq!(token("@t/widget.widget.fill").as_deref(), Some("#444444"));
+        assert_eq!(token("@t/widget.widget.rim").as_deref(), Some("#333333"));
+        let button = pack.component_defaults("button").unwrap();
+        assert_eq!(button.get("padding").map(String::as_str), Some("12"));
+        assert_eq!(
+            button.get("background").map(String::as_str),
+            Some("var(--color-primary)"),
+            "the base's element rules reach the derived theme and resolve against its roles"
+        );
+        assert_eq!(pack.style_rules().len(), 1);
+
+        let composed = Theme::compose_layers(
+            &default_theme(),
+            &pack,
+            "@t/nord:nord",
+            "dark",
+            Vec::new(),
+            &HashMap::new(),
+        )
+        .unwrap();
+        let from = |pack: &str| ThemeProvenance::ThemePack {
+            id: pack.into(),
+            mode: "dark".into(),
+        };
+        assert_eq!(composed.provenance_for("color.primary"), Some(&from("@t/nord:nord")));
+        assert_eq!(composed.provenance_for("spacing.md"), Some(&from("@t/base:base")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_base_edit_changes_the_derived_pack_fingerprint() {
+        let (root, catalog) = extends_fixture(
+            "fingerprint",
+            &[
+                ("base", "", ":root { --spacing-md: 8; }"),
+                ("nord", "@t/base:base", ":root { --spacing-sm: 4; }"),
+                ("solo", "", ":root { --spacing-sm: 4; }"),
+            ],
+        );
+        let before = catalog.pack_fingerprint("@t/nord:nord", "dark").unwrap();
+        std::fs::write(root.join("base/theme.css"), ":root { --spacing-md: 9; }").unwrap();
+        assert_ne!(catalog.pack_fingerprint("@t/nord:nord", "dark").unwrap(), before);
+        let solo = catalog.lineage("@t/solo:solo")[0];
+        assert_eq!(
+            catalog.pack_fingerprint("@t/solo:solo", "dark").unwrap(),
+            solo.default_source().fingerprint().unwrap(),
+            "a theme without a base keeps its own source fingerprint"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_broken_extends_chain_loads_what_resolves() {
+        let (root, catalog) = extends_fixture(
+            "broken",
+            &[
+                ("orphan", "@t/missing:missing", ":root { --spacing-md: 8; }"),
+                ("a", "@t/b:b", ":root { --spacing-md: 1; }"),
+                ("b", "@t/a:a", ":root { --spacing-sm: 2; }"),
+            ],
+        );
+        assert_eq!(catalog.lineage("@t/orphan:orphan").len(), 1);
+        assert!(catalog.load_pack("@t/orphan:orphan", "dark").is_ok());
+        let cycle = catalog.lineage("@t/a:a");
+        assert_eq!(
+            cycle.iter().map(|descriptor| descriptor.id.as_str()).collect::<Vec<_>>(),
+            ["@t/b:b", "@t/a:a"]
+        );
+        let pack = catalog.load_pack("@t/a:a", "dark").unwrap();
+        assert_eq!(pack.token("spacing.md"), Some(&TokenValue::Number(1.0)));
+        assert_eq!(pack.token("spacing.sm"), Some(&TokenValue::Number(2.0)));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn extends_must_name_a_scoped_theme() {
+        let descriptor = catalog_descriptor("@mesh/nord", "nord");
+        assert!(descriptor.clone().with_extends(Some("material".into())).is_err());
+        assert!(descriptor.clone().with_extends(Some("@mesh/nord:nord".into())).is_err());
+        assert!(descriptor.with_extends(Some("@mesh/material:material".into())).is_ok());
     }
 
     #[test]

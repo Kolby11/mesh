@@ -82,6 +82,36 @@ button { background: var(--color-primary); border-radius: var(--radius-md); }
 button:hover { background: var(--color-primary-container); }
 ```
 
+### 2.0 Theme inheritance (`extends`)
+
+**Status: shipped.** A theme contribution may name one base theme by its
+scoped id and then supply only what differs:
+
+```json
+"themes": [{
+  "id": "nord", "label": "Nord", "tokenContract": "1.2",
+  "extends": "@mesh/material:material",
+  "modes": { "dark": "theme.css" }
+}]
+```
+
+- The base loads first and the derived CSS is composed over it: root tokens,
+  element and `@module` values replace the base's one by one, `@keyframes`
+  replace by name, and state, part and class rules follow the base's rules.
+  A base may itself extend another theme; the chain composes base first.
+- Each derived mode composes over the base's mode of the same name, or over
+  the base's default mode when the base has no such mode.
+- A base in another module must be listed in the theme module's
+  `mesh.uses.modules`, so installs report it and uninstall refuses to remove
+  it (`theme_extends_undeclared_module` otherwise).
+- A value that does not name `<module>:<theme>` is a manifest error. A base
+  that is not installed (`theme_extends_missing`) and a cycle
+  (`theme_extends_cycle`) are graph diagnostics; the theme still loads with
+  the part of its chain that resolves.
+- Contract completeness, local palette variables, `theme coverage` and theme
+  hot reload all follow the chain: a role or `@module` block the base supplies
+  counts for the derived theme, and editing the base reloads it.
+
 Theme CSS supports a restricted selector surface: `:root`, `node`, semantic
 element selectors, and supported pseudo-states. Native control parts (`slider::thumb`) are
 semantic too (§6.2). Module-specific selectors
@@ -112,10 +142,33 @@ against, e.g. `tokenContract: "1.2"`. Removing or changing a role's meaning
 requires a new major contract. A minor version only adds roles, and every role
 added after 1.0 carries a platform `default` written in older roles (1.1 adds
 `--color-focus-ring` = `var(--color-primary)`, `--animation-lift-hover` and
-`--animation-lift-press` = `0px`; 1.2 adds the window group below). A theme declaring any minor version of the
+`--animation-lift-press` = `0px`; 1.2 adds the material and window groups
+below). A theme declaring any minor version of the
 current major is therefore complete: roles it omits take their defaults,
 resolved against that theme's own values, with `ContractDefault` provenance.
 Only roles without a default are required of the declared version.
+
+**Material group (1.2).** The surface tiers shared by Glass components,
+Settings, the launcher and other base apps are contract roles. Their defaults
+are opaque, so a theme that sets none of them draws solid tonal surfaces with
+no backdrop effects; a theme that wants glass sets the backdrop values.
+
+| Role | Default |
+| --- | --- |
+| `--material-surface-{pill,dock}` | `var(--color-surface-container-high)` |
+| `--material-surface-panel` | `var(--color-surface-container)` |
+| `--material-surface-control` | `var(--color-secondary-container)` |
+| `--material-surface-{flare,lens}` | `var(--color-surface-container-highest)` |
+| `--material-backdrop-{pill,card,dock,panel,flare,lens}` | `none` (whole `backdrop-filter` values) |
+| `--material-shadow-{pill,lens}` | `none` |
+| `--material-shadow-card` | `0 20px 48px` of `--color-shadow` at 45% |
+| `--material-shadow-dock` | `0 -6px 24px` of `--color-shadow` at 35% |
+| `--material-rim` | `--color-outline-variant` at 25% |
+| `--material-rim-inset` | `var(--color-outline-variant)` |
+
+The `@mesh/glass-material` family's tokens of the same tiers
+(`--glass-surface-pill`, `--glass-backdrop-panel`, `--glass-rim`, …) default
+to these roles (§4.1).
 
 **Window look (1.2).** The `--window-*` group describes the compositor's
 application windows, the part of the desktop's look MESH does not draw. A
@@ -197,7 +250,8 @@ The **effective theme is composed in memory at load** from these layers,
 later winning:
 
 ```
-1. active theme pack root tokens (per active mode) + contract defaults for omitted roles
+1. active theme pack root tokens (per active mode), composed over the themes
+   it extends (§2.0), + contract defaults for omitted roles
 2. module and token-family mesh.theme declarations (module-scoped defaults)
 3. the pack's @module blocks (the theme tuning a module or family)
 4. user token overrides  (from the settings store, 08)
@@ -289,9 +343,11 @@ widely shared is a candidate for a future contract minor version.
 
 The shipped `@mesh/glass-material` family exposes
 `--glass-backdrop-{pill,card,dock,panel,flare,lens}` as whole `backdrop-filter`
-values. Glass components consume those hooks for blur, refraction and dispersion;
-the active theme can tune each tier in its family block. Liquid Glass and both
-Frutiger Aero modes provide overrides.
+values. Glass components consume those hooks for blur, refraction and dispersion.
+The family's surface, backdrop, shadow and rim tiers default to the contract's
+material roles (§2.1), so a theme tunes them in `:root` as
+`--material-backdrop-panel` and so on; its family block keeps the family's
+other tokens. Liquid Glass, Glossy Glass and Frutiger Aero set glass values.
 
 Settings uses separate material tokens for its window, toolbar, sidebar,
 grouped cards, dividers, switches and stepper buttons. The Settings, launcher,
@@ -762,8 +818,12 @@ mesh themes which <token-name>    # which cascade layer supplied the value
 **Shipped:** `mesh-shell theme coverage [<theme>]` (default: the active theme)
 prints which modules and families the theme tunes (tokens set of declared,
 element rules), which declare hooks it leaves at their defaults, independent
-modules, internal selectors, and `@module` targets that are not installed. The
-other commands above remain targets.
+modules, internal selectors, and `@module` targets that are not installed.
+`mesh-shell theme tokens <theme> [--mode <mode>]` prints one installed theme
+mode composed as the shell composes it (its `extends` chain, contract
+defaults and installed module layers, without user overrides): every resolved
+token, element default, rule and keyframe set, one per line and sorted, so two
+dumps diff cleanly. The other commands above remain targets.
 
 The theme selector and Settings Appearance cards show counts of tuned modules
 and modules using declared defaults, followed by independent modules and

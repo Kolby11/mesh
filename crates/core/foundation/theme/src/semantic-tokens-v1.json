@@ -588,6 +588,132 @@
       "source": "resources"
     },
     {
+      "css": "--material-backdrop-card",
+      "kind": "backdrop-filter",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-backdrop-dock",
+      "kind": "backdrop-filter",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-backdrop-flare",
+      "kind": "backdrop-filter",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-backdrop-lens",
+      "kind": "backdrop-filter",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-backdrop-panel",
+      "kind": "backdrop-filter",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-backdrop-pill",
+      "kind": "backdrop-filter",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-rim",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.2",
+      "default": "color-mix(in srgb, var(--color-outline-variant) 25%, transparent)"
+    },
+    {
+      "css": "--material-rim-inset",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--color-outline-variant)"
+    },
+    {
+      "css": "--material-shadow-card",
+      "kind": "shadow",
+      "source": "theme",
+      "since": "1.2",
+      "default": "0 20px 48px color-mix(in srgb, var(--color-shadow) 45%, transparent)"
+    },
+    {
+      "css": "--material-shadow-dock",
+      "kind": "shadow",
+      "source": "theme",
+      "since": "1.2",
+      "default": "0 -6px 24px color-mix(in srgb, var(--color-shadow) 35%, transparent)"
+    },
+    {
+      "css": "--material-shadow-lens",
+      "kind": "shadow",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-shadow-pill",
+      "kind": "shadow",
+      "source": "theme",
+      "since": "1.2",
+      "default": "none"
+    },
+    {
+      "css": "--material-surface-control",
+      "kind": "fill",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--color-secondary-container)"
+    },
+    {
+      "css": "--material-surface-dock",
+      "kind": "fill",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--color-surface-container-high)"
+    },
+    {
+      "css": "--material-surface-flare",
+      "kind": "fill",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--color-surface-container-highest)"
+    },
+    {
+      "css": "--material-surface-lens",
+      "kind": "fill",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--color-surface-container-highest)"
+    },
+    {
+      "css": "--material-surface-panel",
+      "kind": "fill",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--color-surface-container)"
+    },
+    {
+      "css": "--material-surface-pill",
+      "kind": "fill",
+      "source": "theme",
+      "since": "1.2",
+      "default": "var(--color-surface-container-high)"
+    },
+    {
       "css": "--radius-2xl",
       "kind": "length",
       "source": "theme"
