@@ -33,8 +33,8 @@
                 </column>
             </row>
             <row class="levels" class:stacked={compact}>
-                <row class="level" class:full={compact}><icon name="audio-volume-high" size="18" /><slider class="slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume")} /><text class="caption">{volume}</text></row>
-                <row class="level" class:full={compact}><icon name="display-brightness-high" size="18" /><slider class="slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("brightness")} /><text class="caption">{light}</text></row>
+                <row class="level" class:full={compact}><icon name="audio-volume-high" size="18" /><slider class="slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume")} /><text class="caption level-value">{volume_label}</text></row>
+                <row class="level" class:full={compact}><icon name="display-brightness-high" size="18" /><slider class="slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("brightness")} /><text class="caption level-value">{light_label}</text></row>
             </row>
             {#if pending_action ~= ""}
                 <row class="footer"><text class="label">{t(pending_action == "reboot" and "confirm_restart" or "confirm_power")}</text>
@@ -104,7 +104,9 @@ effect(function()
     local known = network.available == true
     local online = known and network.kind ~= "none"
     network_icon = not known and "network-wireless" or online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
-    connection = not known and t("network_unknown") or online and ((network.ssid or "") ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
+    -- Unknown state with moving counters reads as plain "Network" activity
+    -- rather than contradicting the live rates beneath it.
+    connection = not known and (system.available and t("network_activity") or t("network_unknown")) or online and ((network.ssid or "") ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
     traffic = system.available and string.format("↓ %s     ↑ %s", rate(system.net_rx), rate(system.net_tx)) or ""
     bt_ready = bluetooth.available == true
     bt_on = bt_ready and bluetooth.powered == true
@@ -117,8 +119,10 @@ effect(function()
     art = media_ready and (media.art_path or "") or ""
     audio_ready = audio.available == true
     volume = math.round(audio.percent or 0)
+    volume_label = audio_ready and mesh.locale.format_percent(volume) or "—"
     light_ready = brightness.available == true
     light = math.round(brightness.level or 0)
+    light_label = light_ready and mesh.locale.format_percent(light) or "—"
     session_ready = session.available == true
     display_ready = display.available == true
     local outputs = display.outputs or {}
@@ -181,6 +185,7 @@ function setLight(value) if light_ready then brightness.set(value) end end
     .transport { gap: 2px; }
     .glyph { width: 30px; height: 28px; justify-content: center; align-items: center; padding: 0; border-radius: 10px; background: transparent; }
     .level { flex-basis: 0; gap: 7px; }
+    .level-value { min-width: 36px; text-align: right; }
     .slider { flex-grow: 1; min-width: 0; height: 32px; padding: 0; }
     .footer { justify-content: space-between; }
     .chip { height: 32px; padding: 0 12px; gap: 7px; border-radius: 16px; background: var(--color-surface-container-high); }

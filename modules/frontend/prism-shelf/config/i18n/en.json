@@ -26,5 +26,6 @@
   "muted": "Sound muted",
   "summary_cpu": "CPU {percent}",
   "summary_volume": "Volume {percent}",
-  "summary": "Control center: {status}"
+  "summary": "Control center: {status}",
+  "network_activity": "Network activity"
 }

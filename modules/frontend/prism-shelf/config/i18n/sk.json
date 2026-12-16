@@ -26,5 +26,6 @@
   "muted": "Zvuk stlmený",
   "summary_cpu": "CPU {percent}",
   "summary_volume": "Hlasitosť {percent}",
-  "summary": "Ovládacie centrum: {status}"
+  "summary": "Ovládacie centrum: {status}",
+  "network_activity": "Sieťová aktivita"
 }
