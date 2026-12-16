@@ -25,7 +25,6 @@ use mesh_core_wayland::{ClipboardWriter, Layer, StubSurface, WaylandClipboard};
 
 use std::collections::{HashMap, VecDeque};
 use std::env;
-use std::io::Read;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -361,41 +360,37 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
             None => (None, None),
         };
 
-        let share_font = |bytes: Vec<u8>| {
-            // Path and timestamp equality cannot establish that the newly
-            // validated bytes match a live snapshot. Compare outside the lock.
-            let prior = previous.and_then(|registry| {
-                let registry = registry.lock().ok()?;
-                let pack = registry.icon_pack(&section.id)?;
-                pack.font_aliases.get(&req.alias)?.prepared_font.clone()
-            });
-            prior
-                .filter(|old| old.as_ref() == bytes.as_slice())
-                .unwrap_or_else(|| std::sync::Arc::from(bytes))
+        // A mapping of the unchanged file the live registry already maps keeps
+        // that handle, so renderer caches and resolved targets stay identical.
+        let share_font = |bytes: mesh_core_resources::SharedBytes| {
+            previous
+                .and_then(|registry| {
+                    let registry = registry.lock().ok()?;
+                    let pack = registry.icon_pack(&section.id)?;
+                    pack.font_aliases.get(&req.alias)?.prepared_font.clone()
+                })
+                .filter(|old| old.maps_same_file(&bytes))
+                .unwrap_or(bytes)
         };
-        let (resolved_font_path, prepared_font, font_fingerprint) = if let Some(path) =
-            req.file.as_deref()
-        {
-            let (font_path, bytes) = read_module_resource_with_cancellation(
-                module_id,
-                module_dir,
-                path,
-                "font file",
-                mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES,
-                cancellation,
+        let (font_path, bytes) = if let Some(path) = req.file.as_deref() {
+            let handle = mesh_core_resources::ResourceAssetHandle::new(module_dir, path).map_err(
+                |error| format!("module {module_id} declares unsafe font file '{path}': {error}"),
             )?;
+            let bytes = handle
+                .map_bounded_with_cancellation(
+                    mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES,
+                    cancellation,
+                )
+                .map_err(|error| {
+                    format!("module {module_id} declares unreadable font file '{path}': {error}")
+                })?;
             mesh_core_icon::validate_font_bytes(&bytes).map_err(|error| {
                 format!(
                     "icon-pack '{}' font alias '{}' has an invalid font '{}': {error}",
                     module_id, req.alias, path
                 )
             })?;
-            let font_fingerprint = mesh_core_resources::resource_fingerprint(&font_path);
-            (
-                Some(font_path),
-                Some(share_font(bytes)),
-                font_fingerprint,
-            )
+            (handle.candidate_path(), bytes)
         } else {
             let path = host_catalog
                 .font_path_for_family(&req.family)
@@ -405,15 +400,14 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
                     module_id, req.alias, req.family
                 )
             })?;
-            let bytes =
-                read_host_resource_with_cancellation(&path, cancellation).map_err(|error| {
-                    format!(
-                        "icon-pack '{}' font alias '{}' cannot read resolved font '{}': {error}",
-                        module_id,
-                        req.alias,
-                        path.display()
-                    )
-                })?;
+            let bytes = map_host_resource(&path).map_err(|error| {
+                format!(
+                    "icon-pack '{}' font alias '{}' cannot read resolved font '{}': {error}",
+                    module_id,
+                    req.alias,
+                    path.display()
+                )
+            })?;
             mesh_core_icon::validate_font_bytes(&bytes).map_err(|error| {
                 format!(
                     "icon-pack '{}' font alias '{}' has an invalid resolved font '{}': {error}",
@@ -422,13 +416,13 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
                     path.display()
                 )
             })?;
-            let font_fingerprint = mesh_core_resources::resource_fingerprint(&path);
-            (
-                Some(path),
-                Some(share_font(bytes)),
-                font_fingerprint,
-            )
+            (path, bytes)
         };
+        if cancellation.is_cancelled() {
+            return Err("resource preparation cancelled".into());
+        }
+        let font_fingerprint = bytes.file_fingerprint();
+        let (resolved_font_path, prepared_font) = (Some(font_path), Some(share_font(bytes)));
 
         font_aliases.insert(
             req.alias.clone(),
@@ -559,41 +553,13 @@ fn read_module_resource_with_cancellation(
     Ok((handle.candidate_path(), bytes))
 }
 
-fn read_host_resource_with_cancellation(
-    path: &Path,
-    cancellation: &mesh_core_resources::ResourcePreparationToken,
-) -> Result<Vec<u8>, String> {
-    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let metadata = file.metadata().map_err(|error| error.to_string())?;
-    if !metadata.file_type().is_file() {
-        return Err("resource is not a regular file".into());
-    }
-    let mut bytes = Vec::new();
-    let mut chunk = [0_u8; 64 * 1024];
-    let limit = mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES.saturating_add(1);
-    while bytes.len() < limit {
-        if cancellation.is_cancelled() {
-            return Err("resource preparation cancelled".into());
-        }
-        let amount = (limit - bytes.len()).min(chunk.len());
-        let read = file
-            .read(&mut chunk[..amount])
-            .map_err(|error| error.to_string())?;
-        if read == 0 {
-            break;
-        }
-        bytes.extend_from_slice(&chunk[..read]);
-    }
-    if cancellation.is_cancelled() {
-        return Err("resource preparation cancelled".into());
-    }
-    if bytes.len() > mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES {
-        return Err(format!(
-            "resource exceeds {} bytes",
-            mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES
-        ));
-    }
-    Ok(bytes)
+fn map_host_resource(path: &Path) -> Result<mesh_core_resources::SharedBytes, String> {
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    mesh_core_resources::SharedBytes::map_file(
+        &file,
+        mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES,
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// Surface that lists every keybind; module `@mesh/keybind-help`.

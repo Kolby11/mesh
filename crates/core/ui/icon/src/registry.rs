@@ -48,7 +48,7 @@ pub enum ResolvedTarget {
     File(PathBuf),
     Glyph {
         font_path: PathBuf,
-        font_bytes: Option<std::sync::Arc<[u8]>>,
+        font_bytes: Option<mesh_core_resources::SharedBytes>,
         font_fingerprint: Option<mesh_core_resources::ResourceFingerprint>,
         codepoint: u32,
         supported_axes: SupportedAxes,
@@ -1150,7 +1150,7 @@ mod tests {
                     family: "Prepared Priority".into(),
                     glyph_map_path: None,
                     resolved_font_path: Some(temp.path().join("not-read.ttf")),
-                    prepared_font: Some(Arc::from(&b"prepared"[..])),
+                    prepared_font: Some(mesh_core_resources::SharedBytes::from(&b"prepared"[..])),
                     font_fingerprint: None,
                     prepared_glyphs: Some(Arc::new(HashMap::from([("settings".into(), 0xe000)]))),
                 },
@@ -1642,7 +1642,9 @@ mod tests {
                     family: "Test Icons".into(),
                     glyph_map_path: None,
                     resolved_font_path: Some(temp.path().join("prepared.ttf")),
-                    prepared_font: Some(Arc::from(&b"prepared font"[..])),
+                    prepared_font: Some(mesh_core_resources::SharedBytes::from(
+                        &b"prepared font"[..],
+                    )),
                     font_fingerprint: None,
                     prepared_glyphs: Some(Arc::new(HashMap::from([("mark".into(), 0xe000)]))),
                 },
@@ -1884,7 +1886,9 @@ mod tests {
                             family: "Prepared Icons".into(),
                             glyph_map_path: None,
                             resolved_font_path: Some(font_path.clone()),
-                            prepared_font: Some(std::sync::Arc::from(&b"prepared font bytes"[..])),
+                            prepared_font: Some(mesh_core_resources::SharedBytes::from(
+                                &b"prepared font bytes"[..],
+                            )),
                             font_fingerprint: None,
                             prepared_glyphs: Some(std::sync::Arc::new(HashMap::from([(
                                 "settings".into(),

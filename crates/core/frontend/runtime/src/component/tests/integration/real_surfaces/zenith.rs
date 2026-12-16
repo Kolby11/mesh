@@ -113,7 +113,9 @@ fn install_material_icons() {
                 family: "Material Symbols Rounded".into(),
                 glyph_map_path: None,
                 resolved_font_path: Some(font_path.clone()),
-                prepared_font: Some(std::fs::read(&font_path).unwrap().into()),
+                prepared_font: Some(mesh_core_resources::SharedBytes::from(
+                    std::fs::read(&font_path).unwrap(),
+                )),
                 font_fingerprint: mesh_core_resources::resource_fingerprint(&font_path),
                 prepared_glyphs: Some(Arc::new(glyphs)),
             },
