@@ -274,6 +274,57 @@ fn blur_quality_from_settings(
 }
 
 impl Shell {
+    /// Decodes the backdrop image `settings` selects on a worker, for
+    /// [`Self::apply_backdrop`] to install when the switch commits.
+    pub(in crate::shell) fn start_candidate_backdrop(&mut self, settings: &SettingsStore) {
+        let image = mesh_core_config::resolve_shell_locale_settings(settings.shell())
+            .render
+            .backdrop
+            .image
+            .filter(|path| !path.is_empty());
+        let unchanged = image == self.settings.render.backdrop.image;
+        self.candidate_backdrop = None;
+        let Some(path) = image.filter(|_| !unchanged) else {
+            return;
+        };
+        let load_path = PathBuf::from(&path);
+        self.candidate_backdrop = std::thread::Builder::new()
+            .name("mesh-backdrop-load".into())
+            .spawn(move || mesh_core_render::prepare_backdrop_image(Some(&load_path)))
+            .inspect_err(|error| tracing::debug!("decoding the candidate backdrop later: {error}"))
+            .ok()
+            .map(|load| CandidateBackdrop { path, load });
+    }
+
+    /// Installs the backdrop image the committed settings select, using the
+    /// candidate decode when it is for the same file.
+    pub(in crate::shell) fn apply_backdrop(&mut self) {
+        let backdrop = self.settings.render.backdrop.clone();
+        if let Some(candidate) = self.candidate_backdrop.take()
+            && backdrop.image.as_deref() == Some(candidate.path.as_str())
+        {
+            match candidate.load.join() {
+                Ok(Ok(prepared)) => {
+                    if let Err(error) = mesh_core_render::install_backdrop_image(prepared) {
+                        tracing::warn!(
+                            "backdrop image could not be loaded, refraction disabled: {error}"
+                        );
+                    }
+                    return;
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(
+                        "backdrop image could not be loaded, refraction disabled: {error}"
+                    );
+                    let _ = mesh_core_render::set_backdrop_image(None);
+                    return;
+                }
+                Err(_) => tracing::warn!("candidate backdrop decode panicked; decoding again"),
+            }
+        }
+        apply_backdrop_settings(&backdrop);
+    }
+
     pub(in crate::shell) fn finish_backdrop_load(&mut self) {
         if let Some(load) = self.backdrop_load.take()
             && load.join().is_err()
@@ -281,6 +332,11 @@ impl Shell {
             tracing::warn!("backdrop image load panicked; refraction disabled");
         }
     }
+}
+
+pub(in crate::shell) struct CandidateBackdrop {
+    path: String,
+    load: std::thread::JoinHandle<Result<mesh_core_render::PreparedBackdropImage, String>>,
 }
 
 /// Load the image `backdrop-filter: refract()` samples. A missing or
@@ -760,6 +816,10 @@ pub struct Shell {
     pending_backend_runtimes: HashMap<String, PendingBackendRuntime>,
     pending_resource_preparation: Option<profile::PendingResourcePreparation>,
     pending_profile_switch: Option<profile::PendingProfileSwitch>,
+    /// Providers started for the transition in flight, in either stage.
+    profile_candidates: Option<profile::ProfileCandidateBackends>,
+    /// The incoming profile's wallpaper, decoded while the switch prepares.
+    candidate_backdrop: Option<CandidateBackdrop>,
     /// The latest switch requested while another transition or provider
     /// preparation was in flight; started once that settles.
     queued_profile_switch: Option<profile::QueuedProfileSwitch>,
@@ -866,6 +926,8 @@ impl Drop for Shell {
         self.pending_backend_runtimes.clear();
         self.candidate_preview = None;
         self.pending_profile_switch = None;
+        self.profile_candidates = None;
+        self.candidate_backdrop = None;
         if let Some(pending) = self.pending_control_plane_commit.take() {
             let _ = pending.worker.join();
         }

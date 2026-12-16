@@ -1913,6 +1913,8 @@ impl Shell {
             pending_backend_runtimes: HashMap::new(),
             pending_resource_preparation: None,
             pending_profile_switch: None,
+            profile_candidates: None,
+            candidate_backdrop: None,
             queued_profile_switch: None,
             profile_handoff: None,
             startup_timeline: Some(timeline),

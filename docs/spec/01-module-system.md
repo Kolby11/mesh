@@ -1184,7 +1184,15 @@ explicitly pin a theme.
 Live profile switching is transactional: validate the candidate, diff it
 against the active graph, retain identical service instances, initialize new
 services and hidden surfaces, reveal the new roots, then remove orphaned
-objects. Failure before commit leaves the active profile untouched. Changes to
+objects. Failure before commit leaves the active profile untouched. A
+switch starts its new service providers when it is requested, alongside
+resource and surface preparation. It commits once every candidate provider
+is ready, or 250 ms after they started if some are still starting. A provider
+adopted while starting serves its interface's contract defaults until its first
+snapshot; if it then fails, it enters the ordinary bounded recovery of an
+active provider. A provider that fails or emits an invalid snapshot before
+commit aborts the switch, and cancelling a switch stops the providers it
+started. Changes to
 the authored graph or active profile observed during preparation are reconciled
 after the candidate commits or aborts. Cooperating profile pointer writers use
 a control-plane lock to reject a pointer changed during preparation.

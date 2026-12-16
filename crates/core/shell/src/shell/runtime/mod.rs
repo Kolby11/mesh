@@ -370,6 +370,9 @@ impl Shell {
         if let Some(deadline) = self.session_lock_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.profile_candidate_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         for runtime in &self.components {
             if runtime.quarantined
                 || (!runtime.component.wants_render() && !runtime.targets().any(|target| target.resource_paints.is_ready()))
@@ -711,6 +714,9 @@ impl Shell {
                 pending.extend(self.sync_session_lock()?);
                 pending.extend(self.tick_components()?);
                 pending.extend(self.complete_due_surface_transitions()?);
+                // Ahead of preparation, so a candidate prepared this turn first
+                // drains the readiness its providers queued meanwhile.
+                pending.extend(self.commit_profile_switch_when_ready());
                 pending.extend(self.poll_pending_resource_preparation());
                 pending.extend(self.start_queued_profile_switch());
                 pending.extend(self.retry_pending_graph_reconciliation());
@@ -824,6 +830,7 @@ impl Shell {
         self.shutdown_effects_allowed = false;
 
         if let Some(mut pending) = self.pending_resource_preparation.take() {
+            self.retire_profile_candidates();
             pending.resource_job.cancel();
             if let Err(error) = pending.resource_job.wait() {
                 tracing::warn!("resource preparation cleanup failed: {error}");

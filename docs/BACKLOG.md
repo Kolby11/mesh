@@ -528,12 +528,13 @@ of payoff.
 
 ### Startup and catalog
 
-- [ ] Startup's first paint takes 430–580 ms from "core running" to the last
-      visible surface (glass): CPU-bound tree builds and paint on the shell
-      thread while cold XDG icon lookups run on the resource worker. Not yet
-      split per surface or across threads (2026-12-16 performance log).
-- [ ] A switch to Glass waits 520–560 ms for its candidate backends before it
-      commits; nothing yet starts them earlier or commits on cached state.
+- [ ] Glass's first paint still takes 300–430 ms from "core running": the bar
+      alone is 120–190 ms wall for 75–110 ms CPU, the rest futex waits on the
+      helper-spawn and resource threads. Tree builds share one Luau realm, so
+      they cannot move off the shell thread as they are (2026-12-16 log).
+- [ ] A profile switch loads the candidate graph on the shell thread
+      (100–150 ms) and its commit still takes 170–210 ms, mostly the theme
+      publish and service seeding; neither runs on a worker yet.
 - [ ] Narrow frontend catalog index rebuilds to graph deltas. Compiled sources
       now survive live graph changes by manifest/source fingerprint, but slot
       and validation indexes still rebuild across the catalog.

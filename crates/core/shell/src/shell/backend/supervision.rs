@@ -227,7 +227,7 @@ impl Shell {
         state.pending_provider_id = None;
         state.pending_identity = mesh_core_backend::BackendIdentity::default();
         if self.pending_backend_runtimes.contains_key(interface)
-            || self.pending_profile_switch.is_some()
+            || self.profile_transition_pending()
         {
             self.defer_backend_restart(interface, provider_id, identity);
             return;

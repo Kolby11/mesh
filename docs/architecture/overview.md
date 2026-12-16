@@ -61,7 +61,8 @@ node recordings by retained payload identity, scale, clip and module; effects an
 scroll scopes remain live. Resource completions, asset-page publication and font/resource changes
 invalidate recordings, while submitted scenes retain their original resources. A bounded worker owns EGL,
 retained targets and fenced dmabuf exports; Wayland receives only descriptors
-and release leases. Presentation submits the scene and commits it when the worker
+and release leases. That worker initializes EGL as soon as the compositor's
+dmabuf feedback arrives, overlapping module loading instead of the first paint. Presentation submits the scene and commits it when the worker
 publishes, so scripts and layout overlap GPU raster; the surface is gated until then, while
 partial damage, compositor backpressure and SHM fallback remain authoritative.
 Presentation drops submitted scenes when the role, resolved logical extent, or
@@ -355,7 +356,12 @@ own; it can only select among what its member modules already declare.
 
 Live switching is transactional: validate and prepare a candidate graph,
 preserve identical service instances, initialize new surfaces, commit the
-visible switch, and only then remove orphaned runtime objects. A root whose
+visible switch, and only then remove orphaned runtime objects. New providers
+and the candidate's wallpaper decode start when the switch is requested, in
+parallel with resource preparation and surface mounting. The commit waits for
+them at most 250 ms after they start; a provider still starting is adopted and
+serves contract defaults until its first snapshot, as described in
+[01 §5.3](../spec/01-module-system.md#53-shell-profiles-and-live-switching). A root whose
 module fails to compile is left out with a diagnostic rather than rejecting
 the switch. A provider is
 identical when its module, authored settings and grants match; running ones
