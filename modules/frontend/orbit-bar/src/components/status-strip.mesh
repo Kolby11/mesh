@@ -2,7 +2,7 @@
   <row class="strip">
     <button class="action" ref="glassLauncher" aria-haspopup="true" title="Applications" aria-label="Applications">
       <icon name="applications-all" size="18" />
-      <Launcher side="bottom" surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
+      <Launcher side="bottom" gap={128} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
     </button>
     <button class="action" onclick={settings} title={network_label} aria-label={network_label .. ". Network settings"}>
       <icon name={network_icon} size="18" />
