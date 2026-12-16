@@ -280,7 +280,6 @@ end
 
     .dos-file:hover,
     .dos-file:focus-visible {
-        outline: none;
         background: var(--dos-select);
         color: var(--dos-select-ink);
     }

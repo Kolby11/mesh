@@ -168,8 +168,6 @@ end
 
     .fr-shortcut:hover,
     .fr-shortcut:focus-visible {
-        outline: none;
-        border-color: var(--frost-task-edge);
         background: var(--frost-desktop-select);
     }
 

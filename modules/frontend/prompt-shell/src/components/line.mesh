@@ -510,7 +510,7 @@ end
         outline: none;
     }
 
-    .dos-input:focus-visible { outline: none; }
+    .dos-input:focus-visible { }
 
     /* Number in the screen's colours, label in inverse video, each key the
     same width across the whole row. */
@@ -558,7 +558,6 @@ end
     .dos-key:hover,
     .dos-key:focus-visible,
     .dos-key:expanded {
-        outline: none;
         --dos-key-face: var(--dos-ink-bright);
     }
 
@@ -608,7 +607,6 @@ end
 
     .dos-out:hover,
     .dos-out:focus-visible {
-        outline: none;
         background: var(--dos-ink-bright);
         color: var(--dos-select-ink);
     }
