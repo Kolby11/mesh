@@ -226,7 +226,7 @@ local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 local session = optional("mesh.session")
 local session_lock = optional("mesh.session-lock")
@@ -397,15 +397,15 @@ notice_label = computed(function()
 end)
 
 net = computed(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        return { icon = "network-wireless-offline", label = t("bar.offline") }
-    elseif network.kind == "ethernet" then
-        return { icon = "network-wired", label = t("bar.wired") }
+    local link = network.status()
+    if not link.connected then
+        return { icon = link.icon, label = t("bar.offline") }
+    elseif link.kind == "ethernet" then
+        return { icon = link.icon, label = t("bar.wired") }
     end
-    local signal = network.signal
     return {
-        icon = signal >= 67 and "network-wireless-signal-excellent" or signal >= 34 and "network-wireless-signal-ok" or "network-wireless-signal-weak",
-        label = t("bar.wifi", { name = network.ssid, signal = tostring(signal) }),
+        icon = link.icon,
+        label = t("bar.wifi", { name = link.ssid, signal = tostring(link.strength) }),
     }
 end)
 

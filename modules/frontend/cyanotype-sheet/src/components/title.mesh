@@ -153,7 +153,7 @@ local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local audio = require("@mesh/audio/model")
 local media = require("mesh.media")
@@ -215,16 +215,17 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         network_label = t("net.none")
         network_hint = t("net.none_hint")
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = t("net.wired")
-        network_hint = network.interface_name
+        network_hint = link.interface
     else
-        local name = network.ssid ~= "" and network.ssid or t("net.wifi")
-        network_label = upper(name) .. " · " .. tostring(network.signal) .. "%"
-        network_hint = t("net.wifi_hint", { name = name, signal = tostring(network.signal) })
+        local name = link.ssid ~= "" and link.ssid or t("net.wifi")
+        network_label = upper(name) .. " · " .. tostring(link.strength) .. "%"
+        network_hint = t("net.wifi_hint", { name = name, signal = tostring(link.strength) })
     end
 end)
 

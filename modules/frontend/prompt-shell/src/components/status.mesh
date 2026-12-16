@@ -41,7 +41,7 @@ end
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 workspaces = computed(function()
@@ -83,14 +83,15 @@ window_line = computed(function()
 end)
 
 net = computed(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         return { field = "NET OFF", label = t("status.offline") }
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         return { field = "NET LAN", label = t("status.wired") }
     end
     return {
-        field = string.format("NET %d%%", network.signal),
-        label = t("status.wifi", { name = network.ssid, signal = tostring(network.signal) }),
+        field = string.format("NET %d%%", link.strength),
+        label = t("status.wifi", { name = link.ssid, signal = tostring(link.strength) }),
     }
 end)
 

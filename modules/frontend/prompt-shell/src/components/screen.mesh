@@ -70,7 +70,7 @@ local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
 
@@ -166,9 +166,10 @@ facts = computed(function()
             value = string.format("%s %3d%%%s", meter(output.level), output.percent, output.muted and ("  " .. t("screen.muted")) or ""),
         }
     end
-    if network ~= nil and network.available and network.kind ~= "none" then
-        local value = network.kind == "ethernet" and t("screen.wired")
-            or string.format("%s %3d%%  %s", meter(network.signal), network.signal, network.ssid)
+    local link = network.status()
+    if link.connected then
+        local value = link.kind == "ethernet" and t("screen.wired")
+            or string.format("%s %3d%%  %s", meter(link.strength), link.strength, link.ssid)
         rows[#rows + 1] = { id = "network", name = t("screen.network"), value = value }
     else
         rows[#rows + 1] = { id = "network", name = t("screen.network"), value = t("screen.offline") }

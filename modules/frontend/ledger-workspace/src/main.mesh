@@ -242,7 +242,7 @@ end
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local system = optional("mesh.system")
 local device = optional("mesh.device")
 local media = optional("mesh.media")
@@ -328,15 +328,16 @@ volume = computed(function()
 end)
 
 connection = computed(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         return { value = "—", unit = "", detail = t("network.offline") }
-    elseif network.kind == "ethernet" then
-        return { value = "1", unit = t("unit.line"), detail = t("network.wired", { name = network.interface_name }) }
+    elseif link.kind == "ethernet" then
+        return { value = "1", unit = t("unit.line"), detail = t("network.wired", { name = link.interface }) }
     end
     return {
-        value = tostring(math.clamp(network.signal, 0, 100)),
+        value = tostring(link.strength),
         unit = "%",
-        detail = network.ssid ~= "" and network.ssid or t("network.wifi"),
+        detail = link.ssid ~= "" and link.ssid or t("network.wifi"),
     }
 end)
 

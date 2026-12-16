@@ -94,7 +94,7 @@ end
 local audio = require("@mesh/audio/model")
 local media = optional("mesh.media")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 local SETTINGS = "@mesh/settings"
@@ -177,13 +177,14 @@ effect(function()
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         network_label = t("state.offline")
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = t("state.wired")
     else
-        local name = network.ssid ~= "" and network.ssid or t("state.wifi")
-        network_label = t("state.wifi_value", { name = name, signal = tostring(network.signal) })
+        local name = link.ssid ~= "" and link.ssid or t("state.wifi")
+        network_label = t("state.wifi_value", { name = name, signal = tostring(link.strength) })
     end
 end)
 
