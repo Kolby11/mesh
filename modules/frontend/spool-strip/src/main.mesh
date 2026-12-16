@@ -107,7 +107,7 @@ end
 
 local wm = optional("mesh.wm")
 local media = optional("mesh.media")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = optional("mesh.power")
 local network = optional("mesh.network")
 
@@ -219,8 +219,9 @@ effect(function()
     else
         parts[#parts + 1] = "NO SIGNAL"
     end
-    if audio ~= nil and audio.available then
-        parts[#parts + 1] = audio.muted and "VOL MUTE" or ("VOL " .. tostring(math.floor(audio.percent + 0.5)))
+    local output = audio.volume()
+    if output.available then
+        parts[#parts + 1] = output.muted and "VOL MUTE" or ("VOL " .. tostring(output.percent))
     else
         parts[#parts + 1] = "NO AUDIO"
     end

@@ -7,6 +7,9 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "modules": {
+        "@mesh/audio": ">=0.1.0"
+      },
       "interfaces": {
         "mesh.packages": ">=1.0"
       },

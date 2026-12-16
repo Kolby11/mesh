@@ -90,7 +90,7 @@ end
 
 local wm = optional("mesh.wm")
 local media = optional("mesh.media")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local network = optional("mesh.network")
 local power = optional("mesh.power")
 local power_profile = optional("mesh.power-profile")
@@ -397,11 +397,12 @@ end
 
 local function sentence_status()
     local clauses = {}
-    if audio and audio.available then
-        if audio.muted then
+    local output = audio.volume()
+    if output.available then
+        if output.muted then
             clauses[#clauses + 1] = { t("status.muted"), { volume = { text = t("volume.muted"), hint = t("hint.volume"), popup = true, scroll = true } } }
         else
-            clauses[#clauses + 1] = { t("status.volume"), { volume = { text = percent(audio.percent), hint = t("hint.volume"), popup = true, scroll = true } } }
+            clauses[#clauses + 1] = { t("status.volume"), { volume = { text = percent(output.percent), hint = t("hint.volume"), popup = true, scroll = true } } }
         end
     else
         clauses[#clauses + 1] = { t("status.no_sound"), {} }
@@ -564,9 +565,7 @@ function onPhraseScroll(key, event)
     local dy = tonumber(delta.y) or 0
     if dy == 0 then return end
     if key == "volume" then
-        if not audio or audio.available ~= true then return end
-        local level = math.clamp(math.floor(audio.percent + (dy > 0 and 4 or -4) + 0.5), 0, 100)
-        audio.set_volume("default", level)
+        audio.step(dy, 4)
     elseif key == "ws" then
         if not wm or wm.available ~= true then return end
         local now = os.clock()
@@ -982,8 +981,8 @@ function onMediaPick(key)
 end
 
 sound_lines = computed(function()
-    local level = audio and math.floor(audio.percent + 0.5) or 0
-    local muted = audio and audio.muted
+    local output = audio.volume()
+    local level, muted = output.percent, output.muted
     local lines = {
         sentence("v1", t("sound.presets"), {
             quiet = { text = t("sound.quiet"), key = "25", active = not muted and level == 25 },
@@ -1002,14 +1001,13 @@ sound_lines = computed(function()
 end)
 
 function onSoundPick(key)
-    if not audio or audio.available ~= true then return end
     if key == "mute" then
         audio.toggle_mute()
     else
         local level = tonumber(key)
         if level then
-            if audio.muted then audio.set_muted("default", false) end
-            audio.set_volume("default", level)
+            if audio.volume().muted then audio.set_muted(false) end
+            audio.set(level)
         end
     end
 end

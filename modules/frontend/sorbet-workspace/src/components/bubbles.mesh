@@ -109,7 +109,7 @@ local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local media = require("mesh.media")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local network = require("mesh.network")
 local power = require("mesh.power")
 local notifications = require("mesh.notifications")
@@ -159,13 +159,13 @@ effect(function()
 end)
 
 effect(function()
-    audio_ready = audio.available
-    volume = math.floor(audio.percent + 0.5)
-    muted = audio_ready and audio.muted
-    volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
-        or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
-    volume_text = audio_ready and mesh.locale.format_percent(volume) or "–"
-    volume_label = audio_ready and t("volume.value", { value = mesh.locale.format_percent(volume) }) or t("volume.none")
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    muted = output.muted
+    volume_icon = output.icon
+    volume_text = audio_ready and output.text or "–"
+    volume_label = audio_ready and t("volume.value", { value = output.text }) or t("volume.none")
 end)
 
 effect(function()
@@ -192,12 +192,12 @@ function previous() if media_ready then media.previous() end end
 function playPause() if media_ready then media.play_pause() end end
 function nextTrack() if media_ready then media.next() end end
 function openSettings() mesh.shell.toggle_surface("@mesh/settings") end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
-function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function toggleMute() audio.toggle_mute() end
+function setVolume(value) audio.set(value) end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
-    if not audio_ready or dy == 0 then return end
-    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+    if dy == 0 then return end
+    audio.nudge(dy < 0 and 5 or -5)
 end
 </script>
 

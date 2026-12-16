@@ -110,7 +110,7 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local network = require("mesh.network")
 local power = require("mesh.power")
 local notifications = require("mesh.notifications")
@@ -161,11 +161,12 @@ effect(function()
 end)
 
 effect(function()
-    audio_ready = audio.available
-    volume = math.floor(audio.percent + 0.5)
-    local muted = not audio_ready or audio.muted or volume == 0
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    local muted = output.level == 0
     snd_state = muted and "red" or volume < 25 and "amber" or "green"
-    snd_label = t("signal.snd_long", { value = not audio_ready and t("volume.none") or muted and t("status.muted") or mesh.locale.format_percent(volume) })
+    snd_label = t("signal.snd_long", { value = not audio_ready and t("volume.none") or muted and t("status.muted") or output.text })
 end)
 
 effect(function()
@@ -186,8 +187,8 @@ function focusStation(id) if wm.available then wm.focus_workspace(id) end end
 function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
-    if not audio_ready or dy == 0 then return end
-    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+    if dy == 0 then return end
+    audio.nudge(dy < 0 and 5 or -5)
 end
 </script>
 
