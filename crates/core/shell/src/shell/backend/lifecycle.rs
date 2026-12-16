@@ -40,8 +40,9 @@ impl Shell {
                 .drain()
                 .map(|(_, pending)| pending.slot),
         );
-        if let Some(pending) = self.pending_profile_switch.take() {
-            slots.extend(pending.candidate_backends.into_values());
+        self.pending_profile_switch = None;
+        if let Some(backends) = self.profile_candidates.take() {
+            slots.extend(backends.slots.into_values());
         }
         for (interface, provider_id, identity) in active_modules {
             self.record_backend_runtime_status_with_identity_and_lifecycle(
@@ -1159,6 +1160,16 @@ impl Shell {
         status: String,
         message: String,
     ) {
+        // A provider adopted by a profile commit while still starting may
+        // have queued its readiness or failure under the candidate tag.
+        let (provider_id, identity) = if provider_id
+            .starts_with(crate::shell::profile::PROFILE_CANDIDATE_EVENT_PREFIX)
+            && !self.profile_candidate_is_pending_at_identity(&interface, &provider_id, identity)
+        {
+            self.current_incarnation_update_route(&interface, provider_id, identity)
+        } else {
+            (provider_id, identity)
+        };
         let runtime_status = BackendRuntimeStatus::from_str(&status);
         let is_prepared_provider =
             self.pending_backend_runtimes

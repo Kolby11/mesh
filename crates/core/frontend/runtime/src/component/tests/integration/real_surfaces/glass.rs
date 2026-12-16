@@ -2457,6 +2457,42 @@ fn preview(component: &mut FrontendSurfaceComponent, width: u32, height: u32, la
     }
 }
 
+// cargo test -p mesh-core-frontend-runtime --release --features test-support --lib glass_first_paint_profile -- --ignored --nocapture
+#[test]
+#[ignore = "release-only first paint of the visible Glass surfaces"]
+fn glass_first_paint_profile() {
+    assert!(!cfg!(debug_assertions), "run with --release");
+    let theme = theme();
+    let catalog = GlassCatalog::new();
+    for run in 0..6 {
+        for (name, width, height) in [
+            ("glass-bar", 1920, 48),
+            ("glass-dock", 1920, 120),
+            ("glass-widgets", 400, 1000),
+        ] {
+            let mut component = catalog.mount(name);
+            component.set_profiling_enabled(true);
+            let mut pixels = PixelBuffer::new(width, height);
+            let started = std::time::Instant::now();
+            component
+                .paint_raster(
+                    &theme,
+                    SurfaceExtent::unpadded(width, height),
+                    &mut pixels,
+                    1.0,
+                )
+                .unwrap();
+            eprintln!(
+                "{name} first paint run={run} ms={:.3}",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+            if run == 5 {
+                super::navigation_profile::dump_stages(name, component.take_profiling_records(), 1);
+            }
+        }
+    }
+}
+
 // cargo test -p mesh-core-frontend-runtime --release --lib glass_bar_clock_tick_profile -- --ignored --nocapture
 #[test]
 #[ignore = "release-only glass-bar clock-tick frame-cost profile"]

@@ -23,7 +23,8 @@ use crate::display_list::{DisplayPaintCommand, SelectedDisplayListPaint};
 use mesh_core_elements::NodeId;
 
 pub use backdrop::{
-    BackdropFrame, backdrop_pixel_bytes, has_backdrop_image, release_backdrop_source_pixels,
+    BackdropFrame, PreparedBackdropImage, backdrop_pixel_bytes, has_backdrop_image,
+    install_backdrop_image, prepare_backdrop_image, release_backdrop_source_pixels,
     set_backdrop_image,
 };
 pub use blur_cache::BackdropCacheMetrics;

@@ -97,21 +97,37 @@ struct PreparedKey {
 
 static SOURCE: LazyLock<Mutex<Option<Arc<BackdropSource>>>> = LazyLock::new(|| Mutex::new(None));
 
+/// A wallpaper decoded by [`prepare_backdrop_image`], not yet in use.
+pub struct PreparedBackdropImage {
+    path: Option<PathBuf>,
+    /// `None` when the file was already the current source.
+    source: Option<Arc<BackdropSource>>,
+}
+
 /// Load or clear the wallpaper used by refraction. Reapplying an unchanged
 /// file reuses its prepared images. A failed load preserves the current source.
 pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
-    // Writers serialize settings changes while painters keep using the last
-    // committed image during decode and mipmap construction.
-    static UPDATES: Mutex<()> = Mutex::new(());
     let _update = UPDATES
         .lock()
         .map_err(|_| "backdrop update lock poisoned")?;
-    let current = || SOURCE.lock().map_err(|_| "backdrop source lock poisoned");
+    install(prepare_backdrop_image(path)?)
+}
+
+/// Writers serialize settings changes while painters keep using the last
+/// committed image during decode and mipmap construction.
+static UPDATES: Mutex<()> = Mutex::new(());
+
+/// Decode the wallpaper at `path` without making it current, so a caller can
+/// decode off the paint thread and switch to it later with
+/// [`install_backdrop_image`].
+pub fn prepare_backdrop_image(path: Option<&Path>) -> Result<PreparedBackdropImage, String> {
     let Some(path) = path else {
-        let old = current()?.take();
-        drop(old);
-        return Ok(());
+        return Ok(PreparedBackdropImage {
+            path: None,
+            source: None,
+        });
     };
+    let current = || SOURCE.lock().map_err(|_| "backdrop source lock poisoned");
     let mut file =
         std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let fingerprint = file
@@ -123,7 +139,10 @@ pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
             .as_ref()
             .is_some_and(|source| source.path == path && source.fingerprint == fingerprint)
     {
-        return Ok(());
+        return Ok(PreparedBackdropImage {
+            path: Some(path.to_path_buf()),
+            source: None,
+        });
     }
     let format = image::ImageFormat::from_path(path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -132,14 +151,38 @@ pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let pixels = SourcePixels::decode(Arc::from(encoded), format)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    let next = Arc::new(BackdropSource {
-        path: path.to_path_buf(),
-        fingerprint,
-        pixels,
-        prepared: Mutex::new(Vec::new()),
-        samples_as_premul: OnceLock::new(),
-    });
-    let old = current()?.replace(next);
+    Ok(PreparedBackdropImage {
+        path: Some(path.to_path_buf()),
+        source: Some(Arc::new(BackdropSource {
+            path: path.to_path_buf(),
+            fingerprint,
+            pixels,
+            prepared: Mutex::new(Vec::new()),
+            samples_as_premul: OnceLock::new(),
+        })),
+    })
+}
+
+/// Make a prepared wallpaper current. One prepared as unchanged is loaded
+/// again if the current source has since moved to another file.
+pub fn install_backdrop_image(prepared: PreparedBackdropImage) -> Result<(), String> {
+    let _update = UPDATES
+        .lock()
+        .map_err(|_| "backdrop update lock poisoned")?;
+    match (&prepared.path, &prepared.source) {
+        (Some(path), None) => install(prepare_backdrop_image(Some(path))?),
+        _ => install(prepared),
+    }
+}
+
+fn install(prepared: PreparedBackdropImage) -> Result<(), String> {
+    let mut current = SOURCE.lock().map_err(|_| "backdrop source lock poisoned")?;
+    let old = match (prepared.path, prepared.source) {
+        (None, _) => current.take(),
+        (Some(_), Some(source)) => current.replace(source),
+        (Some(_), None) => None,
+    };
+    drop(current);
     drop(old);
     Ok(())
 }

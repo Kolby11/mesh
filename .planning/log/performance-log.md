@@ -1584,6 +1584,8 @@ section noted.
 
 | Date | Experiment | Section | Result |
 | --- | --- | --- | --- |
+| 2026-12-16 | Compile every local component's Luau bytecode on rayon at mount, ahead of the first paint | startup | Headless glass, profiling build: glass-bar first `component.paint` 161–192 ms vs 135–186 ms without. See "Switch candidates start at request; GPU worker starts at connect" |
+| 2026-12-16 | Lift the two-arena malloc cap, or pad the heap top (`M_TOP_PAD` 64 MiB), for the first paint | startup | Headless glass, profiling build, 3 alternating runs: bar paint 145–180 vs 135–175 ms (default arenas) and 123–172 vs 150–162 ms (top pad); within noise |
 | 2026-12-16 | Run deferred declared-icon checks on a thread spawned at mount | startup | Headless glass, profiling build, interleaved: exec → all visible painted 1188–1232 ms vs 1040–1114 ms when the checks start after the first paint; the cold XDG lookups compete with the first frames' resource jobs. See "Declared-icon checks … leave startup and switch paths" |
 | 2026-12-14 | Full Luau collection of the shared frontend realm during idle reclaim | memory | Headless Desk → Glass → Desk ×2, profiling build, two sessions: the realm held only 3.2–8.7 MB and two collections freed 0.02–1.2 MB in 2–7 ms; RssAnon after two trips 180.0–184.0 MiB vs 172.2–173.6 without. Round-trip retention is not Luau garbage |
 | 2026-12-13 | mimalloc as the Rust global allocator (default and with immediate purge) | memory | Headless Glass, release: glibc 287/409/351 MB (settled/after debug overlay/after switches), mimalloc 499/624/598, purge-tuned 302/423/391 |
@@ -12958,3 +12960,89 @@ Tests: module 394, theme 64, shell-adapter 10 pass; shell lib 523 / 1 failing
 (`settings_scroll_frames_through_the_shell_stay_paint_only`, which fails the
 same way on `0105e97d`); frontend-runtime 871 / 18 failing, all in the known
 baseline list.
+
+## 2026-12-16 — Switch candidates start at request; GPU worker starts at connect
+
+**Profile switch.** Candidate providers used to start only after the
+candidate's resources were prepared, its catalog compiled and its frontends
+mounted, and the switch then waited for every one of them. They now start when
+the switch is requested (`launch_profile_candidates`, before the resource job
+is polled), so `start(self)` runs in parallel with resource preparation,
+catalog compilation and mounting. The commit happens when every candidate is
+ready, or `CANDIDATE_READY_WAIT` (250 ms) after they started. A provider still
+starting at that point is adopted: it serves contract defaults until its first
+snapshot, and its later readiness or failure goes through the active runtime's
+supervision. Readiness handlers commit only when every candidate is ready; the
+deadline is checked once per loop turn, after that turn's messages are drained,
+so a batch that arrives at the same time is counted before adoption. Cancelling
+or rejecting a switch during resource preparation stops the candidates it
+started. The candidate's wallpaper also decodes on `mesh-backdrop-load` from
+the request instead of synchronously inside the commit (`apply_backdrop_settings`
+cost ~155 ms of the commit for Glass's `silk-folds.jpeg`; it is now ~3 ms).
+
+Two defects found while measuring this, both fixed before the numbers below:
+a readiness message that committed mid-batch let the rest of the batch arrive
+after the retag and be dropped; and an adopted provider that had not yet
+reported inherited its predecessor's `Stopped` status (same module id, identity
+retagged at commit), which made every later message from it be ignored as
+coming from an inactive identity. Adoption now drops a status entry whose
+identity is not the adopted incarnation's.
+
+Per-provider ready time after start (HEAD build, 6 desk→glass switches,
+profiling build, headless sway 1920×1080): systemd-session and
+networkmanager-network 14–54 ms, hyprland-surface-geometry 30–76, cava-visualizer
+22–87, hyprland-keybinds 43–93, wf-recorder 55–90, proc-system 45–151,
+hyprland-config 68–148, mpris-media 137–243, open-meteo-weather 397–415 (two
+serial HTTP requests in `start`). Weather alone set the old wait.
+
+Switch to Glass, request → committed (→ incoming surfaces painted → previous
+profile retired), HEAD `0f34603a` vs this change, profiling build (LTO off, 16
+codegen units), headless sway, 6 glass→desk→glass rounds each, alternating
+builds in blocks of 3:
+
+| | committed | incoming painted | previous retired |
+| --- | --- | --- | --- |
+| before | 844–1264 ms (median 990) | 1047–1599 (1214) | 1362–1923 (1540) |
+| after | 618–910 ms (median 681) | 819–1231 (892) | 1135–1569 (1216) |
+
+After the change the candidates start at 168–257 ms and frontends are mounted
+at 349–560 ms; by then the 250 ms wait has usually elapsed, so the commit
+adopts whatever has reported (9 of 10 in 3 rounds, 0 of 10 in 3 when mounting
+held the shell thread past the providers' first reports). The commit itself is
+still 170–210 ms, mostly the theme publish (59–77 ms) and service seeding; the
+candidate graph load (`load_authoring_snapshot_for_profile`, 100–150 ms on the
+shell thread) is the largest phase before it.
+
+**First paint.** All five visible Glass surfaces paint in one turn. Under
+strace the shell thread waited ~275 ms on `mesh-scene-render` during that turn:
+`SceneRenderThread::spawn` blocks on EGL initialization and a probe on the
+first canvas request. `GpuPresenter::prestart` now spawns that initialization
+on `mesh-gpu-start` as soon as the dmabuf feedback roundtrip completes, and the
+first canvas request joins it. Glass startup, `startup: core running` → all
+visible surfaces painted, 6 cold `restart glass` runs each, interleaved:
+before 377–575 ms (one outlier at 1192 excluded), after 301–434 ms. The bar
+remains the dominant surface: `component.paint` 123–192 ms wall for 74–111 ms
+thread CPU. `/proc/thread-self/schedstat` shows <2 ms of run-queue delay,
+`getrusage` no major faults and ~13k minor faults, and the off-CPU remainder is
+futex waits on `mesh-helper-spawn` (backend `mesh.exec` forks: each `clone`
+takes ~10 ms under strace and holds the process mm) and `mesh-render-res`.
+Disabling `PR_SET_PDEATHSIG` did not change it (144–158 vs 149–173 ms), and a
+64 MiB `M_TOP_PAD` with a 256 MiB trim threshold gave 123–172 vs 150–162 ms,
+within noise.
+
+Rejected (measured, reverted):
+
+- Compiling every local component's Luau bytecode on rayon at mount so the
+  first paint loads cached bytecode: glass-bar `component.paint` 161–192 ms vs
+  135–186 ms without; the first paint does not wait on compilation enough for
+  the parallel work to show through the shell thread's other costs.
+- Default malloc arenas instead of the two-arena cap: bar paint 145–180 vs
+  135–175 ms, 3 alternating runs each.
+
+Tests: shell lib 525 pass (the `settings_scroll_frames_through_the_shell_stay_paint_only`
+failure seen on `0105e97d` no longer reproduces); module 399, presentation 125
+(128 with `gpu`), render 512 plus its integration tests pass; frontend-runtime
+871 / 18 failing, all in the known baseline list. No new test covers the
+deadline adoption path: shell tests suppress backends, and it was checked in
+the headless harness (no ignored messages from adopted providers after the two
+fixes above; services populated in a screenshot after the switch).

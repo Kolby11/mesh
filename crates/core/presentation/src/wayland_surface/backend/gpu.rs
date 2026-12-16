@@ -136,8 +136,19 @@ pub(in crate::wayland_surface) struct GpuRuntime {
 /// the reason, readable through [`WaylandSurfaceBackend::render_path`].
 pub(in crate::wayland_surface) enum GpuPresenter {
     Untried,
+    /// EGL and the scene worker initializing on a helper thread since the
+    /// connection was made; the first canvas request waits for it.
+    Starting(std::thread::JoinHandle<Result<StartedWorker, String>>),
     Ready(GpuRuntime),
     Unavailable(String),
+}
+
+/// A scene worker whose formats are not yet checked against the compositor.
+pub(in crate::wayland_surface) struct StartedWorker {
+    worker: SceneRenderThread<GpuSceneRenderer>,
+    wake: Arc<std::os::fd::OwnedFd>,
+    planes: mesh_core_render::gpu::DmabufPlanes,
+    device: u64,
 }
 
 impl GpuPresenter {
@@ -159,7 +170,42 @@ impl GpuPresenter {
         }
     }
 
+    /// Start initializing the GPU path in the background, so EGL setup
+    /// overlaps the shell's startup instead of its first paint.
+    pub(in crate::wayland_surface) fn prestart(&mut self, dmabuf: &DmabufProtocol) {
+        if !matches!(self, Self::Untried) {
+            return;
+        }
+        let Ok((device, size_classes)) = Self::device(dmabuf) else {
+            return;
+        };
+        if let Ok(start) = std::thread::Builder::new()
+            .name("mesh-gpu-start".into())
+            .spawn(move || Self::spawn_worker(device, size_classes))
+        {
+            *self = Self::Starting(start);
+        }
+    }
+
     fn resolve(&mut self, dmabuf: &DmabufProtocol) {
+        if matches!(self, Self::Starting(_)) {
+            let Self::Starting(start) = std::mem::replace(self, Self::Untried) else {
+                unreachable!("matched above");
+            };
+            let started = start
+                .join()
+                .unwrap_or_else(|_| Err("GPU initialization panicked".into()));
+            *self = match started.and_then(|started| Self::finish(started, dmabuf)) {
+                Ok(runtime) => {
+                    tracing::info!("render path: GPU ({})", runtime.description);
+                    Self::Ready(runtime)
+                }
+                Err(reason) => {
+                    tracing::info!("render path: CPU/SHM ({reason})");
+                    Self::Unavailable(reason)
+                }
+            };
+        }
         if matches!(self, Self::Untried) {
             *self = match Self::start(dmabuf) {
                 Ok(runtime) => {
@@ -179,7 +225,7 @@ impl GpuPresenter {
         match self {
             Self::Ready(runtime) => format!("GPU ({})", runtime.description),
             Self::Unavailable(reason) => format!("CPU/SHM ({reason})"),
-            Self::Untried => unreachable!("resolved above"),
+            Self::Untried | Self::Starting(_) => unreachable!("resolved above"),
         }
     }
 
@@ -189,16 +235,24 @@ impl GpuPresenter {
     }
 
     fn start(dmabuf: &DmabufProtocol) -> Result<GpuRuntime, String> {
+        let (device, size_classes) = Self::device(dmabuf)?;
+        Self::finish(Self::spawn_worker(device, size_classes)?, dmabuf)
+    }
+
+    fn device(dmabuf: &DmabufProtocol) -> Result<(u64, bool), String> {
         if std::env::var("MESH_RENDER_GPU").is_ok_and(|value| value == "0") {
             return Err("MESH_RENDER_GPU=0".into());
         }
         if dmabuf.state.version().is_none() {
             return Err("compositor lacks zwp_linux_dmabuf_v1".into());
         }
-        let size_classes = dmabuf.size_classes;
         let device = dmabuf
             .main_device()
             .ok_or("compositor reported no dmabuf main device")?;
+        Ok((device, dmabuf.size_classes))
+    }
+
+    fn spawn_worker(device: u64, size_classes: bool) -> Result<StartedWorker, String> {
         let wake = Arc::new(
             rustix::event::eventfd(
                 0,
@@ -226,6 +280,21 @@ impl GpuPresenter {
             )
         })?;
         let planes = probe.recv().map_err(|error| error.to_string())?;
+        Ok(StartedWorker {
+            worker,
+            wake,
+            planes,
+            device,
+        })
+    }
+
+    fn finish(started: StartedWorker, dmabuf: &DmabufProtocol) -> Result<GpuRuntime, String> {
+        let StartedWorker {
+            worker,
+            wake,
+            planes,
+            device,
+        } = started;
         if planes.fourcc != DRM_FORMAT_ABGR8888 || !dmabuf.accepts(planes.fourcc, planes.modifier) {
             return Err(format!(
                 "compositor does not import format {:#x} modifier {:#x}",

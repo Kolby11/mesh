@@ -125,6 +125,8 @@ impl WaylandSurfaceBackend {
         if let Err(error) = backend.event_queue.roundtrip(&mut backend.state) {
             tracing::warn!("gpu present: dmabuf feedback roundtrip failed: {error}");
         }
+        #[cfg(feature = "gpu")]
+        backend.gpu.prestart(&backend.state.dmabuf);
         Ok(backend)
     }
 
