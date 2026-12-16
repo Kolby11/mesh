@@ -26,7 +26,7 @@
                 {#for point in forecast key={point.key}}
                     <column class="weather-point" hidden={point.key > fit(props.card_width, props.card_height).slots}>
                         <text class="weather-point-temp">{point.temperature}</text>
-                        <icon class="weather-point-glyph" name={point.glyph} size="26" />
+                        <icon class="weather-point-glyph" name={"material-rounded/" .. point.glyph} size="26" />
                         <text class="weather-point-time">{point.time}</text>
                     </column>
                 {/for}
