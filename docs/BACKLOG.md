@@ -208,6 +208,10 @@ October log.
 
 One failing template expression (Switchyard's clock digits, 2026-12-16) unmounted the whole `line` surface, removing its Settings and shell-switch buttons; contain the failure to the expression's own node and add a doctor/headless check that every shipped profile mounts with no template expression failures.
 
+## Performance gate repair
+
+`tools/check-performance` had stopped running (frontend-runtime tests need `test-support` since `task.every`; fixed 2026-12-16) and so missed a regression already on main: `finalized_memo_and_selector_dependency_profile` measures the selector dependency index slower than a scan (0.68–0.70×, index ≈462 ms vs scan ≈320 ms for 100k unmatched class changes) and fails its assertion. Find the change that regressed the index, then run the whole gate past it and record every metric.
+
 ## Adaptive component ecosystem
 
 One widget in any shell and any design language: context keys, layered layout preferences (dock side), patterns, skins and content templates, language/palette axes, fit report and composition lint, anchored overlays, morph forms.

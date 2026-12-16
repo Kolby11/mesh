@@ -13158,3 +13158,15 @@ first assertion: pressing `glassLauncher` in that fixture yields no child
 request at all (also with a paint before the apps update, and after ten more
 paints 60 ms apart), so it is a fixture or dock-launcher activation drift, not
 the dormant-subtree gap these changes touch.
+
+## 2026-12-16 — Lane 1 (context sets, contract 1.3) against main; gate repaired
+
+Release, `nice -n 19`, machine load 2.5–4. `tools/check-performance` now passes `test-support` to every frontend-runtime run (it failed to compile since `task.every`) and the production icon test expects the symbolic preference (05 §6). The gate then stops at `finalized_memo_and_selector_dependency_profile`, which fails identically on main:
+
+| Metric (3 runs) | main 2ece0252 | lane-1 |
+| --- | --- | --- |
+| finalized memo speedup | 2.17–2.29× | not reached (asserts first in the same test) |
+| selector dependency index, 256 rules, 100k unmatched class changes | 462–465 ms (scan 315–322 ms, 0.68–0.70×) | 437–463 ms (scan 345–370 ms, 0.75–0.81×) |
+
+Lane 1 leaves the index cost unchanged. The pre-existing regression is a backlog item; benchmarks after this one in the gate were not reached.
+
