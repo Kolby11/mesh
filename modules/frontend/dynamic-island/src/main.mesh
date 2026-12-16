@@ -58,8 +58,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local volume = require("@mesh/volume-presentation/volume")
-local ok_audio, audio = pcall(require, "mesh.audio")
+local audio = require("@mesh/audio/model")
 local ok_brightness, brightness = pcall(require, "mesh.brightness")
 local ok_media, media = pcall(require, "mesh.media")
 local ok_notifications, notifications = pcall(require, "mesh.notifications")
@@ -499,20 +498,19 @@ end
 -- starting state, not a change.
 local last_volume, last_mute, last_brightness, last_workspace, last_title
 
-if ok_audio then
-    effect(function()
-        if not audio.available then
-            last_volume = nil
-            return
-        end
-        local value, mute = volume.percent(audio.percent), audio.muted
-        if last_volume ~= nil and (last_volume ~= value or last_mute ~= mute) then
-            showEvent("volume", volume.icon(value, mute), t("event.volume"),
-                mute and t("event.muted") or (tostring(value) .. "%"), mute and 0 or value / 100)
-        end
-        last_volume, last_mute = value, mute
-    end)
-end
+effect(function()
+    local output = audio.volume()
+    if not output.available then
+        last_volume = nil
+        return
+    end
+    local value, mute = output.percent, output.muted
+    if last_volume ~= nil and (last_volume ~= value or last_mute ~= mute) then
+        showEvent("volume", output.icon, t("event.volume"),
+            mute and t("event.muted") or (tostring(value) .. "%"), output.level / 100)
+    end
+    last_volume, last_mute = value, mute
+end)
 
 if ok_brightness then
     effect(function()

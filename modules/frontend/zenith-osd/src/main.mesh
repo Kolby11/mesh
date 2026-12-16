@@ -27,11 +27,9 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local audio_ok, audio = pcall(require, "mesh.audio")
-if not audio_ok then audio = nil end
+local audio = require("@mesh/audio/model")
 local brightness_ok, brightness = pcall(require, "mesh.brightness")
 if not brightness_ok then brightness = nil end
-local volume = require("@mesh/volume-presentation/volume")
 
 local SURFACE = "@mesh/zenith-osd"
 local TRACK = 150
@@ -71,14 +69,15 @@ local function reveal(kind)
 end
 
 effect(function()
-    if audio == nil or not audio.available then
+    local output = audio.volume()
+    if not output.available then
         last_volume, last_mute = nil, nil
         return
     end
-    local level, mute = volume.percent(audio.percent), audio.muted
-    volume_level = mute and 0 or level
+    local level, mute = output.percent, output.muted
+    volume_level = output.level
     volume_scale = scale(volume_level)
-    volume_glyph = volume.icon(level, mute)
+    volume_glyph = output.icon
     volume_text = mute and t("osd.muted") or tostring(level)
     volume_label = mute and t("osd.muted") or t("osd.volume_value", { value = tostring(level) })
     if last_volume ~= nil and (last_volume ~= level or last_mute ~= mute) then

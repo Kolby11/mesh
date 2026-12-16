@@ -39,7 +39,7 @@
 </template>
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local brightness = require("mesh.brightness")
 local network = require("mesh.network")
 local power = require("mesh.power")
@@ -56,10 +56,11 @@ network_glyph = "network-wireless-offline"
 battery_glyph = "battery-caution"
 battery_label = t("controls.power_unavailable")
 effect(function()
-    audio_available = audio.available
-    volume = math.floor(audio.percent)
+    local output = audio.volume()
+    audio_available = output.available
+    volume = output.percent
     volume_label = audio_available and (tostring(volume) .. "%") or t("controls.unavailable")
-    muted = audio.muted
+    muted = output.muted
     brightness_available = brightness.available
     brightness_level = math.floor(brightness.level)
     brightness_label = brightness_available and (tostring(brightness_level) .. "%") or t("controls.unavailable")
@@ -75,9 +76,8 @@ function onMute() audio.toggle_mute() end
 -- `set_volume` and `brightness.set` declare state bindings: each step shows
 -- in the service state at once, so the sliders need no pending copy.
 function onVolume(value)
-    local percent = math.clamp(tonumber(value) or 0, 0, 100)
-    if math.floor(percent) ~= volume then
-        audio.set_volume("default", percent)
+    if audio.percent(value) ~= volume then
+        audio.set(value)
     end
 end
 function onBrightness(value)

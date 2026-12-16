@@ -51,10 +51,9 @@ end
 local t = import("mesh.i18n", "t")
 local ControlCenter = require("./control-center.mesh")
 local Notices = require("./notices.mesh")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = require("mesh.power")
 local network = require("mesh.network")
-local volume = require("@mesh/volume-presentation/volume")
 
 language = string.upper(string.sub(mesh.locale.current() or "en", 1, 2))
 
@@ -92,17 +91,16 @@ effect(function()
 end)
 
 effect(function()
-    if audio.available ~= true then
+    local volume = audio.volume()
+    volume_glyph = volume.icon
+    if not volume.available then
         volume_text = "--"
-        volume_glyph = "audio-volume-muted"
         volume_label = t("status.volume_unavailable")
         volume_hint = volume_label
         return
     end
-    local percent = volume.percent(audio.percent)
-    volume_text = tostring(percent) .. "%"
-    volume_glyph = volume.icon(percent, audio.muted)
-    volume_label = audio.muted and t("status.muted") or t("status.volume_value", { value = volume_text })
+    volume_text = tostring(volume.percent) .. "%"
+    volume_label = volume.muted and t("status.muted") or t("status.volume_value", { value = volume_text })
     volume_hint = volume_label .. " · " .. t("status.volume_hint")
 end)
 
@@ -149,9 +147,7 @@ end
 -- Without an audio service there is nothing to mute; the control center
 -- explains the state instead.
 function onVolumeClick()
-    if audio.available then
-        audio.toggle_mute()
-    else
+    if not audio.toggle_mute() then
         onOpenControls()
     end
 end
@@ -161,9 +157,9 @@ end
 function onVolumeKey(event)
     local key = event and event.key
     if key == "ArrowUp" or key == "ArrowRight" then
-        audio.volume_up()
+        audio.raise()
     elseif key == "ArrowDown" or key == "ArrowLeft" then
-        audio.volume_down()
+        audio.lower()
     end
 end
 
@@ -171,9 +167,9 @@ function onVolumeScroll(event)
     local delta = event and event.delta or {}
     local dy = tonumber(delta.y) or 0
     if dy > 0 then
-        audio.volume_up()
+        audio.raise()
     elseif dy < 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 </script>

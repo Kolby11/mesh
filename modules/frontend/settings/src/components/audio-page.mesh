@@ -103,15 +103,13 @@ function onPreview(cue)
     if effects_enabled and effects_volume > 0 and cue_labels[cue] and supportsCue(cue) then sounds.play(cue) end
 end
 
-local audio_ok, audio = pcall(require, "mesh.audio@>=1.0")
-if not audio_ok then audio = nil end
+local audio = require("@mesh/audio/model")
 local raw_t = import("mesh.i18n", "t")
 -- An empty or missing key yields no text instead of the "!!" miss marker.
 local function t(key, ...)
     if key == nil or key == "" then return "" end
     return raw_t(key, ...)
 end
-local volume_presentation = require("@mesh/volume-presentation/volume")
 
 audio_status = "audio.waiting"
 service_pill = "common.unavailable"
@@ -124,11 +122,6 @@ controls_disabled = true
 output_name = t("audio.default_output")
 output_description = t("audio.discovery_unavailable")
 
-local function clamp_percent(value)
-    local numeric = tonumber(value) or 0
-    return math.max(0, math.min(100, math.floor(numeric + 0.5)))
-end
-
 local function event_value(value)
     if type(value) == "table" then
         return value.value
@@ -136,15 +129,13 @@ local function event_value(value)
     return value
 end
 
-local function sync_volume(percent, muted)
-    volume_percent = clamp_percent(percent)
-    volume_label = mesh.locale.format_percent(volume_percent)
-    volume_icon = volume_presentation.icon(volume_percent, muted)
-    muted_state = muted
-end
-
 effect(function()
-    if not audio or audio.available == false then
+    local output = audio.volume()
+    volume_percent = output.percent
+    volume_label = mesh.locale.format_percent(output.percent)
+    volume_icon = output.icon
+    muted_state = output.muted
+    if not output.available then
         audio_status = "audio.install_backend"
         service_pill = "common.unavailable"
         service_active = false
@@ -152,11 +143,10 @@ effect(function()
 
         output_name = t("audio.default_output")
         output_description = t("audio.discovery_unavailable")
-        sync_volume(0, false)
         return
     end
 
-    local muted = audio.muted
+    local muted = output.muted
     controls_disabled = false
     audio_status = muted and "audio.output_muted" or "audio.output_active"
     service_pill = muted and "audio.muted" or "common.active"
@@ -164,37 +154,27 @@ effect(function()
 
     output_name = t("audio.default_system_output")
     output_description = t("audio.managed_by_backend")
-    sync_volume(audio.percent, muted)
 end)
-
-local function can_set_volume()
-    return audio and audio.available
-end
 
 -- The shell paces the backend writes and shows each value to every other
 -- volume control at once, so a drag writes on every whole-percent step.
 local function set_volume(value)
-    local percent = clamp_percent(event_value(value))
-    if percent == volume_percent then return end
-    sync_volume(percent, muted_state)
-    audio.set_volume("default", percent)
+    local percent = audio.percent(event_value(value))
+    if percent ~= volume_percent then audio.set(percent) end
 end
 
 function onVolumeChange(value)
-    if can_set_volume() then set_volume(value) end
+    set_volume(value)
 end
 
 function onVolumeCommit(value)
-    if not can_set_volume() then return end
+    if controls_disabled then return end
     set_volume(value)
     if effects_enabled and effects_volume > 0 and supportsCue("volume") then sounds.play("volume") end
 end
 
 function onToggleMute()
-    if not audio or audio.available == false then
-        return
-    end
-    audio.set_muted("default", not audio.muted)
+    audio.toggle_mute()
 end
 </script>
 
