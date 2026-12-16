@@ -69,7 +69,7 @@ end
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
@@ -149,12 +149,12 @@ facts = computed(function()
         { id = "date", name = t("screen.date"), value = mesh.locale.format_date(now, "full") },
         { id = "time", name = t("screen.time"), value = mesh.locale.format_time(now) },
     }
-    if power ~= nil and power.available then
-        local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    local cell = power.battery()
+    if cell.present then
         rows[#rows + 1] = {
             id = "battery", name = t("screen.battery"),
-            value = string.format("%s %3d%%%s", meter(level), level, power.charging and ("  " .. t("screen.charging")) or ""),
-            alarm = level <= 15 and not power.charging,
+            value = string.format("%s %3d%%%s", meter(cell.percent), cell.percent, cell.charging and ("  " .. t("screen.charging")) or ""),
+            alarm = cell.low,
         }
     else
         rows[#rows + 1] = { id = "battery", name = t("screen.battery"), value = t("screen.ac") }

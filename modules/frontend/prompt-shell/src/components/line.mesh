@@ -80,7 +80,7 @@ end
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local system = optional("mesh.system")
 local session_lock = optional("mesh.session-lock")
 
@@ -261,15 +261,14 @@ local function show_workspaces()
 end
 
 local function show_battery()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         push(t("out.no_battery"))
         return
     end
-    local level = tostring(math.clamp(math.floor(power.level + 0.5), 0, 100))
-    push(t(power.charging and "out.battery_charging" or "out.battery", { value = level }))
-    local minutes = math.floor(power.time_remaining_minutes + 0.5)
-    if not power.charging and minutes > 0 then
-        push(t("out.battery_left", { hours = tostring(minutes // 60), minutes = tostring(minutes % 60) }))
+    push(t(cell.charging and "out.battery_charging" or "out.battery", { value = tostring(cell.percent) }))
+    if not cell.charging and cell.minutes > 0 then
+        push(t("out.battery_left", { hours = tostring(cell.minutes // 60), minutes = tostring(cell.minutes % 60) }))
     end
 end
 

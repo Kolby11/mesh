@@ -225,7 +225,7 @@ end
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
-local power = optional("mesh.power")
+local power = require("@mesh/power/model")
 local network = optional("mesh.network")
 local notifications = optional("mesh.notifications")
 local session = optional("mesh.session")
@@ -425,15 +425,15 @@ volume = computed(function()
 end)
 
 battery = computed(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         return { present = false, icon = "battery-good", text = "", label = "" }
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     return {
         present = true,
-        icon = power.charging and "battery-full-charging" or level <= 15 and "battery-caution" or level <= 40 and "battery-low" or level <= 80 and "battery-good" or "battery-full",
-        text = tostring(level) .. "%",
-        label = t(power.charging and "bar.charging" or "bar.battery", { value = tostring(level) }),
+        icon = cell.icon,
+        text = tostring(cell.percent) .. "%",
+        label = t(cell.charging and "bar.charging" or "bar.battery", { value = tostring(cell.percent) }),
     }
 end)
 
