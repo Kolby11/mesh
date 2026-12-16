@@ -81,5 +81,7 @@
   "weather.condition.rain": "Rain",
   "weather.condition.snow": "Snow",
   "weather.condition.storm": "Thunderstorm",
-  "notifications.unavailable": "Notifications unavailable"
+  "notifications.unavailable": "Notifications unavailable",
+  "notifications.bell": "Notifications · {count} waiting",
+  "notifications.bell_quiet": "Do not disturb is on · {count} waiting"
 }

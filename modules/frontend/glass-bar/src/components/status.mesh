@@ -30,6 +30,7 @@
             <icon class="status-glyph status-glyph-dark" class:compact-battery-text={props.compact} name={battery_glyph} size="13" />
             <text class="status-label status-label-dark" class:compact-battery-text={props.compact} class:compact-low-text={props.compact and battery_low} hidden={not battery_show}>{battery_text}</text>
         </button>
+        <Notices compact={props.compact} rail={props.rail} />
         <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} class:rail-pill={props.rail} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
             <icon class="status-glyph" name="configure" size="16" />
             <ControlCenter rail={props.rail} bind:this={controls} />
@@ -49,6 +50,7 @@ local function pref(name, fallback)
 end
 local t = import("mesh.i18n", "t")
 local ControlCenter = require("./control-center.mesh")
+local Notices = require("./notices.mesh")
 local audio = require("mesh.audio")
 local power = require("mesh.power")
 local network = require("mesh.network")

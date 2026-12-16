@@ -81,5 +81,7 @@
   "weather.condition.rain": "Dážď",
   "weather.condition.snow": "Sneženie",
   "weather.condition.storm": "Búrka",
-  "notifications.unavailable": "Oznámenia nie sú dostupné"
+  "notifications.unavailable": "Oznámenia nie sú dostupné",
+  "notifications.bell": "Oznámenia · čaká {count}",
+  "notifications.bell_quiet": "Nerušiť je zapnuté · čaká {count}"
 }
