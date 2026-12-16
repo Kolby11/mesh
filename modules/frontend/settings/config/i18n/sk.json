@@ -10,6 +10,7 @@
   "pref.locale.en": "English",
   "pref.locale.sk": "Slovenčina",
   "appearance.mode": "Režim",
+  "appearance.mode.only": "Iba {mode}: táto téma má jeden režim",
   "appearance.mode.light": "Svetlý",
   "appearance.mode.high-contrast": "Vysoký kontrast",
   "appearance.mode.dark": "Tmavý",

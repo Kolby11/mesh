@@ -10,6 +10,7 @@
   "pref.locale.en": "English",
   "pref.locale.sk": "Slovenčina",
   "appearance.mode": "Mode",
+  "appearance.mode.only": "{mode} only: this theme has one mode",
   "appearance.mode.light": "Light",
   "appearance.mode.high-contrast": "High contrast",
   "appearance.mode.dark": "Dark",
