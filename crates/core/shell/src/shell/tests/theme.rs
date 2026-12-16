@@ -1696,6 +1696,39 @@ fn font_size_updates_theme_and_persists_with_validated_bounds() {
 }
 
 #[test]
+fn theme_context_setting_writes_the_root_set_and_folds_token_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("theme.css"),
+        ":root { --spacing-md: 12px; } @context (density: compact) { :root { --spacing-md: 6px; } }",
+    )
+    .unwrap();
+    let graph = graph_with_theme_source(dir.path(), "dense", "theme.css");
+    let mut settings = mesh_core_config::ShellSettings::default();
+    settings.theme.active = "@mesh/test-theme:dense".into();
+    let prepare = |settings: &mesh_core_config::ShellSettings| {
+        crate::shell::prepare_theme_state_for_graph(settings, &graph)
+            .unwrap()
+            .unwrap()
+            .engine
+            .active()
+            .clone()
+    };
+    let plain = prepare(&settings);
+    assert_eq!(plain.token("spacing.md").unwrap().to_string(), "12px");
+    assert!(plain.root_context().is_none());
+
+    settings.theme.context = serde_json::json!({ "density": "compact", "shape": "round" })
+        .as_object()
+        .unwrap()
+        .clone();
+    let dense = prepare(&settings);
+    assert_eq!(dense.token("spacing.md").unwrap().to_string(), "6px");
+    assert_eq!(dense.root_context().get().value("density"), Some("compact"));
+    assert!(dense.root_context_set().get().has("density", "compact"));
+}
+
+#[test]
 fn theme_candidate_can_be_prepared_on_a_worker() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("theme.css"), ":root { --color-surface: #123456; }").unwrap();

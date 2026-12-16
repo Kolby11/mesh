@@ -11,6 +11,7 @@ fn resolve_cycle_rules(declarations: Vec<Declaration>) -> (ComputedStyle, Vec<St
             selector: Selector::Class("cycle".to_string()),
             declarations,
             container_query: None,
+            context: None,
         }],
         "box",
         &["cycle".to_string()],
@@ -153,6 +154,7 @@ fn style_diagnostics_unsupported_property_produces_style_diagnostic() {
             value: StyleValue::Literal("1fr 1fr".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (_style, diagnostics) = resolver.resolve_node_style_with_diagnostics(
@@ -185,6 +187,7 @@ fn style_diagnostics_transform_origin_is_accepted_and_lowered() {
             value: StyleValue::Literal("center".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolve_class(&resolver, &rules, "panel");
@@ -217,6 +220,7 @@ fn style_diagnostics_browser_layout_properties_are_unsupported() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let (_style, diagnostics) = resolve_class(&resolver, &rules, "panel");
@@ -245,6 +249,7 @@ fn style_diagnostics_border_style_is_diagnostic_only() {
             value: StyleValue::Literal("solid".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (_style, diagnostics) = resolve_class(&resolver, &rules, "panel");
@@ -318,6 +323,7 @@ fn animation_variable_duration_resolves_from_theme() {
             value: StyleValue::Var("--animation-duration-fast".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics(
@@ -357,6 +363,7 @@ fn transition_hyphenated_animation_curve_resolves_from_theme() {
             ),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics(
@@ -387,6 +394,7 @@ fn invalid_animation_variable_produces_diagnostic_and_skips_declaration() {
             value: StyleValue::Var("--animation-duration-fastest".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolver.resolve_node_style_with_diagnostics(

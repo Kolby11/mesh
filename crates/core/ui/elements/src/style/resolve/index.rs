@@ -170,7 +170,7 @@ impl StyleRuleIndex {
         new: &StyleNodeAttrs<'_>,
         context: StyleContext,
     ) -> bool {
-        if old.tag != new.tag || old.id != new.id {
+        if old.tag != new.tag || old.id != new.id || old.context != new.context {
             return false;
         }
         // Checked before `is_for`, which compares every rule: with no changed

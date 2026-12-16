@@ -132,6 +132,7 @@ fn custom_properties_inherit_through_initial_style_resolution() {
                 value: StyleValue::Literal("#123456".into()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Tag("text".into()),
@@ -140,6 +141,7 @@ fn custom_properties_inherit_through_initial_style_resolution() {
                 value: StyleValue::Var("--accent".into()),
             }],
             container_query: None,
+            context: None,
         },
     ];
     let index = StyleRuleIndex::new(&rules);
@@ -293,6 +295,7 @@ fn user_part_cascade_respects_module_and_explicit_exposure() {
             value: StyleValue::Literal(".8".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let index = StyleRuleIndex::new(&rules);
     let resolver = StyleResolver::new(&theme);

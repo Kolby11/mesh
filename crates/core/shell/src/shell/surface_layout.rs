@@ -134,6 +134,17 @@ pub(super) fn prepare_theme_for_graph(
     for message in skipped_overrides {
         theme.push_user_override_diagnostic(message);
     }
+    // Lowest to highest: the design language, then the user's and the
+    // composition's keys, which profile resolution merged into the settings.
+    let mut root_context = descriptor.context.clone();
+    let (written, errors) = mesh_core_theme::ContextWrites::from_json(&serde_json::Value::Object(
+        settings.theme.context.clone(),
+    ));
+    for error in errors {
+        tracing::warn!("skipped shell.theme.context entry: {error}");
+    }
+    root_context.layer(&written);
+    theme.set_root_context(&root_context);
     for message in theme.user_override_diagnostics() {
         tracing::warn!("skipped user theme override: {message}");
     }

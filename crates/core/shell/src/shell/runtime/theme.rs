@@ -143,16 +143,14 @@ fn release_profile_theme(profile: &mut mesh_core_module::package::ShellProfile) 
     else {
         return;
     };
-    let stylesheet = shell
-        .get("theme")
-        .and_then(|theme| theme.get("stylesheet"))
-        .cloned();
+    // The user stylesheet and context are not part of the pinned look.
+    let kept = ["stylesheet", "context"]
+        .into_iter()
+        .filter_map(|key| Some((key.to_owned(), shell.get("theme")?.get(key)?.clone())))
+        .collect::<serde_json::Map<_, _>>();
     shell.remove("theme");
-    if let Some(stylesheet) = stylesheet {
-        shell.insert(
-            "theme".into(),
-            serde_json::json!({ "stylesheet": stylesheet }),
-        );
+    if !kept.is_empty() {
+        shell.insert("theme".into(), kept.into());
     }
     if shell.is_empty() {
         profile.settings.remove(mesh_core_config::SHELL_NAMESPACE);
@@ -518,11 +516,52 @@ impl Shell {
             "revision": revision.clone(),
             "durable_revision": revision,
             "namespaces": namespaces,
+            "layout": self.layout_preferences_payload(),
         });
         self.broadcast_service_event(ServiceEvent::Updated {
             service: "mesh.settings".into(),
             source_module: self.active_service_provider_or("mesh.settings", "@mesh/shell"),
             payload,
+        })
+    }
+
+    /// Each `shell.layout` preference with the value in effect, the layer
+    /// that supplied it (`layout`, `global` or `profile`) and what each user
+    /// layer holds (`null` when that layer leaves it alone).
+    fn layout_preferences_payload(&self) -> serde_json::Value {
+        let dock_side = |shell: &serde_json::Value| {
+            shell
+                .get("layout")
+                .and_then(|layout| layout.get("dock_side"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(mesh_core_config::canonical_dock_side)
+        };
+        let profile_shell = self
+            .active_profile_authoring
+            .as_ref()
+            .and_then(|(_, profile)| profile.get("settings"))
+            .and_then(|settings| settings.get(mesh_core_config::SHELL_NAMESPACE));
+        // Without a profile the effective store is the shared document; with
+        // one, the shared default may be hidden behind the profile's value.
+        let shared_shell = if profile_shell.is_some() {
+            SettingsStore::load_from(&self.settings_watch.path)
+                .map(|shared| shared.namespace(mesh_core_config::SHELL_NAMESPACE))
+                .unwrap_or_else(|_| serde_json::json!({}))
+        } else {
+            self.settings_store
+                .namespace(mesh_core_config::SHELL_NAMESPACE)
+        };
+        let profile = profile_shell.and_then(dock_side);
+        let global = dock_side(&shared_shell);
+        let source = mesh_core_module::package::dock_side_source(&shared_shell, profile_shell);
+        serde_json::json!({
+            "dock_side": {
+                "value": self.settings.layout.dock_side.as_str(),
+                "source": source.as_str(),
+                "global": global,
+                "profile": profile,
+                "has_profile": self.active_profile_id.is_some(),
+            },
         })
     }
 
@@ -555,6 +594,7 @@ impl Shell {
         }
         let wallpaper_changed =
             self.settings.render.backdrop.image != commit.store.shell().render.backdrop.image;
+        let layout_changed = self.settings.layout != commit.store.shell().layout;
         self.settings_store = Arc::new(commit.store);
         self.settings =
             mesh_core_config::resolve_shell_locale_settings(self.settings_store.shell());
@@ -588,6 +628,10 @@ impl Shell {
         #[cfg(test)]
         profile_commit_phase!("component_settings");
         requests.extend(self.sync_settings_service_state()?);
+        if layout_changed {
+            // Placed anchors are part of the composition snapshot.
+            requests.extend(self.sync_composition_service_state()?);
+        }
         #[cfg(test)]
         profile_commit_phase!("settings_publish");
         if theme_effect {

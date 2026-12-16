@@ -253,6 +253,8 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.line_height.to_bits().hash(hasher);
     style.font_style.hash(hasher);
     style.letter_spacing.to_bits().hash(hasher);
+    style.text_transform.hash(hasher);
+    style.font_feature_settings.hash(hasher);
     style.text_overflow.hash(hasher);
     style.line_clamp.hash(hasher);
     style.white_space.hash(hasher);

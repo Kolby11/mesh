@@ -382,6 +382,7 @@ function onActivate(id) apps.activate(id) end
         background: var(--color-inverse-surface);
         color: var(--color-inverse-on-surface);
     }
+    @context (edge: right) { .desktop-bar.rail { margin: 16px 16px 16px 0; } }
 
     .start, .end {
         align-items: center;

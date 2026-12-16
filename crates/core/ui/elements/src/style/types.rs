@@ -28,6 +28,8 @@ pub struct StylePropertyMask {
     pub text_align: bool,
     pub text_direction: bool,
     pub text_shadow: bool,
+    pub text_transform: bool,
+    pub font_feature_settings: bool,
 }
 
 impl StylePropertyMask {
@@ -51,6 +53,8 @@ impl StylePropertyMask {
             "text-align" => self.text_align = true,
             "direction" => self.text_direction = true,
             "text-shadow" => self.text_shadow = true,
+            "text-transform" => self.text_transform = true,
+            "font-feature-settings" => self.font_feature_settings = true,
             _ => {}
         }
     }
@@ -67,6 +71,8 @@ impl StylePropertyMask {
             && (!self.text_align || accumulated.text_align)
             && (!self.text_direction || accumulated.text_direction)
             && (!self.text_shadow || accumulated.text_shadow)
+            && (!self.text_transform || accumulated.text_transform)
+            && (!self.font_feature_settings || accumulated.font_feature_settings)
     }
 }
 
@@ -82,6 +88,8 @@ impl std::ops::BitOrAssign for StylePropertyMask {
         self.text_align |= rhs.text_align;
         self.text_direction |= rhs.text_direction;
         self.text_shadow |= rhs.text_shadow;
+        self.text_transform |= rhs.text_transform;
+        self.font_feature_settings |= rhs.font_feature_settings;
     }
 }
 
@@ -454,6 +462,16 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
     },
     StyleProfileProperty {
         property: "letter-spacing",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "text-transform",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "font-feature-settings",
         category: "font",
         status: StyleProfileStatus::Implemented,
     },
@@ -1000,6 +1018,9 @@ pub struct ComputedStyle {
     /// targeted restyles pass inherited variables without a separate side
     /// channel.
     pub custom_properties: CustomProperties,
+    /// The node's inherited context set (`orientation`, `edge`, `form`, …).
+    /// `@context` rules match against it and descendants inherit it.
+    pub context: mesh_core_theme::ContextSetId,
     /// Authored inherited properties that won the node's cascade.
     pub explicit_properties: StylePropertyMask,
     /// Inherited properties copied from the parent during this resolution.
@@ -1060,6 +1081,11 @@ pub struct ComputedStyle {
     pub line_height: f32,
     pub font_style: FontStyle,
     pub letter_spacing: f32,
+    /// Case mapping applied to text before it is shaped and measured.
+    pub text_transform: TextTransform,
+    /// OpenType features as `tag` or `tag=value` entries separated by commas,
+    /// the form the `font-features` attribute takes. Empty for none.
+    pub font_feature_settings: Arc<str>,
     pub text_overflow: TextOverflow,
     /// `line-clamp` / `-webkit-line-clamp`: wrapped text shows at most this
     /// many lines and ends the last one in an ellipsis. `None` is `none`.
@@ -1223,6 +1249,7 @@ impl ComputedStyle {
     pub fn same_layout_inputs(&self, other: &Self) -> bool {
         let mut probe = other.clone();
         probe.custom_properties = self.custom_properties.clone();
+        probe.context = self.context;
         probe.explicit_properties = self.explicit_properties;
         probe.inherited_properties = self.inherited_properties;
         probe.background_color = self.background_color;
@@ -1274,6 +1301,7 @@ impl Default for ComputedStyle {
             ui_scale: 1.0,
             text_scale: 1.0,
             custom_properties: CustomProperties::default(),
+            context: mesh_core_theme::ContextSetId::DEFAULT,
             explicit_properties: StylePropertyMask::default(),
             inherited_properties: StylePropertyMask::default(),
             width: Dimension::Auto,
@@ -1318,6 +1346,8 @@ impl Default for ComputedStyle {
             line_height: 1.4,
             font_style: FontStyle::Normal,
             letter_spacing: 0.0,
+            text_transform: TextTransform::None,
+            font_feature_settings: Arc::from(""),
             text_overflow: TextOverflow::Clip,
             line_clamp: None,
             white_space: WhiteSpace::Normal,
@@ -3043,6 +3073,76 @@ pub enum TextAlign {
 pub enum FontStyle {
     Normal,
     Italic,
+}
+
+/// `text-transform`: the case mapping a text node's content takes before
+/// shaping, so it changes the measured width as well as the paint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum TextTransform {
+    #[default]
+    None,
+    Uppercase,
+    Lowercase,
+    Capitalize,
+}
+
+impl TextTransform {
+    pub fn parse(value: &str) -> Self {
+        match value.trim() {
+            "uppercase" => Self::Uppercase,
+            "lowercase" => Self::Lowercase,
+            "capitalize" => Self::Capitalize,
+            _ => Self::None,
+        }
+    }
+
+    /// The transformed text; borrowed when nothing changes.
+    pub fn apply<'a>(self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        use std::borrow::Cow;
+        match self {
+            Self::None => Cow::Borrowed(text),
+            Self::Uppercase => Cow::Owned(text.to_uppercase()),
+            Self::Lowercase => Cow::Owned(text.to_lowercase()),
+            Self::Capitalize => {
+                let mut out = String::with_capacity(text.len());
+                let mut at_word_start = true;
+                for character in text.chars() {
+                    if at_word_start && character.is_alphanumeric() {
+                        out.extend(character.to_uppercase());
+                    } else {
+                        out.push(character);
+                    }
+                    at_word_start = !character.is_alphanumeric() && character != '\'';
+                }
+                Cow::Owned(out)
+            }
+        }
+    }
+}
+
+/// Lower a CSS `font-feature-settings` value (`"tnum"`, `"tnum", "zero" 0`,
+/// `normal`) to the `font-features` attribute form (`tnum,zero=0`).
+pub fn parse_font_feature_settings(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() || value == "normal" {
+        return String::new();
+    }
+    value
+        .split(',')
+        .filter_map(|entry| {
+            let mut parts = entry.split_whitespace();
+            let tag = parts.next()?.trim_matches(|quote| quote == '"' || quote == '\'');
+            if tag.is_empty() {
+                return None;
+            }
+            Some(match parts.next() {
+                Some("on") | None => tag.to_owned(),
+                Some("off") => format!("{tag}=0"),
+                Some(setting) => format!("{tag}={setting}"),
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]

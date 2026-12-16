@@ -58,7 +58,8 @@ model the renderer uses.
     "contributes": {
       "themes": [{
         "id": "alice", "label": "Alice", "tokenContract": "1.0", "default_mode": "dark",
-        "modes": { "dark": "themes/dark/theme.css", "light": "themes/light/theme.css" }
+        "modes": { "dark": "themes/dark/theme.css", "light": "themes/light/theme.css" },
+        "context": { "density": "compact", "glyphs": ["ascii", "label"] }
       }]
     }
   }
@@ -121,7 +122,7 @@ contract.
 
 ### 2.1 Semantic token contract
 
-**Status: shipped, version 1.2.** The authoritative machine-readable vocabulary
+**Status: shipped, version 1.3.** The authoritative machine-readable vocabulary
 is [semantic-tokens-v1.json](../../crates/core/foundation/theme/src/semantic-tokens-v1.json),
 owned by the platform and independent of any theme stylesheet. It lists CSS
 names, intended value kinds and whether the theme or resource composition
@@ -143,6 +144,7 @@ requires a new major contract. A minor version only adds roles, and every role
 added after 1.0 carries a platform `default` written in older roles (1.1 adds
 `--color-focus-ring` = `var(--color-primary)`, `--animation-lift-hover` and
 `--animation-lift-press` = `0px`; 1.2 adds the material and window groups
+below; 1.3 adds the rhythm, target and label roles and the context vocabulary
 below). A theme declaring any minor version of the
 current major is therefore complete: roles it omits take their defaults,
 resolved against that theme's own values, with `ContractDefault` provenance.
@@ -193,6 +195,39 @@ provider resolves references against the active theme. The values a user sets
 in Settings → Appearance → Windows are the provider's `window` setting and
 beat these tokens one by one; a user token override of a `--window-*` role
 works like any other token override.
+
+**Rhythm, target and label roles (1.3).** Six scalar roles a design language
+sets once and every component reads. `rhythm` and `control` are reserved token
+namespaces from this version.
+
+| Token | Kind | Default | Meaning |
+| ----- | ---- | ------- | ------- |
+| `--rhythm-unit` | length | `4px` | The spacing step gaps and paddings are multiples of |
+| `--rhythm-baseline` | length | `4px` | The vertical grid text lines sit on |
+| `--typography-scale-ratio` | number | `1.2` | Ratio between adjacent type sizes |
+| `--control-target-min` | length | `32px` | Smallest pointer and touch target |
+| `--typography-label-transform` | keyword | `none` | Case treatment for labels |
+| `--typography-numeric-features` | keyword | `tnum` | Font features for figures |
+
+**Context vocabulary (1.3).** The contract's `context` map names the keys of
+the inherited context set every node carries (§6.1, context rules), with each
+key's values, default and fallback chain:
+
+| Key | Values | Default | Fallback |
+| --- | --- | --- | --- |
+| `orientation` | `horizontal`, `vertical` | `horizontal` | |
+| `edge` | `top`, `bottom`, `left`, `right`, `none` | `none` | |
+| `form` | `glyph`, `compact`, `regular`, `expanded` | `regular` | `glyph` → `compact` → `regular`; `expanded` → `regular` |
+| `density` | `compact`, `regular`, `spacious` | `regular` | |
+| `glyphs` | `icon`, `label`, `both`, or a writer's own leading value | `icon` | the writer's list |
+| `motion` | `full`, `reduced`, `none` | `full` | `reduced` → `none` |
+| `content` | `essential`, `useful`, `detail` (ordered) | derived from `form` and `density` | a tier includes every tier below it |
+
+A key's resolved value is an ordered list: the value, then its fallback chain.
+`content` has no default of its own: until something writes it, it is read
+from the contract's `form` × `density` table (`regular` × `regular` gives
+`useful`). Keys spelled `@scope/module.key` are private to that module and are
+not checked against the contract.
 
 Doctor warns for missing/unknown version declarations, incomplete declared
 contracts and unknown token reads. These authoring warnings leave modules
@@ -249,6 +284,10 @@ so is deleted).
 The **effective theme is composed in memory at load** from these layers,
 later winning:
 
+`context` is optional: the context keys this design language writes at every
+surface root (§6.1, context rules). An unknown key or value is skipped and
+reported by the graph as `unknown_context_key` or `unknown_context_value`.
+
 ```
 1. active theme pack root tokens (per active mode), composed over the themes
    it extends (§2.0), + contract defaults for omitted roles
@@ -259,6 +298,13 @@ later winning:
 
 **Shipped:** the order above, contract defaults, and token-family sharing. A
 module's own declaration of a name shadows the same name from a family.
+
+**Shipped:** the pack's `@context` token layers (§6.1) apply between steps 3
+and 4. The layers the surface-root context set satisfies are folded into the
+token map when the theme is composed, with `ContextLayer` provenance; a user
+token override still wins. A change to the root set (the language's `context`,
+`shell.theme.context`, `compose.context`) is a new theme revision and nothing
+else.
 
 - No compiled cache artifact; recomposition happens on theme/mode switch,
   module (un)install, and settings change, then `ThemeChanged` fires and
@@ -620,6 +666,88 @@ rejected at compile time with a diagnostic that names the selector — scope
 styles with classes on the target elements instead. Retained restyling relies
 on this: a state change restyles only the nodes whose own state changed, plus
 inherited values.
+
+### Context rules (`@context`)
+
+**Shipped:** the context set and its inheritance, `@context` in component
+`<style>` blocks, `@context` token layers in theme stylesheets, the writers at
+the surface root, and the `priority` attribute. **Target:** `context:`
+attributes on slots and instances, the script and template `context` read, and
+`@context` inside a theme's `@module` blocks.
+
+Every node carries a **context set**: the contract's context keys (§2.1), each
+resolved to an ordered value list. A node inherits its parent's set and may
+write keys over it; an unwritten tree holds the contract defaults. Today the
+only writer is the surface root, which layers, lowest to highest:
+
+1. the contract defaults;
+2. the design language: the active theme's manifest `context` (§2);
+3. the user: `shell.theme.context` ([08 §1.1](08-settings.md#11-profile-scope));
+4. the layout: its composition's `compose.context`
+   ([01 §5.2](01-module-system.md#52-composition-modules));
+5. the platform: `motion: reduced` while reduced motion is on, and where the
+   surface really sits, after layout preferences
+   ([08 §1.2](08-settings.md#12-user-layout-preferences)) have placed it:
+
+| Surface | `edge` | `orientation` |
+| --- | --- | --- |
+| Layer surface anchored top or bottom | `top`, `bottom` | `horizontal` |
+| Layer surface anchored left or right | `left`, `right` | `vertical` |
+| Window or lock surface | `none` | `horizontal` |
+
+A component gates rules on the set instead of taking a prop that restates
+where it was placed:
+
+```css
+.clock { flex-direction: row; }
+@context (orientation: vertical) { .clock { flex-direction: column; } }
+@context (form: glyph) and (density: compact) { .frame { padding: 0; } }
+@container (min-width: 200px) { @context (glyphs: label) { .word { display: flex; } } }
+```
+
+- The prelude is one or more `(key: value)` terms joined by `and`. There is no
+  `or` and no `not`. A nested `@context` adds its terms to the enclosing one,
+  and `@context` nests inside and around `@container`.
+- A term matches when its value appears anywhere in the node's list for that
+  key, so `(form: compact)` also matches a `glyph` node unless an earlier
+  `(form: glyph)` rule says otherwise, and `(content: useful)` matches at
+  `useful` and `detail`.
+- An unknown key, or a value the key does not list, is a compile error naming
+  it. Private keys (`@scope/module.key`) take any value.
+- A context rule sits in the cascade where it is written; a matching condition
+  adds no specificity.
+
+Sets are interned, so a node's set is one integer in its computed style and in
+the inherited values a child resolves against. A node whose set changes
+re-resolves, and the change reaches descendants through the same inherited
+invalidation as text properties; subtrees whose set is unchanged keep their
+styles, and component memo reuse compares the set with the other inherited
+values. Nodes built outside a tree (compile-time resolution) take the surface
+root's set.
+
+**Token layers.** A theme stylesheet may give tokens other values under a
+condition. The block holds `:root` declarations only; any other selector is an
+error, as is `@context` inside `@module`.
+
+```css
+:root { --spacing-md: 12px; }
+@context (density: compact) { :root { --spacing-md: 6px; --control-target-min: 28px; } }
+```
+
+Layers satisfied by the surface-root set are folded into the theme's tokens
+(§3). A node whose set gives a different outcome, such as a vertical rail under
+`@context (orientation: vertical)`, defines the differing tokens as inherited
+custom properties, so `var(--spacing-md)` reads the layered value there and
+below. A token another token refers to (`--gap: var(--spacing-md)` in the
+theme) follows only the fold at the root.
+
+**Priority.** `priority="essential|useful|detail"` on an element names the
+content tier it belongs to; untagged elements are `essential`. A node whose
+tier is above its set's `content` budget resolves to `display: none`, as a
+`hidden` node does: out of layout, paint, hit testing and the semantic tree.
+The budget follows `form` and `density` unless a writer sets `content`, so a
+`detail` label disappears in a compact bar and returns in an expanded panel
+with no rule in the component.
 
 ### Window-state pseudo-classes
 

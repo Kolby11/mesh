@@ -254,6 +254,13 @@ impl SettingsStore {
         self.revision
     }
 
+    /// Report a finding about the document that validation cannot see, such
+    /// as a preference the active layout cannot honour.
+    pub fn push_document_diagnostic(&mut self, diagnostic: SettingsDiagnostic) {
+        self.document_diagnostics.push(diagnostic.clone());
+        self.diagnostics.push(diagnostic);
+    }
+
     /// Everything rejected while resolving the shell namespace, file top
     /// level, and owner-registered namespaces.
     pub fn diagnostics(&self) -> &[SettingsDiagnostic] {

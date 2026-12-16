@@ -125,6 +125,7 @@ fn node_indexed_diagnostics_match_allocating_class_path() {
             value: StyleValue::Literal("proof".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let index = StyleRuleIndex::new(&rules);
     let context = StyleContext::default();
@@ -176,6 +177,7 @@ fn indexed_static_diagnostic_prototypes_match_uncached_resolution() {
             },
         ],
         container_query: None,
+        context: None,
     }];
     let index = StyleRuleIndex::new(&rules);
     let classes = vec!["proof".to_string()];
@@ -219,6 +221,7 @@ fn rebuilding_rule_index_invalidates_static_diagnostic_prototypes() {
                 value: StyleValue::Literal("proof".into()),
             }],
             container_query: None,
+            context: None,
         }];
         let index = StyleRuleIndex::new(&rules);
         resolver
@@ -273,6 +276,7 @@ fn indexed_declarations_match_uncached_no_diagnostics_application() {
         selector: Selector::Tag("button".to_string()),
         declarations: declarations.clone(),
         container_query: None,
+        context: None,
     }];
     let index = StyleRuleIndex::new(&rules);
 
@@ -319,6 +323,7 @@ fn indexed_diagnostics_match_uncached_diagnostics() {
                 value: StyleValue::Literal("1fr 1fr".to_string()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Tag("box".to_string()),
@@ -337,6 +342,7 @@ fn indexed_diagnostics_match_uncached_diagnostics() {
                 },
             ],
             container_query: None,
+            context: None,
         },
     ];
     let index = StyleRuleIndex::new(&rules);
@@ -394,6 +400,7 @@ fn compound_state_dependencies_do_not_widen_candidate_buckets() {
             ]),
             declarations: vec![],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Compound(vec![
@@ -404,6 +411,7 @@ fn compound_state_dependencies_do_not_widen_candidate_buckets() {
             ]),
             declarations: vec![],
             container_query: None,
+            context: None,
         },
         rule_with_state("hover"),
     ];
@@ -444,6 +452,7 @@ fn rule_index_rebuilds_after_in_place_declaration_and_selector_edits() {
             property: "color".into(), value: StyleValue::Literal("red".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let mut cache = None;
     let initial = super::super::index::ensure_index(&rules, &mut cache).revision;
@@ -465,6 +474,7 @@ fn rule_index_prepares_only_matched_declarations_and_requested_labels() {
             value: StyleValue::Literal("0.6".into()),
         }],
         container_query: None,
+        context: None,
     });
     let theme = mesh_core_theme::Theme::new("lazy", "Lazy");
     let resolver = StyleResolver::new(&theme);

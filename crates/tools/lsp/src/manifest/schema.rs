@@ -696,6 +696,18 @@ fn compose_node() -> Node {
                                 scalar("Whether it is composed.", "boolean"),
                             ),
                             field(
+                                "role",
+                                false,
+                                node(
+                                    "What this root is to the user; omitted, it inherits \
+                                     the module's `mesh.surface.shell_role`. The user's \
+                                     `shell.layout.dock_side` preference moves the layout \
+                                     around the root tagged `dock`.",
+                                    "enum",
+                                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
+                                ),
+                            ),
+                            field(
                                 "surface",
                                 false,
                                 node(
@@ -887,6 +899,15 @@ fn compose_node() -> Node {
                     Kind::Map(Box::new(scalar("Namespace object.", "object"))),
                 ),
             ),
+            field(
+                "context",
+                false,
+                node(
+                    "Context keys this layout writes at every surface root, over the design language and the user's `shell.theme.context`. Each key holds a value or a fallback list ending in a contract value: orientation, edge, form (glyph, compact, regular, expanded), density (compact, regular, spacious), glyphs (icon, label, both, or your own first), motion (full, reduced, none), content (essential, useful, detail, or rows of the form × density table).",
+                    "object",
+                    Kind::Map(Box::new(scalar("A value or a list of values.", "string | string[]"))),
+                ),
+            ),
         ],
     )
 }
@@ -999,6 +1020,15 @@ fn mesh_contributes(doc: &'static str) -> Node {
                             ),
                             field("default_mode", false, scalar("Default mode id.", "string")),
                             field("modes", false, dependency_map("Mode id → token-set path.")),
+                            field(
+                                "context",
+                                false,
+                                node(
+                                    "Context keys this design language writes at every surface root, e.g. `{ \"density\": \"compact\", \"glyphs\": [\"ascii\", \"label\"] }`. Each key holds a value or a fallback list ending in a contract value: orientation, edge, form (glyph, compact, regular, expanded), density (compact, regular, spacious), glyphs (icon, label, both, or your own first), motion (full, reduced, none), content (essential, useful, detail, or rows of the form × density table).",
+                                    "object",
+                                    Kind::Map(Box::new(scalar("A value or a list of values.", "string | string[]"))),
+                                ),
+                            ),
                             field(
                                 "extends",
                                 false,
@@ -1636,6 +1666,20 @@ fn surface_layout_node() -> Node {
                           (`lock`).",
                     "enum",
                     Kind::Enum(&["layer", "window", "lock"]),
+                ),
+            ),
+            field(
+                "shell_role",
+                false,
+                node(
+                    "What the surface is to the user, as opposed to `role`, its \
+                     protocol role: the bar, rail or dock the user thinks of as \
+                     \"the dock\" (`dock`), another bar (`panel`), a notification \
+                     column (`notifications`) or a dashboard (`dashboard`). A \
+                     composition or profile root overrides it with `role`. The \
+                     user's `shell.layout.dock_side` preference keys on `dock`.",
+                    "enum",
+                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
                 ),
             ),
             field(

@@ -146,6 +146,17 @@ pub(super) fn diagnose(
                 ),
                 _ => {}
             }
+            if let Some(context) = &theme.context {
+                for error in mesh_core_theme::ContextWrites::from_json(context).1 {
+                    record(
+                        module,
+                        error.code(),
+                        &format!("{}:context", theme.id),
+                        format!("theme '{}' context: {error}", theme.id),
+                        diagnostics,
+                    );
+                }
+            }
             let mut modes = theme.modes.iter().collect::<Vec<_>>();
             modes.sort();
             for (mode, path) in modes {

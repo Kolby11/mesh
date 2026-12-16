@@ -146,6 +146,7 @@ fn forked_library_uses_authored_namespace_and_profile_selection() {
             entrypoint: "main".into(),
             active: Some(true),
             surface: None,
+            role: None,
         },
     );
     for (mapped, expected) in [(false, "upstream"), (true, "fork")] {

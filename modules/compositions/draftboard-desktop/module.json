@@ -32,6 +32,7 @@
           }
         },
         "@mesh/draftboard-table#left": {
+          "role": "dock",
           "module": "@mesh/draftboard-table",
           "entrypoint": "main",
           "active": true,

@@ -1813,10 +1813,31 @@ impl Shell {
         let mut palette = Vec::new();
 
         for (root_instance, root) in &profile.roots {
+            let designed = profile
+                .layout
+                .roots
+                .iter()
+                .find(|designed| designed.id == *root_instance);
+            // The placed anchor: what the settings store resolved after
+            // layout preferences and the user's own placement.
+            let anchor = designed.and_then(|designed| {
+                designed.anchor.map(|anchor| {
+                    self.settings_store
+                        .namespace(root_instance)
+                        .get("surface")
+                        .and_then(|surface| surface.get("anchor"))
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(mesh_core_module::manifest::canonical_surface_edge)
+                        .unwrap_or(anchor)
+                })
+            });
             roots.push(serde_json::json!({
                 "instance": root_instance,
                 "module": root.module,
                 "active": root.active,
+                "role": designed.and_then(|designed| designed.role).map(|role| role.as_str()),
+                "anchor": anchor,
+                "designed_anchor": designed.and_then(|designed| designed.anchor),
             }));
             if !root.is_active() {
                 continue;
@@ -2069,6 +2090,107 @@ impl Shell {
                     normalized_value.clone(),
                 );
                 shared.set_namespace(module_id, namespace);
+            }
+            Ok(())
+        })?;
+        self.commit_control_plane_settings(candidate, None, None, false, false)
+    }
+
+    /// Write one `shell.layout` preference to the shared settings
+    /// (`scope = "global"`) or to the active profile (`scope = "profile"`).
+    /// `None` removes that layer's entry, so the layer below decides.
+    pub(in crate::shell) fn apply_layout_preference(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+        scope: &str,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let rejected = |message: String| ShellRunError::Package(message);
+        if key != "dock_side" {
+            return Err(rejected(format!(
+                "unknown layout preference '{key}'; known preferences: dock_side"
+            )));
+        }
+        let value = value
+            .map(|value| {
+                mesh_core_config::canonical_dock_side(value).ok_or_else(|| {
+                    rejected(format!(
+                        "shell.layout.{key} must be one of: {}",
+                        mesh_core_config::DOCK_SIDES.join(", ")
+                    ))
+                })
+            })
+            .transpose()?;
+        let to_profile = match scope {
+            "global" => false,
+            "profile" => true,
+            other => {
+                return Err(rejected(format!(
+                    "layout preference scope must be \"global\" or \"profile\", not \"{other}\""
+                )));
+            }
+        };
+        if to_profile && self.active_profile_id.is_none() {
+            return Err(rejected(
+                "no shell profile is active; set the layout preference with scope \"global\"".into(),
+            ));
+        }
+        let write = |shell: &mut serde_json::Value| {
+            if !shell.is_object() {
+                *shell = serde_json::json!({});
+            }
+            let Some(fields) = shell.as_object_mut() else {
+                return;
+            };
+            match value {
+                Some(value) => {
+                    let layout = fields
+                        .entry("layout")
+                        .or_insert_with(|| serde_json::json!({}));
+                    if !layout.is_object() {
+                        *layout = serde_json::json!({});
+                    }
+                    if let Some(layout) = layout.as_object_mut() {
+                        layout.insert(key.to_owned(), value.into());
+                    }
+                }
+                None => {
+                    let emptied = fields
+                        .get_mut("layout")
+                        .and_then(serde_json::Value::as_object_mut)
+                        .is_some_and(|layout| {
+                            layout.remove(key);
+                            layout.is_empty()
+                        });
+                    if emptied {
+                        fields.remove("layout");
+                    }
+                }
+            }
+        };
+        let candidate = self.prepare_control_plane_settings(|shared, profile| {
+            match profile.filter(|_| to_profile) {
+                Some(profile) => {
+                    write(
+                        profile
+                            .settings
+                            .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
+                            .or_insert_with(|| serde_json::json!({})),
+                    );
+                    if profile
+                        .settings
+                        .get(mesh_core_config::SHELL_NAMESPACE)
+                        .and_then(serde_json::Value::as_object)
+                        .is_some_and(serde_json::Map::is_empty)
+                    {
+                        profile.settings.remove(mesh_core_config::SHELL_NAMESPACE);
+                    }
+                }
+                None => {
+                    let mut shell = shared.namespace(mesh_core_config::SHELL_NAMESPACE);
+                    write(&mut shell);
+                    shared.set_namespace(mesh_core_config::SHELL_NAMESPACE, shell);
+                }
             }
             Ok(())
         })?;
@@ -2359,6 +2481,7 @@ impl Shell {
                         entrypoint: "main".into(),
                         active: Some(true),
                         surface: None,
+                        role: None,
                     },
                 );
             }

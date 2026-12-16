@@ -123,8 +123,7 @@
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true,
-              "right_inset": "12px"
+              "side_inset": "12px"
             }
           }
         },

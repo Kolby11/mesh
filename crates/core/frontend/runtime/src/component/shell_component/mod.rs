@@ -1345,7 +1345,13 @@ impl ShellComponent for FrontendSurfaceComponent {
         } else {
             self.refresh_tooltip_settings();
         }
+        // `motion` is part of the root's context set, seeded at tree build.
+        let motion_before = self.motion_policy;
         self.refresh_motion_policy(mesh_core_scripting::clock::now());
+        if motion_before != self.motion_policy {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+        }
         let settings_state = resolve_frontend_module_settings_with_props(
             &self.settings_namespace,
             self.settings.namespace(&self.settings_namespace),
@@ -1402,8 +1408,16 @@ impl ShellComponent for FrontendSurfaceComponent {
         let next_settings_json = settings_state.effective;
         let settings_changed = self.settings_json != next_settings_json;
 
+        // The edge is part of the root's context set, which `@context` rules
+        // across the whole tree match against.
+        let edge_changed = self.surface_layout.edge != next_layout.edge;
         self.surface_layout = next_layout;
         self.settings_json = next_settings_json.clone();
+        if edge_changed {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+            self.invalidate_script_state();
+        }
 
         if settings_changed {
             if let Some(runtime) = self

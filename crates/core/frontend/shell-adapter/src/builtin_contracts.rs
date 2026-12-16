@@ -249,6 +249,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("revision", "string"),
                 ("durable_revision", "string"),
                 ("namespaces", "object"),
+                ("layout", "object"),
             ],
             &[
                 (
@@ -275,6 +276,10 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                         ("instance_id", "string?"),
                         ("prop", "string"),
                     ],
+                ),
+                (
+                    "set_layout_preference",
+                    &[("key", "string"), ("value", "string?"), ("scope", "string")],
                 ),
             ],
         ),

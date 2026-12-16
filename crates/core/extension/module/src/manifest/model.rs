@@ -823,6 +823,12 @@ pub struct SurfaceLayoutSection {
     /// toplevel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// What the surface is to the user (`"dock"`, `"panel"`,
+    /// `"notifications"`, `"dashboard"`), as opposed to `role`, its protocol
+    /// role. A composition or profile root overrides it with its own `role`.
+    /// Author-only: never a user setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_role: Option<crate::package::ShellRole>,
     /// Whether the surface may move between roles while running ("pop out" a
     /// panel widget into a window and dock it back).
     ///

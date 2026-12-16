@@ -36,6 +36,7 @@ fn shipped_navigation_style_variable_resolution_uses_theme_pipeline() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolve_class(&resolver, &rules, "nav-shell");
@@ -67,6 +68,7 @@ fn shipped_navigation_style_custom_properties_remain_local_variables() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolve_class(&resolver, &rules, "panel");
@@ -86,6 +88,7 @@ fn shipped_navigation_style_animation_variable_failures_are_actionable() {
             value: StyleValue::Var("--animation-duration-not-real".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (_style, diagnostics) = resolve_class(&resolver, &rules, "nav-shell");

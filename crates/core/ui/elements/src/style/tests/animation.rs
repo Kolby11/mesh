@@ -37,6 +37,7 @@ fn transition_shorthand_parses_comma_separated_items() {
             ),
         }],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -65,6 +66,7 @@ fn resolve_single_decl(property: &str, value: &str) -> ComputedStyle {
             value: StyleValue::Literal(value.to_string()),
         }],
         container_query: None,
+        context: None,
     }];
     resolver.resolve_node_style(
         &rules,
@@ -86,6 +88,7 @@ fn resolve_transition_declarations(
             selector: Selector::Class("panel".to_string()),
             declarations,
             container_query: None,
+            context: None,
         }],
         "box",
         &["panel".to_string()],
@@ -496,6 +499,7 @@ fn animation_longhands_store_metadata_only() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(
@@ -533,6 +537,7 @@ fn animation_shorthand_stores_metadata_only() {
             ),
         }],
         container_query: None,
+        context: None,
     }];
 
     let style = resolver.resolve_node_style(

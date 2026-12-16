@@ -723,6 +723,14 @@ pub enum CoreRequest {
         instance_id: Option<String>,
         prop: String,
     },
+    /// Set or clear one `shell.layout` preference. `scope` is `"global"` (the
+    /// shared settings, every shell) or `"profile"` (the active shell only);
+    /// `value = None` removes that layer's entry.
+    SetLayoutPreference {
+        key: String,
+        value: Option<String>,
+        scope: String,
+    },
     /// Atomically replace one author-declared customizable slot list.
     ApplyNodeSlot {
         profile_id: String,

@@ -192,6 +192,7 @@ props! {
     PathFill = "path-fill": Token, PAINT | HIT;
     Placeholder = "placeholder": Text, PAINT | A11Y;
     Pressed = "pressed": Bool, STYLE | A11Y;
+    Priority = "priority": Token, STYLE | LAYOUT | PAINT | A11Y | HIT;
     Readonly = "readonly": Bool, STYLE | A11Y;
     Ref = "ref": Text, A11Y | STRUCTURE;
     Required = "required": Bool, STYLE | A11Y;
