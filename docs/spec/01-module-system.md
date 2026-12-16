@@ -1350,7 +1350,8 @@ locks and unlocks through the core fallback.
   runtime JSON boundaries may impose stricter limits.
 - **Shipped — backend tasks.** Backends have the frontend `task` library
   (`task.spawn`, `task.delay`, `task.sleep`, `task.cancel`) once `start(self)`
-  runs. `start`, `on_poll`, `on_demand`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
+  runs. The frontend's repeating `task.every` is not installed; a backend
+  repeats work through `on_poll`. `start`, `on_poll`, `on_demand`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
   tasks: inside them `mesh.exec`, `mesh.socket_request` and `mesh.read_file`
   (`fs.read:<pattern>`, absolute regular files up to the output limit) suspend the
   callback while a host worker runs, and other callbacks keep running. The

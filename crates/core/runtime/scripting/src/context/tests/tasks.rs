@@ -216,6 +216,197 @@ end
 }
 
 #[test]
+fn every_repeats_after_a_failing_run() {
+    let mut ctx = context(
+        r#"
+count = 0
+function start()
+    task.every(100, function()
+        count += 1
+        if count == 1 then error("first run fails") end
+    end)
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    let first = ctx.next_task_deadline().expect("every is queued");
+
+    let errors = ctx.run_due_tasks(first);
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].to_string().contains("first run fails"), "{}", errors[0]);
+    assert_eq!(ctx.state.get("count"), Some(serde_json::json!(1)));
+
+    let second = ctx.next_task_deadline().expect("a failed run keeps the schedule");
+    assert_eq!(second, first + Duration::from_millis(100));
+    assert!(ctx.run_due_tasks(second).is_empty());
+    assert_eq!(ctx.state.get("count"), Some(serde_json::json!(2)));
+    assert_eq!(ctx.pending_task_count(), 1);
+}
+
+#[test]
+fn every_skips_missed_beats_instead_of_bursting() {
+    let mut ctx = context(
+        r#"
+count = 0
+function start()
+    task.every(100, function() count += 1 end)
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    let first = ctx.next_task_deadline().unwrap();
+    let late = first + Duration::from_millis(1_000);
+    assert!(ctx.run_due_tasks(late).is_empty());
+    assert_eq!(ctx.state.get("count"), Some(serde_json::json!(1)));
+    assert_eq!(
+        ctx.next_task_deadline(),
+        Some(late + Duration::from_millis(100))
+    );
+}
+
+#[test]
+fn every_stops_when_cancelled_from_inside_or_outside() {
+    let mut ctx = context(
+        r#"
+inner = 0
+outer = 0
+local outer_handle
+function start()
+    local inner_handle
+    inner_handle = task.every(50, function()
+        inner += 1
+        if inner == 2 then inner_handle:cancel() end
+    end)
+    outer_handle = task.every(50, function() outer += 1 end)
+end
+function stop()
+    stopped = task.cancel(outer_handle)
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    let base = ctx.next_task_deadline().unwrap();
+    for beat in 0..3 {
+        let now = base + Duration::from_millis(50 * beat + 5);
+        assert!(ctx.run_due_tasks(now).is_empty());
+    }
+    assert_eq!(ctx.state.get("inner"), Some(serde_json::json!(2)));
+    assert_eq!(ctx.state.get("outer"), Some(serde_json::json!(3)));
+    assert_eq!(ctx.pending_task_count(), 1);
+
+    ctx.call_handler("stop", &[]).unwrap();
+    assert_eq!(ctx.state.get("stopped"), Some(serde_json::json!(true)));
+    assert_eq!(ctx.pending_task_count(), 0);
+    assert_eq!(ctx.next_task_deadline(), None);
+}
+
+#[test]
+fn every_counts_once_against_the_task_limit() {
+    let mut ctx = context(
+        r#"
+function start()
+    task.every(20, function() end)
+end
+function fill()
+    for _ = 1, 255 do
+        task.delay(60000, function() end)
+    end
+end
+function one_more()
+    task.every(20, function() end)
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    for _ in 0..3 {
+        let due = ctx.next_task_deadline().unwrap();
+        assert!(ctx.run_due_tasks(due).is_empty());
+        assert_eq!(ctx.pending_task_count(), 1);
+    }
+    ctx.call_handler("fill", &[]).unwrap();
+    assert_eq!(ctx.pending_task_count(), 256);
+    let error = ctx.call_handler("one_more", &[]).unwrap_err();
+    assert!(error.to_string().contains("too many pending tasks"), "{error}");
+}
+
+#[test]
+fn every_rejects_short_intervals_and_unknown_alignments() {
+    let mut ctx = context(
+        r#"
+function too_fast()
+    task.every(10, function() end)
+end
+function bad_align()
+    task.every(1000, function() end, { align = "hour" })
+end
+function fastest()
+    task.every(16, function() end)
+end
+"#,
+    );
+    let error = ctx.call_handler("too_fast", &[]).unwrap_err();
+    assert!(error.to_string().contains("at least 16 ms"), "{error}");
+    let error = ctx.call_handler("bad_align", &[]).unwrap_err();
+    assert!(error.to_string().contains("align"), "{error}");
+    assert_eq!(ctx.pending_task_count(), 0);
+    ctx.call_handler("fastest", &[]).unwrap();
+    assert_eq!(ctx.pending_task_count(), 1);
+}
+
+#[cfg(feature = "manual-clock")]
+#[test]
+fn aligned_every_wakes_on_wall_clock_boundaries() {
+    use crate::clock::{ManualClock, now};
+    // 58.250 s into a minute.
+    let wall = std::time::UNIX_EPOCH + Duration::from_millis(60_000 * 20_000_000 + 58_250);
+    let clock = ManualClock::hold_at(wall);
+    let start = now();
+    let mut ctx = context(
+        r#"
+seconds = 0
+minutes = 0
+function start()
+    task.every(1000, function() seconds += 1 end, { align = "second" })
+    task.every(60000, function() minutes += 1 end, { align = "minute" })
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    assert_eq!(
+        ctx.next_task_deadline(),
+        Some(start + Duration::from_millis(750))
+    );
+
+    clock.advance(Duration::from_millis(750));
+    assert!(ctx.run_due_tasks(now()).is_empty());
+    assert_eq!(ctx.state.get("seconds"), Some(serde_json::json!(1)));
+    assert_eq!(ctx.state.get("minutes"), Some(serde_json::json!(0)));
+    assert_eq!(
+        ctx.next_task_deadline(),
+        Some(start + Duration::from_millis(1_750))
+    );
+
+    // A run that starts late still lands the next one on the boundary.
+    clock.advance(Duration::from_millis(1_030));
+    assert!(ctx.run_due_tasks(now()).is_empty());
+    assert_eq!(ctx.state.get("seconds"), Some(serde_json::json!(2)));
+    assert_eq!(ctx.state.get("minutes"), Some(serde_json::json!(1)));
+    assert_eq!(
+        ctx.next_task_deadline(),
+        Some(start + Duration::from_millis(2_750))
+    );
+
+    // Falling a whole interval behind resumes on the next boundary.
+    clock.advance(Duration::from_millis(5_500));
+    assert!(ctx.run_due_tasks(now()).is_empty());
+    assert_eq!(ctx.state.get("seconds"), Some(serde_json::json!(3)));
+    assert_eq!(
+        ctx.next_task_deadline(),
+        Some(start + Duration::from_millis(7_750))
+    );
+}
+
+#[test]
 fn tasks_are_dropped_with_the_context() {
     let mut ctx = context(
         r#"

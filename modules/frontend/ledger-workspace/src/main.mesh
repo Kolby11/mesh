@@ -447,16 +447,10 @@ local function tick()
     end
     date_label = mesh.locale.format_date(now, "full")
     full_date = date_label
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end

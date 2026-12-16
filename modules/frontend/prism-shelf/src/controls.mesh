@@ -86,12 +86,7 @@ timeNow()
 function onOpen(event)
     if event.open then timeNow() else pending_action = "" end
 end
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        if open then timeNow() end
-    end
-end)
+task.every(60000, function() if open then timeNow() end end, { align = "minute" })
 effect(function()
     battery = power.available and t("battery", { percent = mesh.locale.format_percent(math.round(power.level or 0)) }) or ""
     cpu = math.round(system.cpu or 0)

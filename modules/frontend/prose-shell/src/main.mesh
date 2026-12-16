@@ -297,12 +297,7 @@ local function workspace_name(id)
 end
 
 
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        clock = os.time()
-    end
-end)
+task.every(60000, function() clock = os.time() end, { align = "minute" })
 
 local function sentence_time()
     local now = clock
@@ -934,13 +929,8 @@ media_tick = 0
 
 effect(function()
     if media_open then
-        local handle = task.spawn(function()
-            while true do
-                task.sleep(1000)
-                media_tick += 1
-            end
-        end)
-        return function() if handle then handle:cancel() end end
+        local handle = task.every(1000, function() media_tick += 1 end)
+        return function() handle:cancel() end
     end
 end)
 

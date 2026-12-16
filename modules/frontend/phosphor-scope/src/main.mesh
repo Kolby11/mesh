@@ -297,17 +297,14 @@ effect(function()
     -- The trace only animates while a track plays, at a deliberate eight
     -- frames per second; a paused scope holds a still line and costs nothing.
     if playing then
-        wave_task = task.spawn(function()
-            local ticks_since_time = 0
-            while true do
-                task.sleep(125)
-                phase += 0.55
-                draw_wave()
-                ticks_since_time += 1
-                if ticks_since_time >= 8 then
-                    ticks_since_time = 0
-                    draw_time()
-                end
+        local ticks_since_time = 0
+        wave_task = task.every(125, function()
+            phase += 0.55
+            draw_wave()
+            ticks_since_time += 1
+            if ticks_since_time >= 8 then
+                ticks_since_time = 0
+                draw_time()
             end
         end)
     end

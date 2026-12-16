@@ -141,16 +141,10 @@ local function tick()
         date_short = os.date("%d ", now) .. mesh.locale.upper(mesh.locale.format_month(now, "short"))
     end
     clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 workspaces = {}
 effect(function()

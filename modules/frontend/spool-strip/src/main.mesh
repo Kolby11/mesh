@@ -232,16 +232,10 @@ local function tick()
         timecode_caption = t("strip.reel_time")
         timecode_label = t("strip.time_label", { time = timecode, date = date_label })
     end
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onTimecode()
     show_date = not show_date

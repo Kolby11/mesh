@@ -65,12 +65,7 @@ effect(function()
 end)
 
 tick()
-task.spawn(function()
-    while true do
-        task.sleep(30000)
-        tick()
-    end
-end)
+task.every(30000, tick)
 
 function onClose()
     mesh.shell.hide_surface(SURFACE)

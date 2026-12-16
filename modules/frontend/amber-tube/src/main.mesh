@@ -164,16 +164,10 @@ local function tick()
         date_line = mesh.locale.upper(mesh.locale.format_date(now, "full")) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yday or 0) })
     end
     clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 cpu_line = ""
 cpu_spark = ""
@@ -265,12 +259,7 @@ effect(function()
         progress_task = nil
     end
     if playing then
-        progress_task = task.spawn(function()
-            while true do
-                task.sleep(1000)
-                draw_progress()
-            end
-        end)
+        progress_task = task.every(1000, draw_progress)
     end
 end)
 

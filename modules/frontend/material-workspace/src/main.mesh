@@ -196,7 +196,7 @@ clock_time = ""
 clock_date = ""
 clock_now = os.time()
 effect(function() clock_time = mesh.locale.format_time(clock_now) clock_date = mesh.locale.format_date(clock_now,"full") end)
-task.spawn(function() while true do task.sleep((60-os.time()%60)*1000) clock_now=os.time() end end)
+task.every(60000, function() clock_now = os.time() end, { align = "minute" })
 memory_label = "—"
 effect(function() memory_label = system.available and tostring(math.floor((system.memory_used or 0)/1073741824*10)/10) .. " / " .. tostring(math.floor((system.memory_total or 0)/1073741824*10)/10) .. " GiB" or t("unavailable") end)
 dock_apps = {}

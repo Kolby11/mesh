@@ -100,16 +100,16 @@ end
 
 -- Position advances once a second only while playing, so an idle card does
 -- not wake.
-local ticking = false
+local ticker = nil
 local function tick_while_playing()
-    if ticking then return end
-    ticking = true
-    task.spawn(function()
-        while playing do
-            task.sleep(1000)
-            if playing then update_progress() end
+    if ticker then return end
+    ticker = task.every(1000, function()
+        if playing then
+            update_progress()
+        else
+            ticker:cancel()
+            ticker = nil
         end
-        ticking = false
     end)
 end
 

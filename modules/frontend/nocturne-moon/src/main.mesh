@@ -225,16 +225,10 @@ local function tick()
     end
     date_text = mesh.locale.lower(mesh.locale.format_weekday(now) .. " · " .. mesh.locale.format_date(now, "month_day_long"))
     time_label = t("moon.time", { time = clock, date = mesh.locale.format_date(now, "full") })
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     if wm and wm.available then wm.focus_workspace(id) end

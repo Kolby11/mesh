@@ -186,12 +186,7 @@ local function updateClock()
     clock_date = mesh.locale.format_date(os.time(), "month_day")
 end
 updateClock()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        updateClock()
-    end
-end)
+task.every(60000, updateClock, { align = "minute" })
 
 local function endSearch()
     searching = false

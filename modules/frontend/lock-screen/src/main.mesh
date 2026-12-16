@@ -90,12 +90,7 @@ local seen_failures = 0
 local shake_generation = 0
 local wait_generation = 0
 
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        clock_now = os.time()
-    end
-end)
+task.every(60000, function() clock_now = os.time() end, { align = "minute" })
 
 local function shake()
     shake_generation += 1

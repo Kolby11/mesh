@@ -19,10 +19,5 @@ local function update()
     year_label = mesh.locale.format_percent(math.floor(year))
 end
 update()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        update()
-    end
-end)
+task.every(60000, update, { align = "minute" })
 </script>

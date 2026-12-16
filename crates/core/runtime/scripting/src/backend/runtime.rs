@@ -902,6 +902,9 @@ impl BackendScriptContext {
                         .registry_value::<Function>(&key)
                         .and_then(|callback| lua.create_thread(callback)),
                     TaskBody::Resume(key) => lua.registry_value::<mlua::Thread>(&key),
+                    TaskBody::Every(_) => Err(mlua::Error::external(
+                        "task.every is not available to backend providers",
+                    )),
                 };
                 thread.and_then(|thread| {
                     drive(&lua, &self.tasks, thread, mlua::MultiValue::new(), Some(id))

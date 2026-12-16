@@ -198,17 +198,10 @@ local function tick()
     local okDay, day = pcall(os.date, "%A", now)
     day_label = okDay and day or ""
     date_label = mesh.locale.format_date(now, "long")
-    local ok, sec = pcall(os.date, "%S", now)
-    return tonumber(ok and sec or "0") or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 local closing = nil
 

@@ -31,7 +31,7 @@ local function updateClock()
  clock_date = mesh.locale.upper(mesh.locale.format_date(os.time(), "month_day_long"))
 end
 updateClock()
-task.spawn(function() while true do task.sleep((60 - os.time() % 60) * 1000) updateClock() end end)
+task.every(60000, updateClock, { align = "minute" })
 function previous() media.previous() end
 function toggle() media.play_pause() end
 function nextTrack() media.next() end

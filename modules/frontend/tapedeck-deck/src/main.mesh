@@ -389,7 +389,7 @@ end)
 local function render_counter()
     local now = os.time()
     local ok, parts = pcall(os.date, "*t", now)
-    if not ok or not parts then return 0 end
+    if not ok or not parts then return end
     local text = show_date and string.format("%02d%02d", parts.month, parts.day)
         or string.format("%02d%02d", parts.hour, parts.min)
     local digits = {}
@@ -401,16 +401,10 @@ local function render_counter()
     lcd_text = show_date and mesh.locale.format_time(now) or mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short"))
     counter_label = show_date and t("deck.counter_date", { date = date_label })
         or t("deck.counter_time", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
-    return parts.sec
 end
 
-local second = render_counter()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = render_counter()
-    end
-end)
+render_counter()
+task.every(60000, render_counter, { align = "minute" })
 
 function onCounter()
     show_date = not show_date

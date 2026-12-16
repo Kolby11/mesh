@@ -63,20 +63,14 @@ local function tick()
         date_short = mesh.locale.upper(t("weekday." .. tostring(parts.wday))) .. " " .. tostring(parts.day) .. "." .. tostring(parts.month) .. "."
     end
     date_full = mesh.locale.format_date(now, "full")
-    return ok and parts and parts.sec or 0
 end
 
 function onTools()
     pcall(mesh.shell.toggle_surface, "@mesh/draftboard-workspace")
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 </script>
 
 <style>

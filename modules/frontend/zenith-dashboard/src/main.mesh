@@ -248,7 +248,6 @@ local function tick()
         or t("dashboard.evening")
     short_date = mesh.locale.format_date(now, "month_day")
     if ok then build_calendar(now) end
-    return ok and parts.sec or 0
 end
 
 local names = {}
@@ -257,13 +256,8 @@ for index, key in { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", 
 end
 weekdays = names
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
     local name = device and device.available and (device.hostname or "") or ""

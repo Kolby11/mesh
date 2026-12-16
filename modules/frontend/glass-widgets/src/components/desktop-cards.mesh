@@ -55,12 +55,7 @@ end)
 
 if props.layout == "floating" or props.layout == "paper" then
     tick()
-    task.spawn(function()
-        while true do
-            task.sleep(1000)
-            tick()
-        end
-    end)
+    task.every(60000, tick, { align = "minute" })
 end
 </script>
 

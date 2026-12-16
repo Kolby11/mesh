@@ -178,17 +178,10 @@ local function tick()
     local now = os.time()
     local ok, stamp = pcall(os.date, "%a %d %b · %H:%M", now)
     running_label = upper(ok and stamp or "")
-    local okSec, sec = pcall(os.date, "%S", now)
-    return tonumber(okSec and sec or "0") or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end

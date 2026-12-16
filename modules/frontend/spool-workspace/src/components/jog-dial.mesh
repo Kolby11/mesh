@@ -53,12 +53,7 @@ effect(function()
     display()
     local advancing = media.available and media.playback_state == "playing" and (media.updated_at or 0) > 0
     if advancing and not ticker then
-        ticker = task.spawn(function()
-            while true do
-                task.sleep(1000)
-                display()
-            end
-        end)
+        ticker = task.every(1000, display)
     elseif not advancing and ticker then
         task.cancel(ticker)
         ticker = nil
