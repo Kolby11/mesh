@@ -80,7 +80,7 @@ end
 
 local wm = optional("mesh.wm")
 local media = optional("mesh.media")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = optional("mesh.power")
 local network = optional("mesh.network")
 local notifications = optional("mesh.notifications")
@@ -198,13 +198,9 @@ effect(function()
 end)
 
 effect(function()
-    local present = audio ~= nil and audio.available
-    local percent = present and math.floor(audio.percent + 0.5) or 0
-    local muted = present and audio.muted
-    volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
-        or percent < 34 and "audio-volume-low"
-        or percent < 67 and "audio-volume-medium"
-        or "audio-volume-high"
+    local output = audio.volume()
+    local present, percent, muted = output.available, output.percent, output.muted
+    volume_glyph = output.icon
     volume_text = present and (muted and t("moon.muted") or string.format("%d%%", percent)) or ""
     volume_label = not present and t("moon.audio_unavailable")
         or muted and t("moon.muted")

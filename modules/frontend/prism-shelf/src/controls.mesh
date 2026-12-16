@@ -62,7 +62,7 @@ local power = require("mesh.power")
 local bluetooth = require("mesh.bluetooth")
 local notifications = require("mesh.notifications")
 local media = require("mesh.media")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local brightness = require("mesh.brightness")
 local display = require("mesh.display")
 local session = require("mesh.session")
@@ -112,9 +112,10 @@ effect(function()
     title = media_ready and media.title or t("idle")
     artist = media_ready and media.artist or ""
     art = media_ready and media.art_path or ""
-    audio_ready = audio.available
-    volume = math.round(audio.percent)
-    volume_label = audio_ready and mesh.locale.format_percent(volume) or "—"
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    volume_label = audio_ready and output.text or "—"
     light_ready = brightness.available
     light = math.round(brightness.level)
     light_label = light_ready and mesh.locale.format_percent(light) or "—"
@@ -147,7 +148,7 @@ end
 function previous() if media_ready then media.previous() end end
 function playPause() if media_ready then media.play_pause() end end
 function nextTrack() if media_ready then media.next() end end
-function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function setVolume(value) audio.set(value) end
 function setLight(value) if light_ready then brightness.set(value) end end
 </script>
 

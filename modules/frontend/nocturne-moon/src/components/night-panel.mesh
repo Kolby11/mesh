@@ -113,7 +113,7 @@ local function optional(name)
 end
 
 local media = optional("mesh.media")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local brightness = optional("mesh.brightness")
 local notifications = optional("mesh.notifications")
 local session = optional("mesh.session")
@@ -156,9 +156,10 @@ effect(function()
 end)
 
 effect(function()
-    audio_ready = audio ~= nil and audio.available
-    muted = audio_ready and audio.muted
-    volume = audio_ready and math.floor(audio.percent + 0.5) or 0
+    local output = audio.volume()
+    audio_ready = output.available
+    muted = output.muted
+    volume = output.percent
     volume_text = audio_ready and (muted and t("night.muted_short") or string.format("%d", volume)) or "–"
 end)
 
@@ -194,8 +195,8 @@ end)
 function onPlayPause() if media then media.play_pause() end end
 function onPrevious() if media then media.previous() end end
 function onNext() if media then media.next() end end
-function onMute() if audio_ready then audio.toggle_mute() end end
-function onVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function onMute() audio.toggle_mute() end
+function onVolume(value) audio.set(value) end
 function onBrightness(value) if brightness_ready then brightness.set(value) end end
 function onQuiet() if notes_ready then notifications.set_dnd(not dnd) end end
 function onClear() if notes_ready then notifications.clear() end end

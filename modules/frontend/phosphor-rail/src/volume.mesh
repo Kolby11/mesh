@@ -21,8 +21,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, audio = pcall(require, "mesh.audio")
-if not ok then audio = nil end
+local audio = require("@mesh/audio/model")
 
 open = false
 ready = false
@@ -31,18 +30,19 @@ muted = false
 level_label = "--"
 
 effect(function()
-    ready = audio ~= nil and audio.available
-    level = ready and math.floor(audio.percent + 0.5) or 0
-    muted = ready and audio.muted
+    local output = audio.volume()
+    ready = output.available
+    level = output.percent
+    muted = output.muted
     level_label = ready and string.format("%d%%", level) or "--"
 end)
 
 function onLevel(value)
-    if ready then audio.set_volume("default", math.clamp(tonumber(value) or 0, 0, 100)) end
+    audio.set(value)
 end
 
 function onMute()
-    if ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 </script>
 

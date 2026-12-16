@@ -112,7 +112,7 @@ end
 
 local wm = optional("mesh.wm")
 local system = optional("mesh.system")
-local audio = optional("mesh.audio")
+local audio = require("@mesh/audio/model")
 local power = optional("mesh.power")
 local network = optional("mesh.network")
 local notifications = optional("mesh.notifications")
@@ -202,10 +202,10 @@ volume_text = "--"
 volume_title = ""
 muted = false
 effect(function()
-    local ready = audio ~= nil and audio.available
-    local level = ready and math.clamp(math.floor(audio.percent + 0.5), 0, 100) or 0
-    muted = ready and audio.muted
-    volume_end = arc_end(muted and 0 or level)
+    local output = audio.volume()
+    local ready, level = output.available, output.percent
+    muted = output.muted
+    volume_end = arc_end(output.level)
     volume_text = ready and tostring(level) or "--"
     volume_title = ready and t("rail.volume", { value = tostring(level) }) or t("rail.no_audio")
 end)

@@ -159,7 +159,7 @@ local Launcher = require("./launcher.mesh")
 local ProfileMenu = require("@mesh/profile-menu")
 local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local network = require("mesh.network")
 local power = require("mesh.power")
 local notifications = require("mesh.notifications")
@@ -210,11 +210,11 @@ effect(function()
 end)
 
 effect(function()
-    audio_ready = audio.available
-    volume = math.floor(audio.percent + 0.5)
-    muted = audio_ready and audio.muted
-    volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
-        or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    muted = output.muted
+    volume_icon = output.icon
     volume_label = audio_ready and t("level.volume_value", { value = mesh.locale.format_percent(volume) }) or t("level.no_audio")
     volume_figure = audio_ready and mesh.locale.format_percent(volume) or "–"
 end)
@@ -272,9 +272,9 @@ function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function toggleWifi() if network_ready then network.set_wifi_enabled(not wifi_on) end end
 function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
 function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
+function toggleMute() audio.toggle_mute() end
 function toggleNight() if display_ready then display.set_night_light(not night, display.night_light_kelvin) end end
-function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function setVolume(value) audio.set(value) end
 function setLight(value) if light_ready then brightness.set(value) end end
 function previous() if media_ready then media.previous() end end
 function playPause() if media_ready then media.play_pause() end end
