@@ -12827,3 +12827,30 @@ candidate backends), retired 1701–10235 ms. Desk resources prepared 1.65 s
 (1.1 s resource explanation icon lookups); desk commit ~1.2 s (686 ms declared
 missing-icon diagnostics). Glass: backends ready 380–500 ms after start, commit
 300–900 ms.
+
+## 2026-12-16 — Declared-icon checks and resource explanations leave startup and switch paths
+
+Two consumers resolved every declared icon through cold XDG theme lookups on
+the shell thread before the first frame: mount-time `missing_required_icon` /
+`missing_optional_icon` diagnostics, and the resource explanation built with
+each prepared resource snapshot. Mounting now hands the shell a
+`DeclaredIconCheck` (lock-free `ModuleIconLookup` resolution plus the
+component's `Diagnostics` handle); the shell runs all of them on one
+`mesh-mount-check` thread once every visible surface has painted (and, during
+a switch, once the incoming surfaces have). The explanation keeps its base
+snapshot and a private icon registry and resolves icons on first request (or
+on a background thread when debugging is enabled).
+
+Same build and harness as the timeline entry. Desk startup, exec → all visible
+painted: 3315–3736 ms → 1009–1012 ms (2 runs at the intermediate step); the
+resolve phase fell from ~1.5 s to ~40 ms and mount from ~1.2 s to ~150 ms.
+Switch glass→desk committed 2893–5467 → 423–884 ms; desk→glass committed
+1191–9369 → 1137–1811 ms (3 rounds; the remaining glass time is waiting for
+its candidate backends).
+
+Where the deferred checks start, glass startup, 3 interleaved runs each on the
+final tree, exec → all visible painted: checks run inline at mount (the old
+placement) 1103–1321 ms; a thread spawned at mount 1188–1232 ms (2 quiet runs
+of 4); after first paint 1040–1114 ms. A thread spawned at mount competes with
+the first frames' icon and glyph jobs on the resource worker, so the checks
+wait for the first paint.

@@ -80,6 +80,11 @@ spellings are deleted.
   the built-in missing glyph and report `missing_required_icon`.
 - `uses.iconRequirements.optional` — used when available; misses report
   `missing_optional_icon` at lower severity.
+- The shell checks a mounted root's declared requirements on a background
+  thread once every visible surface has painted, so these reports arrive
+  shortly after startup or a profile switch rather than with the mount. The
+  resource explanation resolves its declared icons on first request, or in the
+  background when debugging is enabled.
 - `icons.overrides` — author escape hatch pinning one name to a
   pack-qualified target ("this brand mark is always this glyph").
 - Names declared beyond interface vocabularies are implicitly the module's

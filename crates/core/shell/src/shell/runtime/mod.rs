@@ -727,6 +727,7 @@ impl Shell {
                     .map_err(ShellRunError::Presentation)?;
                 self.flush_wayland()?;
                 self.mark_startup_painted();
+                self.start_pending_mount_checks();
                 // Rendering records template reads, so demand follows it.
                 self.update_service_demand();
 

@@ -1816,6 +1816,11 @@ pub trait ShellComponent: Send {
         None
     }
     fn mount(&mut self, ctx: ComponentContext) -> Result<Vec<CoreRequest>, ComponentError>;
+    /// Diagnostic work the component skipped at mount, packaged to run on
+    /// another thread. It must not touch the component itself.
+    fn take_deferred_mount_check(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+        None
+    }
     /// Contain a failure raised at the shell/component boundary. Frontend
     /// implementations can retain their last-known-good tree or install a
     /// bounded placeholder; simpler components may leave this as a no-op while

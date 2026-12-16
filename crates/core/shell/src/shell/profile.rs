@@ -480,6 +480,13 @@ pub(super) struct ProfileHandoff {
     retire_by: Option<std::time::Instant>,
 }
 
+impl ProfileHandoff {
+    /// Whether the outgoing surfaces still wait for the incoming ones to paint.
+    pub(super) fn awaiting_incoming_paint(&self) -> bool {
+        self.retire_by.is_none()
+    }
+}
+
 /// Keeps the modules the incoming icon registry no longer binds resolving
 /// against the outgoing one while their surfaces hand off.
 fn pin_outgoing_icon_modules(
@@ -578,7 +585,7 @@ const LEGACY_ACTIVATION_ID: &str = "@mesh/legacy-graph";
 pub(super) struct PackageRuntimeRollback {
     installed_module_graph: Option<InstalledModuleGraph>,
     resource_snapshot: Arc<super::discovery::ResourceSnapshot>,
-    resource_explanation: Arc<mesh_core_resources::ResourceExplanationSnapshot>,
+    resource_explanation: super::resource_explanation::ResourceExplanation,
     font_registry: mesh_core_resources::FontRegistry,
     font_renderer_revision: u64,
     settings: ShellSettings,
@@ -2665,14 +2672,16 @@ impl Shell {
         self.modules = super::discovery::graph_module_instances(&plan.graph, &self.modules);
         self.frontend_catalog
             .replace_with_graph(plan.catalog.clone(), None, &plan.graph);
+        let mut mount_checks = Vec::new();
         for prepared in &mut pending.prepared_frontends {
             prepared
                 .component
                 .adopt_frontend_catalog(self.frontend_catalog.clone());
-            prepared
-                .component
-                .record_deferred_declared_icon_diagnostics();
+            if let Some(check) = prepared.component.take_deferred_declared_icon_check() {
+                mount_checks.push(Box::new(move || check.run()) as Box<dyn FnOnce() + Send>);
+            }
         }
+        self.pending_mount_checks.extend(mount_checks);
         let initial_states = Arc::new(std::mem::take(&mut pending.candidate_initial_states));
         // All fallible candidate work is complete. From this point on the
         // coordinator only swaps prepared values and retires old runtime

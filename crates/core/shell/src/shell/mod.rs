@@ -95,6 +95,7 @@ mod ipc;
 mod module_config;
 mod package;
 mod profile;
+mod resource_explanation;
 #[cfg(test)]
 mod replay_hooks;
 mod runtime;
@@ -672,7 +673,7 @@ pub struct Shell {
     /// the shell keeps its prepared runtime mirrors alongside it.
     installed_module_graph: Option<InstalledModuleGraph>,
     resource_snapshot: Arc<discovery::ResourceSnapshot>,
-    resource_explanation: Arc<mesh_core_resources::ResourceExplanationSnapshot>,
+    resource_explanation: resource_explanation::ResourceExplanation,
     pub font_registry: mesh_core_resources::FontRegistry,
     font_renderer_revision: u64,
     resource_preparation: mesh_core_resources::ResourcePreparationCoordinator,
@@ -753,6 +754,8 @@ pub struct Shell {
     queued_profile_switch: Option<profile::QueuedProfileSwitch>,
     profile_handoff: Option<profile::ProfileHandoff>,
     startup_timeline: Option<timeline::PhaseTimeline>,
+    /// Diagnostic checks skipped at mount, waiting for the first frames.
+    pending_mount_checks: Vec<Box<dyn FnOnce() + Send>>,
     switch_timeline: Option<timeline::PhaseTimeline>,
     pending_graph_reconciliation: bool,
     /// The off-thread read of the on-disk graph a reconcile is waiting for.

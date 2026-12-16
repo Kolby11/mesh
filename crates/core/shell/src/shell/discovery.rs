@@ -120,7 +120,7 @@ pub(in crate::shell) struct PreparedResourceSnapshot {
     pub(in crate::shell) generation: u64,
     pub(in crate::shell) resource_lease: Option<mesh_core_resources::ResourcePreparationLease>,
     pub snapshot: ResourceSnapshot,
-    pub explanation: mesh_core_resources::ResourceExplanationSnapshot,
+    pub explanation: super::resource_explanation::ResourceExplanation,
     pub font_registry: mesh_core_resources::FontRegistry,
 }
 
@@ -151,7 +151,7 @@ fn resource_asset_explanation_with_fingerprint(
     }
 }
 
-fn icon_resolution_explanation(
+pub(in crate::shell) fn icon_resolution_explanation(
     module_id: &str,
     semantic_name: &str,
     required: bool,
@@ -218,7 +218,7 @@ fn resource_explanation_snapshot(
     icon_assets: &[ResourceAsset],
     font_assets: &[ResourceAsset],
     shell_default_icon_pack: Option<&str>,
-) -> mesh_core_resources::ResourceExplanationSnapshot {
+) -> super::resource_explanation::ResourceExplanation {
     let mut explanation =
         mesh_core_resources::ResourceExplanationSnapshot::from_catalog(host_catalog);
     explanation.revision = revision;
@@ -454,53 +454,20 @@ fn resource_explanation_snapshot(
             });
     }
 
-    if let Ok(mut registry) =
+    let icon_registry =
         mesh_core_icon::IconRegistry::from_catalog(std::sync::Arc::new(host_catalog.clone()))
-    {
-        if registry
-            .replace_bindings(
-                icon_packs.to_vec(),
-                frontends.to_vec(),
-                shell_default_icon_pack.map(str::to_owned),
-            )
-            .is_err()
-        {
-            return explanation;
-        }
-        let mut effective_requirements = BTreeMap::<(String, String), bool>::new();
-        for (module_id, semantic_name, required) in icon_requirements {
-            effective_requirements
-                .entry((module_id.clone(), semantic_name.clone()))
-                .and_modify(|existing| *existing |= *required)
-                .or_insert(*required);
-        }
-        for ((module_id, semantic_name), required) in effective_requirements {
-            let resolution = registry.resolve_for_module(&module_id, &semantic_name, 24);
-            let resolution_explanation =
-                icon_resolution_explanation(&module_id, &semantic_name, required, resolution, true);
-            if resolution_explanation.status == "missing" {
-                explanation.diagnostics.push(
-                    mesh_core_resources::ResourceExplanationDiagnostic {
-                        severity: if required { "error" } else { "warning" }.into(),
-                        code: if required {
-                            "missing_required_icon"
-                        } else {
-                            "missing_optional_icon"
-                        }
-                        .into(),
-                        module_id: Some(module_id.clone()),
-                        pack_id: None,
-                        message: format!(
-                            "{} icon '{semantic_name}' did not resolve in the effective resource snapshot",
-                            if required { "required" } else { "optional" }
-                        ),
-                    },
-                );
-            }
-            explanation.icons.resolutions.push(resolution_explanation);
-        }
-    }
-
+            .ok()
+            .and_then(|mut registry| {
+                registry
+                    .replace_bindings(
+                        icon_packs.to_vec(),
+                        frontends.to_vec(),
+                        shell_default_icon_pack.map(str::to_owned),
+                    )
+                    .ok()
+                    .map(|()| registry)
+            });
+    let icon_diagnostics_at = explanation.diagnostics.len();
     for (pack_id, family) in font_registry.missing_requirements() {
         let module_id = font_pack_bindings
             .iter()
@@ -518,7 +485,25 @@ fn resource_explanation_snapshot(
                 ),
             });
     }
-    explanation
+    let Some(registry) = icon_registry else {
+        return super::resource_explanation::ResourceExplanation::complete(explanation);
+    };
+    let mut effective_requirements = BTreeMap::<(String, String), bool>::new();
+    for (module_id, semantic_name, required) in icon_requirements {
+        effective_requirements
+            .entry((module_id.clone(), semantic_name.clone()))
+            .and_modify(|existing| *existing |= *required)
+            .or_insert(*required);
+    }
+    super::resource_explanation::ResourceExplanation::with_icon_resolutions(
+        explanation,
+        registry,
+        effective_requirements
+            .into_iter()
+            .map(|((module_id, semantic_name), required)| (module_id, semantic_name, required))
+            .collect(),
+        icon_diagnostics_at,
+    )
 }
 
 /// A worker-owned resource candidate that can be polled by a non-blocking
@@ -1121,7 +1106,10 @@ impl Shell {
         mesh_core_icon::replace_default_registry(icon_registry);
         self.font_registry = prepared.font_registry.clone();
         self.resource_snapshot = Arc::new(prepared.snapshot.clone());
-        self.resource_explanation = Arc::new(prepared.explanation.clone());
+        self.resource_explanation = prepared.explanation.clone();
+        if self.debug.enabled {
+            self.resource_explanation.resolve_in_background();
+        }
         let font_registry = &self.font_registry;
         self.theme.update_active(|theme| {
             apply_font_registry_tokens(theme, font_registry);
@@ -1149,7 +1137,7 @@ impl Shell {
     pub fn resource_explanation_snapshot(
         &self,
     ) -> mesh_core_resources::ResourceExplanationSnapshot {
-        (*self.resource_explanation).clone()
+        self.resource_explanation.snapshot().clone()
     }
 
     /// Reconcile a settings-owned shell default without mutating the active
@@ -1183,7 +1171,8 @@ impl Shell {
         snapshot.revision = snapshot.revision.saturating_add(1);
         snapshot.icon_registry = icon_registry;
         self.resource_snapshot = std::sync::Arc::new(snapshot.clone());
-        let mut explanation = (*self.resource_explanation).clone();
+        let requirements = self.resource_explanation.icon_requirements();
+        let mut explanation = self.resource_explanation.base().clone();
         explanation.revision = snapshot.revision;
         {
             let registry = snapshot
@@ -1252,53 +1241,25 @@ impl Shell {
                 },
             );
         }
-        let mut refreshed_resolutions = Vec::with_capacity(explanation.icons.resolutions.len());
-        for previous in explanation.icons.resolutions.drain(..) {
-            let resolution = snapshot.icon_registry.lock().unwrap().resolve_for_module(
-                &previous.module_id,
-                &previous.semantic_name,
-                24,
-            );
-            let refreshed = icon_resolution_explanation(
-                &previous.module_id,
-                &previous.semantic_name,
-                previous.required,
-                resolution,
-                true,
-            );
-            if refreshed.status == "missing" {
-                explanation
-                    .diagnostics
-                    .push(mesh_core_resources::ResourceExplanationDiagnostic {
-                        severity: if refreshed.required {
-                            "error"
-                        } else {
-                            "warning"
-                        }
-                        .into(),
-                        code: if refreshed.required {
-                            "missing_required_icon"
-                        } else {
-                            "missing_optional_icon"
-                        }
-                        .into(),
-                        module_id: Some(refreshed.module_id.clone()),
-                        pack_id: None,
-                        message: format!(
-                            "{} icon '{}' did not resolve in the effective resource snapshot",
-                            if refreshed.required {
-                                "required"
-                            } else {
-                                "optional"
-                            },
-                            refreshed.semantic_name
-                        ),
-                    });
-            }
-            refreshed_resolutions.push(refreshed);
+        let diagnostics_at = explanation.diagnostics.len();
+        let registry = snapshot
+            .icon_registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        self.resource_explanation = if requirements.is_empty() {
+            super::resource_explanation::ResourceExplanation::complete(explanation)
+        } else {
+            super::resource_explanation::ResourceExplanation::with_icon_resolutions(
+                explanation,
+                registry,
+                requirements,
+                diagnostics_at,
+            )
+        };
+        if self.debug.enabled {
+            self.resource_explanation.resolve_in_background();
         }
-        explanation.icons.resolutions = refreshed_resolutions;
-        self.resource_explanation = std::sync::Arc::new(explanation);
     }
 }
 
@@ -1858,9 +1819,7 @@ impl Shell {
             effective_capabilities: Arc::new(HashMap::new()),
             installed_module_graph: None,
             resource_snapshot: Arc::new(ResourceSnapshot::default()),
-            resource_explanation: Arc::new(
-                mesh_core_resources::ResourceExplanationSnapshot::default(),
-            ),
+            resource_explanation: Default::default(),
             font_registry: mesh_core_resources::FontRegistry::default(),
             font_renderer_revision: 0,
             resource_preparation: mesh_core_resources::ResourcePreparationCoordinator::default(),
@@ -1927,6 +1886,7 @@ impl Shell {
             queued_profile_switch: None,
             profile_handoff: None,
             startup_timeline: Some(timeline),
+            pending_mount_checks: Vec::new(),
             switch_timeline: None,
             pending_graph_reconciliation: false,
             pending_profile_file_reconciliation: false,
@@ -2017,8 +1977,7 @@ impl Shell {
         self.theme_watch = theme_watch;
         self.resource_snapshot = Arc::new(ResourceSnapshot::default());
         mesh_core_icon::replace_default_registry(self.resource_snapshot.icon_registry.clone());
-        self.resource_explanation =
-            Arc::new(mesh_core_resources::ResourceExplanationSnapshot::default());
+        self.resource_explanation = Default::default();
         self.font_registry = mesh_core_resources::FontRegistry::default();
         self.font_renderer_revision = 0;
         self.diagnostics.record_lifecycle_error(
@@ -2467,7 +2426,8 @@ impl Shell {
                     )
                     .with_effective_capabilities(self.effective_capabilities.clone())
                     .with_instance_id(instance_id)
-                    .with_locale_snapshot(locale_snapshot.clone()),
+                    .with_locale_snapshot(locale_snapshot.clone())
+                    .with_deferred_declared_icon_diagnostics(),
                 ));
             }
             return Ok(());
@@ -2482,7 +2442,8 @@ impl Shell {
                     self.settings_store.clone(),
                 )
                 .with_effective_capabilities(self.effective_capabilities.clone())
-                .with_locale_snapshot(locale_snapshot.clone()),
+                .with_locale_snapshot(locale_snapshot.clone())
+                .with_deferred_declared_icon_diagnostics(),
             ));
         }
 
@@ -2894,6 +2855,12 @@ impl Shell {
             let surface_id = self.components[component_index].surface_id.clone();
             self.mark_startup(&format!("mounted {surface_id}"));
         }
+        let checks = self
+            .components
+            .iter_mut()
+            .filter_map(|runtime| runtime.component.take_deferred_mount_check())
+            .collect::<Vec<_>>();
+        self.pending_mount_checks.extend(checks);
         // Mount first so module scripts can establish their service proxy;
         // then deliver the revisioned effective settings snapshot normally.
         requests.extend(self.sync_settings_service_state()?);
@@ -2901,6 +2868,32 @@ impl Shell {
         requests.extend(self.sync_packages_service_state()?);
         self.service_delivery_index.mark_dirty();
         Ok(requests)
+    }
+}
+
+impl Shell {
+    /// Starts the mount-time diagnostic checks once every visible surface has
+    /// painted. They run on one background thread: their cold host icon
+    /// lookups compete with the lookups the first frames are waiting for.
+    pub(in crate::shell) fn start_pending_mount_checks(&mut self) {
+        if self.pending_mount_checks.is_empty()
+            || self
+                .profile_handoff
+                .as_ref()
+                .is_some_and(super::profile::ProfileHandoff::awaiting_incoming_paint)
+            || self.components.iter().any(|runtime| {
+                !runtime.painted && self.surface_is_effectively_visible(&runtime.surface_id)
+            })
+        {
+            return;
+        }
+        let checks = std::mem::take(&mut self.pending_mount_checks);
+        if let Err(error) = std::thread::Builder::new()
+            .name("mesh-mount-check".into())
+            .spawn(move || checks.into_iter().for_each(|check| check()))
+        {
+            tracing::warn!("mount diagnostics skipped: {error}");
+        }
     }
 }
 

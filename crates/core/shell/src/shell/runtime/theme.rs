@@ -995,7 +995,8 @@ impl Shell {
             .iter()
             .any(|theme| theme.id == id && !theme.hidden)
             || self
-                .resource_explanation_snapshot()
+                .resource_explanation
+                .base()
                 .icons
                 .available
                 .iter()

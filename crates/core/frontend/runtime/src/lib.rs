@@ -95,4 +95,4 @@ pub enum FrontendCatalogError {
 }
 
 pub mod component;
-pub use component::FrontendSurfaceComponent;
+pub use component::{DeclaredIconCheck, FrontendSurfaceComponent};
