@@ -362,7 +362,10 @@ its sub-property's domain.
 An embedded instance's `prop()` always resolves to that instance's value, on
 the first build and on later restyles alike, for local components and for
 components imported from other modules, including inside a `<popover>`
-promoted to a child surface. A value may itself be a `var()` reference
+promoted to a child surface. Style rules are scoped to their module
+([04 §6.1](04-styling.md#61-selector-support--cascade-order)), so a rule that
+reads `prop(ink)` never lands on another module's node, where `ink` would
+resolve against the wrong instance or not at all. A value may itself be a `var()` reference
 (`default = "var(--color-on-surface)"`) and resolves against the theme where
 it is used. **Shipped.**
 

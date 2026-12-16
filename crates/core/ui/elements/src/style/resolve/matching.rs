@@ -70,7 +70,10 @@ fn host_selector_matches(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
             tag_matches && state_matches
         }
         Selector::Compound(parts) => parts.iter().all(|s| host_selector_matches(s, attrs)),
-        Selector::Module(module) => attrs.module_id == Some(module.as_str()),
+        Selector::Module(module) => match attrs.module_scope {
+            Some(scope) => scope == module,
+            None => attrs.module_id == Some(module.as_str()),
+        },
         // A part cannot host another part.
         Selector::PseudoElement(..) => false,
     }

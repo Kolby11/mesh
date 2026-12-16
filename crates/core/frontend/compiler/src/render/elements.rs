@@ -2,6 +2,7 @@ use crate::FrontendCompositionResolver;
 use mesh_core_elements::Prop;
 
 use mesh_core_component::SourceSpan;
+use mesh_core_component::style::ModuleScope;
 use mesh_core_component::template::{
     Attribute, AttributeValue, ComponentRef, ElementNode, SourceTag, TemplateNode,
 };
@@ -237,30 +238,27 @@ pub(super) fn component_prop_handler_token(host_instance_key: &str, prop_name: &
 }
 
 thread_local! {
-    /// Module identities seen while building trees on this thread, most
-    /// recently used first. A tree draws from very few modules (its own, plus
-    /// one per embedded component), so a short move-to-front list resolves
-    /// every node after the first.
-    static SHARED_MODULE_IDS: RefCell<Vec<Arc<str>>> = const { RefCell::new(Vec::new()) };
+    /// Module scopes seen while building trees on this thread, most recently
+    /// used first. A tree draws from very few modules (its own, plus one per
+    /// embedded component), so a short move-to-front list resolves every node
+    /// after the first without taking the global intern lock.
+    static SHARED_MODULE_IDS: RefCell<Vec<ModuleScope>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) const SHARED_MODULE_ID_CACHE_LIMIT: usize = 16;
 
-/// Resolve a module id to a shared allocation.
-///
-/// Every node built from one module carries the same identity string, so
-/// cloning an `Arc` here replaces one malloc-and-copy per node with a
-/// refcount bump. The lookup is a short string comparison, not a hash.
-pub(super) fn shared_module_id(module_id: &str) -> Arc<str> {
+/// Resolve a module id to its interned scope. The lookup is a short string
+/// comparison, not a hash.
+pub(super) fn shared_module_id(module_id: &str) -> ModuleScope {
     SHARED_MODULE_IDS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(position) = cache.iter().position(|entry| entry.as_ref() == module_id) {
+        if let Some(position) = cache.iter().position(|entry| entry.as_str() == module_id) {
             if position != 0 {
                 cache.swap(0, position);
             }
             return cache[0].clone();
         }
-        let shared: Arc<str> = Arc::from(module_id);
+        let shared = ModuleScope::intern(module_id);
         if cache.len() >= SHARED_MODULE_ID_CACHE_LIMIT {
             cache.pop();
         }
@@ -270,7 +268,7 @@ pub(super) fn shared_module_id(module_id: &str) -> Arc<str> {
 }
 
 pub(super) fn attach_module_id(node: &mut WidgetNode, module_id: &str) {
-    node.set_module_id(shared_module_id(module_id));
+    node.set_module_scope(shared_module_id(module_id));
 }
 
 #[cfg(test)]

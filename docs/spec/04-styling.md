@@ -204,10 +204,10 @@ ComputedStyle::default()
 → local stylesheet rules → pseudo-state rules → inline styles → user part rules
 ```
 
-Local stylesheet rules are the surface module's own `<style>` blocks, which
-reach every node in the surface, and those of the modules it imports, which
-match only nodes that module's templates authored. A class an imported
-component also uses (`.status`) therefore never restyles the host's elements.
+Local stylesheet rules are the `<style>` blocks of every module rendered in
+the surface: the surface module, the modules it imports and the modules whose
+contributions fill its slots. Each module's rules match only nodes that
+module's templates authored (§6.1).
 
 ## 4. Module theme contributions (`mesh.theme`)
 
@@ -501,20 +501,27 @@ patches, including hover-handler writes, target the changed binding nodes throug
 retained paths; unrelated items do not add style-resolution work. Runtime style
 diagnostics reuse the resolved set even across intervening animation frames.
 
-**Shipped stylesheet boundary:** component `<style>` rules share the owning
-surface's cascade. Rules collected from the root, local components, imported
-component modules and extension-point contributions can match any node in that
-surface's component tree. A `.mesh` file does not introduce an automatic selector
-scope. Promoting part of the same tree to a popup keeps that cascade.
+**Shipped stylesheet boundary:** component `<style>` rules are scoped to the
+module that declares them. Every component file of a module (its root, its
+local components and its extension-point contributions) shares one rule set,
+and those rules match only nodes that module's templates authored, including
+content its template passes into another component's slot. They never match
+nodes authored by a surface host, an imported module or a sibling
+contribution, so two modules on one bar may both style `.nav-button` without
+either restyling the other's elements. A `prop()` value in a rule therefore
+always resolves against an instance of the declaring module: the nearest
+enclosing instance that declares that prop. Promoting part of the tree to a
+popup keeps each node's scope.
 
-Use component- or module-prefixed class names on the target elements, such as
-`.glass-status-battery`, to keep internal rules distinct. A generic `.pill` in
-one component can restyle a sibling's `.pill`; `.pill.battery` offers no
-specificity protection against a later matching rule. Component boundaries and
-import order should not be used to contain a selector. Shared visual overrides
-should use the declared theme hooks (§4) or props. Module theme defaults retain
-their declared module scope; the shared boundary here describes authored
-`<style>` selectors.
+Within one module, rules are shared across its component files and are not
+contained by component boundaries or import order: a generic `.pill` in one of
+its components restyles a `.pill` in another, and `.pill.battery` offers no
+specificity protection against a later matching rule. Prefix internal classes
+with the component name, such as `.glass-status-battery`, where two of a
+module's components need different looks. A host or theme changes another
+module's look only through that module's declared theme hooks (§4), public
+parts (§4.4) or props. Theme stylesheets, `@module` blocks and user part rules
+are not module-scoped this way; they follow their own scopes above.
 
 **Shipped:** component memo entries retain pre-animation styles. Reuse checks
 the theme, rule-index revision, component props, container dimensions, inherited

@@ -78,7 +78,7 @@ impl ContainerQuery {
     }
 }
 
-pub use mesh_core_theme::css::Selector;
+pub use mesh_core_theme::css::{ModuleScope, Selector};
 
 /// A pre-compiled selector shape used at runtime by `StyleResolver`.
 ///

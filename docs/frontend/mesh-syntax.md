@@ -1322,13 +1322,14 @@ functions accumulate. A child skewed opposite to an `overflow: hidden` parent
 about the same centre stays upright while clipped to the parent's
 parallelogram.
 
-Component `<style>` selectors share one cascade across the surface's component
-tree, including local/imported components and extension-point contributions.
-They can match sibling and parent nodes. Prefix internal classes with a component
-or module name (for example `.glass-status-battery`) instead of reusing generic
-names such as `.pill`. Adding selector atoms does not increase priority: MESH
-applies matching rules in source order without CSS specificity. A popup promoted
-from this tree keeps the same stylesheet rules. See the
+Component `<style>` selectors are scoped to their module: they match only
+nodes that module's own templates authored, never a host's, an imported
+module's or a sibling contribution's. Within one module every component file
+shares the rules, so prefix internal classes with a component name (for
+example `.glass-status-battery`) instead of reusing generic names such as
+`.pill`. Adding selector atoms does not increase priority: MESH applies
+matching rules in source order without CSS specificity. A popup promoted from
+this tree keeps the same rules. See the
 [stylesheet boundary](../spec/04-styling.md#61-selector-support--cascade-order).
 
 Theme-driven component defaults resolve before local stylesheet rules. The

@@ -352,7 +352,7 @@ pub struct WidgetNodeAuthored {
     /// projection and must not become the source for the next normalization
     /// pass, or removed ARIA attributes can leave stale values behind.
     accessibility_baseline: Option<AccessibilityInfo>,
-    module_id: Option<Arc<str>>,
+    module_id: Option<mesh_core_component::style::ModuleScope>,
     render_source_scope: Option<Arc<str>>,
     render_imports: Option<Arc<crate::RenderImportScope>>,
     pub service_field_reads: Vec<(String, String)>,
@@ -970,13 +970,23 @@ impl WidgetNode {
         self.loop_identity.as_deref()
     }
 
-    pub fn set_module_id(&mut self, module_id: impl Into<Arc<str>>) {
-        self.module_id = Some(module_id.into());
+    pub fn set_module_id(&mut self, module_id: &str) {
+        self.module_id = Some(mesh_core_component::style::ModuleScope::intern(module_id));
+    }
+
+    pub fn set_module_scope(&mut self, scope: mesh_core_component::style::ModuleScope) {
+        self.module_id = Some(scope);
+    }
+
+    /// The module whose template authored this node; module-scoped style
+    /// rules match it by this identity.
+    pub fn module_scope(&self) -> Option<&mesh_core_component::style::ModuleScope> {
+        self.module_id.as_ref()
     }
 
     /// Shared so sibling and child nodes reuse the same allocation.
     pub fn shared_module_id(&self) -> Option<&Arc<str>> {
-        self.module_id.as_ref()
+        self.module_id.as_ref().map(mesh_core_component::style::ModuleScope::shared)
     }
 
     pub fn clear_module_id(&mut self) {
@@ -984,7 +994,9 @@ impl WidgetNode {
     }
 
     pub fn module_id(&self) -> Option<&str> {
-        self.module_id.as_deref()
+        self.module_id
+            .as_ref()
+            .map(mesh_core_component::style::ModuleScope::as_str)
     }
 
     pub fn resolved_scroll_metrics(&self) -> WidgetScrollMetrics {

@@ -12779,3 +12779,19 @@ share a VM, and GC pacing is already tuned. mlua 0.11.6 installs its default
 Tests: component 135, frontend 119, module 394, render 512, shell lib 518, lsp
 and cli pass; frontend-runtime 867 / 18 failing, all baseline plus the
 intermittent observatory showcase test, which also fails on main.
+
+## 2026-12-16 — Module-scoped component style rules
+
+Every rule in a surface's restyle set now carries an interned module scope
+(`ModuleScope`, compared by pointer); before, only imported modules' rules did,
+and they compared module-id strings. Candidate lookup is unchanged: the index
+still keys rules by class, tag, id or state, and the scope check rejects other
+modules' rules first.
+
+Release, `glass_dock_hover_animation_profile` (60 frames, 16 ms pacing), three
+processes per side, HEAD `bbb4aff5` vs this change: run mean 1.880–2.333 →
+2.271–2.307 ms, p50 1.717–1.947 → 1.842–1.845 ms, `style_restyle` per frame
+0.030–0.037 → 0.035–0.037 ms. Within noise. This workload restyles few nodes;
+there is no full-surface restyle gate. `navigation_hover_profile` no longer
+runs: it asserts four popover triggers and the navigation bar now has five
+(brightness), so it fails on HEAD as well.

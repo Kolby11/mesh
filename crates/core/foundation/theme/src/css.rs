@@ -38,9 +38,72 @@ pub enum Selector {
     /// host half matches the control element, including its states.
     PseudoElement(Box<Selector>, String),
     /// Matches nodes authored by this module. Only the runtime adds it, as a
-    /// compound part, to keep an imported module's component styles on that
+    /// compound part, to keep each module's component styles on that
     /// module's own nodes; it is never parsed and prints as nothing.
-    Module(String),
+    Module(ModuleScope),
+}
+
+/// An interned module identity. Every scope for one module id shares one
+/// allocation, so equality is a pointer comparison: style matching tests it
+/// for every candidate rule of every node.
+#[derive(Clone)]
+pub struct ModuleScope(Arc<str>);
+
+impl ModuleScope {
+    /// The process-wide scope for `module_id`. Module ids are few and long
+    /// lived, so the table is never pruned.
+    pub fn intern(module_id: &str) -> Self {
+        static SCOPES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Arc<str>>>> =
+            std::sync::OnceLock::new();
+        let mut scopes = SCOPES.get_or_init(Default::default).lock().unwrap();
+        if let Some(scope) = scopes.get(module_id) {
+            return Self(scope.clone());
+        }
+        let scope: Arc<str> = Arc::from(module_id);
+        scopes.insert(scope.clone());
+        Self(scope)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn shared(&self) -> &Arc<str> {
+        &self.0
+    }
+}
+
+impl PartialEq for ModuleScope {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ModuleScope {}
+
+impl std::hash::Hash for ModuleScope {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::ptr::hash(Arc::as_ptr(&self.0).cast::<u8>(), state);
+    }
+}
+
+impl std::fmt::Debug for ModuleScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ModuleScope").field(&self.as_str()).finish()
+    }
+}
+
+impl Serialize for ModuleScope {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ModuleScope {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let module_id = String::deserialize(deserializer)?;
+        Ok(Self::intern(&module_id))
+    }
 }
 
 impl Selector {
@@ -501,7 +564,8 @@ fn declarations_bytes(declarations: &Vec<Declaration>) -> usize {
 
 fn selector_bytes(selector: &Selector) -> usize {
     match selector {
-        Selector::Tag(s) | Selector::Class(s) | Selector::Id(s) | Selector::Module(s) => s.capacity(),
+        Selector::Tag(s) | Selector::Class(s) | Selector::Id(s) => s.capacity(),
+        Selector::Module(_) => 0,
         Selector::State(tag, state) => tag.capacity() + state.capacity(),
         Selector::Compound(parts) => {
             parts.capacity() * std::mem::size_of::<Selector>()
