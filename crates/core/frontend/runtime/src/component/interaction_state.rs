@@ -456,7 +456,15 @@ impl FrontendSurfaceComponent {
         for action in actions {
             match action.action.as_str() {
                 "focus" => {
-                    if let Some(key) = ref_keys.get(&action.target) {
+                    let key = ref_keys.get(&action.target).filter(|key| {
+                        node_can_receive_interaction(tree, key, InteractionTarget::Focus)
+                    });
+                    if let Some(key) = key {
+                        self.deferred_script_focus = None;
+                        requests.extend(self.set_focus_target(tree, Some(key.clone()), true)?);
+                    } else if !self.defer_script_focus(&action.target)
+                        && let Some(key) = ref_keys.get(&action.target)
+                    {
                         requests.extend(self.set_focus_target(tree, Some(key.clone()), true)?);
                     }
                 }

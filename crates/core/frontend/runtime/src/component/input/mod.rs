@@ -1,6 +1,8 @@
 use super::*;
 
+mod deferred_focus;
 mod focus;
+pub(in crate::component) use deferred_focus::DeferredScriptFocus;
 mod keyboard;
 pub(in crate::component) use keyboard::KeyHintState;
 mod widgets;
@@ -206,6 +208,9 @@ impl FrontendSurfaceComponent {
         if !self.visible {
             return Ok(Vec::new());
         }
+        let Some(input) = self.hold_input_for_deferred_focus(input) else {
+            return Ok(Vec::new());
+        };
 
         self.child_hover_interactive = None;
         let tree = self
@@ -213,6 +218,7 @@ impl FrontendSurfaceComponent {
             .take()
             .unwrap_or_else(|| self.build_tree(theme, width, height));
         let held = self.begin_held_tree_dispatch();
+        self.dispatching_key_press = matches!(input, ComponentInput::KeyPressed { .. });
         let result = self.handle_component_input_with_tree(&tree, input);
         debug_assert!(
             self.last_tree.is_none(),
@@ -220,9 +226,12 @@ impl FrontendSurfaceComponent {
         );
         self.last_tree = Some(tree);
         self.end_held_tree_dispatch(held);
-        let mut requests = result?;
-        requests.extend(self.apply_element_actions()?);
-        Ok(requests)
+        let requests = result.and_then(|mut requests| {
+            requests.extend(self.apply_element_actions()?);
+            Ok(requests)
+        });
+        self.dispatching_key_press = false;
+        requests
     }
 
     pub(in crate::component) fn dispatch_child_surface_input(

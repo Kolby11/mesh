@@ -45,7 +45,7 @@ pub(crate) use catalog::{
 use disclosure::DisclosureRegistry;
 #[cfg(test)]
 pub(crate) use input::KeybindResolutionSource;
-use input::ResolvedSurfaceShortcut;
+use input::{DeferredScriptFocus, ResolvedSurfaceShortcut};
 use mesh_core_animation::{AnimationInstanceId, MotionPolicy, transition::TransitionAnimator};
 pub(crate) use mesh_core_interaction::ScrollOffsetState;
 #[cfg(test)]
@@ -901,6 +901,10 @@ pub struct FrontendSurfaceComponent {
     /// shows. The first Tab reveals it rather than leaving it unseen, so the
     /// surface's leading control is a stop of its own.
     unshown_auto_focus: Option<String>,
+    deferred_script_focus: Option<DeferredScriptFocus>,
+    /// Set while a key press is being dispatched, including the element
+    /// actions its handlers queued.
+    dispatching_key_press: bool,
     /// An embedded `<popover>` opened by a press or a key, or revealed by an
     /// `aria-haspopup` button. On the following paint, focus moves to its
     /// initial target; the flag says whether that focus shows its ring,
@@ -1579,6 +1583,8 @@ impl FrontendSurfaceComponent {
             pending_auto_focus: settings_state.layout.visible_on_start
                 && settings_state.layout.keyboard_mode != KeyboardMode::None,
             unshown_auto_focus: None,
+            deferred_script_focus: None,
+            dispatching_key_press: false,
             pending_embedded_popover_focus: None,
             embedded_popover_return_focus: None,
             pending_embedded_popover_focus_restore: None,
