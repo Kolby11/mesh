@@ -1,7 +1,7 @@
-<template><row class="desktop"><box class="space" /><column class="cards"><MarketCard /><row class="pair"><ActivityCard /><UsageCard /></row></column></row></template>
+<template><row class="desktop"><box class="space" /><column class="cards"><InboxCard /><row class="pair"><WeatherCard /><UsageCard /></row></column></row></template>
 <script lang="luau">
-local MarketCard = require("./components/market-card.mesh")
-local ActivityCard = require("./components/activity-card.mesh")
+local InboxCard = require("./components/inbox-card.mesh")
+local WeatherCard = require("./components/weather-card.mesh")
 local UsageCard = require("./components/usage-card.mesh")
 </script>
 <style>

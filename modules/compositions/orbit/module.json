@@ -15,7 +15,8 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/lock-screen": ">=0.1.0"
+        "@mesh/lock-screen": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0"
       }
     },
     "compose": {
@@ -33,7 +34,10 @@
         "@mesh/settings#default": {
           "module": "@mesh/settings",
           "entrypoint": "main",
-          "active": true
+          "active": true,
+          "surface": {
+            "anchor": "bottom"
+          }
         },
         "@mesh/debug-inspector#default": {
           "module": "@mesh/debug-inspector",
@@ -49,6 +53,11 @@
           "module": "@mesh/lock-screen",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "providers": {
@@ -59,7 +68,10 @@
         "mesh.power": "@mesh/upower-power",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
-        "mesh.apps": "@mesh/hyprland-apps"
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications"
       },
       "resources": {
         "icons": [
