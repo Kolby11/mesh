@@ -527,6 +527,12 @@ of payoff.
 
 ### Startup and catalog
 
+- [ ] Startup's first paint takes 430–580 ms from "core running" to the last
+      visible surface (glass): CPU-bound tree builds and paint on the shell
+      thread while cold XDG icon lookups run on the resource worker. Not yet
+      split per surface or across threads (2026-12-16 performance log).
+- [ ] A switch to Glass waits 520–560 ms for its candidate backends before it
+      commits; nothing yet starts them earlier or commits on cached state.
 - [ ] Narrow frontend catalog index rebuilds to graph deltas. Compiled sources
       now survive live graph changes by manifest/source fingerprint, but slot
       and validation indexes still rebuild across the catalog.
