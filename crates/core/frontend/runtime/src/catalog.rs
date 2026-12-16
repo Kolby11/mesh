@@ -665,9 +665,9 @@ impl FrontendDependencyGraph {
             .entry(root.clone())
             .or_default()
             .insert(owner_module_id.to_string());
-        for dependency in compiled.module_component_imports.values() {
+        for dependency in compiled.imported_module_ids() {
             self.reverse_dependencies
-                .entry(dependency.clone())
+                .entry(dependency.to_string())
                 .or_default()
                 .insert(root.clone());
         }
@@ -902,13 +902,12 @@ impl FrontendCatalog {
 
     fn resolved_imports(&self, compiled: &CompiledFrontendModule) -> Vec<String> {
         compiled
-            .module_component_imports
-            .values()
+            .imported_module_ids()
             .map(|module_id| {
                 self.dependency_forks
                     .get(module_id)
                     .cloned()
-                    .unwrap_or_else(|| module_id.clone())
+                    .unwrap_or_else(|| module_id.to_string())
             })
             .collect()
     }
@@ -1572,7 +1571,10 @@ impl FrontendCatalog {
                 Ok(()) => {}
                 // A dependency that failed to load is reported on its own;
                 // the importer shows an error widget where it would render.
-                Err(_) if self.module_failed_to_load(target_module_id) => {}
+                Err(_)
+                    if self.module_failed_to_load(
+                        mesh_core_frontend::split_component_import_target(target_module_id).0,
+                    ) => {}
                 Err(message) => {
                     return Err(FrontendCatalogError::FrontendComposition {
                         message: format!(
@@ -1622,11 +1624,14 @@ impl FrontendCatalog {
         })
     }
 
+    /// `target` is a module id, or `@scope/name/export` for a named
+    /// component export.
     fn validate_component_module_import(
         &self,
         host: &mesh_core_module::Manifest,
-        module_id: &str,
+        target: &str,
     ) -> Result<(), String> {
+        let (module_id, export) = mesh_core_frontend::split_component_import_target(target);
         if !host
             .required_module_dependencies()
             .iter()
@@ -1644,6 +1649,24 @@ impl FrontendCatalog {
         let Some(entry) = self.modules.get(resolved) else {
             return Err("target module is not loaded".into());
         };
+        if let Some(export) = export {
+            if entry.compiled.component_export(export).is_some() {
+                return Ok(());
+            }
+            let names = entry.compiled.component_export_names();
+            return Err(if names.is_empty() {
+                format!(
+                    "module '{module_id}' exports no component named '{export}'; it declares no \
+                     mesh.provides.components"
+                )
+            } else {
+                format!(
+                    "module '{module_id}' exports no component named '{export}'; its named \
+                     exports are: {}",
+                    names.join(", ")
+                )
+            });
+        }
         match entry.compiled.manifest.package.module_type {
             ModuleType::Widget | ModuleType::Surface | ModuleType::Component => Ok(()),
             other => Err(format!(
@@ -1666,6 +1689,7 @@ impl FrontendCatalog {
                 if !matches!(
                     import.target,
                     mesh_core_component::ComponentImportTarget::ComponentModule(_)
+                        | mesh_core_component::ComponentImportTarget::ModulePath { .. }
                 ) {
                     continue;
                 }
@@ -1681,12 +1705,28 @@ impl FrontendCatalog {
                 let Some(target) = self.modules.get(resolved) else {
                     continue;
                 };
-                let public_props = target.compiled.public_prop_schema();
+                let export = compiled
+                    .component_export_for(Some(&owner_path), &import.alias)
+                    .map(|name| target.compiled.component_export(&name));
+                let (target_component, public_props) = match &export {
+                    // A missing export is reported by the import validation.
+                    Some(None) => continue,
+                    Some(Some(export)) => (
+                        &*export.component,
+                        mesh_core_component::normalized_public_prop_schema(
+                            export.component.props.as_ref(),
+                        ),
+                    ),
+                    None => (
+                        &*target.compiled.component,
+                        target.compiled.public_prop_schema(),
+                    ),
+                };
                 if let Some(template) = &component.template {
                     validate_imported_component_nodes(
                         &template.root,
                         &import.alias,
-                        &target.compiled.component,
+                        target_component,
                         &public_props,
                         &owner_path,
                     )
@@ -1802,6 +1842,24 @@ impl FrontendCatalog {
             .get(&module_id)
             .cloned()
             .unwrap_or(module_id))
+    }
+
+    /// The named component export `alias` imports in `host`, when it imports
+    /// one instead of a module's default component.
+    pub fn imported_component_export(
+        &self,
+        host: &mesh_core_module::Manifest,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<String> {
+        let entry = self.modules.get(&host.package.id)?;
+        entry
+            .compiled
+            .component_export_for(owner_source_path, alias)
+            .or_else(|| {
+                self.contribution_entries_for(&host.package.id)
+                    .find_map(|compiled| compiled.component_export_for(owner_source_path, alias))
+            })
     }
 }
 

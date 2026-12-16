@@ -951,13 +951,25 @@ impl FrontendSurfaceComponent {
                 .map(|dep| dep.name.clone())
                 .collect(),
         );
-        if let Some(graph) = self.frontend_catalog_handle.snapshot().validation_graph {
-            script_ctx.set_luau_libraries(declared_luau_libraries(&graph, manifest));
-        } else {
-            #[cfg(any(test, feature = "test-support"))]
-            if self.test_capability_fallback {
-                script_ctx.set_luau_libraries(shipped_luau_libraries());
+        let component_imports = mesh_core_frontend::named_component_import_specifiers(component);
+        #[allow(unused_mut)]
+        let mut libraries = self
+            .frontend_catalog_handle
+            .snapshot()
+            .validation_graph
+            .map(|graph| std::sync::Arc::new(declared_luau_libraries(&graph, manifest)));
+        #[cfg(any(test, feature = "test-support"))]
+        if libraries.is_none() && self.test_capability_fallback {
+            libraries = Some(shipped_luau_libraries());
+        }
+        if !component_imports.is_empty() {
+            let libraries = std::sync::Arc::make_mut(libraries.get_or_insert_with(Default::default));
+            for specifier in component_imports {
+                libraries.insert_component(specifier);
             }
+        }
+        if let Some(libraries) = libraries {
+            script_ctx.set_luau_libraries(libraries);
         }
         seed_service_context(&mut script_ctx).map_err(|source| ComponentError::Script {
             component_id: component_id.clone(),

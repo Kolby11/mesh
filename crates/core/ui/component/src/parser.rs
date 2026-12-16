@@ -17,7 +17,7 @@ use crate::{
 pub use markup::is_event_attribute;
 use props::parse_props_at;
 use script::parse_script;
-pub use script::referenced_identifiers;
+pub use script::{referenced_identifiers, split_module_path};
 pub(crate) use script::string_calls_in_expression;
 use std::collections::{HashMap, HashSet};
 use styles::parse_style;
@@ -2746,6 +2746,43 @@ local Thing = require("@mesh/thing")
             },
             other => panic!("expected element node, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn module_path_requires_are_imports_only_under_a_tag_capable_name() {
+        let file = parse_component(
+            r#"<template><Mixer /></template>
+<script lang="luau">
+local Mixer = require("@mesh/audio/mixer")
+local model = require("@mesh/audio/model")
+local Deep = require("@acme/kit/views/deep")
+</script>"#,
+        )
+        .unwrap();
+        let targets: Vec<_> = file
+            .imports
+            .iter()
+            .map(|import| (import.alias.as_str(), import.target.clone()))
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                (
+                    "Mixer",
+                    ComponentImportTarget::ModulePath {
+                        module: "@mesh/audio".into(),
+                        path: "mixer".into(),
+                    }
+                ),
+                (
+                    "Deep",
+                    ComponentImportTarget::ModulePath {
+                        module: "@acme/kit".into(),
+                        path: "views/deep".into(),
+                    }
+                ),
+            ]
+        );
     }
 
     #[test]

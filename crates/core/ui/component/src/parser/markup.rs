@@ -1105,7 +1105,8 @@ fn build_template_node(
         match imported_components.get(&tag) {
             Some(
                 ComponentImportTarget::ComponentLocal(_)
-                | ComponentImportTarget::ComponentModule(_),
+                | ComponentImportTarget::ComponentModule(_)
+                | ComponentImportTarget::ModulePath { .. },
             ) => {}
             Some(ComponentImportTarget::InterfaceApi { interface, .. }) => {
                 return Err(ParseError::InvalidTemplate {

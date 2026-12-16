@@ -65,6 +65,47 @@ impl FrontendSurfaceComponent {
         Some((local_compiled, resolved))
     }
 
+    /// The named component export `alias` imports, with the exporting
+    /// module's compilation. `None` when `alias` does not import one.
+    fn exported_component(
+        &self,
+        host: &mesh_core_module::Manifest,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<
+        Result<
+            (
+                &mesh_core_frontend::CompiledFrontendModule,
+                mesh_core_frontend::ResolvedLocalComponent,
+            ),
+            String,
+        >,
+    > {
+        let export = self
+            .frontend_catalog
+            .imported_component_export(host, owner_source_path, alias)?;
+        let module_id =
+            match self
+                .frontend_catalog
+                .imported_component_module_id(host, owner_source_path, alias)
+            {
+                Ok(module_id) => module_id,
+                Err(message) => return Some(Err(message)),
+            };
+        let Some(entry) = self.frontend_catalog.modules.get(&module_id) else {
+            return Some(Err(format!("missing embedded module '{module_id}'")));
+        };
+        Some(
+            entry
+                .compiled
+                .component_export(&export)
+                .map(|resolved| (&*entry.compiled, resolved))
+                .ok_or_else(|| {
+                    format!("module '{module_id}' exports no component named '{export}'")
+                }),
+        )
+    }
+
     /// Push `recipe`'s current prop values into the existing runtime of the
     /// local child `instance_key`, as a rebuild of that child would, without
     /// building it. `false` when the child is not a live local component.
@@ -329,10 +370,21 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             repeated_by_loop,
             loop_identity,
         );
-        if let Some((compiled, resolved)) = self.local_component(host, owner_source_path, alias) {
+        // A named component export is a component file of the exporting
+        // module, so it is built the way that module's local components are,
+        // with that module's identity.
+        let file_component = match self.local_component(host, owner_source_path, alias) {
+            Some((compiled, resolved)) => Some((compiled, resolved, "local")),
+            None => match self.exported_component(host, owner_source_path, alias) {
+                Some(Ok((compiled, resolved))) => Some((compiled, resolved, "import")),
+                Some(Err(message)) => return Some(self.build_error_widget(message)),
+                None => None,
+            },
+        };
+        if let Some((compiled, resolved, occurrence_kind)) = file_component {
             let instance_key = self.instance_keys.borrow_mut().intern_embedded_occurrence(
                 host_instance_key,
-                "local",
+                occurrence_kind,
                 alias,
                 duplicate_ordinal,
                 loop_ordinal,
@@ -371,10 +423,11 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &props_json,
                 container_width,
                 container_height,
-                compiled
-                    .component
-                    .style
-                    .as_ref()
+                // A local component takes its module root's rules; an export
+                // is a root of its own.
+                (occurrence_kind == "local")
+                    .then(|| compiled.component.style.as_ref())
+                    .flatten()
                     .map(|style| style.rules.as_slice())
                     .unwrap_or(&[]),
                 projection,

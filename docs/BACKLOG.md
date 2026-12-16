@@ -219,6 +219,8 @@ migration plan, §8 open questions for the owner).
 - [ ] Step 2 is partial (75 of 327 bindings removed): sole-provider inference covers only required `uses.interfaces`, and most shell UI declares domain interfaces optional, so 226 bindings are the only thing that starts their providers. Either let activation start a sole provider for optional interfaces (spec 01 §5) or move them to step 3's host preset.
 - [ ] Owner decisions in §8 (bundle name and file, host preset, theme binding,
       shells kept in core) before steps 3, 5–7 and 9–14.
+- [ ] A default component import is recognized only for the `@mesh/` scope (`classify_import_target` in the component parser), so `require("@alice/widget")` is not a component while the named form `require("@alice/widget/view")` is. Recognize any declared module dependency.
+- [ ] A named component export instance is rebuilt with its parent when a bound prop changes; local components take the child-only prop refresh (`refresh_local_component_props`). Extend the refresh to exports, with a measurement.
 
 ## Authoring model
 

@@ -1150,6 +1150,40 @@ escaped = pcall(require, "@alice/kit/../volume")
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn named_component_export_resolves_before_a_library_file_of_the_same_name() {
+    let root =
+        std::env::temp_dir().join(format!("mesh-luau-component-export-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("mixer.luau"), "return { library = true }").unwrap();
+    std::fs::write(root.join("model.luau"), "return { library = true }").unwrap();
+    let mut libraries = LuauLibraries::default();
+    libraries.insert("@alice/audio", &root);
+    libraries.insert_component("@alice/audio/mixer");
+    libraries.insert_component("@bob/kit/view");
+    let mut ctx = ScriptContext::new("@alice/widget", CapabilitySet::default()).unwrap();
+    ctx.set_luau_libraries(libraries);
+    ctx.load_script(
+        r#"
+local Mixer = require("@alice/audio/mixer")
+mixer_is_component = Mixer.__mesh_component_definition == true and Mixer.library == nil
+mixer_source = Mixer.source
+model_is_library = require("@alice/audio/model").library == true
+view_is_component = require("@bob/kit/view").__mesh_component_definition == true
+"#,
+    )
+    .unwrap();
+
+    assert_eq!(ctx.state.get("mixer_is_component"), Some(Value::Bool(true)));
+    assert_eq!(
+        ctx.state.get("mixer_source"),
+        Some(Value::String("@alice/audio/mixer".into()))
+    );
+    assert_eq!(ctx.state.get("model_is_library"), Some(Value::Bool(true)));
+    assert_eq!(ctx.state.get("view_is_component"), Some(Value::Bool(true)));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn thermal_catalog(features: &[&str]) -> mesh_core_service::InterfaceCatalog {
     thermal_catalog_with_provider(features, true)
 }

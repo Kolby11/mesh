@@ -278,6 +278,21 @@ local VolumeBar = require("@mesh/volume-bar")
 Local component imports resolve relative to the importing file, `@src/...`
 resolves from the module's `src/` directory, module component imports resolve
 through declared module dependencies. Script source is preserved unchanged.
+
+A module can export more components than its default one. The exporter lists
+them in its manifest, and the importer adds the export name to the module id:
+
+```json
+"provides": { "components": { "mixer": { "entry": "src/mixer.mesh" } } }
+```
+
+```luau
+local Mixer = require("@mesh/audio/mixer")
+```
+
+The name bound by `require` must be PascalCase and used as a tag, as in
+`<Mixer />`; any other `require("@scope/name/path")` loads a Luau library
+file. Only exported files can be imported from another module.
 The legacy `import Alias from "..."` syntax is unsupported: replace it with
 `local Alias = require("...")`. It does not register an import and is invalid
 Luau when executed.

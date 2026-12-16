@@ -47,6 +47,15 @@ Component rules (shipped):
   from the Luau AST; script source is preserved unchanged. Legacy
   `import ItemRow from "…"` statements are unsupported and must migrate to
   `local ItemRow = require("…")`.
+- A module imports another module's default component with
+  `local Volume = require("@mesh/volume-widget")` and one of its named
+  exports with `local Mixer = require("@mesh/audio/mixer")`, where `mixer`
+  is a key of the exporter's `mesh.provides.components`
+  ([01 §3](01-module-system.md#3-the-manifest--modulejson)). Both need the
+  exporter in `mesh.uses.modules`. A named export takes props, callbacks,
+  `bind:this` and projected content like any component, and its public
+  `<props>` and slots are checked at the import. Importing a name the module
+  does not export is a composition error that lists the module's exports.
 - Bare non-local script assignments are public reactive members; templates
   bind `{name}`. `local` is private. Scripts and hooks can access `self`
   (`self.meta`, `self.storage`, and component event channels).

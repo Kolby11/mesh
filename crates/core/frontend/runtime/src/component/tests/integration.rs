@@ -12,6 +12,7 @@ mod bind_live;
 mod component_memo;
 mod debug;
 mod element_refs;
+mod named_exports;
 mod projection;
 mod props;
 mod quick_settings;

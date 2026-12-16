@@ -2675,7 +2675,7 @@ fn declared_service_names(
             continue;
         }
         collect(&module.manifest);
-        for module_id in module.module_component_imports.values() {
+        for module_id in module.imported_module_ids() {
             if let Some(entry) = frontend_catalog.modules.get(module_id) {
                 pending.push(&entry.compiled);
             }

@@ -525,6 +525,47 @@ pub struct ResolvedLocalComponent {
     pub component: std::sync::Arc<ComponentFile>,
 }
 
+/// The reserved local alias a named component export is compiled under. No
+/// template can write it as a tag.
+pub(crate) fn component_export_alias(name: &str) -> String {
+    format!("export:{name}")
+}
+
+pub(crate) fn component_uses_tag(component: &ComponentFile, alias: &str) -> bool {
+    let mut tags = Vec::new();
+    if let Some(template) = &component.template {
+        render::collect_component_tags(&template.root, &mut tags);
+    }
+    tags.iter().any(|tag| tag == alias)
+}
+
+/// Split a component import target into the module id and, for a named
+/// component export (`@scope/name/export`), the export name.
+pub fn split_component_import_target(target: &str) -> (&str, Option<&str>) {
+    match mesh_core_component::parser::split_module_path(target) {
+        Some((module, export)) => (module, Some(export)),
+        None => (target, None),
+    }
+}
+
+/// The `require` specifiers in `component` that name component exports of
+/// other modules: `@scope/name/export` bound to a name the template uses as a
+/// tag. Every other `@scope/name/path` require is a Luau library load.
+pub fn named_component_import_specifiers(component: &ComponentFile) -> Vec<String> {
+    component
+        .imports
+        .iter()
+        .filter_map(|import| match &import.target {
+            mesh_core_component::ComponentImportTarget::ModulePath { module, path }
+                if component_uses_tag(component, &import.alias) =>
+            {
+                Some(format!("{module}/{path}"))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 const SCOPED_LOCAL_COMPONENT_PREFIX: &str = "\0mesh-local\0";
 const SCOPED_MODULE_IMPORT_PREFIX: &str = "\0mesh-module\0";
 
@@ -603,16 +644,60 @@ impl CompiledFrontendModule {
         owner_source_path: Option<&std::path::Path>,
         alias: &str,
     ) -> Option<String> {
+        self.component_import_target_for(owner_source_path, alias)
+            .map(|target| split_component_import_target(target).0.to_string())
+    }
+
+    /// The named export an alias imports, or `None` when it imports the
+    /// module's default component or nothing.
+    pub fn component_export_for(
+        &self,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<String> {
+        self.component_import_target_for(owner_source_path, alias)
+            .and_then(|target| split_component_import_target(target).1)
+            .map(str::to_string)
+    }
+
+    fn component_import_target_for(
+        &self,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<&String> {
         if let Some(owner) = owner_source_path {
             let key = scoped_module_import_key(owner, alias);
-            if let Some(module_id) = self.module_component_imports.get(&key) {
-                return Some(module_id.clone());
+            if let Some(target) = self.module_component_imports.get(&key) {
+                return Some(target);
             }
         }
         if owner_source_path.is_some_and(|owner| owner != self.source_path) {
             return None;
         }
-        self.module_component_imports.get(alias).cloned()
+        self.module_component_imports.get(alias)
+    }
+
+    /// Ids of the modules this root imports components from, default or
+    /// named. An id repeats when several aliases import from one module.
+    pub fn imported_module_ids(&self) -> impl Iterator<Item = &str> {
+        self.module_component_imports
+            .values()
+            .map(|target| split_component_import_target(target).0)
+    }
+
+    /// A named component export of this module (`mesh.provides.components`).
+    /// Only a module's primary root carries them.
+    pub fn component_export(&self, name: &str) -> Option<ResolvedLocalComponent> {
+        self.local_component_for(None, &component_export_alias(name))
+    }
+
+    pub fn component_export_names(&self) -> Vec<&str> {
+        self.manifest
+            .exports
+            .components
+            .keys()
+            .map(String::as_str)
+            .collect()
     }
 
     /// Whether this compiled root owns the component source path. This lets a

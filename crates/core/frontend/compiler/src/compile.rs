@@ -207,7 +207,7 @@ pub fn compile_frontend_module(
             module_id: manifest.package.id.clone(),
         })?;
 
-    compile_frontend_entrypoint(manifest, module_dir, entrypoint)
+    compile_entrypoint(manifest, module_dir, entrypoint, &manifest.exports.components)
 }
 
 /// Compile a frontend module and publish it as an immutable content revision.
@@ -225,6 +225,19 @@ pub fn compile_frontend_entrypoint(
     manifest: &Manifest,
     module_dir: &Path,
     entrypoint: &str,
+) -> Result<CompiledFrontendModule, CompileFrontendError> {
+    compile_entrypoint(manifest, module_dir, entrypoint, &Default::default())
+}
+
+/// `exports` are the module's named component exports, from export name to
+/// entry file. Each is compiled into this root as a component other modules
+/// reach through [`CompiledFrontendModule::component_export`], so it shares
+/// the root's watch set, source revision and reload.
+fn compile_entrypoint(
+    manifest: &Manifest,
+    module_dir: &Path,
+    entrypoint: &str,
+    exports: &std::collections::BTreeMap<String, String>,
 ) -> Result<CompiledFrontendModule, CompileFrontendError> {
     if !is_frontend_module(manifest) {
         return Err(CompileFrontendError::NotFrontendModule {
@@ -258,6 +271,41 @@ pub fn compile_frontend_entrypoint(
         &mut import_bindings,
         &mut ancestry,
     )?;
+    for (name, entry) in exports {
+        let export_path = resolve_module_entrypoint_path(module_dir, entry)?;
+        let export = if let Some(parsed) = parsed_components.get(&export_path) {
+            parsed.clone()
+        } else {
+            let parsed = parse_component_file_recorded(&export_path, &mut source_bytes)?;
+            parsed_components.insert(export_path.clone(), parsed.clone());
+            parsed
+        };
+        insert_local_component(
+            &source_path,
+            &crate::component_export_alias(name),
+            &export_path,
+            export.clone(),
+            &mut local_components,
+        );
+        if seen_local_paths.insert(export_path.clone()) {
+            // Two entries, so the export's own module imports are recorded
+            // under its path instead of as the root's.
+            let mut ancestry = vec![source_path.clone(), export_path.clone()];
+            collect_imports(
+                &export,
+                &export_path,
+                module_dir,
+                &mut local_components,
+                &mut module_component_imports,
+                &mut seen_local_paths,
+                &mut parsed_components,
+                &mut source_bytes,
+                &mut import_bindings,
+                &mut ancestry,
+            )?;
+        }
+        validate_standalone_imports(&export, &export_path, module_dir, &local_components)?;
+    }
     validate_standalone_imports(&component, &source_path, module_dir, &local_components)?;
     validate_customizable_slots(manifest, &component, &source_path)?;
 
@@ -608,6 +656,27 @@ fn collect_imports(
                     ancestry.len() == 1,
                     module_component_imports,
                 )?;
+            }
+            ComponentImportTarget::ModulePath { module, path } => {
+                // Written as a tag, the name can only mean a named component
+                // export; the catalog, which sees the module's manifest,
+                // confirms it. Any other use is a library load at runtime.
+                if crate::component_uses_tag(component, &import.alias) {
+                    let target = format!("{module}/{path}");
+                    insert_import_binding(
+                        component_path,
+                        &import.alias,
+                        ImportBindingTarget::Module(target.clone()),
+                        import_bindings,
+                    )?;
+                    insert_module_component_import(
+                        component_path,
+                        &import.alias,
+                        &target,
+                        ancestry.len() == 1,
+                        module_component_imports,
+                    )?;
+                }
             }
             ComponentImportTarget::InterfaceApi { interface, version } => {
                 insert_import_binding(
