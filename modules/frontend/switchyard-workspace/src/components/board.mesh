@@ -68,7 +68,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local media = require("mesh.media")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
@@ -122,10 +122,11 @@ end)
 
 effect(function()
     local list = {}
-    local online = network.available and network.kind ~= "none"
+    local link = network.status()
+    local online = link.connected
     list[1] = {
         id = "net", alt = true, time = "--:--", plat = "2",
-        dest = mesh.locale.upper(online and (network.kind == "ethernet" and t("status.wired") or (network.ssid ~= "" and network.ssid or t("status.wifi"))) or t("board.network")),
+        dest = mesh.locale.upper(online and (link.kind == "ethernet" and t("status.wired") or (link.ssid ~= "" and link.ssid or t("status.wifi"))) or t("board.network")),
         status = online and t("board.on_time") or t("board.no_link"),
         tone = online and "go" or "stop",
     }

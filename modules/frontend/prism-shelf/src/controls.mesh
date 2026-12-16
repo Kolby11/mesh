@@ -57,7 +57,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local system = require("mesh.system")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local bluetooth = require("@mesh/bluetooth/model")
 local notifications = require("mesh.notifications")
@@ -97,12 +97,12 @@ effect(function()
     ram_label = system.available and string.format("%.1f/%.0fG", used / 1073741824, total / 1073741824) or "—"
     -- Without a network provider the connection state is unknown, not
     -- offline: traffic counters come from mesh.system and may still move.
-    local known = network.available
-    local online = known and network.kind ~= "none"
-    network_icon = not known and "network-wireless" or online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
+    local link = network.status()
+    local known, online = link.available, link.connected
+    network_icon = not known and "network-wireless" or online and (link.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
     -- Unknown state with moving counters reads as plain "Network" activity
     -- rather than contradicting the live rates beneath it.
-    connection = not known and (system.available and t("network_activity") or t("network_unknown")) or online and (network.ssid ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
+    connection = not known and (system.available and t("network_activity") or t("network_unknown")) or online and (link.ssid ~= "" and link.ssid or link.interface) or t("offline")
     traffic = system.available and string.format("↓ %s     ↑ %s", rate(system.net_rx), rate(system.net_tx)) or ""
     local adapter = bluetooth.status()
     bt_ready = adapter.available

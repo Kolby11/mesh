@@ -111,7 +111,7 @@ local wm = require("mesh.wm")
 local media = require("mesh.media")
 local audio = require("@mesh/audio/model")
 local clock_model = require("@mesh/clock/model")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 
@@ -169,10 +169,10 @@ effect(function()
 end)
 
 effect(function()
-    local online = network.available and network.kind ~= "none"
-    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent"
-    network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or (network.ssid ~= "" and network.ssid or t("status.wifi"))
+    local link = network.status()
+    network_icon = link.icon
+    network_label = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
     local cell = power.battery()
     local present, level = cell.present, cell.percent
     battery_icon = present and cell.icon or "battery-full-charging"

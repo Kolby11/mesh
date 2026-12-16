@@ -111,7 +111,7 @@ local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 local audio = require("@mesh/audio/model")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
@@ -156,11 +156,10 @@ effect(function()
 end)
 
 effect(function()
-    local online = network.available and network.kind ~= "none"
-    local limited = online and network.connectivity ~= "full" and network.connectivity ~= ""
-    net_state = not online and "red" or limited and "amber" or "green"
-    local name = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or (network.ssid ~= "" and network.ssid or t("status.wifi"))
+    local link = network.status()
+    net_state = not link.connected and "red" or link.limited and "amber" or "green"
+    local name = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
     net_label = t("signal.net_long", { value = name })
 end)
 

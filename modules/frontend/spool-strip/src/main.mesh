@@ -110,7 +110,7 @@ local wm = optional("mesh.wm")
 local media = optional("mesh.media")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 
 -- Rounded perforations along both edges of the film, one every 22 logical
 -- pixels; the scale comes from the strip height so the pitch is stable.
@@ -214,9 +214,10 @@ effect(function()
     else
         parts[#parts + 1] = "AC"
     end
-    if network ~= nil and network.available and network.kind ~= "none" then
-        parts[#parts + 1] = network.kind == "ethernet" and "LAN"
-            or ("WIFI " .. mesh.locale.upper(network.ssid) .. " " .. tostring(network.signal))
+    local link = network.status()
+    if link.connected then
+        parts[#parts + 1] = link.kind == "ethernet" and "LAN"
+            or ("WIFI " .. mesh.locale.upper(link.ssid) .. " " .. tostring(link.strength))
     else
         parts[#parts + 1] = "NO SIGNAL"
     end

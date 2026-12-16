@@ -19,8 +19,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, network = pcall(require, "mesh.network")
-if not ok then network = nil end
+local network = require("@mesh/network/model")
 
 online = false
 kind_text = ""
@@ -30,18 +29,19 @@ bars = {}
 
 effect(function()
     local lit = 0
-    if network ~= nil and network.available and network.kind ~= "none" then
+    local link = network.status()
+    if link.connected then
         online = true
-        if network.kind == "ethernet" then
+        if link.kind == "ethernet" then
             lit = 4
             kind_text = t("tag.wired")
-            name_text = network.interface_name ~= "" and network.interface_name or t("tag.cable")
+            name_text = link.interface ~= "" and link.interface or t("tag.cable")
             network_label = t("tag.wired")
         else
-            local signal = network.signal
+            local signal = link.strength
             lit = math.clamp(math.ceil(signal / 25), 1, 4)
             kind_text = t("tag.wifi")
-            name_text = network.ssid ~= "" and network.ssid or t("tag.wifi")
+            name_text = link.ssid ~= "" and link.ssid or t("tag.wifi")
             network_label = t("tag.wifi_value", { name = name_text, signal = tostring(signal) })
         end
     else

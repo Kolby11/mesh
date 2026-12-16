@@ -64,7 +64,7 @@ local icons = require("@mesh/dynamic-island/icons")
 local audio = require("@mesh/audio/model")
 local ok_media, media = pcall(require, "mesh.media")
 local ok_wm, wm = pcall(require, "mesh.wm")
-local ok_network, network = pcall(require, "mesh.network")
+local network = require("@mesh/network/model")
 local bluetooth = require("@mesh/bluetooth/model")
 local power = require("@mesh/power/model")
 local ok_weather, weather = pcall(require, "mesh.weather")
@@ -154,12 +154,11 @@ if ok_weather then
     end)
 end
 
-if ok_network then
-    effect(function()
-        network_icon = icons.network(network)
-        network_label = icons.network_label(network, t)
-    end)
-end
+effect(function()
+    local link = network.status()
+    network_icon = icons.network(link)
+    network_label = icons.network_label(link, t)
+end)
 
 effect(function()
     local adapter = bluetooth.status()

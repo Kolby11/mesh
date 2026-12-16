@@ -221,7 +221,7 @@ local media = optional("mesh.media")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 -- Three spoke holes and a toothed hub in a 100x100 view box; even-odd turns
@@ -353,16 +353,17 @@ end)
 
 effect(function()
     local lit = 0
-    if network ~= nil and network.available and network.kind ~= "none" then
-        if network.kind == "ethernet" then
+    local link = network.status()
+    if link.connected then
+        if link.kind == "ethernet" then
             lit = 5
             network_short = "LINE"
             network_label = t("net.wired")
         else
-            local signal = network.signal
+            local signal = link.strength
             lit = math.clamp(math.ceil(signal / 20), 1, 5)
             network_short = "WIFI"
-            local name = network.ssid ~= "" and network.ssid or t("net.wifi")
+            local name = link.ssid ~= "" and link.ssid or t("net.wifi")
             network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
         end
     else

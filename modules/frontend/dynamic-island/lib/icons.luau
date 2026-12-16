@@ -45,30 +45,34 @@ function icons.weather(condition, is_day)
     return is_day == false and "weather-clear-night" or "weather-clear"
 end
 
-function icons.network(network)
-    if not network or not network.available or network.kind == "none" or network.kind == "" then
-        return "network-wireless-offline"
-    elseif network.kind == "ethernet" then
-        return "network-wired"
-    end
-    local signal = tonumber(network.signal) or 0
-    if signal >= 75 then
+-- The island's signal ladder has four steps, one more than the network
+-- model's.
+function icons.signal(strength)
+    if strength >= 75 then
         return "network-wireless-signal-excellent"
-    elseif signal >= 50 then
+    elseif strength >= 50 then
         return "network-wireless-signal-good"
-    elseif signal >= 25 then
+    elseif strength >= 25 then
         return "network-wireless-signal-ok"
     end
     return "network-wireless-signal-weak"
 end
 
-function icons.network_label(network, t)
-    if not network or not network.available or network.kind == "none" or network.kind == "" then
+-- `link` is the network model's `status()`.
+function icons.network(link)
+    if link.state == "wifi" then
+        return icons.signal(link.strength)
+    end
+    return link.icon
+end
+
+function icons.network_label(link, t)
+    if not link.connected then
         return t("network.offline")
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         return t("network.wired")
     end
-    return network.ssid ~= "" and network.ssid or t("network.wifi")
+    return link.ssid ~= "" and link.ssid or t("network.wifi")
 end
 
 -- "3:07" or "1:02:45" for a number of seconds.

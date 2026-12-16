@@ -92,7 +92,7 @@ end
 local wm = optional("mesh.wm")
 local media = optional("mesh.media")
 local audio = require("@mesh/audio/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local power_profile = optional("mesh.power-profile")
 local session = optional("mesh.session")
@@ -406,11 +406,12 @@ local function sentence_status()
     else
         clauses[#clauses + 1] = { t("status.no_sound"), {} }
     end
-    if network and network.available then
-        local kind = network.kind
+    local link = network.status()
+    if link.available then
+        local kind = link.kind
         local net = { hint = t("hint.net"), popup = true }
-        if kind == "wifi" and network.ssid ~= "" then
-            net.text = clip(network.ssid, 28)
+        if kind == "wifi" and link.ssid ~= "" then
+            net.text = clip(link.ssid, 28)
             clauses[#clauses + 1] = { t("status.wifi"), { net = net } }
         elseif kind == "ethernet" then
             net.text = t("net.wired")
@@ -1013,22 +1014,23 @@ function onSoundPick(key)
 end
 
 net_lines = computed(function()
-    if not network or network.available ~= true then
+    local link = network.status()
+    if not link.available then
         return paragraphs({ sentence("n0", t("net.offline_long")) })
     end
     local lines = {}
-    local kind = network.kind
-    if kind == "wifi" and network.ssid ~= "" then
-        lines[#lines + 1] = sentence("n1", t("net.connected", { ssid = network.ssid, signal = tostring(network.signal) }))
+    local kind = link.kind
+    if kind == "wifi" and link.ssid ~= "" then
+        lines[#lines + 1] = sentence("n1", t("net.connected", { ssid = link.ssid, signal = tostring(link.strength) }))
     elseif kind == "ethernet" then
-        lines[#lines + 1] = sentence("n1", t("net.wired_long", { iface = network.interface_name }))
+        lines[#lines + 1] = sentence("n1", t("net.wired_long", { iface = link.interface }))
     else
         lines[#lines + 1] = sentence("n1", t("net.offline_long"))
     end
     local names, phrases = {}, {}
-    for _, entry in network.networks do
+    for _, entry in network.networks() do
         if #names >= 5 then break end
-        if (entry.ssid or "") == "" or entry.connected == true then continue end
+        if entry.ssid == "" or entry.connected then continue end
         local name = "net" .. (#names + 1)
         names[#names + 1] = name
         phrases[name] = { text = clip(entry.ssid, 24), key = "connect:" .. tostring(entry.id) }
@@ -1036,7 +1038,7 @@ net_lines = computed(function()
     if #names > 0 then
         lines[#lines + 1] = sentence("n2", t("net.nearby") .. " " .. list_template(names, t("list.and")) .. ".", phrases)
     end
-    local enabled = network.wifi_enabled
+    local enabled = link.wifi_enabled
     lines[#lines + 1] = sentence("n3", t(enabled and "net.wifi_on" or "net.wifi_off"), {
         toggle = { text = t(enabled and "net.turn_off" or "net.turn_on"), key = "wifi" },
     })
@@ -1044,9 +1046,8 @@ net_lines = computed(function()
 end)
 
 function onNetPick(key)
-    if not network or network.available ~= true then return end
     if key == "wifi" then
-        network.set_wifi_enabled(network.wifi_enabled == false)
+        network.toggle_wifi()
     elseif string.sub(key, 1, 8) == "connect:" then
         network.connect(string.sub(key, 9))
         close_note(net_note)

@@ -78,7 +78,7 @@ local icons = require("@mesh/dynamic-island/icons")
 local audio = require("@mesh/audio/model")
 local ok_devices, devices = pcall(require, "mesh.audio-devices")
 local brightness = require("@mesh/brightness/model")
-local ok_network, network = pcall(require, "mesh.network")
+local network = require("@mesh/network/model")
 local bluetooth = require("@mesh/bluetooth/model")
 local ok_notifications, notifications = pcall(require, "mesh.notifications")
 local ok_display, display = pcall(require, "mesh.display")
@@ -125,12 +125,13 @@ end
 
 effect(function()
     local list = {}
-    local wifi_on = ok_network and network.available and network.wifi_enabled
+    local link = network.status()
+    local wifi_on = link.wifi_enabled
     table.insert(list, {
-        id = "wifi", icon = icons.network(ok_network and network or nil), page = "wifi",
-        available = ok_network and network.available, on = wifi_on,
+        id = "wifi", icon = icons.network(link), page = "wifi",
+        available = link.available, on = wifi_on,
         label = t("network.wifi"),
-        state = wifi_on and (network.ssid ~= "" and network.ssid or t("controls.on")) or t("controls.off"),
+        state = wifi_on and (link.ssid ~= "" and link.ssid or t("controls.on")) or t("controls.off"),
     })
     local adapter = bluetooth.status()
     table.insert(list, {
@@ -199,12 +200,13 @@ effect(function()
     if current == "wifi" then
         page_title = t("network.wifi")
         empty_label = t("controls.no_networks")
-        if ok_network and network.available then
-            page_toggle = network.wifi_enabled
-            for _, item in network.networks do
+        local link = network.status()
+        if link.available then
+            page_toggle = link.wifi_enabled
+            for _, item in network.networks() do
                 table.insert(list, {
                     id = item.id,
-                    icon = icons.network({ available = true, kind = "wifi", signal = item.signal }),
+                    icon = icons.signal(item.strength),
                     label = item.ssid ~= "" and item.ssid or t("controls.hidden_network"),
                     detail = item.connected and t("controls.connected")
                         or (item.secured and t("controls.secured") or t("controls.open_network")),
@@ -253,7 +255,7 @@ end)
 
 function openPage(name)
     show(name)
-    if name == "wifi" and ok_network and network.available then network.scan() end
+    if name == "wifi" then network.scan() end
     if name == "bluetooth" then bluetooth.scan() end
 end
 
@@ -262,8 +264,8 @@ function backToMain()
 end
 
 function onTile(id)
-    if id == "wifi" and ok_network and network.available then
-        network.set_wifi_enabled(not network.wifi_enabled)
+    if id == "wifi" then
+        network.toggle_wifi()
     elseif id == "bluetooth" then
         bluetooth.toggle()
     elseif id == "dnd" and ok_notifications and notifications.available then
@@ -287,20 +289,20 @@ function onTile(id)
 end
 
 function onPageToggle(value)
-    if current == "wifi" and ok_network then
-        network.set_wifi_enabled(value == true)
+    if current == "wifi" then
+        network.set_wifi_enabled(value)
     elseif current == "bluetooth" then
         bluetooth.set_enabled(value)
     end
 end
 
 function onRescan()
-    if current == "wifi" and ok_network and network.available then network.scan() end
+    if current == "wifi" then network.scan() end
     if current == "bluetooth" then bluetooth.scan() end
 end
 
 function onRow(id)
-    if current == "wifi" and ok_network then
+    if current == "wifi" then
         network.connect(id)
     elseif current == "bluetooth" then
         bluetooth.toggle_connection(id)

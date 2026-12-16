@@ -49,6 +49,7 @@
         "service.session.control"
       ],
       "modules": {
+        "@mesh/network": ">=0.1.0",
         "@mesh/bluetooth": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
