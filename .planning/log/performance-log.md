@@ -13293,3 +13293,63 @@ Release, `nice -n 19`, machine load 2.5–4. `tools/check-performance` now passe
 
 Lane 1 leaves the index cost unchanged. The pre-existing regression is a backlog item; benchmarks after this one in the gate were not reached.
 
+
+## 2026-12-16 — GPU faults suspend and retry instead of disabling the GPU path
+
+`gpufix` branch · area: presentation GPU path, scene worker, automation IPC
+
+**Report.** The owner's live shell had no `mesh-scene-render` thread although
+Mesa was loaded (idle entry above), and headless runs under compile load logged
+`render path: CPU/SHM, GPU disabled at runtime (buffer allocation failed: scene
+worker did not complete the frame)` twice.
+
+**Cause.** `GpuPresenter::disable` was permanent and every runtime failure
+called it: an incomplete recording, any `SceneSubmitError` (including surface
+capacity, which is transient while removed surfaces retire), any
+`GpuSceneError` other than busy buffers (including the byte budget), a rejected
+import, and a 2 s deadline. That deadline ran from each frame's submission, not
+from worker progress. The worker renders one surface at a time, so at startup
+or a profile switch the last queued surface waits behind every other surface's
+first frame (target allocation, shader compiles); on a machine loaded by
+compiles that exceeds 2 s with a healthy worker, and the session then stays on
+CPU/SHM. The live session's own log line was not available (it writes to a
+terminal), so this is the mechanism the code and the headless warnings show,
+not a reading of the live cause.
+
+**Change.** `gpu_health.rs` holds the policy (table in
+`docs/renderer-ownership.md`, "GPU fault recovery"): a stall suspends the path
+and resumes the same worker when it is idle; a first frame fault costs only
+that frame; device faults suspend and start a new worker off the UI thread.
+Backoff is 1 s doubling to 30 s, cleared by 60 fault-free seconds; only frame
+and device faults count toward disabling (four suspensions, then off, logged
+at error level). The stall clock restarts whenever the worker finishes any
+render. `shell:render_path` / `mesh-shell debug render-path` report the path,
+the reason and the fault history. `MESH_GPU_INJECT_FAULT` plants one fault.
+
+**Verification.** Release build, `tools/headless-shell up amber-crt`
+(sway headless, 1920x1080, scale 1, AMD render node `0xe281`), one run each:
+
+| Injection | Log | `shell:render_path` afterwards |
+| --- | --- | --- |
+| `stall:30:3000` | `GPU suspended (scene worker finished no frame for 2s); retrying in 1s`, then `resumed after` 1.17 s later | `gpu` / `active`, `faults: 1` |
+| `error:30` | `GPU suspended (injected GPU fault); retrying in 1s`, then `restarted after` 1.59 s later | `gpu` / `active`, `faults: 1`, one `mesh-scene-rend` thread |
+
+Before this change either fault left the session on CPU/SHM (the old binary
+has no injection hook, so that side is from the code, not a run). No frame
+timing was measured; the change is to recovery, not to steady-state cost.
+
+**Tests.** New: nine `gpu_health` policy tests, the scene thread's
+progress/idle test, the injected-fault parser test and the `shell:render_path`
+IPC test. Presentation (`--features gpu`) 139 pass, shell lib 528 pass, CLI 23
+pass, frontend-runtime (`--features test-support`) 892 pass / 18 fail, the same
+counts as main after the idle merge; this change touches no frontend-runtime
+code. No test drives the presenter's suspend and resume against a real worker;
+the headless runs above cover that.
+
+**Not changed.** A worker that never returns from a driver call keeps the path
+suspended for the session and still blocks shell exit on its join. Surfaces
+that fell back keep their CPU canvas until their next paint.
+
+**Needs a live Hyprland check.** Restart the owner's shell on this build and
+run `mesh-shell debug render-path` at rest and after a loaded stretch
+(backlog).

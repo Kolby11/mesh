@@ -477,6 +477,25 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
                 .is_some_and(|surface| !surface.removed && surface.latest == commit)
     }
 
+    /// Renders the worker has finished, published or not. A count that stops
+    /// advancing while work is queued means the worker is stuck in a render.
+    pub fn renders_finished(&self) -> u64 {
+        self.shared.state.lock().unwrap().metrics.rendered
+    }
+
+    /// Whether the worker is alive with nothing queued or rendering.
+    pub fn is_idle(&self) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        !state.closed
+            && state.ready.is_empty()
+            && state.surfaces.values().all(|surface| !surface.in_flight)
+    }
+
+    /// Whether the worker exited or was closed; it accepts no more frames.
+    pub fn is_closed(&self) -> bool {
+        self.shared.state.lock().unwrap().closed
+    }
+
     pub fn metrics(&self) -> SceneThreadMetrics {
         let state = self.shared.state.lock().unwrap();
         let mut metrics = state.metrics;

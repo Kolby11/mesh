@@ -65,6 +65,9 @@ and release leases. That worker initializes EGL as soon as the compositor's
 dmabuf feedback arrives, overlapping module loading instead of the first paint. Presentation submits the scene and commits it when the worker
 publishes, so scripts and layout overlap GPU raster; the surface is gated until then, while
 partial damage, compositor backpressure and SHM fallback remain authoritative.
+A GPU fault at runtime suspends the path and retries it with backoff, restarting
+the worker after a device error; only repeated device or allocation failures
+disable it for the session.
 Presentation drops submitted scenes when the role, resolved logical extent, or
 scale changes before import or a buffer retry.
 Preferred-scale changes schedule a full paint and present for the affected

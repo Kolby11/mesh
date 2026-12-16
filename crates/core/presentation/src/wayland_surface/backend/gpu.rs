@@ -5,9 +5,12 @@
 use super::*;
 use mesh_core_render::DamageRect;
 use mesh_core_render::gpu::DRM_FORMAT_ABGR8888;
-use mesh_core_render::gpu::scene::{GpuBufferRelease, GpuSceneOutput, GpuSceneRenderer};
+use super::gpu_health::{FaultResponse, GpuFault, GpuHealth, stall_deadline};
+use mesh_core_render::gpu::scene::{
+    GpuBufferRelease, GpuSceneError, GpuSceneOutput, GpuSceneRenderer, InjectedFault,
+};
 use mesh_core_render::prepared_scene::SceneCanvas;
-use mesh_core_render::scene_thread::SceneRenderThread;
+use mesh_core_render::scene_thread::{SceneRenderThread, SceneSubmitError, SceneSurface};
 use smallvec::SmallVec;
 use smithay_client_toolkit::dmabuf::{DmabufFeedback, DmabufHandler, DmabufState};
 use std::collections::HashMap;
@@ -128,19 +131,66 @@ pub(in crate::wayland_surface) struct GpuRuntime {
     worker: Arc<SceneRenderThread<GpuSceneRenderer>>,
     wake: Arc<std::os::fd::OwnedFd>,
     description: String,
+    /// The worker's finished-render count and when it last changed.
+    progress: std::cell::Cell<(u64, Option<Instant>)>,
+    /// Canvases whose retirement reaches this worker. A canvas that outlives
+    /// a replaced worker is adopted on its next submission.
+    adopted: Arc<std::sync::Mutex<std::collections::BTreeSet<SceneSurface>>>,
 }
 
-/// Whether this backend renders on the GPU. Resolved once, on the first
-/// canvas request, so the shell never mixes the two within a session unless
-/// a surface is explicitly asked to paint on the CPU. Every outcome carries
-/// the reason, readable through [`WaylandSurfaceBackend::render_path`].
-pub(in crate::wayland_surface) enum GpuPresenter {
+impl GpuRuntime {
+    /// When the worker last finished a render, as observed by this thread.
+    fn last_progress(&self, now: Instant) -> Option<Instant> {
+        let (seen, at) = self.progress.get();
+        let finished = self.worker.renders_finished();
+        if finished == seen {
+            return at;
+        }
+        self.progress.set((finished, Some(now)));
+        Some(now)
+    }
+
+    fn adopt(&self, canvas: &mut SceneCanvas) {
+        if !self.adopted.lock().unwrap().insert(canvas.surface) {
+            return;
+        }
+        let worker = Arc::clone(&self.worker);
+        let adopted = Arc::clone(&self.adopted);
+        canvas.on_retire(move |surface| {
+            adopted.lock().unwrap().remove(&surface);
+            worker.remove_surface(surface);
+        });
+    }
+}
+
+/// Whether this backend renders on the GPU, and why not when it does not.
+/// The path is resolved on the first canvas request. A runtime fault follows
+/// [`GpuHealth`]: it costs one frame, suspends the path until a retry, or,
+/// after repeated device or allocation failures, disables it for the session.
+pub(in crate::wayland_surface) struct GpuPresenter {
+    state: GpuState,
+    health: GpuHealth,
+}
+
+enum GpuState {
     Untried,
     /// EGL and the scene worker initializing on a helper thread since the
     /// connection was made; the first canvas request waits for it.
     Starting(std::thread::JoinHandle<Result<StartedWorker, String>>),
     Ready(GpuRuntime),
+    Suspended(Suspension),
     Unavailable(String),
+}
+
+/// The GPU path paused after a fault; surfaces paint on the CPU meanwhile.
+struct Suspension {
+    reason: String,
+    retry_at: Instant,
+    /// The worker to resume with once it is idle: one that stalled, or one
+    /// whose frames kept failing. An exited worker is replaced.
+    paused: Option<GpuRuntime>,
+    /// The replacement worker initializing off the UI thread.
+    restart: Option<std::thread::JoinHandle<Result<StartedWorker, String>>>,
 }
 
 /// A scene worker whose formats are not yet checked against the compositor.
@@ -152,20 +202,38 @@ pub(in crate::wayland_surface) struct StartedWorker {
 }
 
 impl GpuPresenter {
+    pub(in crate::wayland_surface) fn new() -> Self {
+        Self {
+            state: GpuState::Untried,
+            health: GpuHealth::default(),
+        }
+    }
+
+    fn runtime(&mut self, dmabuf: &DmabufProtocol) -> Option<&GpuRuntime> {
+        self.resolve(dmabuf);
+        match &self.state {
+            GpuState::Ready(runtime) => Some(runtime),
+            _ => None,
+        }
+    }
+
     pub(in crate::wayland_surface) fn worker(
         &mut self,
         dmabuf: &DmabufProtocol,
     ) -> Option<&Arc<SceneRenderThread<GpuSceneRenderer>>> {
-        self.resolve(dmabuf);
-        match self {
-            Self::Ready(runtime) => Some(&runtime.worker),
+        self.runtime(dmabuf).map(|runtime| &runtime.worker)
+    }
+
+    fn ready(&self) -> Option<&GpuRuntime> {
+        match &self.state {
+            GpuState::Ready(runtime) => Some(runtime),
             _ => None,
         }
     }
 
     pub(in crate::wayland_surface) fn wake_fd(&self) -> Option<&std::os::fd::OwnedFd> {
-        match self {
-            Self::Ready(runtime) => Some(&runtime.wake),
+        match &self.state {
+            GpuState::Ready(runtime) => Some(&runtime.wake),
             _ => None,
         }
     }
@@ -173,65 +241,197 @@ impl GpuPresenter {
     /// Start initializing the GPU path in the background, so EGL setup
     /// overlaps the shell's startup instead of its first paint.
     pub(in crate::wayland_surface) fn prestart(&mut self, dmabuf: &DmabufProtocol) {
-        if !matches!(self, Self::Untried) {
+        if !matches!(self.state, GpuState::Untried) {
             return;
         }
-        let Ok((device, size_classes)) = Self::device(dmabuf) else {
-            return;
-        };
-        if let Ok(start) = std::thread::Builder::new()
-            .name("mesh-gpu-start".into())
-            .spawn(move || Self::spawn_worker(device, size_classes))
-        {
-            *self = Self::Starting(start);
+        if let Ok(start) = Self::spawn_start(dmabuf) {
+            self.state = GpuState::Starting(start);
         }
     }
 
+    fn spawn_start(
+        dmabuf: &DmabufProtocol,
+    ) -> Result<std::thread::JoinHandle<Result<StartedWorker, String>>, String> {
+        let (device, size_classes) = Self::device(dmabuf)?;
+        std::thread::Builder::new()
+            .name("mesh-gpu-start".into())
+            .spawn(move || Self::spawn_worker(device, size_classes))
+            .map_err(|error| format!("GPU initialization thread: {error}"))
+    }
+
     fn resolve(&mut self, dmabuf: &DmabufProtocol) {
-        if matches!(self, Self::Starting(_)) {
-            let Self::Starting(start) = std::mem::replace(self, Self::Untried) else {
-                unreachable!("matched above");
-            };
-            let started = start
-                .join()
-                .unwrap_or_else(|_| Err("GPU initialization panicked".into()));
-            *self = match started.and_then(|started| Self::finish(started, dmabuf)) {
-                Ok(runtime) => {
-                    tracing::info!("render path: GPU ({})", runtime.description);
-                    Self::Ready(runtime)
-                }
-                Err(reason) => {
-                    tracing::info!("render path: CPU/SHM ({reason})");
-                    Self::Unavailable(reason)
-                }
-            };
+        match &self.state {
+            GpuState::Starting(_) => {
+                let GpuState::Starting(start) =
+                    std::mem::replace(&mut self.state, GpuState::Untried)
+                else {
+                    unreachable!("matched above");
+                };
+                let started = start
+                    .join()
+                    .unwrap_or_else(|_| Err("GPU initialization panicked".into()));
+                self.state = Self::started_state(started.and_then(|started| Self::finish(started, dmabuf)));
+            }
+            GpuState::Untried => {
+                self.state = Self::started_state(Self::start(dmabuf));
+            }
+            GpuState::Suspended(_) => self.retry(dmabuf, Instant::now()),
+            GpuState::Ready(_) | GpuState::Unavailable(_) => {}
         }
-        if matches!(self, Self::Untried) {
-            *self = match Self::start(dmabuf) {
-                Ok(runtime) => {
-                    tracing::info!("render path: GPU ({})", runtime.description);
-                    Self::Ready(runtime)
+    }
+
+    fn started_state(started: Result<GpuRuntime, String>) -> GpuState {
+        match started {
+            Ok(runtime) => {
+                tracing::info!("render path: GPU ({})", runtime.description);
+                GpuState::Ready(runtime)
+            }
+            Err(reason) => {
+                tracing::info!("render path: CPU/SHM ({reason})");
+                GpuState::Unavailable(reason)
+            }
+        }
+    }
+
+    /// Return a suspended path to the GPU once its backoff has passed: a
+    /// paused worker when it is idle again, otherwise a replacement worker
+    /// that initializes off this thread.
+    fn retry(&mut self, dmabuf: &DmabufProtocol, now: Instant) {
+        let GpuState::Suspended(suspension) = &mut self.state else {
+            return;
+        };
+        if now < suspension.retry_at {
+            return;
+        }
+        if let Some(runtime) = &suspension.paused {
+            if !runtime.worker.is_closed() {
+                if !runtime.worker.is_idle() {
+                    return;
                 }
+                let runtime = suspension.paused.take().expect("checked above");
+                tracing::info!(
+                    "render path: GPU ({}), resumed after: {}",
+                    runtime.description,
+                    suspension.reason
+                );
+                self.health.record_resume(now);
+                self.state = GpuState::Ready(runtime);
+                return;
+            }
+            // Canvases still hold the exited worker; it is joined when the
+            // last of them retires.
+            suspension.paused = None;
+        }
+        let Some(restart) = suspension.restart.take() else {
+            match Self::spawn_start(dmabuf) {
+                Ok(restart) => suspension.restart = Some(restart),
                 Err(reason) => {
-                    tracing::info!("render path: CPU/SHM ({reason})");
-                    Self::Unavailable(reason)
+                    self.fault(GpuFault::Device, &reason, now);
                 }
-            };
+            }
+            return;
+        };
+        if !restart.is_finished() {
+            suspension.restart = Some(restart);
+            return;
+        }
+        let started = restart
+            .join()
+            .unwrap_or_else(|_| Err("GPU initialization panicked".into()));
+        match started.and_then(|started| Self::finish(started, dmabuf)) {
+            Ok(runtime) => {
+                tracing::info!(
+                    "render path: GPU ({}), restarted after: {}",
+                    runtime.description,
+                    suspension.reason
+                );
+                self.health.record_resume(now);
+                self.state = GpuState::Ready(runtime);
+            }
+            Err(reason) => {
+                self.fault(GpuFault::Device, &reason, now);
+            }
         }
     }
 
     pub(in crate::wayland_surface) fn render_path(&mut self, dmabuf: &DmabufProtocol) -> String {
+        self.report(dmabuf).to_string()
+    }
+
+    pub(in crate::wayland_surface) fn report(
+        &mut self,
+        dmabuf: &DmabufProtocol,
+    ) -> crate::RenderPathReport {
         self.resolve(dmabuf);
-        match self {
-            Self::Ready(runtime) => format!("GPU ({})", runtime.description),
-            Self::Unavailable(reason) => format!("CPU/SHM ({reason})"),
-            Self::Untried | Self::Starting(_) => unreachable!("resolved above"),
+        let (state, detail, retry_in) = match &self.state {
+            GpuState::Ready(runtime) => {
+                (crate::RenderPathState::Gpu, runtime.description.clone(), None)
+            }
+            GpuState::Suspended(suspension) => (
+                crate::RenderPathState::Suspended,
+                suspension.reason.clone(),
+                Some(
+                    suspension
+                        .retry_at
+                        .saturating_duration_since(Instant::now()),
+                ),
+            ),
+            GpuState::Unavailable(reason) => {
+                (crate::RenderPathState::Unavailable, reason.clone(), None)
+            }
+            GpuState::Untried | GpuState::Starting(_) => unreachable!("resolved above"),
+        };
+        crate::RenderPathReport {
+            state,
+            detail,
+            retry_in,
+            faults: self.health.total_faults(),
+            last_fault: self.health.last_fault().map(str::to_owned),
         }
     }
 
-    pub(in crate::wayland_surface) fn disable(&mut self, reason: &PresentationError) {
-        tracing::warn!("render path: CPU/SHM, GPU disabled at runtime ({reason})");
-        *self = Self::Unavailable(format!("disabled after GPU error: {reason}"));
+    /// Apply the fault policy. Returns whether the GPU path still serves
+    /// frames, in which case only the failed frame is lost.
+    fn fault(
+        &mut self,
+        fault: GpuFault,
+        reason: &str,
+        now: Instant,
+    ) -> bool {
+        match self.health.record_fault(fault, reason, now) {
+            FaultResponse::RepaintFrame => {
+                tracing::warn!("gpu present: frame failed ({reason}); repainting it on the GPU");
+                true
+            }
+            FaultResponse::Suspend { backoff, restart } => {
+                tracing::warn!(
+                    "render path: CPU/SHM, GPU suspended ({reason}); retrying in {}s",
+                    backoff.as_secs()
+                );
+                let previous = std::mem::replace(&mut self.state, GpuState::Untried);
+                let paused = match previous {
+                    GpuState::Ready(runtime) if !restart => Some(runtime),
+                    _ => None,
+                };
+                self.state = GpuState::Suspended(Suspension {
+                    reason: reason.to_owned(),
+                    retry_at: now + backoff,
+                    paused,
+                    restart: None,
+                });
+                false
+            }
+            FaultResponse::Disable => {
+                tracing::error!(
+                    "render path: CPU/SHM, GPU disabled for this session after {} faults (last: {reason})",
+                    self.health.total_faults()
+                );
+                self.state = GpuState::Unavailable(format!(
+                    "disabled after repeated GPU failures, last: {reason}"
+                ));
+                false
+            }
+        }
     }
 
     fn start(dmabuf: &DmabufProtocol) -> Result<GpuRuntime, String> {
@@ -267,6 +467,9 @@ impl GpuPresenter {
             move || {
                 let mut renderer = GpuSceneRenderer::new(device, size_classes)?;
                 let planes = renderer.probe()?;
+                if let Some(fault) = injected_fault() {
+                    renderer.inject_fault(fault);
+                }
                 let _ = send_probe.send(planes);
                 Ok(renderer)
             },
@@ -308,7 +511,50 @@ impl GpuPresenter {
                 "device {device:#x}, format {:#x}, modifier {:#x}",
                 planes.fourcc, planes.modifier
             ),
+            progress: Default::default(),
+            adopted: Arc::default(),
         })
+    }
+}
+
+/// `MESH_GPU_INJECT_FAULT` plants one fault in the first scene worker of the
+/// process, so a restarted worker is healthy. See [`InjectedFault::parse`].
+fn injected_fault() -> Option<InjectedFault> {
+    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let spec = std::env::var("MESH_GPU_INJECT_FAULT").ok()?;
+    if TAKEN.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let fault = InjectedFault::parse(&spec);
+    if fault.is_none() {
+        tracing::warn!("ignoring MESH_GPU_INJECT_FAULT={spec}: expected stall:<render>:<ms> or error:<render>");
+    }
+    fault
+}
+
+/// Which faults lose the context or the compositor's import, and which lose
+/// only the frame that hit them.
+fn scene_error_fault(error: &GpuSceneError) -> GpuFault {
+    match error {
+        GpuSceneError::ResourceBudget
+        | GpuSceneError::BuffersBusy
+        | GpuSceneError::Gpu(mesh_core_render::gpu::GpuError::SurfaceAllocation { .. }) => {
+            GpuFault::Frame
+        }
+        GpuSceneError::Gpu(_) | GpuSceneError::Descriptor(_) | GpuSceneError::Injected => {
+            GpuFault::Device
+        }
+    }
+}
+
+fn submit_error_fault(error: SceneSubmitError) -> GpuFault {
+    match error {
+        SceneSubmitError::Closed => GpuFault::Device,
+        SceneSubmitError::ResourceRevisionMismatch
+        | SceneSubmitError::MissingSurfaceExtent
+        | SceneSubmitError::SurfaceRemoved
+        | SceneSubmitError::SurfaceCapacity
+        | SceneSubmitError::CommitExhausted => GpuFault::Frame,
     }
 }
 
@@ -496,13 +742,32 @@ impl WaylandSurfaceBackend {
         self.gpu.render_path(&self.state.dmabuf)
     }
 
+    pub fn render_path_report(&mut self) -> crate::RenderPathReport {
+        self.gpu.report(&self.state.dmabuf)
+    }
+
     pub fn allocate_scene_canvas(&mut self, width: u32, height: u32) -> Option<SceneCanvas> {
-        let worker = Arc::clone(self.gpu.worker(&self.state.dmabuf)?);
+        let runtime = self.gpu.runtime(&self.state.dmabuf)?;
         let mut canvas = SceneCanvas::new(width.max(1), height.max(1))?;
-        canvas.on_retire(move |surface| {
-            worker.remove_surface(surface);
-        });
+        runtime.adopt(&mut canvas);
         Some(canvas)
+    }
+
+    /// Apply the fault policy. When it takes the GPU path away, every frame
+    /// in flight is reported unpresented so its surface repaints on the CPU.
+    fn gpu_fault(&mut self, fault: GpuFault, reason: &str) {
+        if !self.gpu.fault(fault, reason, Instant::now()) {
+            self.gpu_unavailable_fails_pending();
+        }
+    }
+
+    fn gpu_unavailable_fails_pending(&mut self) {
+        for pending in std::mem::take(&mut self.scene_pending) {
+            self.scene_results.push(crate::SceneCompletion {
+                surface_id: pending.surface_id,
+                presented: false,
+            });
+        }
     }
 }
 
@@ -521,10 +786,6 @@ pub(in crate::wayland_surface) struct PendingScene {
     waiting_for_release: bool,
 }
 
-/// How long a submitted frame may stay unpublished before the worker is
-/// considered wedged and the backend falls back to SHM.
-const SCENE_COMPLETION_DEADLINE: Duration = Duration::from_secs(2);
-
 impl WaylandSurfaceBackend {
     /// Hand the finished recording to the worker. The commit, import and
     /// attach happen in [`Self::poll_scene_completions`] once the worker
@@ -538,9 +799,11 @@ impl WaylandSurfaceBackend {
         if self.scene_in_flight(surface_id) {
             return PresentStatus::NotReady;
         }
-        let Some(worker) = self.gpu.worker(&self.state.dmabuf).cloned() else {
+        let Some(runtime) = self.gpu.runtime(&self.state.dmabuf) else {
             return PresentStatus::NotReady;
         };
+        runtime.adopt(scene);
+        let worker = Arc::clone(&runtime.worker);
         let Some(entry) = self.state.surfaces.get(surface_id) else {
             return PresentStatus::SurfaceMissing;
         };
@@ -549,9 +812,7 @@ impl WaylandSurfaceBackend {
         let logical_size = entry.resolved_extent(self.output_logical_size_for_surface(surface_id));
         scene.include_damage(damage);
         let Some(snapshot) = scene.snapshot(scale) else {
-            self.gpu.disable(&PresentationError::BufferAlloc(
-                "scene recording is incomplete".into(),
-            ));
+            self.submit_failed(surface_id, GpuFault::Frame, "scene recording is incomplete");
             return PresentStatus::NotReady;
         };
         match worker.submit(snapshot) {
@@ -570,12 +831,24 @@ impl WaylandSurfaceBackend {
                 PresentStatus::Submitted
             }
             Err(error) => {
-                self.gpu.disable(&PresentationError::BufferAlloc(format!(
-                    "scene submit: {error:?}"
-                )));
+                self.submit_failed(
+                    surface_id,
+                    submit_error_fault(error),
+                    &format!("scene submit: {error:?}"),
+                );
                 PresentStatus::NotReady
             }
         }
+    }
+
+    /// The frame never reached the worker; its surface repaints whichever
+    /// path the policy leaves active.
+    fn submit_failed(&mut self, surface_id: &str, fault: GpuFault, reason: &str) {
+        self.gpu_fault(fault, reason);
+        self.scene_results.push(crate::SceneCompletion {
+            surface_id: surface_id.to_string(),
+            presented: false,
+        });
     }
 
     pub(super) fn scene_in_flight(&self, surface_id: &str) -> bool {
@@ -584,12 +857,11 @@ impl WaylandSurfaceBackend {
             .any(|pending| pending.surface_id == surface_id)
     }
 
-    /// The oldest queued/active job's fault deadline. Completed and
-    /// release-blocked frames wait for protocol events instead.
+    /// When the oldest queued/active job counts as a worker stall. Completed
+    /// and release-blocked frames wait for protocol events instead.
     pub(super) fn scene_deadline(&self) -> Option<Instant> {
-        let GpuPresenter::Ready(runtime) = &self.gpu else {
-            return None;
-        };
+        let runtime = self.gpu.ready()?;
+        let progress = runtime.last_progress(Instant::now());
         self.scene_pending
             .iter()
             .filter(|pending| {
@@ -597,7 +869,7 @@ impl WaylandSurfaceBackend {
                     .worker
                     .completion_pending(pending.scene, pending.commit)
             })
-            .map(|pending| pending.submitted + SCENE_COMPLETION_DEADLINE)
+            .map(|pending| stall_deadline(pending.submitted, progress))
             .min()
     }
 
@@ -619,7 +891,12 @@ impl WaylandSurfaceBackend {
         if self.scene_pending.is_empty() {
             return;
         }
-        let Some(worker) = self.gpu.worker(&self.state.dmabuf).cloned() else {
+        let now = Instant::now();
+        let Some((worker, progress)) = self
+            .gpu
+            .runtime(&self.state.dmabuf)
+            .map(|runtime| (Arc::clone(&runtime.worker), runtime.last_progress(now)))
+        else {
             for pending in std::mem::take(&mut self.scene_pending) {
                 self.scene_results.push(crate::SceneCompletion {
                     surface_id: pending.surface_id,
@@ -631,6 +908,11 @@ impl WaylandSurfaceBackend {
         let pending = std::mem::take(&mut self.scene_pending);
         let mut waiting: Vec<PendingScene> = Vec::new();
         for mut pending in pending {
+            if self.gpu.ready().is_none() {
+                // A fault earlier in this pass took the GPU path away.
+                waiting.push(pending);
+                continue;
+            }
             let Some(entry) = self.state.surfaces.get(&pending.surface_id).filter(|entry| {
                 // A toplevel may commit a frame laid out for the size it had
                 // when the frame began: during a drag resize every frame would
@@ -675,15 +957,22 @@ impl WaylandSurfaceBackend {
                 waiting.push(pending);
                 continue;
             }
+            let in_progress = worker.completion_pending(pending.scene, pending.commit);
             let Some(done) = worker.take_completed(pending.scene) else {
-                if pending.submitted.elapsed() > SCENE_COMPLETION_DEADLINE {
-                    self.gpu.disable(&PresentationError::BufferAlloc(
-                        "scene worker did not complete the frame".into(),
-                    ));
+                if !in_progress {
                     self.scene_results.push(crate::SceneCompletion {
                         surface_id: pending.surface_id,
                         presented: false,
                     });
+                } else if now > stall_deadline(pending.submitted, progress) {
+                    waiting.push(pending);
+                    self.gpu_fault(
+                        GpuFault::Stall,
+                        &format!(
+                            "scene worker finished no frame for {}s",
+                            super::gpu_health::STALL_DEADLINE.as_secs()
+                        ),
+                    );
                 } else {
                     waiting.push(pending);
                 }
@@ -728,6 +1017,9 @@ impl WaylandSurfaceBackend {
         }
         waiting.append(&mut self.scene_pending);
         self.scene_pending = waiting;
+        if self.gpu.ready().is_none() {
+            self.gpu_unavailable_fails_pending();
+        }
     }
 
     fn import_scene_output(
@@ -751,8 +1043,7 @@ impl WaylandSurfaceBackend {
                 return false;
             }
             Err(error) => {
-                self.gpu
-                    .disable(&PresentationError::BufferAlloc(error.to_string()));
+                self.gpu_fault(scene_error_fault(&error), &error.to_string());
                 return false;
             }
         };
@@ -776,7 +1067,7 @@ impl WaylandSurfaceBackend {
             Ok(Some((index, copied))) => (BufferSlot::Dmabuf(index), copied),
             Ok(None) => return false,
             Err(error) => {
-                self.gpu.disable(&error);
+                self.gpu_fault(GpuFault::Device, &error.to_string());
                 return false;
             }
         };
