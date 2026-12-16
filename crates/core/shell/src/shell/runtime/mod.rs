@@ -997,6 +997,7 @@ impl Shell {
             ShellMessage::Ipc(_) => "ipc",
             ShellMessage::IpcProfileSwitch { .. } => "ipc_profile_switch",
             ShellMessage::IpcLock { .. } => "ipc_lock",
+            ShellMessage::IpcRenderPath { .. } => "ipc_render_path",
             ShellMessage::ThemePreparationFinished { .. } => "theme_preparation_finished",
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
                 "control_plane_settings_commit_finished"
@@ -1305,6 +1306,9 @@ impl Shell {
             },
             ShellMessage::IpcLock { response } => {
                 pending.extend(self.apply_ipc_lock(response)?);
+            }
+            ShellMessage::IpcRenderPath { response } => {
+                let _ = response.send(self.presentation_engine.render_path_report());
             }
             ShellMessage::ThemePreparationFinished { result } => {
                 let Some(preparing) = self.pending_control_plane_commit.take() else {

@@ -13,6 +13,8 @@ mod entry;
 mod events;
 #[cfg(feature = "gpu")]
 mod gpu;
+#[cfg(feature = "gpu")]
+mod gpu_health;
 mod present;
 mod protocol;
 mod shm;

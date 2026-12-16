@@ -654,12 +654,51 @@ fn cmd_locale_set_with_policy(requested: Option<String>, policy: mesh_core_confi
 fn cmd_debug(args: &[String]) {
     match args.first().map(String::as_str) {
         Some("profiling") => send_ipc_command("shell:debug_profiling"),
+        Some("render-path") => cmd_debug_render_path(&args[1..]),
         Some(other) => {
             eprintln!("unknown debug command: {other}");
-            eprintln!("usage: mesh-shell debug [profiling]");
+            eprintln!("usage: mesh-shell debug [profiling|render-path [--json]]");
             std::process::exit(1);
         }
         None => send_ipc_command("shell:debug_overlay"),
+    }
+}
+
+/// Prints whether the running shell paints on the GPU and, when it does not,
+/// why. Exits 1 on the CPU path so scripts can test it.
+fn cmd_debug_render_path(args: &[String]) {
+    let json = match args {
+        [] => false,
+        [flag] if flag == "--json" => true,
+        _ => exit_error("usage: mesh-shell debug render-path [--json]"),
+    };
+    let response = match try_send_ipc_command("shell:render_path") {
+        Ok(response) => response,
+        Err(IpcCommandError::Rejected(response)) if response.contains("unknown-command") => {
+            exit_error(
+                "the running shell predates `shell:render_path`; restart it with this build to query its render path",
+            )
+        }
+        Err(error) => exit_error(error.to_string()),
+    };
+    let report: serde_json::Value = serde_json::from_str(response.trim())
+        .unwrap_or_else(|error| exit_error(format!("invalid render path response: {error}")));
+    if json {
+        println!("{}", response.trim());
+    } else {
+        println!(
+            "render path: {}",
+            report["summary"].as_str().unwrap_or("unknown")
+        );
+        if let Some(faults) = report["faults"].as_u64().filter(|faults| *faults > 0) {
+            println!(
+                "GPU faults this session: {faults} (last: {})",
+                report["last_fault"].as_str().unwrap_or("unknown")
+            );
+        }
+    }
+    if report["path"] != "gpu" {
+        std::process::exit(1);
     }
 }
 
@@ -2396,6 +2435,7 @@ fn cmd_help() {
     );
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
+    println!("            render-path [--json]  print whether the running shell paints on the GPU, and why not");
     println!("  focus <surface-id>  Give a visible surface the keyboard (for compositor keybinds)");
     println!("  surface <show|hide|toggle|focus> <surface>");
     println!("            Drive a surface by instance id, module id or alias");

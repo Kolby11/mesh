@@ -110,6 +110,12 @@ in the session's `logs/blocked.log`. Hyprland-only services are unavailable.
 `tools/headless-input-anchor.py` keeps one virtual pointer on the seat so
 `wlrctl` clicks are not lost while the client re-binds its pointer.
 
+`MESH_GPU_INJECT_FAULT=stall:40:3000 ./tools/headless-shell up glass` stalls
+the scene worker once; `./tools/headless-shell run mesh-shell debug render-path`
+(with the session's binary first on `PATH`, or `headless-shell ipc
+shell:render_path`) then shows the GPU path suspended and, after the next
+paint past the backoff, active again with the fault recorded.
+
 `up` returns once the shell is idle (its own CPU time settles, so a loaded
 host only makes it slower), and `wait-idle` waits the same way after any
 action. `status` reports whether the session is running and whether its

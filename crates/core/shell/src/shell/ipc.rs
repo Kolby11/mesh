@@ -226,6 +226,20 @@ async fn handle_ipc_client(
                 .await?;
             continue;
         }
+        if command == "shell:render_path" {
+            let (response, answered) = oneshot::channel();
+            tx.send(ShellMessage::IpcRenderPath { response }).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
+            })?;
+            wake.wake();
+            let report = answered
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed"))?;
+            writer
+                .write_all(render_path_response_line(&report).as_bytes())
+                .await?;
+            continue;
+        }
         match request {
             Some(request) => {
                 tx.send(ShellMessage::Ipc(request)).map_err(|_| {
@@ -302,6 +316,21 @@ fn lock_response_line(response: &IpcLockResponse) -> String {
         }
     };
     value.to_string() + "\n"
+}
+
+fn render_path_response_line(report: &mesh_core_presentation::RenderPathReport) -> String {
+    serde_json::json!({
+        "ok": true,
+        "path": report.path(),
+        "state": report.state_name(),
+        "detail": report.detail,
+        "retry_in_ms": report.retry_in.map(|retry_in| retry_in.as_millis() as u64),
+        "faults": report.faults,
+        "last_fault": report.last_fault,
+        "summary": report.to_string(),
+    })
+    .to_string()
+        + "\n"
 }
 
 async fn read_ipc_command<R: tokio::io::AsyncRead + Unpin>(
@@ -659,6 +688,92 @@ mod tests {
                     panic!("expected a lock IPC message");
                 };
                 response.send(outcome).unwrap();
+
+                let mut line = String::new();
+                client.read_to_string(&mut line).await.unwrap();
+                task.await.unwrap().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(line.trim()).unwrap(),
+                    expected
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn render_path_ipc_reports_the_path_and_its_fallback_reason() {
+        use mesh_core_presentation::{RenderPathReport, RenderPathState};
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(async {
+            for (report, expected) in [
+                (
+                    RenderPathReport {
+                        state: RenderPathState::Gpu,
+                        detail: "device 0xe281".into(),
+                        retry_in: None,
+                        faults: 1,
+                        last_fault: Some("scene worker finished no frame for 2s".into()),
+                    },
+                    serde_json::json!({
+                        "ok": true,
+                        "path": "gpu",
+                        "state": "active",
+                        "detail": "device 0xe281",
+                        "retry_in_ms": null,
+                        "faults": 1,
+                        "last_fault": "scene worker finished no frame for 2s",
+                        "summary": "GPU (device 0xe281; recovered from 1 fault(s), last: scene worker finished no frame for 2s)",
+                    }),
+                ),
+                (
+                    RenderPathReport {
+                        state: RenderPathState::Suspended,
+                        detail: "injected GPU fault".into(),
+                        retry_in: Some(std::time::Duration::from_millis(1500)),
+                        faults: 2,
+                        last_fault: Some("injected GPU fault".into()),
+                    },
+                    serde_json::json!({
+                        "ok": true,
+                        "path": "cpu",
+                        "state": "suspended",
+                        "detail": "injected GPU fault",
+                        "retry_in_ms": 1500,
+                        "faults": 2,
+                        "last_fault": "injected GPU fault",
+                        "summary": "CPU/SHM (GPU suspended: injected GPU fault; retry in 1s)",
+                    }),
+                ),
+                (
+                    RenderPathReport {
+                        state: RenderPathState::Unavailable,
+                        detail: "MESH_RENDER_GPU=0".into(),
+                        retry_in: None,
+                        faults: 0,
+                        last_fault: None,
+                    },
+                    serde_json::json!({
+                        "ok": true,
+                        "path": "cpu",
+                        "state": "unavailable",
+                        "detail": "MESH_RENDER_GPU=0",
+                        "retry_in_ms": null,
+                        "faults": 0,
+                        "last_fault": null,
+                        "summary": "CPU/SHM (MESH_RENDER_GPU=0)",
+                    }),
+                ),
+            ] {
+                let (mut client, server) = tokio::net::UnixStream::pair().unwrap();
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                let task = tokio::spawn(handle_ipc_client(server, tx, test_wake_handle()));
+
+                client.write_all(b"shell:render_path\n").await.unwrap();
+                client.shutdown().await.unwrap();
+                let Some(ShellMessage::IpcRenderPath { response }) = rx.recv().await else {
+                    panic!("expected a render path IPC message");
+                };
+                response.send(report).unwrap();
 
                 let mut line = String::new();
                 client.read_to_string(&mut line).await.unwrap();
