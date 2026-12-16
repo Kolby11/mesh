@@ -24,6 +24,36 @@ fn take_shell_effects(
     Some((scope, effects))
 }
 
+/// The chunk name, first script line and template expression positions that
+/// runtime errors report for a component file.
+fn script_origin(
+    module_id: &str,
+    module_dir: &Path,
+    source_path: &Path,
+    component: &mesh_core_component::ComponentFile,
+) -> mesh_core_scripting::ScriptOrigin {
+    let name = match source_path.strip_prefix(module_dir) {
+        Ok(relative) => format!("{module_id}/{}", relative.display()),
+        Err(_) => source_path.display().to_string(),
+    };
+    mesh_core_scripting::ScriptOrigin {
+        name,
+        first_line: component.script.as_ref().map_or(1, |script| script.line),
+        expression_positions: component
+            .template_expressions
+            .iter()
+            .zip(&component.template_expression_positions)
+            .filter_map(|(expression, position)| {
+                let position = (*position)?;
+                Some((
+                    expression.source().trim().to_owned(),
+                    (position.line, position.column),
+                ))
+            })
+            .collect(),
+    }
+}
+
 fn render_stack_contains_cycle(stack: &[String], module_id: &str) -> bool {
     stack
         .iter()
@@ -976,11 +1006,19 @@ impl FrontendSurfaceComponent {
                 Some(script) if script.lang != mesh_core_component::ScriptLang::Luau => {
                     script_ctx.execute_javascript_component(script, &template_expressions)
                 }
-                script => script_ctx.compile_and_execute_component_with_compiled(
+                script => {
+                    script_ctx.set_script_origin(script_origin(
+                        &manifest.package.id,
+                        &self.module_dir,
+                        source_path,
+                        component,
+                    ));
+                    script_ctx.compile_and_execute_component_with_compiled(
                     script.as_ref().map_or("", |script| script.source.as_str()),
                     &interface_imports,
                     &template_expressions,
-                ),
+                    )
+                }
             }
                 .map_err(|source| ComponentError::Script {
                     component_id: component_id.clone(),

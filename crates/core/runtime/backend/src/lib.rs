@@ -407,6 +407,7 @@ pub async fn spawn_backend_service(
         capabilities,
         settings.into(),
         script_source,
+        None,
         BackendEventSender::Unbounded(tx),
         CommandReceiver::Unbounded(cmd_rx),
         None,
@@ -470,6 +471,7 @@ pub async fn spawn_backend_service_bounded_with_events(
         capabilities,
         settings.into(),
         script_source,
+        None,
         BackendEventSender::Unbounded(tx),
         CommandReceiver::Bounded(cmd_rx),
         command_registry,
@@ -554,6 +556,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
         capabilities,
         settings,
         script_source,
+        None,
         tx,
         cmd_rx,
         command_registry,
@@ -577,6 +580,7 @@ pub async fn spawn_backend_service_with_demand(
     capabilities: CapabilitySet,
     settings: impl Into<BackendSettings>,
     script_source: String,
+    script_name: Option<String>,
     tx: mpsc::Sender<BackendServiceEvent>,
     cmd_rx: mpsc::Receiver<BackendServiceCommand>,
     command_registry: Option<mesh_core_scripting::BackendCommandRegistry>,
@@ -592,6 +596,7 @@ pub async fn spawn_backend_service_with_demand(
         capabilities,
         settings.into(),
         script_source,
+        script_name,
         BackendEventSender::Bounded(tx),
         CommandReceiver::Bounded(cmd_rx),
         command_registry,
@@ -631,6 +636,7 @@ async fn spawn_backend_service_inner(
     capabilities: CapabilitySet,
     settings: BackendSettings,
     script_source: String,
+    script_name: Option<String>,
     tx: BackendEventSender,
     cmd_rx: CommandReceiver,
     command_registry: Option<mesh_core_scripting::BackendCommandRegistry>,
@@ -660,6 +666,9 @@ async fn spawn_backend_service_inner(
         settings.clone(),
         capabilities,
     );
+    if let Some(name) = script_name {
+        ctx.set_script_name(name);
+    }
     ctx.set_generation(generation);
     ctx.set_backend_identity_handle(identity_handle.clone());
     *identity_handle
@@ -2264,6 +2273,7 @@ mod tests {
             CapabilitySet::default(),
             BackendSettings::Live(updates),
             source.into(),
+            None,
             BackendEventSender::Unbounded(events),
             CommandReceiver::Unbounded(command_rx),
             None,
@@ -4087,6 +4097,7 @@ mod demand_tests {
             CapabilitySet::default(),
             BackendSettings::Fixed(serde_json::json!({})),
             source,
+            None,
             BackendEventSender::Unbounded(events_tx),
             CommandReceiver::Unbounded(command_rx),
             None,

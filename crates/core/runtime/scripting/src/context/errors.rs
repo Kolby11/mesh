@@ -122,6 +122,19 @@ pub struct ScriptInterfaceImport {
     pub version: Option<String>,
 }
 
+/// Where a component's script and template expressions live in their
+/// `.mesh` file, so runtime errors name the file and line.
+#[derive(Debug, Clone, Default)]
+pub struct ScriptOrigin {
+    /// The chunk name errors show, conventionally
+    /// `<module id>/<path inside the module>`.
+    pub name: String,
+    /// The file line holding the script's first line.
+    pub first_line: usize,
+    /// Template expression source to its 1-based `(line, column)`.
+    pub expression_positions: std::collections::HashMap<String, (usize, usize)>,
+}
+
 /// Errors from the scripting runtime.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum ScriptError {

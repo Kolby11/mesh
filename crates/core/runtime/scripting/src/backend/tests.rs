@@ -53,6 +53,17 @@ fn audio_event_registry() -> BackendEventRegistry {
 }
 
 #[test]
+fn backend_errors_name_the_entrypoint_file() {
+    let mut ctx = BackendScriptContext::new("@test/backend");
+    ctx.set_script_name("@test/backend/main.luau");
+    let error = ctx
+        .load_script("local ok = true\nerror(\"top level\")\n")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("@test/backend/main.luau:2: top level"), "{error}");
+}
+
+#[test]
 fn loads_poll_interval_from_script() {
     let mut ctx = BackendScriptContext::new("@test/backend");
     assert_eq!(

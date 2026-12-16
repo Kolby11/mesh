@@ -40,6 +40,7 @@ fn theme_tokens_reach_only_backends_granted_theme_read() {
         interface: "mesh.compositor".to_string(),
         service_name: "compositor".to_string(),
         entrypoint_path: std::path::PathBuf::from("src/main.luau"),
+        script_name: "@test/compositor/main.luau".to_string(),
         script_source: String::new(),
         capabilities: mesh_core_capability::CapabilitySet::from_ids(
             capabilities.iter().map(|id| id.to_string()),

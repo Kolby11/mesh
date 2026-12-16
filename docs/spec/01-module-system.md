@@ -1595,7 +1595,9 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
 - **Execution boundary:** modules run within the shell process, with private
   environments and explicit public communication. Current same-thread Luau
   contexts share a sandboxed VM. Script errors must be logged and displayed
-  locally with bounded failure handling; recovery, capability enforcement, and
+  locally with bounded failure handling, naming the file as `<module
+  id>/<path inside the module>` and its line (Shipped for component scripts,
+  template expressions and backend entrypoints); recovery, capability enforcement, and
   resource accounting are distinct obligations. This is not a guarantee against
   native process crashes or process-wide exhaustion.
 - **Backend output accounting:** each callback or task resumption includes

@@ -199,7 +199,7 @@ Goal: components written as plain Luau, with the framework owning dependency
 tracking, validation and scheduling.
 [Review and evidence](../.planning/todos/pending/2026-10-10-authoring-model.md).
 
-- [ ] Authoring ergonomics plan ([design](../.planning/todos/pending/2026-12-16-authoring-ergonomics.md)): lint sweep of redundant `pcall(require)`/`import("mesh.i18n")`, runtime errors naming file and line, contract defaults, typed change payloads with `bind:value`, `computed()`, provider handler arguments. Owner questions in its last section.
+- [ ] Authoring ergonomics plan ([design](../.planning/todos/pending/2026-12-16-authoring-ergonomics.md)): lint sweep of redundant `pcall(require)`/`import("mesh.i18n")`, P7 (4) silent-failure diagnostics (unsettable props as compile errors, missing `mesh.*` members), contract defaults, typed change payloads with `bind:value`, `computed()`, provider handler arguments. Owner questions in its last section.
 - [ ] Narrow compound public inputs and captured template-helper dependencies;
       tables and function calls still use conservative invalidation.
 - [ ] Pending values for non-confirmable proxy methods (media seek): `stateBinding` covers confirmable ones; a `mesh.pending` helper would replace `media-card`'s ~60-line seek reconciliation.

@@ -954,6 +954,14 @@ variables and functions are public fields/functions on the mounted component
 instance. `self.meta` and `self.storage` are runtime-provided current-instance
 context; external dependencies still come from `require(...)`.
 
+Runtime errors name the component file and its line. A script error reads
+`@mesh/settings/src/components/prefs-page.mesh:689: attempt to index nil`:
+the module id, the path inside the module, and the `.mesh` line, counted from
+the top of the file rather than from `<script>`. A failing template expression
+reports the line and column of its `{…}` in the same file, with the expression
+text in the diagnostic; when it fails inside a script function it called, that
+function's line follows.
+
 ### JavaScript and TypeScript
 
 Use `lang="js"` or `lang="ts"` on a frontend component script. The full

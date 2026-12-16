@@ -109,6 +109,8 @@ pub(in crate::shell) struct BackendLaunchCandidate {
     #[cfg(test)]
     pub(in crate::shell) entrypoint_path: PathBuf,
     pub(in crate::shell) script_source: String,
+    /// `<module id>/<entrypoint>`, the chunk name backend errors show.
+    pub(in crate::shell) script_name: String,
     pub(in crate::shell) capabilities: mesh_core_capability::CapabilitySet,
     pub(in crate::shell) settings: serde_json::Value,
     pub(in crate::shell) command_registry: Option<mesh_core_scripting::BackendCommandRegistry>,

@@ -89,6 +89,7 @@ fn parse_script_impl(
             source: source.to_string(),
             metadata,
             span: SourceSpan::new(0, source.len()),
+            line: 1,
         },
     ))
 }

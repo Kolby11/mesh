@@ -434,6 +434,7 @@ impl Shell {
                 candidate.capabilities,
                 mesh_core_backend::BackendSettings::Live(settings_rx),
                 candidate.script_source,
+                Some(candidate.script_name),
                 backend_tx,
                 cmd_rx,
                 candidate.command_registry,
