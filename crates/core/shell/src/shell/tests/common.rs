@@ -988,6 +988,8 @@ pub(super) struct PopoverHarnessState {
     pub(super) hide_transition_ms: u64,
     pub(super) paint_generation: Option<u64>,
     pub(super) present_damage: Option<Vec<mesh_core_render::DamageRect>>,
+    /// A second open popover, nested in the first, with the same placement.
+    pub(super) nested_node_key: Option<String>,
 }
 
 impl Default for PopoverHarnessState {
@@ -1012,6 +1014,7 @@ impl Default for PopoverHarnessState {
             hide_transition_ms: 0,
             paint_generation: None,
             present_damage: None,
+            nested_node_key: None,
         }
     }
 }
@@ -1125,15 +1128,18 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
         if !state.open {
             return Vec::new();
         }
-        vec![super::types::ChildSurfaceRequest {
-            node_key: state.node_key.clone(),
-            kind: state.kind,
-            anchor_rect: state.anchor_rect,
-            content_size: state.content_size,
-            content_padding: state.content_padding,
-            placement: state.placement,
-            popover_trigger: state.popover_trigger.clone(),
-        }]
+        std::iter::once(&state.node_key)
+            .chain(state.nested_node_key.as_ref())
+            .map(|node_key| super::types::ChildSurfaceRequest {
+                node_key: node_key.clone(),
+                kind: state.kind,
+                anchor_rect: state.anchor_rect,
+                content_size: state.content_size,
+                content_padding: state.content_padding,
+                placement: state.placement,
+                popover_trigger: state.popover_trigger.clone(),
+            })
+            .collect()
     }
 
     fn set_child_surface_promoted(&mut self, node_key: &str, promoted: bool) -> bool {

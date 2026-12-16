@@ -224,6 +224,59 @@ fn overflow_child_surface_uses_geometry_placement_without_popover_ownership() {
     assert!(config.grab_identity.is_none());
 }
 
+/// Paper's launcher opens from a press inside the margin drawer's popup, not
+/// on the bar: that press is still the click credential for the launcher's
+/// grab.
+#[test]
+fn a_press_on_a_child_popup_authorizes_the_popover_nested_in_it() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        placement: mesh_core_elements::PopoverPlacement {
+            grab: mesh_core_elements::PopoverGrab::Click,
+            ..Default::default()
+        },
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    let drawer = shell.components[0].children[0].target.surface_id.clone();
+
+    let identity = mesh_core_presentation::PointerButtonIdentity {
+        seat_id: 1,
+        serial: 42,
+    };
+    shell
+        .presentation_engine
+        .testing_push_event(mesh_core_presentation::WindowEvent::PointerButtonWithIdentity {
+            surface_id: drawer.as_str().into(),
+            x: 4.0,
+            y: 4.0,
+            button: mesh_core_presentation::PRIMARY_POINTER_BUTTON,
+            pressed: true,
+            identity,
+        });
+    shell.dispatch_wayland().unwrap();
+    state.lock().unwrap().nested_node_key = Some("root/popover/launcher".into());
+    render_components_until_child_popup(&mut shell);
+
+    let launcher = shell.components[0]
+        .children
+        .iter()
+        .find(|child| child.node_key == "root/popover/launcher")
+        .expect("nested popover is created")
+        .target
+        .surface_id
+        .clone();
+    let config = shell
+        .presentation_engine
+        .testing_popup_config(&launcher)
+        .expect("nested popover is configured");
+    assert!(config.grab);
+    assert_eq!(config.grab_identity, Some(identity));
+}
+
 #[test]
 fn overflow_child_surface_has_no_popover_hover_bridge_or_focus_owner() {
     let mut shell = Shell::new();

@@ -738,10 +738,16 @@ impl FrontendSurfaceComponent {
         // A popover the user opens takes focus however they opened it; one
         // that hover reveals leaves focus where it is.
         if open {
-            match reason {
-                DisclosureReason::Trigger => self.pending_embedded_popover_focus = Some(false),
-                DisclosureReason::Keyboard => self.pending_embedded_popover_focus = Some(true),
-                _ => {}
+            let visible = match reason {
+                DisclosureReason::Trigger => Some(false),
+                DisclosureReason::Keyboard => Some(true),
+                _ => None,
+            };
+            if let Some(visible) = visible {
+                self.pending_embedded_popover_focus = Some(super::PendingPopoverFocus {
+                    visible,
+                    popover_key: Some(popover_key.to_owned()),
+                });
             }
         }
         self.sync_expanded_triggers();

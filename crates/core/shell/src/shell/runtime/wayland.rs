@@ -60,13 +60,18 @@ impl Shell {
         }
     }
 
+    /// The click credential for a popup component `index` is creating. The
+    /// press may have landed on the component's own surface or on one of its
+    /// child surfaces: a popover nested in another is opened from the outer
+    /// popup.
     pub(super) fn take_pending_popup_grab(
         &mut self,
-        parent_surface_id: &str,
+        index: usize,
     ) -> Option<mesh_core_presentation::PointerButtonIdentity> {
+        let runtime = &self.components[index];
         take_pending_popup_grab_at(
             &mut self.pending_popup_grab,
-            parent_surface_id,
+            |surface_id| runtime.target_ref_for_surface(surface_id).is_some(),
             std::time::Instant::now(),
         )
     }
@@ -1227,12 +1232,12 @@ fn profiling_trigger_for_event(event: &WindowEvent) -> &'static str {
 
 fn take_pending_popup_grab_at(
     pending: &mut Option<PendingPopupGrab>,
-    parent_surface_id: &str,
+    accepts: impl Fn(&str) -> bool,
     now: std::time::Instant,
 ) -> Option<mesh_core_presentation::PointerButtonIdentity> {
     if pending
         .as_ref()
-        .is_none_or(|pending| pending.surface_id != parent_surface_id)
+        .is_none_or(|pending| !accepts(&pending.surface_id))
     {
         return None;
     }
@@ -1399,24 +1404,24 @@ mod tests {
 
         let mut pending = pressed(None);
         assert_eq!(
-            take_pending_popup_grab_at(&mut pending, "other", now),
+            take_pending_popup_grab_at(&mut pending, |id| id == "other", now),
             None,
             "a press on one surface cannot authorize another surface's popup"
         );
         assert_eq!(
-            take_pending_popup_grab_at(&mut pending, "panel", now),
+            take_pending_popup_grab_at(&mut pending, |id| id == "panel", now),
             Some(identity),
             "a held press authorizes a popup created on a later frame"
         );
         assert_eq!(
-            take_pending_popup_grab_at(&mut pending, "panel", now),
+            take_pending_popup_grab_at(&mut pending, |id| id == "panel", now),
             None,
             "a popup creation consumes its click credential"
         );
 
         let mut pending = pressed(Some(now));
         assert_eq!(
-            take_pending_popup_grab_at(&mut pending, "panel", now + POPUP_GRAB_CLICK_WINDOW),
+            take_pending_popup_grab_at(&mut pending, |id| id == "panel", now + POPUP_GRAB_CLICK_WINDOW),
             Some(identity),
             "a click-opened popup staged for a frame keeps its credential"
         );
@@ -1425,7 +1430,7 @@ mod tests {
         assert_eq!(
             take_pending_popup_grab_at(
                 &mut pending,
-                "panel",
+                |id| id == "panel",
                 now + POPUP_GRAB_CLICK_WINDOW + std::time::Duration::from_millis(1),
             ),
             None,
