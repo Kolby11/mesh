@@ -102,7 +102,7 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local system = optional("mesh.system")
 local visualizer = optional("mesh.visualizer")
 
@@ -228,10 +228,6 @@ time_label = ""
 trigger_left = "0%"
 wave_points = "0,50 100,50"
 
-local function media_status()
-    return media.playback_state
-end
-
 local function clockface(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
@@ -271,22 +267,19 @@ local function draw_time()
         trigger_left = "0%"
         return
     end
-    local position = media.position
-    if playing and media.updated_at > 0 then
-        position += os.time() - media.updated_at
-    end
-    local length = media.length
-    if length > 0 then position = math.min(position, length) end
+    local track = media.now_playing()
+    local position, length = track.position, track.length
     time_label = clockface(position) .. " / " .. (length > 0 and clockface(length) or "--:--")
     trigger_left = length > 0 and string.format("%.2f%%", position / length * 100) or "0%"
 end
 
 local wave_task = nil
 effect(function()
-    media_ready = media ~= nil and media.available and media.title ~= ""
-    playing = media_ready and media_status() == "playing"
-    track_title = media_ready and media.title or t("scope.no_signal")
-    local artist = media_ready and media.artist or ""
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("scope.no_signal")
+    local artist = media_ready and track.artist or ""
     track_artist = media_ready and (artist ~= "" and artist or t("scope.unknown_artist")) or t("scope.no_signal_hint")
     draw_time()
     draw_wave()
@@ -314,7 +307,7 @@ function onWorkspace(id)
     if wm ~= nil and wm.available then wm.focus_workspace(id) end
 end
 
-function onPlayPause() if media_ready then media.play_pause() end end
+function onPlayPause() if media_ready then media.toggle() end end
 function onNext() if media_ready then media.next() end end
 function onPrevious() if media_ready then media.previous() end end
 </script>

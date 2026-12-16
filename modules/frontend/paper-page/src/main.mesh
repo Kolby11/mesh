@@ -73,7 +73,7 @@ local function optional(name)
     return ok and service or nil
 end
 
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 local weather = optional("mesh.weather")
 
@@ -141,13 +141,14 @@ effect(function()
 end)
 
 effect(function()
-    if media == nil or media.available ~= true or media.title == "" then
+    local track = media.now_playing()
+    if not track.has_track then
         listening_label = t("listening.none")
         return
     end
-    local artist = media.artist ~= "" and media.artist or media.player
-    local key = media.playback_state == "playing" and "listening.playing" or "listening.paused"
-    listening_label = t(key, { title = media.title, artist = artist })
+    local artist = track.artist ~= "" and track.artist or track.player
+    local key = track.playing and "listening.playing" or "listening.paused"
+    listening_label = t(key, { title = track.title, artist = artist })
 end)
 
 effect(function()

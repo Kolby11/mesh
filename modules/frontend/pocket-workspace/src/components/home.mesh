@@ -46,7 +46,7 @@ local t = import("mesh.i18n", "t")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local network = require("@mesh/network/model")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local apps = require("mesh.apps")
 
 effect(function()
@@ -103,9 +103,10 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    track = media_ready and (media.artist ~= "" and media.title .. " · " .. media.artist or media.title) or ""
+    local now = media.now_playing()
+    media_ready = now.has_track
+    playing = now.playing
+    track = media_ready and (now.artist ~= "" and now.title .. " · " .. now.artist or now.title) or ""
 end)
 </script>
 

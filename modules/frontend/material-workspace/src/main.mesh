@@ -71,7 +71,8 @@ local Notifications = require("@mesh/dnd-widget")
 local Launcher = require("@mesh/app-launcher")
 system = require("mesh.system")
 weather = require("mesh.weather")
-media = require("mesh.media")
+local player = require("@mesh/media/model")
+media = computed(player.now_playing)
 local apps = require("mesh.apps")
 local saved
 local drag
@@ -192,9 +193,9 @@ end
 function onReset() widgets = defaults() persist() end
 function onSettings() mesh.shell.toggle_surface("@mesh/settings") end
 function onActivate(id) if apps.available then apps.activate(id) end end
-function onPlay() if media.available then media.play_pause() end end
-function onPrevious() if media.available then media.previous() end end
-function onNext() if media.available then media.next() end end
+function onPlay() player.toggle() end
+function onPrevious() player.previous() end
+function onNext() player.next() end
 weather_icon = "weather-clear"
 effect(function()
     local icons = {clear="weather-clear",["partly-cloudy"]="weather-few-clouds",cloudy="weather-overcast",fog="weather-fog",drizzle="weather-showers-scattered",rain="weather-showers",snow="weather-snow",storm="weather-storm"}

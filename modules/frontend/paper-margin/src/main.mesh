@@ -92,7 +92,7 @@ local function optional(name)
 end
 
 local audio = require("@mesh/audio/model")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
@@ -156,16 +156,17 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available and media.title ~= ""
+    local track = media.now_playing()
+    media_present = track.has_track
     if not media_present then
         media_title = t("media.none")
         media_artist = ""
         media_playing = false
         return
     end
-    media_playing = media.playback_state == "playing"
-    media_title = media.title
-    media_artist = media.artist ~= "" and media.artist or media.player
+    media_playing = track.playing
+    media_title = track.title
+    media_artist = track.artist ~= "" and track.artist or track.player
 end)
 
 effect(function()
@@ -257,15 +258,15 @@ function onMute()
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onDnd()

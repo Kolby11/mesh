@@ -79,7 +79,7 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
@@ -156,15 +156,14 @@ effect(function()
 end)
 
 effect(function()
-    local present = media ~= nil and media.available and media.title ~= ""
-    if not present then
+    local track = media.now_playing()
+    if not track.has_track then
         rim_text = ""
         return
     end
-    local artist = media.artist
-    local playing = media.playback_state == "playing"
-    local mark = playing and "♪  " or "‖  "
-    rim_text = mark .. media.title .. (artist ~= "" and ("  ·  " .. artist) or "")
+    local artist = track.artist
+    local mark = track.playing and "♪  " or "‖  "
+    rim_text = mark .. track.title .. (artist ~= "" and ("  ·  " .. artist) or "")
 end)
 
 effect(function()
