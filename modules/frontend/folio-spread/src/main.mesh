@@ -134,7 +134,7 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 local weather = optional("mesh.weather")
 local device = optional("mesh.device")
@@ -212,15 +212,11 @@ effect(function()
     weather_detail = mesh.locale.upper(table.concat(parts, "  ·  "))
 end)
 
-local function clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
-
 media_tick = 0
 effect(function()
     local _ = media_tick
-    media_present = media ~= nil and media.available and media.title ~= ""
+    local track = media.now_playing()
+    media_present = track.has_track
     if not media_present then
         media_playing = false
         art_present = false
@@ -229,30 +225,25 @@ effect(function()
         quote_attribution = t("media.quiet_sign")
         return
     end
-    media_playing = media.playback_state == "playing"
-    art_src = media.art_path
+    media_playing = track.playing
+    art_src = track.art
     art_present = art_src ~= ""
-    art_caption = mesh.locale.upper(media.player)
+    art_caption = mesh.locale.upper(track.player)
     media_kicker = media_playing and t("media.kicker_playing") or t("media.kicker_paused")
-    quote_text = media.title
-    local artist = media.artist ~= "" and media.artist or media.player
-    if media.album ~= "" then
-        quote_attribution = t("media.sign_album", { artist = artist, album = media.album })
+    quote_text = track.title
+    local artist = track.artist ~= "" and track.artist or track.player
+    if track.album ~= "" then
+        quote_attribution = t("media.sign_album", { artist = artist, album = track.album })
     else
         quote_attribution = t("media.sign", { artist = artist })
     end
-    local position = media.position
-    if media_playing and media.updated_at > 0 then
-        position += math.max(0, os.time() - media.updated_at)
-    end
-    local length = media.length
+    local position, length = track.position, track.length
     if length > 0 then
-        position = math.min(position, length)
         progress_width = string.format("%.2f%%", position / length * 100)
-        timecode_label = clock(position) .. " / " .. clock(length)
+        timecode_label = media.duration(position) .. " / " .. media.duration(length)
     else
         progress_width = "0%"
-        timecode_label = clock(position)
+        timecode_label = media.duration(position)
     end
 end)
 
@@ -307,15 +298,15 @@ function onLaunch(id)
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onDismiss(id)

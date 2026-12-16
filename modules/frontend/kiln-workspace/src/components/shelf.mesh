@@ -129,7 +129,7 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
@@ -196,9 +196,10 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    media_title = media_ready and t("media.now", { title = media.title }) or t("media.silent")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    media_title = media_ready and t("media.now", { title = track.title }) or t("media.silent")
 end)
 
 effect(function()
@@ -242,7 +243,7 @@ function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end
 end
 
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function toggleMute() audio.toggle_mute() end
 
 function onVolumeScroll(event)

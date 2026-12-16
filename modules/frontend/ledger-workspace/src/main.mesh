@@ -245,7 +245,7 @@ local clock_model = require("@mesh/clock/model")
 local network = require("@mesh/network/model")
 local system = optional("mesh.system")
 local device = optional("mesh.device")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 
 local NUMERALS = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }
@@ -362,24 +362,19 @@ account_label = computed(function()
     return host ~= "" and t("ledger.account", { host = host }) or t("ledger.account_plain")
 end)
 
-local function clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
-
 track = computed(function()
-    if media == nil or not media.available or media.title == "" then
+    local now = media.now_playing()
+    if not now.has_track then
         return { present = false, playing = false, title = "", artist = "", elapsed = "", state = "", aria = "" }
     end
-    local playing = media.playback_state == "playing"
     return {
         present = true,
-        playing = playing,
-        title = media.title,
-        artist = media.artist ~= "" and media.artist or media.player,
-        elapsed = clock(media.position),
-        state = playing and t("media.on") or t("media.off"),
-        aria = t("media.aria", { title = media.title }),
+        playing = now.playing,
+        title = now.title,
+        artist = now.artist ~= "" and now.artist or now.player,
+        elapsed = media.duration(now.position),
+        state = now.playing and t("media.on") or t("media.off"),
+        aria = t("media.aria", { title = now.title }),
     }
 end)
 
@@ -442,15 +437,15 @@ function onVolumeScroll(event)
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onToggleNotes()
