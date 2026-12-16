@@ -794,35 +794,55 @@ fn settings_preference_pages_render_without_script_errors() {
 
 #[test]
 fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
-    let mut settings =
-        real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
     let provider = "@mesh/freedesktop-notifications";
-    settings
-        .handle_service_event(&ServiceEvent::Updated {
-            service: "mesh.settings".into(),
-            source_module: "@mesh/shell".into(),
-            payload: serde_json::json!({"namespaces":{(provider):{"timeout_seconds":11}}}),
-        })
-        .unwrap();
-    settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showNotifications", &[])
-        .unwrap();
-    settings
-        .paint_raster(
-            &default_theme(),
-            SurfaceExtent::unpadded(920, 900),
-            &mut PixelBuffer::new(920, 900),
-            1.0,
+    let increase = |with_provider: bool| {
+        let mut settings = real_frontend_module_component(
+            "@mesh/settings",
+            super::super::debug::settings_catalog(),
+        );
+        settings
+            .handle_service_event(&ServiceEvent::Updated {
+                service: "mesh.settings".into(),
+                source_module: "@mesh/shell".into(),
+                payload: serde_json::json!({"namespaces":{(provider):{"timeout_seconds":11}}}),
+            })
+            .unwrap();
+        // Provider settings are writable only while the provider runs in the
+        // shell, which the page learns from its published state.
+        if with_provider {
+            settings
+                .handle_service_event(&ServiceEvent::Updated {
+                    service: "mesh.notifications".into(),
+                    source_module: provider.into(),
+                    payload: serde_json::json!({
+                        "available": true, "notifications": [], "dnd": false, "dnd_until": 0
+                    }),
+                })
+                .unwrap();
+        }
+        settings
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showNotifications", &[])
+            .unwrap();
+        settings
+            .paint_raster(
+                &default_theme(),
+                SurfaceExtent::unpadded(920, 900),
+                &mut PixelBuffer::new(920, 900),
+                1.0,
+            )
+            .unwrap();
+        let button = first_node_with_attr(
+            settings.last_tree.as_ref().unwrap(),
+            "aria-label",
+            "Increase",
         )
         .unwrap();
-    let button = first_node_with_attr(
-        settings.last_tree.as_ref().unwrap(),
-        "aria-label",
-        "Increase",
-    )
-    .unwrap();
-    let click = button.event_handlers["click"].clone();
-    let requests = settings.call_handler_target(&click, &[]).unwrap();
+        let click = button.event_handlers["click"].clone();
+        let requests = settings.call_handler_target(&click, &[]).unwrap();
+        (requests, rendered_text(&settings))
+    };
+
+    let (requests, _) = increase(true);
     let [
         CoreRequest::ServiceCall {
             interface,
@@ -839,6 +859,17 @@ fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
     assert_eq!(
         payload,
         &serde_json::json!({"module_id":provider,"field":"timeout_seconds","value":12})
+    );
+
+    let (requests, text) = increase(false);
+    assert!(
+        requests.is_empty(),
+        "without a notifications provider core would reject the write: {requests:?}"
+    );
+    assert!(
+        text.iter()
+            .any(|line| line == "This shell does not show notifications"),
+        "{text:?}"
     );
 }
 
