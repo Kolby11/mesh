@@ -417,9 +417,19 @@ impl Shell {
         let (mut store, shared_update, profile_commit) = if let Some((paths, profile_id, profile)) =
             profile_commit
         {
-            let store =
-                super::super::discovery::effective_profile_settings(shared.clone(), Some(&profile))
-                    .map_err(|error| ShellRunError::Package(error.to_string()))?;
+            // The sparse profile is what gets written, but the live store must
+            // keep its composition's settings (instance props, surfaces),
+            // exactly as startup and profile switches resolve them.
+            let effective = match self.installed_module_graph.as_ref() {
+                Some(graph) => super::super::discovery::resolve_profile(&profile, graph)
+                    .map_err(|error| ShellRunError::Package(error.to_string()))?,
+                None => profile.clone(),
+            };
+            let store = super::super::discovery::effective_profile_settings(
+                shared.clone(),
+                Some(&effective),
+            )
+            .map_err(|error| ShellRunError::Package(error.to_string()))?;
             let changed = profile_before != Some(serde_json::to_value(&profile).ok());
             let shared_update = (shared.to_value() != shared_before).then_some(shared);
             let expected_revision = profile.revision;
