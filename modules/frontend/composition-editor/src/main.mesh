@@ -387,15 +387,13 @@ function nextPropOption(name, value, options)
     updateSelectedProp(name, options[next_index])
 end
 
-function setNumberProp(name)
-    return function(value)
-        local number = tonumber(value)
-        if number ~= nil then updateSelectedProp(name, number) end
-    end
+function setNumberProp(name, value)
+    local number = tonumber(value)
+    if number ~= nil then updateSelectedProp(name, number) end
 end
 
-function setTextProp(name)
-    return function(value) updateSelectedProp(name, tostring(value or "")) end
+function setTextProp(name, value)
+    updateSelectedProp(name, tostring(value or ""))
 end
 
 function removeNode(slot_key, node_id)

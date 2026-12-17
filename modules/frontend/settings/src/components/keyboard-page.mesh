@@ -227,20 +227,14 @@ end
 
 function onCompositorEnabled() write_compositor("enabled", not compositor_enabled) end
 function onCompositorPart(id)
-    return function()
-        for _, part in compositor_parts do
-            if part.id == id then write_compositor(id, not part.on) end
-        end
+    for _, part in compositor_parts do
+        if part.id == id then write_compositor(id, not part.on) end
     end
 end
-function onBindInput(action)
-    return function(value) bind_drafts[action] = tostring(value or "") end
-end
-function onBindKey(action)
-    return function(event)
-        if event and event.key == "Enter" and bind_drafts[action] ~= nil then
-            write_compositor("bind_" .. action, bind_drafts[action])
-        end
+function onBindInput(action, value) bind_drafts[action] = tostring(value or "") end
+function onBindKey(action, event)
+    if event and event.key == "Enter" and bind_drafts[action] ~= nil then
+        write_compositor("bind_" .. action, bind_drafts[action])
     end
 end
 function onCompositorApply() if has_compositor then compositor.apply() end end
