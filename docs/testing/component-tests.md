@@ -4,7 +4,7 @@ A module can carry tests for its components in `tests/**/*.test.luau`. Run
 them with:
 
 ```bash
-mesh-shell test                          # the module in the current directory
+mesh-shell test                          # the module in the current directory; at the repo root, every module with tests/
 mesh-shell test modules/frontend/volume-widget
 mesh-shell test @mesh/volume-widget      # a module id from the root graph
 mesh-shell test . --filter mute          # tests whose name contains "mute"
@@ -72,7 +72,7 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 | `ui:find(query)` | The one matching element; fails when none or several match. |
 | `ui:query(query)` | The one matching element or `nil`; fails when several match. |
 | `ui:all(query)` | Every matching element. |
-| `ui:calls(interface?)` | Service calls in order: `{ interface, method, args, status }`. `status` is `completed`, or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
+| `ui:calls(interface?)` | Service calls in order, to stand-ins and to the shell's own services alike: `{ interface, method, args, status }`. `status` is `completed`, `queued` (a shell-provided call still in flight), or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
 | `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
 | `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
@@ -84,7 +84,7 @@ for `{ name = "…" }`:
 | --- | --- |
 | `ref` | The element's `ref` attribute. |
 | `role` | Its semantic role: `button`, `slider`, `text-input`, `checkbox`, … |
-| `name` | Its exact accessible name: `aria-label`, else its text. |
+| `name` | Its exact accessible name, as assistive technology reads it ([09](../spec/09-accessibility.md)): visible text first, then `label`, then `aria-label`. Read `attrs["aria-label"]` to check the attribute itself. |
 | `text` | A `<text>` element whose content contains the string. |
 | `class`, `tag`, `key` | A class, the tag, or the element's runtime key. |
 | `hidden = true` | Also elements that are hidden or not displayed. |
@@ -92,7 +92,7 @@ for `{ name = "…" }`:
 ### Elements
 
 An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
-`ref`, `rect` (`{ x, y, width, height }` in surface coordinates), `visible`,
+`ref`, `rect` (`{ x, y, width, height }` in surface coordinates, logical pixels), `visible`,
 `focusable`, `focused`, `disabled`, `checked`, `expanded`, `selected`,
 `pressed`, `value` and `attrs`. Find it again after an action to read new
 state. Actions: `el:click()`, `el:focus()`, `el:blur()`, `el:press(key,
@@ -134,6 +134,26 @@ Budget counts (frames, visits, which stages ran) rather than milliseconds:
 counts are the same on every machine and in debug and release builds, while
 times are only comparable on one machine and build. Times are what to read
 when a count changes.
+
+### Pixels
+
+`ui:screenshot(path)` writes the surface's last painted frame as a PNG.
+`ui:expect_image(path, { tolerance = 2, max_diff_ratio = 0 })` compares the
+frame with the reference image at `path`:
+
+- When the reference does not exist yet, it is written and the check passes;
+  commit it with the test.
+- A pixel differs when any channel (straight-alpha RGBA) differs by more
+  than `tolerance`; the check fails when more than `max_diff_ratio` of the
+  pixels differ, or the size changed. The failing frame is written next to
+  the reference as `<name>.actual.png`, and the message says how many
+  pixels differ.
+- `mesh-shell test --update-images` rewrites every reference it reaches.
+
+Paths are relative to the module directory and must stay inside it, e.g.
+`tests/images/muted.png`. Frames are rendered on the CPU at scale 1, so they
+are stable on one machine; text depends on the installed fonts, so prefer
+images of icons, shapes and colors, and assert text with `ui:text()`.
 
 ### Expectations
 

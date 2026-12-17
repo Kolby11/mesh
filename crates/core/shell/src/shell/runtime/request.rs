@@ -1890,6 +1890,10 @@ impl Shell {
                     module_id: source_module_id.clone(),
                     generation,
                 };
+                let recorded = self
+                    .service_stand_ins
+                    .is_some()
+                    .then(|| (route.interface.clone(), payload.clone(), source_module_id.clone()));
                 self.pending_service_call_routes.insert(call_id, route);
                 let result = self.dispatch_service_command_with_call_id(
                     &interface,
@@ -1899,6 +1903,19 @@ impl Shell {
                     &source_capabilities,
                     mesh_core_backend::CallId::from_raw(call_id),
                 );
+                if let Some((interface, payload, source)) = recorded
+                    && let Some(stand_ins) = self.service_stand_ins.as_mut()
+                {
+                    let status = if result.get("queued").and_then(|value| value.as_bool()) == Some(true) {
+                        "queued"
+                    } else {
+                        result
+                            .get("status")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("failed")
+                    };
+                    stand_ins.record_core_call(&interface, &command, payload, source, status);
+                }
                 if result.get("queued").and_then(|value| value.as_bool()) != Some(true) {
                     let status = result
                         .get("status")

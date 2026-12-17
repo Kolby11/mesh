@@ -20,7 +20,7 @@ end)
 
 test("the list is as tall as its rows", function(h)
     local ui = h.mount()
-    h.expect(ui:find({ class = "results" }).rect[4]).equals(40)
+    h.expect(ui:find({ class = "results" }).rect.height).equals(40)
 end)
 
 test("choosing the active profile starts no switch", function(h)

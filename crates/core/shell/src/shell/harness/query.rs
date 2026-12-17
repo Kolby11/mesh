@@ -27,6 +27,15 @@ pub struct ElementQuery {
 }
 
 /// What a test can read about one element.
+/// An element's box in surface coordinates (logical pixels).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ElementSnapshot {
     pub key: String,
@@ -37,8 +46,7 @@ pub struct ElementSnapshot {
     pub classes: Vec<String>,
     #[serde(rename = "ref")]
     pub reference: Option<String>,
-    /// Layout box in surface coordinates: `[x, y, width, height]`.
-    pub rect: [f32; 4],
+    pub rect: Rect,
     pub visible: bool,
     pub focusable: bool,
     pub focused: bool,
@@ -109,12 +117,12 @@ fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
         text: visible_text(node).join(" "),
         classes: node.class_tokens().to_vec(),
         reference: node.attributes.get(Prop::Ref).cloned(),
-        rect: [
-            node.layout.x,
-            node.layout.y,
-            node.layout.width,
-            node.layout.height,
-        ],
+        rect: Rect {
+            x: node.layout.x,
+            y: node.layout.y,
+            width: node.layout.width,
+            height: node.layout.height,
+        },
         visible: shown && accessibility.visible,
         focusable: accessibility.focusable,
         focused: accessibility.focused,

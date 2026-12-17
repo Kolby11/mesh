@@ -73,13 +73,12 @@ test("a position past the end reads as the track's length", function(h)
     h.expect(ui:text()).contains("3:20 / 3:20")
 end)
 
--- Element rects are { x, y, width, height } arrays.
 test("a long title stays on one line inside the pill", function(h)
     local ui = h.mount(track())
     local title = ui:find({ class = "media-title" }).rect
     local pill = ui:find({ class = "media-pill" }).rect
     h.service("mesh.media", { title = string.rep("A very long track title ", 6) })
-    h.expect(ui:find({ class = "media-title" }).rect[4]).equals(title[4])
-    h.expect(ui:find({ class = "media-title" }).rect[3]).below(261)
-    h.expect(ui:find({ class = "media-pill" }).rect[4]).equals(pill[4])
+    h.expect(ui:find({ class = "media-title" }).rect.height).equals(title.height)
+    h.expect(ui:find({ class = "media-title" }).rect.width).below(261)
+    h.expect(ui:find({ class = "media-pill" }).rect.height).equals(pill.height)
 end)

@@ -9,7 +9,7 @@ license.workspace = true
 allocation-profiling = ["mesh-core-debug/allocation-profiling"]
 gpu = ["mesh-core-presentation/gpu"]
 # `mesh_core_shell::harness::ComponentHarness` and the `mesh-shell test` runner.
-harness = ["mesh-core-scripting/manual-clock", "dep:mlua", "dep:tempfile"]
+harness = ["mesh-core-scripting/manual-clock", "dep:mlua", "dep:tempfile", "dep:png"]
 
 [dependencies]
 mesh-core-animation = { workspace = true }
@@ -54,9 +54,11 @@ rayon = { workspace = true }
 libc = { workspace = true }
 mlua = { version = "0.11", features = ["luau", "serialize", "send"], optional = true }
 tempfile = { version = "3", optional = true }
+png = { version = "0.17", optional = true }
 
 [dev-dependencies]
 mesh-core-frontend-runtime = { workspace = true, features = ["test-support"] }
 mlua = { version = "0.11", features = ["luau", "serialize", "send"] }
 libc = { workspace = true }
+png = "0.17"
 tempfile = "3"

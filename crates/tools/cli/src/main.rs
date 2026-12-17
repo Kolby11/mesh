@@ -2423,12 +2423,16 @@ fn format_grain_report(report: &mesh_core_module::package::GrainReport) -> Strin
     out
 }
 
-/// `mesh-shell test [<module dir or id>...] [--filter <text>] [--json]`: run
-/// each module's `tests/**/*.test.luau` in a private headless shell.
+/// `mesh-shell test [<module dir or id>...] [--filter <text>] [--json]
+/// [--update-images]`: run
+/// each module's `tests/**/*.test.luau` in a private headless shell. With no
+/// target outside a module directory, every module in the graph with a
+/// `tests/` directory runs.
 fn cmd_test(args: &[String]) {
     let mut targets = Vec::new();
     let mut filter = None;
     let mut json = false;
+    let mut update_images = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -2440,21 +2444,32 @@ fn cmd_test(args: &[String]) {
                 )
             }
             "--json" => json = true,
+            "--update-images" => update_images = true,
             other if other.starts_with('-') => exit_error(format!("unknown test flag: {other}")),
             target => targets.push(target.to_string()),
         }
     }
-    if targets.is_empty() {
-        targets.push(".".into());
+    if update_images {
+        // SAFETY: set before any test runs and before the harness starts threads.
+        unsafe { std::env::set_var(mesh_core_shell::harness::UPDATE_IMAGES_ENV, "1") };
     }
     let graph_path = root_module_graph_path();
-    let modules: Vec<(String, std::path::PathBuf)> = targets
-        .iter()
-        .map(|target| test_target(&graph_path, target))
-        .collect();
+    let modules: Vec<(String, std::path::PathBuf)> =
+        if targets.is_empty() && !std::path::Path::new("module.json").is_file() {
+            tested_modules(&graph_path)
+        } else {
+            if targets.is_empty() {
+                targets.push(".".into());
+            }
+            targets
+                .iter()
+                .map(|target| test_target(&graph_path, target))
+                .collect()
+        };
 
     let mut failed = 0usize;
     let mut passed = 0usize;
+    let mut results_measured = false;
     let mut results = Vec::new();
     for (module_id, module_dir) in &modules {
         let reports = mesh_core_shell::harness::run_module_tests(
@@ -2492,6 +2507,7 @@ fn cmd_test(args: &[String]) {
                             println!("       {line}");
                         }
                     }
+                    results_measured |= !outcome.measurements.is_empty();
                     for measurement in &outcome.measurements {
                         println!("       {}", describe_measurement(measurement));
                     }
@@ -2504,6 +2520,7 @@ fn cmd_test(args: &[String]) {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
+                "run": test_run_metadata(),
                 "passed": passed,
                 "failed": failed,
                 "modules": results,
@@ -2513,10 +2530,39 @@ fn cmd_test(args: &[String]) {
     } else {
         println!();
         println!("{passed} passed, {failed} failed");
+        if results_measured {
+            println!(
+                "measurements: {} build; compare them only against the same build and machine",
+                env!("MESH_BUILD_PROFILE")
+            );
+        }
     }
     if failed > 0 {
         std::process::exit(1);
     }
+}
+
+/// What a measurement depends on: the build and the machine it ran on.
+fn test_run_metadata() -> serde_json::Value {
+    let cpu = std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|info| {
+            info.lines()
+                .find_map(|line| line.strip_prefix("model name"))
+                .and_then(|rest| rest.split_once(':'))
+                .map(|(_, model)| model.trim().to_string())
+        });
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+    serde_json::json!({
+        "build_profile": env!("MESH_BUILD_PROFILE"),
+        "version": env!("CARGO_PKG_VERSION"),
+        "cpu": cpu,
+        "cores": std::thread::available_parallelism().map(usize::from).ok(),
+        "started_unix": started,
+    })
 }
 
 /// One line for a `ui:measure` result: medians, with the range where the
@@ -2564,6 +2610,30 @@ fn describe_measurement(measurement: &mesh_core_shell::harness::Measurement) -> 
 
 /// The module id and directory a `mesh-shell test` target names: a module
 /// directory, or a module id in the root graph.
+/// Every module in the graph that has a `tests/` directory, by id.
+fn tested_modules(graph_path: &std::path::Path) -> Vec<(String, std::path::PathBuf)> {
+    let graph = mesh_core_module::package::load_installed_module_graph(graph_path)
+        .unwrap_or_else(|error| exit_error(format!("failed to load the module graph: {error}")));
+    let mut modules: Vec<_> = graph
+        .modules()
+        .into_iter()
+        .filter_map(|node| {
+            let dir = node.manifest_path.parent()?;
+            dir.join("tests")
+                .is_dir()
+                .then(|| (node.id.clone(), dir.to_path_buf()))
+        })
+        .collect();
+    modules.sort();
+    if modules.is_empty() {
+        exit_error(format!(
+            "no module in {} has a tests/ directory",
+            graph_path.display()
+        ));
+    }
+    modules
+}
+
 fn test_target(graph_path: &std::path::Path, target: &str) -> (String, std::path::PathBuf) {
     let path = std::path::Path::new(target);
     if path.join("module.json").is_file() {
@@ -2619,7 +2689,7 @@ fn cmd_help() {
         "            targets: luau (default), luau-provider, luau-mock, rust, descriptor, docs, typescript"
     );
     println!("  test      Run module component tests (tests/**/*.test.luau) headless");
-    println!("            [<module dir or id>...] [--filter <text>] [--json]  (default: .)");
+    println!("            [<module dir or id>...] [--filter <text>] [--json] [--update-images]  (default: the module in ., else every module with tests/)");
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
     println!("            render-path [--json]  print whether the running shell paints on the GPU, and why not");

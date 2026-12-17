@@ -51,3 +51,8 @@ test("Enter on the focused button mutes too", function(h)
     h.expect(calls).count(1)
     h.expect(calls[1].method).equals("set_muted")
 end)
+
+test("the muted glyph draws the muted icon", function(h)
+    local ui = h.mount({ services = { ["mesh.audio"] = { percent = 42, muted = true } } })
+    ui:expect_image("tests/images/muted.png")
+end)

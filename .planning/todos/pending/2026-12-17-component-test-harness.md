@@ -68,8 +68,8 @@ test cannot reach component internals: it sees what a user or a provider sees.
 2. **Landed 2026-12-17** as `ui:measure(label, fn, { runs, warmup })`:
    frames, render and per-stage time, node visits per pass, as
    `{ min, median, max }` over the runs; printed by `mesh-shell test`.
-3. Pixels: `ui:screenshot(path)` and a tolerance compare against a stored
-   image; scale per mount. (Keyboard landed 2026-12-17: `ui:press`,
+3. Pixels **landed 2026-12-17**: `ui:screenshot(path)`, `ui:expect_image`
+   with tolerance, `--update-images`. Open: scale per mount. (Keyboard landed 2026-12-17: `ui:press`,
    `ui:type`; locale and theme already work through `settings`/`theme`.)
 
 ## Risks

@@ -2646,6 +2646,7 @@ dependencies = [
  "mesh-core-theme",
  "mesh-core-wayland",
  "mlua",
+ "png",
  "rayon",
  "rustix 0.38.44",
  "serde",

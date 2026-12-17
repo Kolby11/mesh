@@ -5,6 +5,7 @@
 
 use super::component::{ComponentHarness, HarnessError, MountOptions};
 use super::measure::Measurement;
+use super::pixels::Image;
 use super::query::{ElementQuery, ElementSnapshot};
 use mlua::{Lua, LuaSerdeExt, Table, Value};
 use std::cell::RefCell;
@@ -22,6 +23,11 @@ thread_local! {
     /// What the running test measured with `ui:measure`.
     static MEASUREMENTS: RefCell<Vec<Measurement>> = const { RefCell::new(Vec::new()) };
 }
+
+/// Set by `mesh-shell test --update-images`: `expect_image` rewrites its
+/// reference instead of comparing.
+pub const UPDATE_IMAGES_ENV: &str = "MESH_TEST_UPDATE_IMAGES";
+const DEFAULT_IMAGE_TOLERANCE: u8 = 2;
 
 const DEFAULT_MEASURE_RUNS: usize = 10;
 const DEFAULT_MEASURE_WARMUP: usize = 2;
@@ -298,6 +304,58 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     surface.set(
+        "screenshot",
+        lua.create_function(|_, (_, path): (Value, String)| {
+            let path = module_path(&path)?;
+            let image = with_harness(ComponentHarness::screenshot)?;
+            image.write_png(&path).map_err(runtime)
+        })?,
+    )?;
+    surface.set(
+        "expect_image",
+        lua.create_function(|_, (_, path, options): (Value, String, Option<Table>)| {
+            let reference = module_path(&path)?;
+            let tolerance = match &options {
+                Some(options) => options
+                    .get::<Option<u8>>("tolerance")?
+                    .unwrap_or(DEFAULT_IMAGE_TOLERANCE),
+                None => DEFAULT_IMAGE_TOLERANCE,
+            };
+            let max_ratio = match &options {
+                Some(options) => options.get::<Option<f64>>("max_diff_ratio")?.unwrap_or(0.0),
+                None => 0.0,
+            };
+            let actual = with_harness(ComponentHarness::screenshot)?;
+            if !reference.exists() || std::env::var_os(UPDATE_IMAGES_ENV).is_some() {
+                return actual.write_png(&reference).map_err(runtime);
+            }
+            let expected = Image::read_png(&reference).map_err(runtime)?;
+            let mismatch = match expected.diff(&actual, tolerance) {
+                None => Some(format!(
+                    "is {}×{}, the reference {}×{}",
+                    actual.width, actual.height, expected.width, expected.height
+                )),
+                Some(diff) if diff.differing as f64 > max_ratio * diff.total as f64 => {
+                    Some(format!(
+                        "differs in {} of {} pixels (largest channel difference {}, tolerance {tolerance})",
+                        diff.differing, diff.total, diff.max_delta
+                    ))
+                }
+                Some(_) => None,
+            };
+            let written = reference.with_extension("actual.png");
+            let Some(mismatch) = mismatch else {
+                let _ = std::fs::remove_file(&written);
+                return Ok(());
+            };
+            actual.write_png(&written).map_err(runtime)?;
+            Err(mlua::Error::runtime(format!(
+                "the screenshot {mismatch} from {path}; wrote {} (rerun with --update-images to accept it)",
+                written.display()
+            )))
+        })?,
+    )?;
+    surface.set(
         "press",
         lua.create_function(|_, (_, key, mods): (Value, String, Option<Table>)| {
             let mods = key_mods(mods)?;
@@ -458,6 +516,23 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
         })?,
     )?;
     Ok(table)
+}
+
+/// `path` under the directory of the module being tested.
+fn module_path(path: &str) -> mlua::Result<PathBuf> {
+    let relative = Path::new(path);
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(mlua::Error::runtime(format!(
+            "{path:?} must be a path inside the module, such as \"tests/images/idle.png\""
+        )));
+    }
+    TARGET
+        .with_borrow(|target| target.as_ref().map(|(_, module_dir, _)| module_dir.join(relative)))
+        .ok_or_else(|| mlua::Error::runtime("no module under test"))
 }
 
 fn key_mods(mods: Option<Table>) -> mlua::Result<mesh_core_presentation::KeyMods> {

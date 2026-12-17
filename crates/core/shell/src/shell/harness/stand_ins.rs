@@ -7,8 +7,9 @@ pub struct RecordedServiceCall {
     pub method: String,
     pub payload: serde_json::Value,
     pub source_module_id: String,
-    /// `completed`, or the rejection status the provider path would have
-    /// returned (`capability_denied`, `unsupported_service_command`,
+    /// `completed`, `queued` for a shell-provided call still in flight, or
+    /// the rejection status the provider path returned
+    /// (`capability_denied`, `unsupported_service_command`,
     /// `invalid_service_command_payload`, `invalid_arguments`).
     pub status: String,
 }
@@ -75,6 +76,24 @@ impl ServiceStandIns {
             status: status.clone(),
         });
         (status, result)
+    }
+
+    /// Record a call the shell's own provider of `interface` answered.
+    pub(in crate::shell) fn record_core_call(
+        &mut self,
+        interface: &str,
+        method: &str,
+        payload: serde_json::Value,
+        source_module_id: String,
+        status: &str,
+    ) {
+        self.calls.push(RecordedServiceCall {
+            interface: interface.to_string(),
+            method: method.to_string(),
+            payload,
+            source_module_id,
+            status: status.to_string(),
+        });
     }
 }
 

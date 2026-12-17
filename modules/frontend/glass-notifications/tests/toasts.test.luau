@@ -93,7 +93,7 @@ test("odd senders and long text still render a usable card", function(h)
     h.expect(ui:find({ class = "toast-app-icon", tag = "icon" }).attrs.name).equals("notifications")
     h.expect(ui:query({ class = "toast-critical" })).exists()
     local card = ui:find({ class = "toast" })
-    h.expect(card.rect[3]).equals(440)
+    h.expect(card.rect.width).equals(440)
     h.expect(ui:find({ class = "toast-close" }).visible).truthy()
 end)
 
