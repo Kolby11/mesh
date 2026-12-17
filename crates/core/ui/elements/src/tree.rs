@@ -469,7 +469,7 @@ impl TemplateBindings {
     }
 }
 
-/// A fixed-shape native loop's source and last published ordered keys.
+/// A native keyed loop's source and last published ordered keys.
 #[derive(Debug, Clone)]
 #[doc(hidden)]
 pub struct KeyedTemplateList {
@@ -477,6 +477,9 @@ pub struct KeyedTemplateList {
     pub item_name: String,
     pub key: String,
     pub valid_keys: bool,
+    /// Its items contain keyed loops, so a changed item may change shape and
+    /// is rebuilt; only unchanged items are left in place.
+    pub nested: bool,
     /// Static item-field dependency of a plain key reference, excluding the item name.
     pub key_path: Option<Arc<[String]>>,
     pub keys: Arc<[serde_json::Value]>,

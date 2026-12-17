@@ -86,7 +86,9 @@ reused geometry project only the nodes whose annotation inputs changed and
 restyle their state-changed nodes through the same paths; with no selector
 combinators, only inherited values reach other nodes. The exact restyled set
 drives semantics and retained updates. Fixed-shape keyed native lists validate ordered keys and refresh only changed
-items' captured binding locals and handlers. Each iteration shares its immutable
+items' captured binding locals and handlers. A keyed list whose items hold
+keyed loops of their own leaves unchanged items in place and rebuilds when an
+item changes. Each iteration shares its immutable
 locals across its bindings. A list read directly from a script member
 takes its changed items from the state sync, which records which array items differ
 when it stores the member, so only those items are compared and key-checked. Their property writes feed the same frame dirty

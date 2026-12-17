@@ -2908,6 +2908,64 @@ function mutate() items[3].color = "#00ff00" end
     }
 }
 
+/// A keyed list whose items repeat their own keyed rows leaves unchanged
+/// items in place when another member changes; a changed item, whose inner
+/// rows may now differ in number, rebuilds and shows the new rows.
+#[test]
+fn nested_keyed_list_patches_unchanged_items_and_rebuilds_changed_ones() {
+    let source = r##"
+<script lang="luau">
+cards = {}
+for i = 1, 3 do
+    cards[i] = { id = i, title = "Card " .. i, actions = { { key = "a", label = "Open" } } }
+end
+caption = "one"
+function retitle() caption = "two"; cards = table.clone(cards) end
+function grow()
+    local next = table.clone(cards)
+    next[2] = { id = 2, title = "Card 2", actions = { { key = "a", label = "Open" }, { key = "b", label = "Close" } } }
+    cards = next
+end
+</script>
+<template><column style="width: 320px; height: 200px">
+<text style:color={caption == "one" and "#ff0000" or "#00ff00"}>{caption}</text>
+{#for card in cards key={card.id}}<column><text>{card.title}</text><row>{#for action in card.actions key={action.key}}<text>{action.label}</text>{/for}</row></column>{/for}
+</column></template>
+"##;
+    let mut component = test_frontend_component(source);
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(320, 200);
+    let mut pixels = PixelBuffer::new(320, 200);
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    component.set_profiling_enabled(true);
+    let _ = component.take_profiling_records();
+    component.call_namespaced_handler("retitle", &[]).unwrap();
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    let snapshot = component.take_invalidation_snapshot().unwrap();
+    assert!(!snapshot.full_rebuild, "{snapshot:?}");
+    assert!(
+        component
+            .take_profiling_records()
+            .iter()
+            .all(|record| record.stage != mesh_core_debug::ProfilingStage::TreeBuild)
+    );
+
+    component.call_namespaced_handler("grow", &[]).unwrap();
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    let texts = rendered_text(&component);
+    assert_eq!(
+        texts.iter().filter(|text| text.as_str() == "Close").count(),
+        1,
+        "{texts:?}"
+    );
+}
+
 /// A pointer-enter handler runs while input dispatch holds the retained tree.
 /// Its write to a keyed list still patches the items once the tree is back,
 /// and the patched items' handlers capture the refreshed item.

@@ -378,7 +378,12 @@ impl FrontendSurfaceComponent {
                 if list.values[index] == value {
                     continue;
                 }
-                // Only top-level, fixed-shape loops enter the keyed patch path.
+                // The item's inner loops may now repeat a different number
+                // of times; only a rebuild can produce that shape.
+                if list.list.nested {
+                    return false;
+                }
+                // Only top-level loops enter the keyed patch path.
                 let locals = Arc::new(mesh_core_elements::TemplateLocals::bind(
                     None,
                     list.list.item_name.clone(),

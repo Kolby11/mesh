@@ -116,3 +116,13 @@ test("the time shows how old each toast is", function(h)
     local ui = mount(h, { note(1, { time = os.time() - 5 * 60 }), note(2, { time = os.time() - 3 * 3600 }) })
     h.expect(ui:text()).contains("5 min ago").contains("3 h ago")
 end)
+
+test("an unrelated service change leaves the toasts in place", function(h)
+    local ui = mount(h, { note(7, { actions = { { key = "reply", label = "Reply" } } }) })
+    local quiet = false
+    local m = ui:measure("dnd toggle", function()
+        quiet = not quiet
+        h.service("mesh.notifications", { dnd = quiet })
+    end, { runs = 4 })
+    h.expect(m.stages_ms.tree_build).equals(nil)
+end)

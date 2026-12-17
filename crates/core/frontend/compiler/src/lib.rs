@@ -288,6 +288,7 @@ fn patchable_keyed_loop(repetition: &mesh_core_component::template::ForNode) -> 
                 }) && native(&element.children)
             }
             TemplateNode::Text(_) | TemplateNode::Expr(_) => true,
+            TemplateNode::For(inner) => inner.key.is_some() && native(&inner.children),
             _ => false,
         })
     }
@@ -297,6 +298,19 @@ fn patchable_keyed_loop(repetition: &mesh_core_component::template::ForNode) -> 
             .iter()
             .any(|node| matches!(node, TemplateNode::Element(_) | TemplateNode::Expr(_)))
         && native(&repetition.children)
+}
+
+/// Whether a keyed loop's body repeats anything itself.
+fn keyed_loop_has_nested_loops(repetition: &mesh_core_component::template::ForNode) -> bool {
+    use mesh_core_component::template::TemplateNode;
+    fn any_loop(nodes: &[TemplateNode]) -> bool {
+        nodes.iter().any(|node| match node {
+            TemplateNode::For(_) => true,
+            TemplateNode::Element(element) => any_loop(&element.children),
+            _ => false,
+        })
+    }
+    any_loop(&repetition.children)
 }
 
 /// Count child-prop source occurrences so an element binding cannot mask an

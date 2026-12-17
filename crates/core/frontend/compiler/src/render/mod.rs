@@ -823,6 +823,7 @@ fn append_for_children(
             key: for_node.key.clone().unwrap(),
             keys: keys.into(),
             valid_keys,
+            nested: crate::keyed_loop_has_nested_loops(for_node),
             key_path: mesh_core_expression::compile_expression(for_node.key.as_deref().unwrap())
                 .ok()
                 .and_then(|expression| {

@@ -13400,3 +13400,25 @@ Python 3, 3 runs each (min–max):
 | 10k / 100 | 0.36–0.40 s | 0.01–0.02 s |
 | 100k / 1k | 33.8–35.3 s | 0.14–0.18 s |
 | 1M / 1k | not run (≈ 10× the row above) | 1.66–1.74 s |
+
+## 2026-12-17 — Keyed lists with nested keyed loops skip unchanged items
+
+**Change.** A keyed `{#for}` whose body holds keyed loops of its own was not
+patchable, so any write to its source member, even one that left every item
+equal, rebuilt the surface. Such lists now enter the keyed patch path with a
+`nested` flag (`KeyedTemplateList::nested`, compiler `patchable_keyed_loop`):
+unchanged items stay in place; a changed item still rebuilds, since its inner
+loops may change length. Fifteen shipped modules nest loops this way
+(notification centres, calendars, settings prefs page, cheatsheet,
+keybind-help, …). Tests:
+`nested_keyed_list_patches_unchanged_items_and_rebuilds_changed_ones`
+(frontend-runtime) and glass-notifications "an unrelated service change
+leaves the toasts in place".
+
+**Measurement.** Release harness (`target/harness-rel`), glass-notifications
+with one toast, `mesh.notifications` `dnd` toggled, `ui:measure` 4 runs, 3
+invocations: before 0.51–0.56 ms with a full `tree_build`, 560 node visits;
+after 0.25–0.29 ms, no `tree_build`, 242 node visits (equal to the same
+module with the inner loop deleted). Verification: frontend-runtime failure
+set equals the baseline (after the theme-selector centring fix, a3ac2ae1);
+mesh-core-frontend 126 / 0; mesh-core-elements 426 / 0; 105 module tests.
