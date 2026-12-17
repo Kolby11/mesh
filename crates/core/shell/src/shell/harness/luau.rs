@@ -4,6 +4,7 @@
 //! a test reaches the component only through the harness table it receives.
 
 use super::component::{ComponentHarness, HarnessError, MountOptions};
+use super::measure::Measurement;
 use super::query::{ElementQuery, ElementSnapshot};
 use mlua::{Lua, LuaSerdeExt, Table, Value};
 use std::cell::RefCell;
@@ -18,7 +19,12 @@ thread_local! {
     static ACTIVE: RefCell<Option<ComponentHarness>> = const { RefCell::new(None) };
     /// The root graph, module directory and module id the running file tests.
     static TARGET: RefCell<Option<(PathBuf, PathBuf, String)>> = const { RefCell::new(None) };
+    /// What the running test measured with `ui:measure`.
+    static MEASUREMENTS: RefCell<Vec<Measurement>> = const { RefCell::new(Vec::new()) };
 }
+
+const DEFAULT_MEASURE_RUNS: usize = 10;
+const DEFAULT_MEASURE_WARMUP: usize = 2;
 
 /// The result of one test.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -28,6 +34,9 @@ pub struct TestOutcome {
     /// Why it failed: the failed expectation or error, with its source line.
     pub message: Option<String>,
     pub millis: f64,
+    /// What the test measured with `ui:measure`, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub measurements: Vec<Measurement>,
 }
 
 /// The results of one test file.
@@ -129,6 +138,7 @@ fn run_file(file: &Path, label: &Path, filter: Option<&str>) -> TestReport {
             passed: result.is_ok(),
             message: result.err().map(|error| message(&error)),
             millis: started.elapsed().as_secs_f64() * 1000.0,
+            measurements: MEASUREMENTS.take(),
         });
     }
     TestReport {
@@ -286,6 +296,34 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
             }
             Ok(list)
         })?,
+    )?;
+    surface.set(
+        "measure",
+        lua.create_function(
+            |lua, (_, label, action, options): (Value, String, mlua::Function, Option<Table>)| {
+                let option = |name: &str, default: usize| -> mlua::Result<usize> {
+                    Ok(match &options {
+                        Some(options) => options.get::<Option<usize>>(name)?.unwrap_or(default),
+                        None => default,
+                    })
+                };
+                let runs = option("runs", DEFAULT_MEASURE_RUNS)?.max(1);
+                let warmup = option("warmup", DEFAULT_MEASURE_WARMUP)?;
+                let mut samples = Vec::with_capacity(runs);
+                for run in 0..warmup + runs {
+                    with_harness(ComponentHarness::begin_sample)?;
+                    action.call::<()>(())?;
+                    let sample = with_harness(ComponentHarness::end_sample)?;
+                    if run >= warmup {
+                        samples.push(sample);
+                    }
+                }
+                let measurement = Measurement::summarize(&label, &samples);
+                let value = lua.to_value(&measurement)?;
+                MEASUREMENTS.with_borrow_mut(|measurements| measurements.push(measurement));
+                Ok(value)
+            },
+        )?,
     )?;
     surface.set(
         "diagnostics",

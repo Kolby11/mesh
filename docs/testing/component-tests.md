@@ -97,6 +97,41 @@ state. Actions: `el:click()`, `el:focus()`, `el:blur()`, `el:set_value(v)`
 (like assigning `refs.x.value`, it fires no `oninput`), `el:scroll_to(top,
 left?)`, `el:scroll_into_view()`.
 
+### Measuring the work an action causes
+
+`ui:measure(label, fn, { runs = 10, warmup = 2 })` calls `fn` `warmup +
+runs` times. Before each call it lets the surface settle; after it, it
+renders until the surface is idle again and records what the shell did for
+this surface in between. `fn` must be repeatable: toggle a value rather than
+set it once. It returns, and `mesh-shell test` prints, the spread of each
+metric across the measured runs as `{ min, median, max }`:
+
+| Field | Is |
+| --- | --- |
+| `frames` | Frames the surface rendered. |
+| `render_ms` | Shell time rendering the surface: script effects, build, style, layout and paint. |
+| `stages_ms.<stage>` | Time per stage (`tree_build`, `style_restyle`, `layout`, `retained_display_list_update`, `paint`, …); a stage that took no measurable time is absent. |
+| `visits` | Nodes examined over all passes. |
+| `node_visits.<pass>` | Nodes examined per pass (`layout_producer`, `restyle_scan`, `binding_patch`, …); a pass that examined nothing is absent. |
+
+```luau
+test("a level change repaints without rebuilding the widget", function(h)
+    local ui = h.mount({ services = { ["mesh.audio"] = { percent = 42 } } })
+    local level = 42
+    local m = ui:measure("level change", function()
+        level = if level == 42 then 43 else 42
+        h.service("mesh.audio", { percent = level })
+    end)
+    h.expect(m.frames.max).equals(1)
+    h.expect(m.stages_ms.tree_build).equals(nil)
+end)
+```
+
+Budget counts (frames, visits, which stages ran) rather than milliseconds:
+counts are the same on every machine and in debug and release builds, while
+times are only comparable on one machine and build. Times are what to read
+when a count changes.
+
 ### Expectations
 
 `h.expect(v)` returns an object whose checks raise an error naming both

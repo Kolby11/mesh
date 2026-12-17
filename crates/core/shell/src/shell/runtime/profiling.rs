@@ -233,7 +233,7 @@ struct BackendAccumulator {
 
 /// One profiler record kept in order for replay harnesses, which need
 /// per-frame samples rather than the bounded recent-sample rings.
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 #[derive(Debug, Clone)]
 pub(crate) enum CapturedRecord {
     SceneCompletion {
@@ -257,7 +257,7 @@ pub(crate) enum CapturedRecord {
 
 #[derive(Debug)]
 pub(crate) struct ProfilingRuntimeState {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(crate) capture: Option<Vec<CapturedRecord>>,
     session_id: u64,
     session_started: Instant,
@@ -271,7 +271,7 @@ pub(crate) struct ProfilingRuntimeState {
 impl Default for ProfilingRuntimeState {
     fn default() -> Self {
         Self {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "harness"))]
             capture: None,
             session_id: 0,
             session_started: Instant::now(),
@@ -453,7 +453,7 @@ impl ProfilingRuntimeState {
         trigger_kind: Option<&str>,
     ) {
         let module_id = module_id.filter(|id| !id.is_empty());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "harness"))]
         if let Some(capture) = self.capture.as_mut() {
             capture.push(CapturedRecord::Stage {
                 at: Instant::now(),
@@ -543,7 +543,7 @@ impl ProfilingRuntimeState {
         invalidation: ProfilingInvalidationSnapshot,
     ) {
         let module_id = module_id.filter(|id| !id.is_empty());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "harness"))]
         if let Some(capture) = self.capture.as_mut() {
             capture.push(CapturedRecord::Invalidation {
                 at: Instant::now(),

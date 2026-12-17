@@ -22,10 +22,18 @@ fn shipped_volume_widget_tests_pass() {
     assert_eq!(reports.len(), 1, "{reports:#?}");
     let report = &reports[0];
     assert_eq!(report.error, None);
-    assert_eq!(report.outcomes.len(), 4);
+    assert!(report.outcomes.len() >= 5, "{:#?}", report.outcomes);
     for outcome in &report.outcomes {
         assert!(outcome.passed, "{}: {:?}", outcome.name, outcome.message);
     }
+    let measured = report
+        .outcomes
+        .iter()
+        .flat_map(|outcome| &outcome.measurements)
+        .find(|measurement| measurement.label == "level change")
+        .expect("the level-change measurement is reported");
+    assert_eq!(measured.runs, 10);
+    assert!(measured.visits.min > 0.0, "{measured:#?}");
 }
 
 #[test]

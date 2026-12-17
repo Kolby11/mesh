@@ -31,3 +31,14 @@ test("without a provider the button is marked unavailable", function(h)
     ui:find({ ref = "volumeButton" }):click()
     h.expect(ui:calls()).count(0)
 end)
+
+test("a level change repaints without rebuilding the widget", function(h)
+    local ui = h.mount({ services = { ["mesh.audio"] = { percent = 42, muted = false } } })
+    local level = 42
+    local m = ui:measure("level change", function()
+        level = if level == 42 then 43 else 42
+        h.service("mesh.audio", { percent = level })
+    end)
+    h.expect(m.frames.max).equals(1)
+    h.expect(m.stages_ms.tree_build).equals(nil)
+end)

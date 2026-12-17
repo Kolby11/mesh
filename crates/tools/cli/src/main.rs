@@ -2492,6 +2492,9 @@ fn cmd_test(args: &[String]) {
                             println!("       {line}");
                         }
                     }
+                    for measurement in &outcome.measurements {
+                        println!("       {}", describe_measurement(measurement));
+                    }
                 }
             }
         }
@@ -2514,6 +2517,49 @@ fn cmd_test(args: &[String]) {
     if failed > 0 {
         std::process::exit(1);
     }
+}
+
+/// One line for a `ui:measure` result: medians, with the range where the
+/// runs differ, and the three costliest stages and passes.
+fn describe_measurement(measurement: &mesh_core_shell::harness::Measurement) -> String {
+    use mesh_core_shell::harness::Spread;
+    fn spread(value: Spread, unit: &str, decimals: usize) -> String {
+        if value.min == value.max {
+            format!("{:.decimals$}{unit}", value.median)
+        } else {
+            format!(
+                "{:.decimals$}{unit} ({:.decimals$}–{:.decimals$})",
+                value.median, value.min, value.max
+            )
+        }
+    }
+    fn costliest(entries: &std::collections::BTreeMap<String, Spread>) -> Vec<(&str, f64)> {
+        let mut entries: Vec<(&str, f64)> = entries
+            .iter()
+            .map(|(name, spread)| (name.as_str(), spread.median))
+            .collect();
+        entries.sort_by(|a, b| b.1.total_cmp(&a.1));
+        entries.truncate(3);
+        entries
+    }
+    let stages = costliest(&measurement.stages_ms)
+        .into_iter()
+        .map(|(stage, ms)| format!("{stage} {ms:.2}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let passes = costliest(&measurement.node_visits)
+        .into_iter()
+        .map(|(pass, visits)| format!("{pass} {visits:.0}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "measure {:?} ×{}: frames {}, render {} [{stages}], node visits {} [{passes}]",
+        measurement.label,
+        measurement.runs,
+        spread(measurement.frames, "", 0),
+        spread(measurement.render_ms, " ms", 2),
+        spread(measurement.visits, "", 0),
+    )
 }
 
 /// The module id and directory a `mesh-shell test` target names: a module

@@ -53,9 +53,9 @@ pub struct MountOptions {
 
 /// One module mounted in a private headless shell; see the module docs.
 pub struct ComponentHarness {
-    shell: Shell,
+    pub(super) shell: Shell,
     clock: ManualClock,
-    surface_id: String,
+    pub(super) surface_id: String,
     module_id: String,
     states: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
     _env: EnvOverride,
@@ -244,7 +244,7 @@ impl ComponentHarness {
 
     /// Render until the component stops asking for frames that need no time
     /// to pass, so a test reads the state its last action produced.
-    fn settle(&mut self) -> Result<(), HarnessError> {
+    pub(super) fn settle(&mut self) -> Result<(), HarnessError> {
         for _ in 0..MAX_SETTLE_RENDERS {
             self.shell.render_components()?;
             let mut paint = self.take_paint_requests();

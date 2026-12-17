@@ -1,10 +1,11 @@
 # Status
 
-**Updated:** 2026-12-15
+**Updated:** 2026-12-17
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
+- **Component tests (2026-12-17):** `mesh-shell test` shipped (stage 1, `docs/testing/component-tests.md`); next, stage 2 `h.measure` so authors can measure the work a callback causes, then a shared graph per test file. Lane 3 domain models second wave merged; workspaces, system, weather and notifications remain. Lanes 2b and 6a are uncompiled WIP worktrees.
 - **Dynamic island (2026-12-16, worktree lane, not merged):** `@mesh/dynamic-island`, `@mesh/onyx`, `@mesh/island` and the `island` profile, after the owner's DynamicShell Quickshell island; verified headless and in a fixture test. Needs a live Hyprland check: click-through around the island, blur, workspace/audio activities (2026-12 log).
 - **Live replay:** check search and visibility flags if the zero-sized Settings tab recurs on battery.
 
@@ -24,7 +25,7 @@ Parallel lanes share one working tree; each owns its files and leaves the others
 - **Liquid Glass desktop:** restyle the Glass profile after the liquid-glass desktop reference (top bar, control center, widget column).
   [Design](todos/pending/2026-12-09-liquid-glass-desktop.md).
 - **Services:** desktop service data, provider preferences and the fields reference-shell widgets need.
-- **Module system:** manifest, composition and preference contracts. Rethink steps 1 (`doctor --grain`) and 8 (theme `extends`, contract 1.2 material group; shipped themes now extend Material) landed 2026-12-16; step 4 domain models: `@mesh/audio`, `@mesh/brightness`, `@mesh/power` written and ported on branch `lane-3` (not merged); clock, network, media, workspaces and the second wave remain.
+- **Module system:** manifest, composition and preference contracts. Rethink steps 1 (`doctor --grain`) and 8 (theme `extends`, contract 1.2 material group; shipped themes now extend Material) landed 2026-12-16; step 4 domain models: audio, brightness, power, clock, Bluetooth, network and media merged 2026-12-17; workspaces, system, weather and notifications remain.
 - **Compiler and authoring:** `.mesh` compilation, style lowering and authoring diagnostics.
 - **Performance:** live load gates (`live_replay/load.rs`) and the fixes they drove, through 2026-12-11: wallpaper memory (mipmaps, shared small-blur copies, decoded source released at idle), element refs, deferred frame drops, state-sync fingerprints, child-surface cache, demand-driven providers stages 0–1. Thirteen providers now opt in. Next, let hidden Glass surfaces' display-only effects stop holding provider demand. See the 2026-12-10 through 2026-12-12 performance log entries. 2026-12-14 memory lane: EGL loads only the compositor GPU's vendor, idle reclaim releases images nothing draws and hidden surfaces' canvases (also after profile switches); open: radeonsi ACO decision, debug-inspector retention. 2026-12-14 second lane: clock ticks skip Taffy, shared settings schema, idle release of effect rasters and old theme caches; profile round trips now keep ~65 MB, mostly glibc retention (no per-trip leak).
 - **Cleanup:** compiler warnings and dead code in unowned crates, comment hygiene, planning and link hygiene, unused tokens and i18n keys.
