@@ -63,6 +63,9 @@ local rotation_tick = 0
 local VISIBLE_SLOTS = 3
 local window_start = 1
 local window_centred = false
+-- Whether the ring has been centred on a theme the service reported, rather
+-- than on the default it shows before the first report.
+local centred_on_report = false
 -- Optimistic selection: the theme this popover asked for, and the theme the
 -- service was reporting when it asked. See `active_theme`.
 local pending_theme = nil
@@ -315,9 +318,12 @@ effect(function(self)
     end
     local current = active_theme()
     set_current_theme(current)
-    -- Until the service reports a theme, `current` is only the default.
-    if not window_centred and (theme.current or theme.theme_id) then
+    if not window_centred then
         window_centred = true
+        centre_window_on(current)
+    end
+    if not centred_on_report and (theme.current or theme.theme_id) then
+        centred_on_report = true
         centre_window_on(current)
     end
     if was_open and not open then
