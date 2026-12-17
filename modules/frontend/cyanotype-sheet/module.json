@@ -20,6 +20,9 @@
         "mesh.system": ">=1.0"
       },
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",

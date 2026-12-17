@@ -144,8 +144,9 @@
 <script lang="luau">
 local Sketch = require("./components/sketch.mesh")
 local MarginColumn = require("./components/margin.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = require("mesh.notifications")
 
 rings = {}
@@ -297,36 +298,22 @@ local function refresh_calendar(now)
 end
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        time_label = mesh.locale.format_time(now)
-        refresh_calendar(now)
-    end
-    if ok and parts then
-        date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.wday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
-    end
-end
-
-local function format_clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
+    local parts = clock_model.parts()
+    time_label = parts.time
+    refresh_calendar(parts.now)
+    date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.weekday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
 end
 
 local function refresh_progress()
-    local length = media.length
+    local track = media.now_playing()
+    local position, length = track.position, track.length
     if not media_ready or length <= 0 then
         progress_width = "0px"
         progress_label = ""
         return
     end
-    local position = media.position
-    if media.playback_state == "playing" and media.updated_at > 0 then
-        position += math.max(0, os.time() - media.updated_at)
-    end
-    position = math.clamp(position, 0, length)
     progress_width = string.format("%dpx", math.floor(260 * position / length + 0.5))
-    progress_label = format_clock(position) .. " / " .. format_clock(length)
+    progress_label = media.duration(position) .. " / " .. media.duration(length)
 end
 
 local function measure()
@@ -341,12 +328,13 @@ end
 
 if props.part == "page" then
     effect(function()
-        media_ready = media.available and media.title ~= ""
-        playing = media_ready and media.playback_state == "playing"
+        local track = media.now_playing()
+        media_ready = track.has_track
+        playing = track.playing
         if media_ready then
             media_lead = playing and t("media.lead_playing") or t("media.lead_paused")
-            media_title = media.title
-            media_artist = media.artist ~= "" and media.artist or t("media.unknown_artist")
+            media_title = track.title
+            media_artist = track.artist ~= "" and track.artist or t("media.unknown_artist")
         else
             media_lead = t("media.lead_silent")
             media_title = t("media.silent_title")
@@ -397,7 +385,7 @@ function onPrevious()
 end
 
 function onPlayPause()
-    if media_ready then media.play_pause() end
+    if media_ready then media.toggle() end
 end
 
 function onNext()

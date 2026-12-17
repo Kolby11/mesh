@@ -68,9 +68,9 @@ end
 
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
 
@@ -149,26 +149,27 @@ facts = computed(function()
         { id = "date", name = t("screen.date"), value = mesh.locale.format_date(now, "full") },
         { id = "time", name = t("screen.time"), value = mesh.locale.format_time(now) },
     }
-    if power ~= nil and power.available then
-        local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
+    local cell = power.battery()
+    if cell.present then
         rows[#rows + 1] = {
             id = "battery", name = t("screen.battery"),
-            value = string.format("%s %3d%%%s", meter(level), level, power.charging and ("  " .. t("screen.charging")) or ""),
-            alarm = level <= 15 and not power.charging,
+            value = string.format("%s %3d%%%s", meter(cell.percent), cell.percent, cell.charging and ("  " .. t("screen.charging")) or ""),
+            alarm = cell.low,
         }
     else
         rows[#rows + 1] = { id = "battery", name = t("screen.battery"), value = t("screen.ac") }
     end
-    if audio ~= nil and audio.available then
-        local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
+    local output = audio.volume()
+    if output.available then
         rows[#rows + 1] = {
             id = "volume", name = t("screen.volume"),
-            value = string.format("%s %3d%%%s", meter(audio.muted and 0 or level), level, audio.muted and ("  " .. t("screen.muted")) or ""),
+            value = string.format("%s %3d%%%s", meter(output.level), output.percent, output.muted and ("  " .. t("screen.muted")) or ""),
         }
     end
-    if network ~= nil and network.available and network.kind ~= "none" then
-        local value = network.kind == "ethernet" and t("screen.wired")
-            or string.format("%s %3d%%  %s", meter(network.signal), network.signal, network.ssid)
+    local link = network.status()
+    if link.connected then
+        local value = link.kind == "ethernet" and t("screen.wired")
+            or string.format("%s %3d%%  %s", meter(link.strength), link.strength, link.ssid)
         rows[#rows + 1] = { id = "network", name = t("screen.network"), value = value }
     else
         rows[#rows + 1] = { id = "network", name = t("screen.network"), value = t("screen.offline") }

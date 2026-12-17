@@ -70,12 +70,12 @@ local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
-local bluetooth_ok, bluetooth = pcall(require, "mesh.bluetooth")
-if not bluetooth_ok then bluetooth = nil end
+local bluetooth = require("@mesh/bluetooth/model")
 
 local SESSION = "@mesh/zenith-session"
 
@@ -126,25 +126,22 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("status.offline")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("status.wired")
     else
-        local signal = network.signal
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        local name = network.ssid ~= "" and network.ssid or t("status.wifi")
-        network_label = t("status.wifi_value", { name = name, signal = tostring(signal) })
+        local name = link.ssid ~= "" and link.ssid or t("status.wifi")
+        network_label = t("status.wifi_value", { name = name, signal = tostring(link.strength) })
     end
 end)
 
 effect(function()
-    bluetooth_present = bluetooth ~= nil and bluetooth.available
-    bluetooth_on = bluetooth_present and bluetooth.powered
+    local adapter = bluetooth.status()
+    bluetooth_present = adapter.available
+    bluetooth_on = adapter.powered
     bluetooth_label = bluetooth_on and t("status.bluetooth_on") or t("status.bluetooth_off")
 end)
 
@@ -158,13 +155,10 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
-        minute = string.format("%02d", parts.min)
-    end
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 
 tick()

@@ -39,9 +39,9 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 workspaces = computed(function()
@@ -83,42 +83,43 @@ window_line = computed(function()
 end)
 
 net = computed(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         return { field = "NET OFF", label = t("status.offline") }
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         return { field = "NET LAN", label = t("status.wired") }
     end
     return {
-        field = string.format("NET %d%%", network.signal),
-        label = t("status.wifi", { name = network.ssid, signal = tostring(network.signal) }),
+        field = string.format("NET %d%%", link.strength),
+        label = t("status.wifi", { name = link.ssid, signal = tostring(link.strength) }),
     }
 end)
 
 audio_ready = computed(function()
-    return audio ~= nil and audio.available
+    return audio.volume().available
 end)
 
 volume = computed(function()
-    if not audio_ready then
+    local output = audio.volume()
+    if not output.available then
         return { field = "VOL --", label = t("status.no_audio"), muted = false }
     end
-    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
     return {
-        field = audio.muted and "VOL MUTE" or string.format("VOL %d%%", level),
-        label = t("status.volume", { value = tostring(level) }),
-        muted = audio.muted,
+        field = output.muted and "VOL MUTE" or string.format("VOL %d%%", output.percent),
+        label = t("status.volume", { value = tostring(output.percent) }),
+        muted = output.muted,
     }
 end)
 
 battery = computed(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         return { field = "AC", label = t("status.mains"), low = false }
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     return {
-        field = string.format("BAT %d%%%s", level, power.charging and "+" or ""),
-        label = t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }),
-        low = level <= 15 and not power.charging,
+        field = string.format("BAT %d%%%s", cell.percent, cell.charging and "+" or ""),
+        label = t(cell.charging and "status.charging" or "status.battery", { value = tostring(cell.percent) }),
+        low = cell.low,
     }
 end)
 
@@ -150,13 +151,12 @@ function onWorkspace(id)
 end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if not audio_ready then return end
     local dy = event and event.delta and event.delta.y or 0
-    if dy < 0 then audio.volume_up() elseif dy > 0 then audio.volume_down() end
+    if dy < 0 then audio.raise() elseif dy > 0 then audio.lower() end
 end
 
 function onSettings()

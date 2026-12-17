@@ -95,8 +95,9 @@ local ProfileSwitcher = require("@mesh/profile-switcher")
 local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local audio = require("@mesh/audio/model")
 local notifications = require("mesh.notifications")
 
@@ -193,19 +194,20 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         network_label = t("margin.offline")
         network_hint = t("margin.offline_hint")
         wifi_strong = ""
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = t("margin.wired")
         network_hint = t("margin.wired_hint")
         wifi_strong = wifi_arcs(3)
     else
-        local signal = network.signal
+        local signal = link.strength
         local bars = signal >= 66 and 3 or signal >= 33 and 2 or 1
         network_label = tostring(signal) .. "%"
-        local name = network.ssid ~= "" and network.ssid or "Wi-Fi"
+        local name = link.ssid ~= "" and link.ssid or "Wi-Fi"
         network_hint = t("margin.wifi_hint", { name = name, signal = tostring(signal) })
         wifi_strong = wifi_arcs(bars)
     end
@@ -255,13 +257,10 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
-        minute = string.format("%02d", parts.min)
-    end
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 
 tick()

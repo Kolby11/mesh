@@ -38,8 +38,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local icons = require("@mesh/dynamic-island/icons")
-local ok, media = pcall(require, "mesh.media")
+local media = require("@mesh/media/model")
 
 has_track = false
 playing = false
@@ -54,31 +53,31 @@ position_label = "0:00"
 length_label = "0:00"
 
 local function sample()
-    if not ok or not has_track then
+    if not has_track then
         position, position_label = 0, "0:00"
         return
     end
-    local elapsed = playing and math.max(0, os.time() - media.updated_at) or 0
-    position = math.min(length, math.floor(media.position + elapsed))
-    position_label = icons.duration(position)
+    position = math.min(length, math.floor(media.position()))
+    position_label = media.duration(position)
 end
 
 effect(function()
-    has_track = ok and media.available and media.title ~= ""
-    playing = has_track and media.playback_state == "playing"
-    player = has_track and media.player or ""
-    title = has_track and media.title or t("media.idle")
-    artist = has_track and media.artist or t("media.idle_detail")
-    album = has_track and media.album or ""
-    art = has_track and media.art_path or ""
-    length = has_track and math.floor(media.length) or 0
-    length_label = icons.duration(length)
+    local track = media.now_playing()
+    has_track = track.has_track
+    playing = track.playing
+    player = has_track and track.player or ""
+    title = has_track and track.title or t("media.idle")
+    artist = has_track and track.artist or t("media.idle_detail")
+    album = has_track and track.album or ""
+    art = has_track and track.art or ""
+    length = has_track and math.floor(track.length) or 0
+    length_label = media.duration(length)
     sample()
 end)
 task.every(1000, sample)
 
 function onToggle()
-    if has_track then media.play_pause() end
+    if has_track then media.toggle() end
 end
 
 function onPrevious()

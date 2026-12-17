@@ -95,6 +95,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local VolumeControl = require("@mesh/volume-widget")
+local clock_model = require("@mesh/clock/model")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
 local EndCard = require("./components/end-card.mesh")
@@ -106,10 +107,10 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 
 -- Rounded perforations along both edges of the film, one every 22 logical
 -- pixels; the scale comes from the strip height so the pitch is stable.
@@ -188,14 +189,14 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available and media.title ~= ""
-    playing = media_present and media.playback_state == "playing"
+    local track = media.now_playing()
+    media_present = track.has_track
+    playing = track.playing
     if media_present then
         showing_label = playing and t("strip.now_showing") or t("strip.intermission")
-        track_title = media.title
-        track_artist = media.artist ~= "" and media.artist or media.player
-        local length = media.length
-        local progress = length > 0 and math.clamp(media.position / length, 0, 1) or 0.5
+        track_title = track.title
+        track_artist = track.artist ~= "" and track.artist or track.player
+        local progress = track.length > 0 and track.progress or 0.5
         reel_film = string.format("%dpx", math.floor(104 - 40 * progress))
     else
         showing_label = t("strip.dark")
@@ -213,9 +214,10 @@ effect(function()
     else
         parts[#parts + 1] = "AC"
     end
-    if network ~= nil and network.available and network.kind ~= "none" then
-        parts[#parts + 1] = network.kind == "ethernet" and "LAN"
-            or ("WIFI " .. mesh.locale.upper(network.ssid) .. " " .. tostring(network.signal))
+    local link = network.status()
+    if link.connected then
+        parts[#parts + 1] = link.kind == "ethernet" and "LAN"
+            or ("WIFI " .. mesh.locale.upper(link.ssid) .. " " .. tostring(link.strength))
     else
         parts[#parts + 1] = "NO SIGNAL"
     end
@@ -229,16 +231,15 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    date_label = mesh.locale.format_date(now, "full")
-    edge_date = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. "  " .. mesh.locale.format_date(now, "month_day"))
+    local time = clock_model.parts()
+    date_label = mesh.locale.format_date(time.now, "full")
+    edge_date = mesh.locale.upper(time.weekday_short .. "  " .. mesh.locale.format_date(time.now, "month_day"))
     if show_date then
-        timecode = mesh.locale.upper(os.date("%d·%m", now))
-        timecode_caption = mesh.locale.upper(mesh.locale.format_weekday(now))
+        timecode = time.dd .. "·" .. time.mo
+        timecode_caption = mesh.locale.upper(time.weekday_name)
         timecode_label = t("strip.date_label", { date = date_label })
     else
-        timecode = mesh.locale.format_time(now)
+        timecode = time.time
         timecode_caption = t("strip.reel_time")
         timecode_label = t("strip.time_label", { time = timecode, date = date_label })
     end
@@ -256,9 +257,9 @@ function onWorkspace(id)
     if wm and wm.available then wm.focus_workspace(id) end
 end
 
-function onPlayPause() if media then media.play_pause() end end
-function onPrevious() if media then media.previous() end end
-function onNext() if media then media.next() end end
+function onPlayPause() media.toggle() end
+function onPrevious() media.previous() end
+function onNext() media.next() end
 
 function onSettings()
     pcall(mesh.shell.toggle_surface, "@mesh/settings")

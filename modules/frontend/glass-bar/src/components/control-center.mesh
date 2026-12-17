@@ -41,7 +41,7 @@
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 open = false
 volume = 0
@@ -65,9 +65,9 @@ effect(function()
     brightness_available = backlight.available
     brightness_level = backlight.percent
     brightness_label = brightness_available and (tostring(brightness_level) .. "%") or t("controls.unavailable")
-    local connected = network.available and network.kind ~= "none"
-    network_label = connected and (network.ssid ~= "" and network.ssid or network.kind) or t("controls.offline")
-    network_glyph = connected and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
+    local link = network.status()
+    network_label = link.connected and (link.ssid ~= "" and link.ssid or link.kind) or t("controls.offline")
+    network_glyph = link.icon
     local cell = power.battery()
     local has_battery = cell.present
     battery_glyph = not has_battery and "battery-caution" or cell.charging and "battery-full-charging" or "battery-good"

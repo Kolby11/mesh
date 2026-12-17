@@ -108,9 +108,10 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
-local network = require("mesh.network")
+local clock_model = require("@mesh/clock/model")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 
@@ -121,13 +122,12 @@ year_label = ""
 date_label = ""
 
 local function tick()
-    local now = os.time()
-    local parts = os.date("*t", now)
-    clock = mesh.locale.format_time(now)
-    weekday = t("day." .. tostring(parts.wday))
-    month_day = mesh.locale.format_date(now, "month_day")
+    local parts = clock_model.parts()
+    clock = parts.time
+    weekday = t("day." .. tostring(parts.weekday))
+    month_day = mesh.locale.format_date(parts.now, "month_day")
     year_label = tostring(parts.year)
-    date_label = mesh.locale.format_date(now, "full")
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 tick()
 task.every(60000, tick, { align = "minute" })
@@ -150,12 +150,13 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and media.artist or t("media.idle_hint")
-    art = media_ready and media.art_path or ""
-    music_label = media_ready and t("media.now", { title = media.title }) or t("media.idle")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("media.idle")
+    track_artist = media_ready and track.artist or t("media.idle_hint")
+    art = media_ready and track.art or ""
+    music_label = media_ready and t("media.now", { title = track.title }) or t("media.idle")
 end)
 
 effect(function()
@@ -169,10 +170,10 @@ effect(function()
 end)
 
 effect(function()
-    local online = network.available and network.kind ~= "none"
-    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent"
-    network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or (network.ssid ~= "" and network.ssid or t("status.wifi"))
+    local link = network.status()
+    network_icon = link.icon
+    network_label = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
     local cell = power.battery()
     local present, level = cell.present, cell.percent
     battery_icon = present and cell.icon or "battery-full-charging"
@@ -188,7 +189,7 @@ end)
 
 function focusSpace(id) if wm.available then wm.focus_workspace(id) end end
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 function openSettings() mesh.shell.toggle_surface("@mesh/settings") end
 function toggleMute() audio.toggle_mute() end

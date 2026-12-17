@@ -79,10 +79,10 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 -- The moon is a disk of radius 170 centred at (290, 140) in the 460x420
@@ -156,15 +156,14 @@ effect(function()
 end)
 
 effect(function()
-    local present = media ~= nil and media.available and media.title ~= ""
-    if not present then
+    local track = media.now_playing()
+    if not track.has_track then
         rim_text = ""
         return
     end
-    local artist = media.artist
-    local playing = media.playback_state == "playing"
-    local mark = playing and "♪  " or "‖  "
-    rim_text = mark .. media.title .. (artist ~= "" and ("  ·  " .. artist) or "")
+    local artist = track.artist
+    local mark = track.playing and "♪  " or "‖  "
+    rim_text = mark .. track.title .. (artist ~= "" and ("  ·  " .. artist) or "")
 end)
 
 effect(function()
@@ -178,19 +177,15 @@ effect(function()
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("net.offline")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("net.wired")
     else
-        local signal = network.signal
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        local name = network.ssid ~= "" and network.ssid or t("net.wifi")
-        network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
+        local name = link.ssid ~= "" and link.ssid or t("net.wifi")
+        network_label = t("net.wifi_value", { name = name, signal = tostring(link.strength) })
     end
 end)
 
@@ -216,10 +211,7 @@ end)
 
 local function tick()
     local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock = mesh.locale.format_time(now)
-    end
+    clock = mesh.locale.format_time(now)
     date_text = mesh.locale.lower(mesh.locale.format_weekday(now) .. " · " .. mesh.locale.format_date(now, "month_day_long"))
     time_label = t("moon.time", { time = clock, date = mesh.locale.format_date(now, "full") })
 end

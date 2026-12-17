@@ -83,6 +83,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local wm = require("mesh.wm")
 
 local function optional(name)
@@ -91,9 +92,9 @@ local function optional(name)
 end
 
 local audio = require("@mesh/audio/model")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 local SETTINGS = "@mesh/settings"
@@ -155,16 +156,17 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available and media.title ~= ""
+    local track = media.now_playing()
+    media_present = track.has_track
     if not media_present then
         media_title = t("media.none")
         media_artist = ""
         media_playing = false
         return
     end
-    media_playing = media.playback_state == "playing"
-    media_title = media.title
-    media_artist = media.artist ~= "" and media.artist or media.player
+    media_playing = track.playing
+    media_title = track.title
+    media_artist = track.artist ~= "" and track.artist or track.player
 end)
 
 effect(function()
@@ -176,13 +178,14 @@ effect(function()
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         network_label = t("state.offline")
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = t("state.wired")
     else
-        local name = network.ssid ~= "" and network.ssid or t("state.wifi")
-        network_label = t("state.wifi_value", { name = name, signal = tostring(network.signal) })
+        local name = link.ssid ~= "" and link.ssid or t("state.wifi")
+        network_label = t("state.wifi_value", { name = name, signal = tostring(link.strength) })
     end
 end)
 
@@ -194,10 +197,9 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local okDay, day = pcall(os.date, "%A", now)
-    day_label = okDay and day or ""
-    date_label = mesh.locale.format_date(now, "long")
+    local parts = clock_model.parts()
+    day_label = parts.weekday_name
+    date_label = mesh.locale.format_date(parts.now, "long")
 end
 
 tick()
@@ -256,15 +258,15 @@ function onMute()
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onDnd()

@@ -158,13 +158,14 @@
 local Launcher = require("./launcher.mesh")
 local ProfileMenu = require("@mesh/profile-menu")
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
 local session = require("mesh.session")
-local bluetooth = require("mesh.bluetooth")
+local bluetooth = require("@mesh/bluetooth/model")
 local brightness = require("@mesh/brightness/model")
 local display = require("mesh.display")
 
@@ -178,26 +179,24 @@ weekday = ""
 date_label = ""
 
 local function tick()
-    local now = os.time()
-    clock = mesh.locale.format_time(now)
-    hours = os.date(mesh.locale.hour_cycle() == "h23" and "%H" or "%I", now)
-    minutes = os.date("%M", now)
-    weekday = t("day." .. tostring(os.date("*t", now).wday))
-    date_label = mesh.locale.format_date(now, "long")
+    local time = clock_model.parts()
+    clock = time.time
+    hours = time.hh
+    minutes = time.mm
+    weekday = t("day." .. tostring(time.weekday))
+    date_label = mesh.locale.format_date(time.now, "long")
 end
 tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    network_ready = network.available
-    wifi_on = network_ready and network.wifi_enabled
-    local online = network_ready and network.kind ~= "none"
-    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired"
-        or network.signal >= 66 and "network-wireless-signal-excellent"
-        or network.signal >= 33 and "network-wireless-signal-ok" or "network-wireless-signal-weak"
-    network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or (network.ssid ~= "" and network.ssid or t("status.wifi"))
-    wifi_caption = online and network.kind == "wifi" and network.ssid or t("toggle.wifi")
+    local link = network.status()
+    network_ready = link.available
+    wifi_on = link.wifi_enabled
+    network_icon = link.icon
+    network_label = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
+    wifi_caption = link.kind == "wifi" and link.ssid or t("toggle.wifi")
 end)
 
 effect(function()
@@ -226,19 +225,21 @@ effect(function()
 end)
 
 effect(function()
-    bt_ready = bluetooth.available
-    bt_on = bt_ready and bluetooth.powered
+    local adapter = bluetooth.status()
+    bt_ready = adapter.available
+    bt_on = adapter.powered
     display_ready = display.available
     night = display_ready and display.night_light
     session_ready = session.available
 end)
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and media.artist or t("media.idle_hint")
-    art = media_ready and media.art_path or ""
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("media.idle")
+    track_artist = media_ready and track.artist or t("media.idle_hint")
+    art = media_ready and track.art or ""
 end)
 
 effect(function()
@@ -269,15 +270,15 @@ function onSwipe(event)
 end
 
 function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
-function toggleWifi() if network_ready then network.set_wifi_enabled(not wifi_on) end end
-function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
+function toggleWifi() network.set_wifi_enabled(not wifi_on) end
+function toggleBluetooth() bluetooth.set_enabled(not bt_on) end
 function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
 function toggleMute() audio.toggle_mute() end
 function toggleNight() if display_ready then display.set_night_light(not night, display.night_light_kelvin) end end
 function setVolume(value) audio.set(value) end
 function setLight(value) brightness.set(value) end
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 function clearNotes() if notes_ready then notifications.clear() end end
 function dismiss(id) if notes_ready then notifications.dismiss(id) end end

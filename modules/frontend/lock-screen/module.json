@@ -7,6 +7,9 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "modules": {
+        "@mesh/media": ">=0.1.0"
+      },
       "interfaces": {
         "mesh.session-lock": ">=1.0",
         "mesh.theme": ">=1.0"

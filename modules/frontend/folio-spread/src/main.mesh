@@ -126,6 +126,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
     local ok, service = pcall(require, name)
@@ -133,7 +134,7 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 local weather = optional("mesh.weather")
 local device = optional("mesh.device")
@@ -168,7 +169,6 @@ quote_text = ""
 quote_attribution = ""
 progress_width = "0%"
 timecode_label = ""
-local now = os.time()
 
 contents = {}
 issue_number = ""
@@ -212,15 +212,11 @@ effect(function()
     weather_detail = mesh.locale.upper(table.concat(parts, "  ·  "))
 end)
 
-local function clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
-
 media_tick = 0
 effect(function()
     local _ = media_tick
-    media_present = media ~= nil and media.available and media.title ~= ""
+    local track = media.now_playing()
+    media_present = track.has_track
     if not media_present then
         media_playing = false
         art_present = false
@@ -229,30 +225,25 @@ effect(function()
         quote_attribution = t("media.quiet_sign")
         return
     end
-    media_playing = media.playback_state == "playing"
-    art_src = media.art_path
+    media_playing = track.playing
+    art_src = track.art
     art_present = art_src ~= ""
-    art_caption = mesh.locale.upper(media.player)
+    art_caption = mesh.locale.upper(track.player)
     media_kicker = media_playing and t("media.kicker_playing") or t("media.kicker_paused")
-    quote_text = media.title
-    local artist = media.artist ~= "" and media.artist or media.player
-    if media.album ~= "" then
-        quote_attribution = t("media.sign_album", { artist = artist, album = media.album })
+    quote_text = track.title
+    local artist = track.artist ~= "" and track.artist or track.player
+    if track.album ~= "" then
+        quote_attribution = t("media.sign_album", { artist = artist, album = track.album })
     else
         quote_attribution = t("media.sign", { artist = artist })
     end
-    local position = media.position
-    if media_playing and media.updated_at > 0 then
-        position += math.max(0, os.time() - media.updated_at)
-    end
-    local length = media.length
+    local position, length = track.position, track.length
     if length > 0 then
-        position = math.min(position, length)
         progress_width = string.format("%.2f%%", position / length * 100)
-        timecode_label = clock(position) .. " / " .. clock(length)
+        timecode_label = media.duration(position) .. " / " .. media.duration(length)
     else
         progress_width = "0%"
-        timecode_label = clock(position)
+        timecode_label = media.duration(position)
     end
 end)
 
@@ -290,18 +281,13 @@ effect(function()
 end)
 
 local function tick()
-    now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock_label = mesh.locale.format_time(now)
-        local okDay, weekday = pcall(os.date, "%A", now)
-        weekday_label = okDay and weekday or ""
-        local okDate, date = pcall(os.date, "%d %B %Y", now)
-        date_label = okDate and date or ""
-        edition_label = parts.hour < 12 and t("masthead.morning") or parts.hour < 18 and t("masthead.afternoon") or t("masthead.late")
-        issue_label = t("issue.number", { volume = roman(parts.year - 2000), number = tostring(parts.yday) })
-        issue_number = tostring(parts.yday)
-    end
+    local time = clock_model.parts()
+    clock_label = time.time
+    weekday_label = time.weekday_name
+    date_label = time.dd .. " " .. time.month_name .. " " .. tostring(time.year)
+    edition_label = time.hour24 < 12 and t("masthead.morning") or time.hour24 < 18 and t("masthead.afternoon") or t("masthead.late")
+    issue_label = t("issue.number", { volume = roman(time.year - 2000), number = tostring(time.yearday) })
+    issue_number = tostring(time.yearday)
 end
 
 tick()
@@ -312,15 +298,15 @@ function onLaunch(id)
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onDismiss(id)

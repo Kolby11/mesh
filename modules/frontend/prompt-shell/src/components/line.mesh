@@ -79,8 +79,8 @@ end
 
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
 local system = optional("mesh.system")
 local session_lock = optional("mesh.session-lock")
 
@@ -261,21 +261,20 @@ local function show_workspaces()
 end
 
 local function show_battery()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         push(t("out.no_battery"))
         return
     end
-    local level = tostring(math.clamp(math.floor(power.level + 0.5), 0, 100))
-    push(t(power.charging and "out.battery_charging" or "out.battery", { value = level }))
-    local minutes = math.floor(power.time_remaining_minutes + 0.5)
-    if not power.charging and minutes > 0 then
-        push(t("out.battery_left", { hours = tostring(minutes // 60), minutes = tostring(minutes % 60) }))
+    push(t(cell.charging and "out.battery_charging" or "out.battery", { value = tostring(cell.percent) }))
+    if not cell.charging and cell.minutes > 0 then
+        push(t("out.battery_left", { hours = tostring(cell.minutes // 60), minutes = tostring(cell.minutes % 60) }))
     end
 end
 
 local function show_volume()
-    local level = tostring(math.clamp(math.floor(audio.percent + 0.5), 0, 100))
-    push(t(audio.muted and "out.volume_muted" or "out.volume", { value = level }))
+    local output = audio.volume()
+    push(t(output.muted and "out.volume_muted" or "out.volume", { value = tostring(output.percent) }))
 end
 
 local function lock_session()
@@ -327,7 +326,7 @@ local function run(command)
             wm.focus_workspace(math.floor(tonumber(rest)))
         end
     elseif verb == "vol" or verb == "mute" then
-        if audio == nil or audio.available ~= true then
+        if not audio.volume().available then
             push(t("out.no_audio"))
         elseif verb == "mute" then
             audio.toggle_mute()
@@ -336,8 +335,8 @@ local function run(command)
         elseif not tonumber(rest) or tonumber(rest) < 0 or tonumber(rest) > 100 then
             push(t("out.bad_vol"))
         else
-            audio.set_volume("default", tonumber(rest))
-            push(t("out.volume", { value = tostring(math.floor(tonumber(rest))) }))
+            audio.set(rest)
+            push(t("out.volume", { value = tostring(audio.percent(rest)) }))
         end
     elseif verb == "setup" then
         pcall(mesh.shell.toggle_surface, "@mesh/settings")

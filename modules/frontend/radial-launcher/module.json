@@ -7,6 +7,7 @@
     "kind": "ui",
     "uses": {
       "modules": {
+        "@mesh/media": ">=0.1.0",
         "@mesh/drawing": ">=0.1.0",
         "@mesh/drawing-canvas": ">=0.1.0"
       },

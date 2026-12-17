@@ -68,6 +68,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Breaker = require("./components/breaker.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 
 local function optional(name)
@@ -78,7 +79,7 @@ end
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 
 bins = {}
 clock_text = ""
@@ -134,18 +135,14 @@ effect(function()
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("shelf.offline")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("shelf.wired")
     else
-        local signal = network.signal
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = t("shelf.wifi", { name = network.ssid, signal = tostring(signal) })
+        network_label = t("shelf.wifi", { name = link.ssid, signal = tostring(link.strength) })
     end
 end)
 
@@ -160,10 +157,9 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    clock_text = mesh.locale.upper(mesh.locale.format_weekday(now, "short") .. os.date(" %d ", now) .. mesh.locale.format_month(now, "short")) .. "   " .. mesh.locale.format_time(now)
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    clock_text = mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short) .. "   " .. parts.time
+    date_label = mesh.locale.format_date(parts.now, "full")
     clock_label = clock_text
 end
 

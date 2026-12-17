@@ -129,9 +129,9 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
-local network = require("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 
@@ -196,9 +196,10 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    media_title = media_ready and t("media.now", { title = media.title }) or t("media.silent")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    media_title = media_ready and t("media.now", { title = track.title }) or t("media.silent")
 end)
 
 effect(function()
@@ -211,18 +212,14 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
-        network_icon = "network-wireless-offline"
+    local link = network.status()
+    network_icon = link.icon
+    if not link.connected then
         network_label = t("status.offline")
-    elseif network.kind == "ethernet" then
-        network_icon = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("status.wired")
     else
-        local signal = network.signal
-        network_icon = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = t("status.wifi", { name = network.ssid, signal = tostring(signal) })
+        network_label = t("status.wifi", { name = link.ssid, signal = tostring(link.strength) })
     end
 end)
 
@@ -246,7 +243,7 @@ function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end
 end
 
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function toggleMute() audio.toggle_mute() end
 
 function onVolumeScroll(event)

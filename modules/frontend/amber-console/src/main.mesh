@@ -53,7 +53,7 @@ end
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 
 local SETTINGS = "@mesh/settings"
 local MAX_MATCHES = 9
@@ -233,8 +233,9 @@ local function run(command)
         if not audio.toggle_mute() then return fail(t("prompt.no_audio")) end
         console_open = false
     elseif verb == "play" or verb == "pause" or verb == "next" or verb == "prev" then
-        if media == nil or media.available ~= true then return fail(t("prompt.no_media")) end
-        if verb == "next" then media.next() elseif verb == "prev" then media.previous() else media.play_pause() end
+        local reached
+        if verb == "next" then reached = media.next() elseif verb == "prev" then reached = media.previous() else reached = media.toggle() end
+        if not reached then return fail(t("prompt.no_media")) end
         console_open = false
     else
         local target = verb == "run" and (rest or "") or command

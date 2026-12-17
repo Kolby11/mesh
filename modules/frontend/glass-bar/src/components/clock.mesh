@@ -41,6 +41,7 @@
 
 <script lang="luau">
 local DatePanel = require("./date-panel.mesh")
+local clock_model = require("@mesh/clock/model")
 hours = "--"
 minutes = "--"
 seconds = "--"
@@ -51,28 +52,17 @@ month = ""
 full_label = ""
 compact_label = ""
 
-local function date(pattern, now)
-    local ok, value = pcall(os.date, pattern, now)
-    return ok and value or ""
-end
-
 local function tick()
-    local now = os.time()
-    if mesh.locale.hour_cycle() == "h23" then
-        hours = date("%H", now)
-        meridiem = ""
-    else
-        hours = date("%I", now)
-        meridiem = date("%p", now)
-    end
-    minutes = date("%M", now)
-    seconds = date("%S", now)
-    day = date("%d", now)
-    weekday = mesh.locale.upper(mesh.locale.format_weekday(now, "short"))
-    month = mesh.locale.upper(mesh.locale.format_month(now, "short"))
-    local time = mesh.locale.format_time(now)
-    full_label = mesh.locale.format_date(now, "full") .. " " .. time
-    compact_label = mesh.locale.format_date(now, "short") .. "  " .. time
+    local parts = clock_model.parts()
+    hours = parts.hh
+    meridiem = parts.period
+    minutes = parts.mm
+    seconds = parts.ss
+    day = parts.dd
+    weekday = mesh.locale.upper(parts.weekday_short)
+    month = mesh.locale.upper(parts.month_short)
+    full_label = mesh.locale.format_date(parts.now, "full") .. " " .. parts.time
+    compact_label = mesh.locale.format_date(parts.now, "short") .. "  " .. parts.time
 end
 
 effect(tick)

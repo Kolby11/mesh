@@ -67,9 +67,10 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
-local network = require("mesh.network")
+local media = require("@mesh/media/model")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
 local system = require("mesh.system")
 
@@ -93,39 +94,39 @@ clock_label = ""
 date_label = ""
 weekday = ""
 local function tick()
-    local now = os.time()
+    local parts = clock_model.parts()
     -- Five flaps either way: a 12-hour clock keeps its leading zero.
-    local text = os.date(mesh.locale.hour_cycle() == "h23" and "%H:%M" or "%I:%M", now)
+    local flaps = { parts.digits[1], parts.digits[2], ":", parts.digits[3], parts.digits[4] }
     local list = {}
-    for index = 1, 5 do
-        local char = string.sub(text, index, index)
+    for index, char in flaps do
         list[index] = { id = index, char = char, colon = char == ":" }
     end
     clock_cells = list
-    clock_label = text
-    date_label = mesh.locale.upper(mesh.locale.format_date(now, "medium"))
-    weekday = mesh.locale.upper(t("day." .. tostring(os.date("*t", now).wday)))
+    clock_label = parts.hh .. ":" .. parts.mm
+    date_label = mesh.locale.upper(mesh.locale.format_date(parts.now, "medium"))
+    weekday = mesh.locale.upper(t("day." .. tostring(parts.weekday)))
 end
 tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    title_cells = cells(media_ready and media.title or t("board.no_service"), TITLE_CELLS)
-    via_label = media_ready and t("board.via", { artist = media.artist ~= "" and media.artist or t("board.unknown") }) or t("board.idle_hint")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    title_cells = cells(media_ready and track.title or t("board.no_service"), TITLE_CELLS)
+    via_label = media_ready and t("board.via", { artist = track.artist ~= "" and track.artist or t("board.unknown") }) or t("board.idle_hint")
     media_status = not media_ready and t("board.cancelled") or playing and t("board.departing") or t("board.held")
-    local position = math.floor(media.position)
-    media_time = media_ready and string.format("%d:%02d", position // 60, position % 60) or "--:--"
-    media_label = media_ready and t("media.now", { title = media.title }) or t("board.no_service")
+    media_time = media_ready and media.duration(track.position) or "--:--"
+    media_label = media_ready and t("media.now", { title = track.title }) or t("board.no_service")
 end)
 
 effect(function()
     local list = {}
-    local online = network.available and network.kind ~= "none"
+    local link = network.status()
+    local online = link.connected
     list[1] = {
         id = "net", alt = true, time = "--:--", plat = "2",
-        dest = mesh.locale.upper(online and (network.kind == "ethernet" and t("status.wired") or (network.ssid ~= "" and network.ssid or t("status.wifi"))) or t("board.network")),
+        dest = mesh.locale.upper(online and (link.kind == "ethernet" and t("status.wired") or (link.ssid ~= "" and link.ssid or t("status.wifi"))) or t("board.network")),
         status = online and t("board.on_time") or t("board.no_link"),
         tone = online and "go" or "stop",
     }
@@ -157,7 +158,7 @@ effect(function()
 end)
 
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 </script>
 

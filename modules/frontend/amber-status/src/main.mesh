@@ -55,7 +55,7 @@ end
 
 local wm = optional("mesh.wm")
 local audio = require("@mesh/audio/model")
-local network = optional("mesh.network")
+local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
@@ -119,17 +119,18 @@ cpu_field = computed(function()
 end)
 
 net = computed(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         return { field = "NET ---- OFF", label = t("status.offline") }
-    elseif network.kind == "ethernet" then
-        return { field = "NET ████ " .. mesh.locale.upper(network.interface_name), label = t("status.wired") }
+    elseif link.kind == "ethernet" then
+        return { field = "NET ████ " .. mesh.locale.upper(link.interface), label = t("status.wired") }
     end
-    local signal = network.signal
+    local signal = link.strength
     local bars = signal >= 75 and "▂▄▆█" or signal >= 50 and "▂▄▆_" or signal >= 25 and "▂▄__" or "▂___"
-    local ssid = string.gsub(network.ssid, "[^%w%-_ ]", "")
+    local ssid = string.gsub(link.ssid, "[^%w%-_ ]", "")
     return {
         field = "NET " .. bars .. " " .. mesh.locale.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12)),
-        label = t("status.wifi", { name = network.ssid, signal = tostring(signal) }),
+        label = t("status.wifi", { name = link.ssid, signal = tostring(signal) }),
     }
 end)
 
@@ -187,10 +188,7 @@ clock = "00:00"
 date_label = ""
 local function tick()
     local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock = mesh.locale.format_time(now)
-    end
+    clock = mesh.locale.format_time(now)
     date_label = mesh.locale.format_date(now, "full")
 end
 

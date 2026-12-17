@@ -46,7 +46,7 @@
 
 <script lang="luau">
 
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local t = import("mesh.i18n", "t")
 
 
@@ -75,19 +75,9 @@ local function clock(seconds)
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
-local function position_now()
-    local value = media.position
-    local sampled_at = media.updated_at
-    if media.playback_state == "playing" and sampled_at > 0 then
-        value += math.max(0, os.time() - sampled_at)
-    end
-    local total = media.length
-    return total > 0 and math.min(value, total) or value
-end
-
 local function update_progress()
     if seek_dragging then return end
-    local actual = position_now()
+    local actual = media.position()
     if pending_seek then
         if math.abs(actual - pending_seek) > 2 then return end
         pending_seek = nil
@@ -114,13 +104,14 @@ local function tick_while_playing()
 end
 
 effect(function()
-    local track = table.concat({ media.player, media.title, media.artist, media.album }, "\t")
+    local now = media.now_playing()
+    local track = table.concat({ now.player, now.title, now.artist, now.album }, "\t")
     if track ~= last_track then
         seek_dragging = false
         pending_seek = nil
         if seek_timeout then task.cancel(seek_timeout) end
         seek_timeout = nil
-        if last_track ~= "" and media.title ~= "" then
+        if last_track ~= "" and now.title ~= "" then
             swipe_count += 1
             swipe = direction .. (swipe_count % 2 == 0 and "-a" or "-b")
             if swipe_task then task.cancel(swipe_task) end
@@ -129,14 +120,14 @@ effect(function()
         last_track = track
         direction = "next"
     end
-    has_track = media.available and media.title ~= ""
-    playing = has_track and media.playback_state == "playing"
-    title = has_track and media.title or t("media.idle")
-    artist = has_track and media.artist or ""
-    album = media.album
-    art = has_track and media.art_path or ""
-    length = math.max(1, math.floor(media.length))
-    length_text = clock(media.length)
+    has_track = now.has_track
+    playing = now.playing
+    title = has_track and now.title or t("media.idle")
+    artist = has_track and now.artist or ""
+    album = now.album
+    art = has_track and now.art or ""
+    length = math.max(1, math.floor(now.length))
+    length_text = clock(now.length)
     update_progress()
     if playing then tick_while_playing() end
 end)
@@ -217,7 +208,7 @@ function onPrevious()
 end
 
 function onToggle()
-    media.play_pause()
+    media.toggle()
 end
 
 function onNext()

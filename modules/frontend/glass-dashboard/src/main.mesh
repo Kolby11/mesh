@@ -29,6 +29,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local system = require("mesh.system")
 local Stats = require("./components/stats.mesh")
 local Player = require("./components/player.mesh")
@@ -50,14 +51,9 @@ local function duration(seconds)
 end
 
 local function tick()
-    local now = os.time()
-    local ok, hour = pcall(os.date, "*t", now)
-    local h = ok and hour.hour or 12
-    greeting = h < 5 and t("dashboard.night")
-        or h < 12 and t("dashboard.morning")
-        or h < 18 and t("dashboard.afternoon")
-        or t("dashboard.evening")
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    greeting = t("dashboard." .. (parts.day_part == "late" and "evening" or parts.day_part))
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 
 effect(function()

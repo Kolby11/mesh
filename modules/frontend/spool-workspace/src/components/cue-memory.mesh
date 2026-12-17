@@ -13,10 +13,10 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local marker, song
-local function identity()
-    return {player = media.player, artist = media.artist, title = media.title, album = media.album}
+local function identity(now)
+    return {player = now.player, artist = now.artist, title = now.title, album = now.album}
 end
 
 local function same_track(track)
@@ -31,8 +31,9 @@ function clearCue()
 end
 
 effect(function()
-    local track = identity()
-    can_mark = media.available and media.length > 0 and media.title ~= ""
+    local now = media.now_playing()
+    local track = identity(now)
+    can_mark = now.has_track and now.length > 0
     if not can_mark or not same_track(track) then
         clearCue()
     end
@@ -40,25 +41,16 @@ end)
 
 function mark()
     if not can_mark then return end
-    local seconds = media.position
-    local stamp = media.updated_at
-    if media.playback_state == "playing" and stamp > 0 then
-        seconds += math.max(0, os.time() - stamp)
-    end
-    marker = math.clamp(seconds, 0, media.length)
-    song = identity()
+    local now = media.now_playing()
+    marker = now.position
+    song = identity(now)
     armed = true
-    local whole = math.floor(marker)
-    local minutes = math.floor(whole / 60)
-    if minutes >= 60 then
-        cue_time = string.format("%d:%02d:%02d", math.floor(minutes / 60), minutes % 60, whole % 60)
-    else
-        cue_time = string.format("%d:%02d", minutes, whole % 60)
-    end
+    cue_time = media.duration(marker)
 end
 
 function recall()
-    if armed and media.available and same_track(identity()) then media.seek(math.min(marker, media.length)) end
+    local now = media.now_playing()
+    if armed and same_track(identity(now)) then media.seek(math.min(marker, now.length)) end
 end
 </script>
 

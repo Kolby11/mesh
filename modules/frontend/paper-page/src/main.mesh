@@ -66,13 +66,14 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
     local ok, service = pcall(require, name)
     return ok and service or nil
 end
 
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 local weather = optional("mesh.weather")
 
@@ -140,13 +141,14 @@ effect(function()
 end)
 
 effect(function()
-    if media == nil or media.available ~= true or media.title == "" then
+    local track = media.now_playing()
+    if not track.has_track then
         listening_label = t("listening.none")
         return
     end
-    local artist = media.artist ~= "" and media.artist or media.player
-    local key = media.playback_state == "playing" and "listening.playing" or "listening.paused"
-    listening_label = t(key, { title = media.title, artist = artist })
+    local artist = track.artist ~= "" and track.artist or track.player
+    local key = track.playing and "listening.playing" or "listening.paused"
+    listening_label = t(key, { title = track.title, artist = artist })
 end)
 
 effect(function()
@@ -167,30 +169,25 @@ end)
 
 -- ISO 8601 week: the week holding the year's first Thursday is week 1.
 local function isoWeek(parts)
-    local weekday = (parts.wday + 5) % 7 + 1
-    local week = math.floor((parts.yday - weekday + 10) / 7)
+    local weekday = (parts.weekday + 5) % 7 + 1
+    local week = math.floor((parts.yearday - weekday + 10) / 7)
     if week < 1 then return 52 end
-    if week == 53 then
-        local yearDays = (parts.year % 4 == 0 and (parts.year % 100 ~= 0 or parts.year % 400 == 0)) and 366 or 365
-        if yearDays - parts.yday < 4 - weekday then return 1 end
+    if week == 53 and parts.days_in_year - parts.yearday < 4 - weekday then
+        return 1
     end
     return week
 end
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
-        minute = string.format("%02d", parts.min)
-        local yearDays = (parts.year % 4 == 0 and (parts.year % 100 ~= 0 or parts.year % 400 == 0)) and 366 or 365
-        almanac_label = t("almanac", {
-            week = tostring(isoWeek(parts)),
-            day = tostring(parts.yday),
-            left = tostring(yearDays - parts.yday),
-        })
-    end
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    almanac_label = t("almanac", {
+        week = tostring(isoWeek(parts)),
+        day = tostring(parts.yearday),
+        left = tostring(parts.days_in_year - parts.yearday),
+    })
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 
 tick()

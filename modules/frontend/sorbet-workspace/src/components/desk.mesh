@@ -30,6 +30,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 -- Sprinkles are scattered with a fixed linear congruential sequence so the
 -- wallpaper is the same on every start and never lands on the clock.
@@ -65,14 +66,12 @@ date_label = ""
 clock_label = ""
 
 local function tick()
-    local now = os.time()
-    local parts = os.date("*t", now)
-    hours = string.format("%02d", (mesh.locale.hour_cycle() == "h23" and parts.hour or (parts.hour + 11) % 12 + 1))
-    minutes = string.format("%02d", parts.min)
-    greeting = parts.hour < 5 and t("greet.night") or parts.hour < 12 and t("greet.morning")
-        or parts.hour < 18 and t("greet.afternoon") or parts.hour < 22 and t("greet.evening") or t("greet.night")
-    weekday = t("day." .. tostring(parts.wday))
-    date_label = mesh.locale.format_date(now, "long")
+    local parts = clock_model.parts()
+    hours = parts.hh
+    minutes = parts.mm
+    greeting = t("greet." .. (parts.day_part == "late" and "night" or parts.day_part))
+    weekday = t("day." .. tostring(parts.weekday))
+    date_label = mesh.locale.format_date(parts.now, "long")
     clock_label = hours .. ":" .. minutes .. ", " .. date_label
 end
 tick()

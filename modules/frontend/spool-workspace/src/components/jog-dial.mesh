@@ -16,42 +16,30 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local ticker
 local prefer_remaining = false
 show_remaining = false
 
-local function position_now()
-    local seconds = media.position
-    local stamp = media.updated_at
-    if media.playback_state == "playing" and stamp > 0 then
-        seconds += math.max(0, os.time() - stamp)
-    end
-    local length = media.length
-    return math.max(0, length > 0 and math.min(seconds, length) or seconds)
-end
-
 local function display()
     show_remaining = prefer_remaining and seekable or false
-    if not media.available then
+    local track = media.now_playing()
+    if not track.available then
         position = "—"
         return
     end
-    local current = position_now()
-    local seconds = show_remaining and math.ceil(media.length - current) or math.floor(current)
-    local prefix = show_remaining and "−" or ""
-    local minutes = math.floor(seconds / 60)
-    if minutes >= 60 then
-        position = string.format("%s%d:%02d:%02d", prefix, math.floor(minutes / 60), minutes % 60, seconds % 60)
+    if show_remaining then
+        position = "−" .. media.duration(math.ceil(track.length - track.position))
     else
-        position = string.format("%s%d:%02d", prefix, minutes, seconds % 60)
+        position = media.duration(track.position)
     end
 end
 
 effect(function()
-    seekable = media.available and media.length > 0
+    local track = media.now_playing()
+    seekable = track.available and track.length > 0
     display()
-    local advancing = media.available and media.playback_state == "playing" and media.updated_at > 0
+    local advancing = track.state == "playing"
     if advancing and not ticker then
         ticker = task.every(1000, display)
     elseif not advancing and ticker then
@@ -68,6 +56,7 @@ function toggleTime()
 end
 
 function jog(seconds)
-    if seekable then media.seek(math.clamp(position_now() + seconds, 0, media.length)) end
+    local track = media.now_playing()
+    if seekable then media.seek(math.clamp(track.position + seconds, 0, track.length)) end
 end
 </script>

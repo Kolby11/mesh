@@ -67,7 +67,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local lock = require("mesh.session-lock")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = require("mesh.notifications")
 local theme = require("mesh.theme")
 
@@ -206,17 +206,17 @@ function onKey(event)
 end
 
 function hasMedia()
-    return media.available and media.title ~= ""
+    return media.now_playing().has_track
 end
 
 function mediaPlaying()
-    return media.playback_state == "playing"
+    return media.now_playing().playing
 end
 
 function mediaTitle()
-    local artist = media.artist
-    if artist == "" then return media.title end
-    return media.title .. " — " .. artist
+    local track = media.now_playing()
+    if track.artist == "" then return track.title end
+    return track.title .. " — " .. track.artist
 end
 
 function mediaAction()
@@ -224,7 +224,7 @@ function mediaAction()
 end
 
 function onPlayPause()
-    media.play_pause()
+    media.toggle()
 end
 
 -- Only the count is shown: notification content stays private while locked.

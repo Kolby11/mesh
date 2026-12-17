@@ -119,7 +119,7 @@
 local RulerTop = require("./components/ruler-top.mesh")
 local RulerLeft = require("./components/ruler-left.mesh")
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = require("mesh.notifications")
 
 local MAX_JOTS = 6
@@ -182,27 +182,18 @@ do
     angle_lines = table.concat(out)
 end
 
-local function format_clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
-end
-
 local function refresh_progress()
-    local length = media.length
+    local track = media.now_playing()
+    local position, length = track.position, track.length
     if not media_ready or length <= 0 then
         progress_before, progress_after = 0.0001, 1
         progress_label = ""
         return
     end
-    local position = media.position
-    if media.playback_state == "playing" and media.updated_at > 0 then
-        position += math.max(0, os.time() - media.updated_at)
-    end
-    position = math.clamp(position, 0, length)
     local fraction = position / length
     progress_before = math.max(0.0001, fraction)
     progress_after = math.max(0.0001, 1 - fraction)
-    progress_label = format_clock(position) .. " / " .. format_clock(length)
+    progress_label = media.duration(position) .. " / " .. media.duration(length)
 end
 
 local function save_jots(list)
@@ -242,12 +233,13 @@ end
 
 if props.part == "mat" then
     effect(function()
-        media_ready = media.available and media.title ~= ""
-        playing = media_ready and media.playback_state == "playing"
+        local track = media.now_playing()
+        media_ready = track.has_track
+        playing = track.playing
         if media_ready then
-            local artist = media.artist ~= "" and media.artist or t("media.unknown_artist")
+            local artist = track.artist ~= "" and track.artist or t("media.unknown_artist")
             media_lead = mesh.locale.upper(playing and t("media.lead_playing") or t("media.lead_paused")) .. " · " .. mesh.locale.upper(artist)
-            media_title = media.title
+            media_title = track.title
         else
             media_lead = mesh.locale.upper(t("media.lead_silent"))
             media_title = t("media.silent_title")
@@ -290,7 +282,7 @@ function onPrevious()
 end
 
 function onPlayPause()
-    if media_ready then media.play_pause() end
+    if media_ready then media.toggle() end
 end
 
 function onNext()

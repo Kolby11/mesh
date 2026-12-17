@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/network",
+  "version": "0.1.0",
+  "description": "Network presentation model: the primary connection's kind, name, signal strength and icon, the visible Wi-Fi networks, and the Wi-Fi actions, for any network frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.network": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/network",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

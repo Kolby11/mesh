@@ -37,7 +37,7 @@ local DrawingCanvas = require("@mesh/drawing-canvas")
 local path = require("@mesh/drawing/path")
 local t = import("mesh.i18n", "t")
 local apps_service = require("mesh.apps")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 
 local SURFACE = "@mesh/radial-launcher"
 local SLOTS = 8
@@ -176,8 +176,9 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available
-    playing = media_ready and media.playback_state == "playing"
+    local track = media.now_playing()
+    media_ready = track.available
+    playing = track.state == "playing"
 end)
 
 local function updateClock()
@@ -220,7 +221,7 @@ function onLaunch(id)
     onClose()
 end
 function previous() if media_ready then media.previous() end end
-function toggle() if media_ready then media.play_pause() end end
+function toggle() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 </script>
 

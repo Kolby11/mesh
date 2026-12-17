@@ -1,8 +1,8 @@
 <template>
     <column class="instrument track-credit">
         <row class="credit-heading">
-            {#if media.available and media.art_path ~= ""}
-                <image class="album-cover" src={media.art_path} alt="" />
+            {#if media.available and media.art ~= ""}
+                <image class="album-cover" src={media.art} alt="" />
             {/if}
             <text class="name">{t("track-credit")}</text>
         </row>
@@ -14,7 +14,8 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local player = require("@mesh/media/model")
+media = computed(player.now_playing)
 </script>
 
 <style>

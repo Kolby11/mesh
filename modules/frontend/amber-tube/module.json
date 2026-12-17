@@ -8,6 +8,8 @@
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/crt-material": ">=0.1.0"
       },

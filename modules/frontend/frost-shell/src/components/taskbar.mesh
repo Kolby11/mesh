@@ -224,9 +224,9 @@ end
 
 local apps = optional("mesh.apps")
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 local session = optional("mesh.session")
 local session_lock = optional("mesh.session-lock")
@@ -397,47 +397,43 @@ notice_label = computed(function()
 end)
 
 net = computed(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        return { icon = "network-wireless-offline", label = t("bar.offline") }
-    elseif network.kind == "ethernet" then
-        return { icon = "network-wired", label = t("bar.wired") }
+    local link = network.status()
+    if not link.connected then
+        return { icon = link.icon, label = t("bar.offline") }
+    elseif link.kind == "ethernet" then
+        return { icon = link.icon, label = t("bar.wired") }
     end
-    local signal = network.signal
     return {
-        icon = signal >= 67 and "network-wireless-signal-excellent" or signal >= 34 and "network-wireless-signal-ok" or "network-wireless-signal-weak",
-        label = t("bar.wifi", { name = network.ssid, signal = tostring(signal) }),
+        icon = link.icon,
+        label = t("bar.wifi", { name = link.ssid, signal = tostring(link.strength) }),
     }
 end)
 
 audio_ready = computed(function()
-    return audio ~= nil and audio.available
+    return audio.volume().available
 end)
 
 volume = computed(function()
-    if not audio_ready then
-        return { icon = "audio-volume-muted", label = t("bar.no_audio"), muted = false }
+    local output = audio.volume()
+    if not output.available then
+        return { icon = output.icon, label = t("bar.no_audio"), muted = false }
     end
-    local level = math.clamp(math.floor(audio.percent + 0.5), 0, 100)
-    if audio.muted or level == 0 then
-        return { icon = "audio-volume-muted", label = t("bar.muted"), muted = true }
+    if output.muted or output.percent == 0 then
+        return { icon = output.icon, label = t("bar.muted"), muted = true }
     end
-    return {
-        icon = level < 34 and "audio-volume-low" or level < 67 and "audio-volume-medium" or "audio-volume-high",
-        label = t("bar.volume", { value = tostring(level) }),
-        muted = false,
-    }
+    return { icon = output.icon, label = t("bar.volume", { value = tostring(output.percent) }), muted = false }
 end)
 
 battery = computed(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         return { present = false, icon = "battery-good", text = "", label = "" }
     end
-    local level = math.clamp(math.floor(power.level + 0.5), 0, 100)
     return {
         present = true,
-        icon = power.charging and "battery-full-charging" or level <= 15 and "battery-caution" or level <= 40 and "battery-low" or level <= 80 and "battery-good" or "battery-full",
-        text = tostring(level) .. "%",
-        label = t(power.charging and "bar.charging" or "bar.battery", { value = tostring(level) }),
+        icon = cell.icon,
+        text = tostring(cell.percent) .. "%",
+        label = t(cell.charging and "bar.charging" or "bar.battery", { value = tostring(cell.percent) }),
     }
 end)
 
@@ -552,13 +548,12 @@ function onPoweroff() leave(session and session.poweroff) end
 function onRestart() leave(session and session.reboot) end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if not audio_ready then return end
     local dy = event and event.delta and event.delta.y or 0
-    if dy < 0 then audio.volume_up() elseif dy > 0 then audio.volume_down() end
+    if dy < 0 then audio.raise() elseif dy > 0 then audio.lower() end
 end
 
 function onClearNotices()
