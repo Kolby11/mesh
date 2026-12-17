@@ -13379,3 +13379,24 @@ Phase timing (temporary instrumentation, removed): `discover_modules`
 preparation (~90 ms) and theme composition (~110 ms); the first mount still
 pays the full digest. Release was not re-measured (stage 1 release: 160–190
 ms per test, before this change).
+
+## 2026-12-17 — profile-report: CPU availability and indexed activity windows
+
+**Change** (`tools/profile-report`, audit 2026-11-06 §16). `read_perf` keeps
+`perf script`'s exit status and last stderr line; a failed decode or an
+unreadable sampling frequency (formerly a silent 499 Hz) now reports **CPU
+unavailable** with the reason, and a session without `perf.data` is labeled
+log-only; CPU columns read n/a in both instead of 0%. Activity windows are
+slices of time-sorted samples and stage rows (`Timeline`, `bisect`), with
+overlapping windows merged so counts stay exact, instead of scanning every
+sample per window. Tests: `tools/test-profile-report.py` (failed decode via a
+fake `perf`, n/a labeling, slice parity with a full scan).
+
+**Measurement.** Synthetic sessions, `report_segment` over every window,
+Python 3, 3 runs each (min–max):
+
+| samples / windows | before | after |
+| --- | --- | --- |
+| 10k / 100 | 0.36–0.40 s | 0.01–0.02 s |
+| 100k / 1k | 33.8–35.3 s | 0.14–0.18 s |
+| 1M / 1k | not run (≈ 10× the row above) | 1.66–1.74 s |

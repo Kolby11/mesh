@@ -47,6 +47,16 @@ and the hottest functions by self and inclusive time. It is also written to
 `report.md` in the session directory. Key presses that produce text are logged
 without the key.
 
+When `perf script` fails to decode the recording, or its sampling frequency
+cannot be read, the report says **CPU unavailable** with the reason and
+shows CPU columns as n/a; stage timings are still complete. A session
+directory without `perf.data` is reported as log-only the same way. Neither
+is ever shown as 0% CPU.
+
+For one component in isolation, `mesh-shell test` with `ui:measure` gives
+repeatable frame, stage-time and node-visit numbers for a scripted action;
+see [component tests](testing/component-tests.md).
+
 Stage timings do not break restyle down per style rule by default: timing every
 rule match adds a `clock_gettime` pair per rule and inflates the restyle being
 measured. Set `MESH_PROFILE_STYLE_RULES=1` for a capture that needs the
