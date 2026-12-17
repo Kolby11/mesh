@@ -69,7 +69,8 @@ test cannot reach component internals: it sees what a user or a provider sees.
    frames, render and per-stage time, node visits per pass, as
    `{ min, median, max }` over the runs; printed by `mesh-shell test`.
 3. Pixels: `ui:screenshot(path)` and a tolerance compare against a stored
-   image; locale/theme/scale per mount; keyboard events.
+   image; scale per mount. (Keyboard landed 2026-12-17: `ui:press`,
+   `ui:type`; locale and theme already work through `settings`/`theme`.)
 
 ## Risks
 
