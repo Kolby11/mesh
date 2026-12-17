@@ -30,6 +30,7 @@
                     value={slider_value}
                     orient="vertical"
                     onchange={onVolumeChange}
+                    aria-label={t("audio.volume")}
                 />
             {/if}
             <text class="audio-percent" class:audio-percent-off={not available}>{audio_percent_label}</text>
