@@ -228,7 +228,7 @@ models shared across shells, host presets.
 [Design](../.planning/todos/pending/2026-12-16-module-system-rethink.md) (§7
 migration plan, §8 open questions for the owner).
 
-- [ ] Domain models (step 4, ecosystem lane 3): audio, brightness and power are in. Still to write and port: clock, network, media, workspaces, then system, weather, notifications, bluetooth; `settings` `prefs-page.mesh` still reads power and brightness directly.
+- [ ] Domain models (step 4, ecosystem lane 3): audio, brightness, power, clock, Bluetooth, network and media are in. Still to write and port: workspaces, system, weather, notifications; `settings` `prefs-page.mesh` still reads power, brightness, network and Bluetooth directly; `media-pill` (TypeScript) reads `mesh.media` directly because the models are Luau.
 - [ ] Step 2 is partial (75 of 327 bindings removed): sole-provider inference covers only required `uses.interfaces`, and most shell UI declares domain interfaces optional, so 226 bindings are the only thing that starts their providers. Either let activation start a sole provider for optional interfaces (spec 01 §5) or move them to step 3's host preset.
 - [ ] Owner decisions in §8 (bundle name and file, host preset, theme binding,
       shells kept in core) before steps 3, 5–7 and 9–14.
