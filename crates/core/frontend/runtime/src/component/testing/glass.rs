@@ -74,11 +74,33 @@ impl GlassCatalog {
 
     pub fn with_extra_modules(extra: &[&str]) -> Self {
         let mut entries = HashMap::new();
-        for module in GLASS_MODULES.into_iter().chain(extra.iter().copied()) {
-            let dir = root().join("modules/frontend").join(module);
+        // Each module's required module dependencies are loaded with it, as
+        // the shell's graph does, so a component it imports is never missing.
+        let mut pending: Vec<String> = GLASS_MODULES
+            .into_iter()
+            .chain(extra.iter().copied())
+            .map(str::to_owned)
+            .collect();
+        while let Some(module) = pending.pop() {
+            if entries.contains_key(&format!("@mesh/{module}")) {
+                continue;
+            }
+            let dir = root().join("modules/frontend").join(&module);
             let manifest = mesh_core_module::manifest::load_canonical_manifest(&dir)
                 .unwrap()
                 .manifest;
+            // Libraries (`@mesh/media/model`) resolve as Luau modules, not
+            // compiled components.
+            if !mesh_core_frontend::is_frontend_module(&manifest) {
+                continue;
+            }
+            for dependency in manifest.required_module_dependencies() {
+                if let Some(name) = dependency.strip_prefix("@mesh/")
+                    && root().join("modules/frontend").join(name).is_dir()
+                {
+                    pending.push(name.to_owned());
+                }
+            }
             let compiled = compile_frontend_module(&manifest, &dir)
                 .unwrap_or_else(|error| panic!("{module}: {error}"));
             entries.insert(

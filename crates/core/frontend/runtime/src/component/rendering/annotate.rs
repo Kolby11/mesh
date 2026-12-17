@@ -218,6 +218,7 @@ fn constrain_error_placeholder_node(node: &mut WidgetNode) {
         PlaceholderPart::Cause => {
             style.white_space = WhiteSpace::Normal;
             style.text_overflow = TextOverflow::Ellipsis;
+            style.line_clamp = Some(ERROR_PLACEHOLDER_CAUSE_MAX_LINES as u32);
             style.max_height = Dimension::Px(
                 ERROR_PLACEHOLDER_CAUSE_LINE_HEIGHT * ERROR_PLACEHOLDER_CAUSE_MAX_LINES,
             );
