@@ -1,0 +1,77 @@
+local test = require("mesh.test")
+
+local SESSION = { services = { ["mesh.session"] = { available = true } } }
+
+local function methods(ui)
+    local names = {}
+    for _, call in ipairs(ui:calls("mesh.session")) do
+        names[#names + 1] = call.method
+    end
+    return names
+end
+
+test("the three actions are named buttons", function(h)
+    local ui = h.mount(SESSION)
+    for _, name in ipairs({ "Sleep", "Restart", "Power off" }) do
+        local button = ui:find({ role = "button", name = name })
+        h.expect(button.disabled).falsy()
+        h.expect(button.attrs.title).equals(name)
+    end
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("Sleep suspends at once", function(h)
+    local ui = h.mount(SESSION)
+    ui:find("Sleep"):click()
+    h.expect(methods(ui)).equals({ "suspend" })
+    h.expect(ui:calls("mesh.session")[1].status).equals("completed")
+end)
+
+test("Restart takes a second click to confirm", function(h)
+    local ui = h.mount(SESSION)
+    ui:find("Restart"):click()
+    h.expect(ui:calls()).count(0)
+    local armed = ui:find("Click again to restart")
+    h.expect(armed.classes).contains("action-armed")
+    armed:click()
+    h.expect(methods(ui)).equals({ "reboot" })
+    h.expect(ui:query("Restart")).exists()
+end)
+
+test("Power off takes a second click, and the arming lapses after three seconds", function(h)
+    local ui = h.mount(SESSION)
+    ui:find("Power off"):click()
+    h.expect(ui:query("Click again to power off")).exists()
+    h.advance(3100)
+    h.expect(ui:query("Click again to power off")).missing()
+    ui:find("Power off"):click()
+    h.expect(ui:calls()).count(0)
+    ui:find("Click again to power off"):click()
+    h.expect(methods(ui)).equals({ "poweroff" })
+end)
+
+test("arming one action disarms the other, and Sleep disarms both", function(h)
+    local ui = h.mount(SESSION)
+    ui:find("Restart"):click()
+    ui:find("Power off"):click()
+    h.expect(ui:query("Restart")).exists()
+    h.expect(ui:query("Click again to power off")).exists()
+    -- A click on Restart now only arms it; the earlier arming was dropped.
+    ui:find("Restart"):click()
+    h.expect(ui:calls()).count(0)
+    ui:find("Sleep"):click()
+    h.expect(ui:query("Restart")).exists()
+    h.expect(ui:query("Power off")).exists()
+    h.expect(methods(ui)).equals({ "suspend" })
+end)
+
+test("without a session provider every action is disabled", function(h)
+    local ui = h.mount()
+    for _, name in ipairs({ "Sleep", "Restart", "Power off" }) do
+        h.expect(ui:find({ role = "button", name = name }).disabled).truthy()
+    end
+    ui:find("Sleep"):click()
+    ui:find("Restart"):click()
+    ui:find("Restart"):click()
+    h.expect(ui:calls()).count(0)
+end)
