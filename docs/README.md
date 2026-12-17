@@ -37,6 +37,7 @@ are thin pointers to it so every coding tool reads one set of instructions.
 - [Development](guides/development.md)
 - [Compositor integration (Hyprland)](guides/compositor-integration.md)
 - [Testing](testing/overview.md)
+- [Component tests](testing/component-tests.md)
 - [Configuration](configuration/overview.md)
 - [Active backlog](BACKLOG.md)
 

@@ -23,9 +23,15 @@ static GLOBAL: mesh_core_debug::allocation::CountingAllocator<std::alloc::System
 
 fn main() {
     limit_allocator_arenas();
-    init_tracing();
-
     let args: Vec<String> = std::env::args().collect();
+    // Test runs report through their results; a mounted shell's info lines
+    // would bury them.
+    init_tracing(if args.get(1).map(String::as_str) == Some("test") {
+        "error"
+    } else {
+        "info"
+    });
+
     let command = args.get(1).map(|s| s.as_str());
 
     match command {
@@ -57,6 +63,7 @@ fn main() {
         Some("locale") => cmd_locale(&args[2..]),
         Some("resources") => cmd_resources(&args[2..]),
         Some("theme") => cmd_theme(&args[2..]),
+        Some("test") => cmd_test(&args[2..]),
         Some("version") => cmd_version(),
         Some("help") | Some("--help") | Some("-h") => cmd_help(),
         Some(other) => {
@@ -67,11 +74,11 @@ fn main() {
     }
 }
 
-fn init_tracing() {
+fn init_tracing(default_level: &str) {
     use tracing_subscriber::prelude::*;
 
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_level));
     let fmt_layer = tracing_subscriber::fmt::layer().with_filter(env_filter);
 
     #[cfg(feature = "perf-tracy")]
@@ -2416,6 +2423,138 @@ fn format_grain_report(report: &mesh_core_module::package::GrainReport) -> Strin
     out
 }
 
+/// `mesh-shell test [<module dir or id>...] [--filter <text>] [--json]`: run
+/// each module's `tests/**/*.test.luau` in a private headless shell.
+fn cmd_test(args: &[String]) {
+    let mut targets = Vec::new();
+    let mut filter = None;
+    let mut json = false;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--filter" => {
+                filter = Some(
+                    args.next()
+                        .cloned()
+                        .unwrap_or_else(|| exit_error("--filter needs a value")),
+                )
+            }
+            "--json" => json = true,
+            other if other.starts_with('-') => exit_error(format!("unknown test flag: {other}")),
+            target => targets.push(target.to_string()),
+        }
+    }
+    if targets.is_empty() {
+        targets.push(".".into());
+    }
+    let graph_path = root_module_graph_path();
+    let modules: Vec<(String, std::path::PathBuf)> = targets
+        .iter()
+        .map(|target| test_target(&graph_path, target))
+        .collect();
+
+    let mut failed = 0usize;
+    let mut passed = 0usize;
+    let mut results = Vec::new();
+    for (module_id, module_dir) in &modules {
+        let reports = mesh_core_shell::harness::run_module_tests(
+            &graph_path,
+            module_dir,
+            module_id,
+            filter.as_deref(),
+        );
+        if reports.is_empty() && !json {
+            println!("{module_id}: no tests (add tests/*.test.luau)");
+        }
+        for report in &reports {
+            if let Some(error) = &report.error {
+                failed += 1;
+                if !json {
+                    println!("FAIL {module_id} {}: {error}", report.file.display());
+                }
+            }
+            for outcome in &report.outcomes {
+                if outcome.passed {
+                    passed += 1;
+                } else {
+                    failed += 1;
+                }
+                if !json {
+                    let mark = if outcome.passed { "ok  " } else { "FAIL" };
+                    println!(
+                        "{mark} {module_id} {} › {} ({:.0} ms)",
+                        report.file.display(),
+                        outcome.name,
+                        outcome.millis
+                    );
+                    if let Some(message) = &outcome.message {
+                        for line in message.lines() {
+                            println!("       {line}");
+                        }
+                    }
+                }
+            }
+        }
+        results.push(serde_json::json!({ "module": module_id, "files": reports }));
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "passed": passed,
+                "failed": failed,
+                "modules": results,
+            }))
+            .unwrap_or_default()
+        );
+    } else {
+        println!();
+        println!("{passed} passed, {failed} failed");
+    }
+    if failed > 0 {
+        std::process::exit(1);
+    }
+}
+
+/// The module id and directory a `mesh-shell test` target names: a module
+/// directory, or a module id in the root graph.
+fn test_target(graph_path: &std::path::Path, target: &str) -> (String, std::path::PathBuf) {
+    let path = std::path::Path::new(target);
+    if path.join("module.json").is_file() {
+        let manifest = std::fs::read_to_string(path.join("module.json"))
+            .unwrap_or_else(|error| exit_error(format!("{target}/module.json: {error}")));
+        let manifest: serde_json::Value = serde_json::from_str(&manifest)
+            .unwrap_or_else(|error| exit_error(format!("{target}/module.json: {error}")));
+        let id = manifest["name"]
+            .as_str()
+            .unwrap_or_else(|| exit_error(format!("{target}/module.json has no name")))
+            .to_string();
+        let dir = path
+            .canonicalize()
+            .unwrap_or_else(|error| exit_error(format!("{target}: {error}")));
+        return (id, dir);
+    }
+    if path.exists() {
+        exit_error(format!(
+            "{target} is not a module directory (no module.json)"
+        ));
+    }
+    let graph = mesh_core_module::package::load_installed_module_graph(graph_path)
+        .unwrap_or_else(|error| exit_error(format!("failed to load the module graph: {error}")));
+    let node = graph.module(target).unwrap_or_else(|| {
+        exit_error(format!(
+            "{target} is neither a module directory nor a module in {}",
+            graph_path.display()
+        ))
+    });
+    let dir = node
+        .manifest_path
+        .parent()
+        .unwrap_or_else(|| exit_error(format!("{target} has no module directory")))
+        .to_path_buf();
+    (target.to_string(), dir)
+}
+
 fn cmd_help() {
     println!("mesh-shell - MESH shell framework");
     println!();
@@ -2433,6 +2572,8 @@ fn cmd_help() {
     println!(
         "            targets: luau (default), luau-provider, luau-mock, rust, descriptor, docs, typescript"
     );
+    println!("  test      Run module component tests (tests/**/*.test.luau) headless");
+    println!("            [<module dir or id>...] [--filter <text>] [--json]  (default: .)");
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
     println!("            render-path [--json]  print whether the running shell paints on the GPU, and why not");

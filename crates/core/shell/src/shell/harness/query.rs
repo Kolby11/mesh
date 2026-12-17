@@ -1,0 +1,177 @@
+use mesh_core_elements::style::Display;
+use mesh_core_elements::{Prop, WidgetNode};
+
+/// Which elements a test addresses. Every given field must match; an empty
+/// query matches every element.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ElementQuery {
+    /// The element's `ref` attribute.
+    #[serde(rename = "ref")]
+    pub reference: Option<String>,
+    /// Semantic role, e.g. `button`, `slider`, `text-input`.
+    pub role: Option<String>,
+    /// Exact accessible name: the element's label, else its text.
+    pub name: Option<String>,
+    /// A substring of a `<text>` element's content.
+    pub text: Option<String>,
+    /// One of the element's classes.
+    pub class: Option<String>,
+    /// The element's tag, e.g. `button`.
+    pub tag: Option<String>,
+    /// The element's stable runtime key (`ElementSnapshot::key`).
+    pub key: Option<String>,
+    /// Include elements that are hidden or not displayed.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+/// What a test can read about one element.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ElementSnapshot {
+    pub key: String,
+    pub tag: String,
+    pub role: String,
+    pub name: String,
+    pub text: String,
+    pub classes: Vec<String>,
+    #[serde(rename = "ref")]
+    pub reference: Option<String>,
+    /// Layout box in surface coordinates: `[x, y, width, height]`.
+    pub rect: [f32; 4],
+    pub visible: bool,
+    pub focusable: bool,
+    pub focused: bool,
+    pub disabled: bool,
+    pub checked: Option<bool>,
+    pub expanded: Option<bool>,
+    pub selected: bool,
+    pub pressed: bool,
+    pub value: Option<String>,
+    pub attrs: std::collections::BTreeMap<String, String>,
+}
+
+impl ElementQuery {
+    fn matches(&self, node: &WidgetNode, name: &str) -> bool {
+        let attribute = |prop: Prop| node.attributes.get(prop).map(String::as_str);
+        self.reference
+            .as_deref()
+            .is_none_or(|wanted| attribute(Prop::Ref) == Some(wanted))
+            && self
+                .role
+                .as_deref()
+                .is_none_or(|wanted| role_name(node) == wanted)
+            && self.name.as_deref().is_none_or(|wanted| name == wanted)
+            && self.text.as_deref().is_none_or(|wanted| {
+                node.tag == "text"
+                    && attribute(Prop::Content).is_some_and(|text| text.contains(wanted))
+            })
+            && self
+                .class
+                .as_deref()
+                .is_none_or(|wanted| node.class_tokens().iter().any(|class| class == wanted))
+            && self.tag.as_deref().is_none_or(|wanted| node.tag == wanted)
+            && self
+                .key
+                .as_deref()
+                .is_none_or(|wanted| node.mesh_key() == Some(wanted))
+    }
+}
+
+/// Every element under `root` that `query` matches, in document order.
+pub(super) fn query_all(root: &WidgetNode, query: &ElementQuery) -> Vec<ElementSnapshot> {
+    let mut found = Vec::new();
+    collect(root, query, true, &mut found);
+    found
+}
+
+fn collect(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec<ElementSnapshot>) {
+    let shown = shown && node.computed_style.display != Display::None && !node.accessibility.hidden;
+    if !shown && !query.hidden {
+        return;
+    }
+    let name = accessible_name(node);
+    if node.mesh_key().is_some() && query.matches(node, &name) {
+        found.push(snapshot(node, name, shown));
+    }
+    for child in node.children.iter() {
+        collect(child, query, shown, found);
+    }
+}
+
+fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
+    let accessibility = &node.accessibility;
+    ElementSnapshot {
+        key: node.mesh_key().unwrap_or_default().to_string(),
+        tag: node.tag.clone(),
+        role: role_name(node),
+        name,
+        text: visible_text(node).join(" "),
+        classes: node.class_tokens().to_vec(),
+        reference: node.attributes.get(Prop::Ref).cloned(),
+        rect: [
+            node.layout.x,
+            node.layout.y,
+            node.layout.width,
+            node.layout.height,
+        ],
+        visible: shown && accessibility.visible,
+        focusable: accessibility.focusable,
+        focused: accessibility.focused,
+        disabled: accessibility.state.disabled,
+        checked: accessibility.state.checked,
+        expanded: accessibility.state.expanded,
+        selected: accessibility.state.selected,
+        pressed: accessibility.state.pressed,
+        value: accessibility.state.value.clone(),
+        attrs: node
+            .attributes
+            .iter()
+            .filter(|(key, _)| !key.as_str().starts_with('_'))
+            .map(|(key, value)| (key.as_str().to_string(), value.clone()))
+            .collect(),
+    }
+}
+
+fn role_name(node: &WidgetNode) -> String {
+    match serde_json::to_value(&node.accessibility.role) {
+        Ok(serde_json::Value::String(role)) => role,
+        Ok(serde_json::Value::Object(custom)) => custom
+            .values()
+            .next()
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        _ => String::new(),
+    }
+}
+
+fn accessible_name(node: &WidgetNode) -> String {
+    node.accessibility
+        .label
+        .clone()
+        .filter(|label| !label.is_empty())
+        .unwrap_or_else(|| visible_text(node).join(" "))
+}
+
+/// The content of every displayed `<text>` element under `node`.
+pub(super) fn visible_text(node: &WidgetNode) -> Vec<String> {
+    let mut texts = Vec::new();
+    push_text(node, &mut texts);
+    texts
+}
+
+fn push_text(node: &WidgetNode, texts: &mut Vec<String>) {
+    if node.computed_style.display == Display::None || node.accessibility.hidden {
+        return;
+    }
+    if node.tag == "text"
+        && let Some(content) = node.attributes.get(Prop::Content)
+        && !content.is_empty()
+    {
+        texts.push(content.clone());
+    }
+    for child in node.children.iter() {
+        push_text(child, texts);
+    }
+}

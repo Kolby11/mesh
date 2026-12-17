@@ -1702,7 +1702,7 @@ impl Shell {
         Ok(requests)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(in crate::shell) fn drain_requests(
         &mut self,
         requests: &mut VecDeque<impl Into<SourcedRequest>>,
@@ -1850,6 +1850,35 @@ impl Shell {
                 source_capabilities,
             } => {
                 let interface_canonical = canonical_interface_name_cow(&interface);
+                if self.stands_in_for(interface_canonical.as_ref()) {
+                    self.pending_service_call_routes.insert(
+                        call_id,
+                        ServiceCallRoute {
+                            interface: interface_canonical.to_string(),
+                            instance_id: source_instance_id,
+                            module_id: source_module_id.clone(),
+                            generation: 0,
+                        },
+                    );
+                    let call = mesh_core_backend::CallId::from_raw(call_id);
+                    let rejected = self.reject_service_command(
+                        &interface,
+                        &command,
+                        &payload,
+                        &source_module_id,
+                        &source_capabilities,
+                        call,
+                    );
+                    let interface = interface_canonical.into_owned();
+                    let stand_ins = self
+                        .service_stand_ins
+                        .as_mut()
+                        .expect("stands_in_for checked the stand-ins");
+                    let (status, result) =
+                        stand_ins.answer(&interface, &command, payload, source_module_id, rejected);
+                    self.complete_service_call_route(call, &status, &result);
+                    return Ok(VecDeque::new());
+                }
                 let generation = self
                     .backend_runtimes
                     .get(interface_canonical.as_ref())
@@ -2232,9 +2261,12 @@ impl Shell {
         )
     }
 
-    /// Every service call passes here, from proxies and from core callers
-    /// alike, so this check is the one authorization no caller can skip.
-    fn dispatch_service_command_with_call_id(
+    /// The error result for a service call that the caller may not make or
+    /// whose payload breaks the contract, recorded as a method call; `None`
+    /// when the call may be dispatched. Every service call passes here, from
+    /// proxies, core callers and stand-in services alike, so this check is the
+    /// one authorization no caller can skip.
+    fn reject_service_command(
         &mut self,
         interface: &str,
         command: &str,
@@ -2242,7 +2274,7 @@ impl Shell {
         source_module_id: &str,
         source_capabilities: &mesh_core_capability::CapabilitySet,
         call_id: mesh_core_backend::CallId,
-    ) -> serde_json::Value {
+    ) -> Option<serde_json::Value> {
         let interface_canonical = canonical_interface_name_cow(interface);
         let service_caps = service_capabilities(interface_canonical.as_ref());
         let required = &service_caps.control;
@@ -2282,12 +2314,12 @@ impl Shell {
                 })),
                 error: Some("capability_denied".to_string()),
             });
-            return serde_json::json!({
+            return Some(serde_json::json!({
                 "ok": false,
                 "error": "capability_denied",
                 "status": "capability_denied",
                 "call_id": call_id.raw(),
-            });
+            }));
         }
 
         if !self.service_command_is_supported(interface_canonical.as_ref(), command) {
@@ -2318,12 +2350,12 @@ impl Shell {
                 })),
                 error: Some(message.clone()),
             });
-            return serde_json::json!({
+            return Some(serde_json::json!({
                 "ok": false,
                 "error": message,
                 "status": "unsupported_service_command",
                 "call_id": call_id.raw(),
-            });
+            }));
         }
 
         if let Err(message) = mesh_core_backend::validate_command_payload(payload) {
@@ -2347,7 +2379,7 @@ impl Shell {
                     .and_then(|value| value.as_str())
                     .map(ToOwned::to_owned),
             });
-            return result;
+            return Some(result);
         }
 
         if let Some(contract) = compiled_contract.as_ref() {
@@ -2386,8 +2418,32 @@ impl Shell {
                         .and_then(|value| value.as_str())
                         .map(ToOwned::to_owned),
                 });
-                return result;
+                return Some(result);
             }
+        }
+
+        None
+    }
+
+    fn dispatch_service_command_with_call_id(
+        &mut self,
+        interface: &str,
+        command: &str,
+        payload: &serde_json::Value,
+        source_module_id: &str,
+        source_capabilities: &mesh_core_capability::CapabilitySet,
+        call_id: mesh_core_backend::CallId,
+    ) -> serde_json::Value {
+        let interface_canonical = canonical_interface_name_cow(interface);
+        if let Some(rejected) = self.reject_service_command(
+            interface,
+            command,
+            payload,
+            source_module_id,
+            source_capabilities,
+            call_id,
+        ) {
+            return rejected;
         }
 
         let interface = interface_canonical.as_ref();

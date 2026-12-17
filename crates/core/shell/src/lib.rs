@@ -9,6 +9,8 @@ static TEST_ALLOCATOR: mesh_core_debug::allocation::CountingAllocator<std::alloc
 
 pub mod shell;
 
+pub use shell::harness;
+
 pub use shell::{
     ActiveSnapshot, CandidatePreview, CandidatePreviewSurface, ComponentContext, ComponentError,
     CoreEvent, CoreRequest, FrontendEffectRevision, FrontendFrame, FrontendFrameEffects,

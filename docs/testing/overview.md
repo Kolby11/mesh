@@ -49,6 +49,10 @@ nix develop -c cargo test --release --workspace -- --ignored --nocapture
 
 - Place focused unit tests in a local `tests` module or adjacent `tests.rs`.
 - Put larger crate integration scenarios in the crate's `tests/` directory.
+- Module authors test their own components with `mesh-shell test`; see
+  [component tests](component-tests.md). Shipped modules can carry such tests
+  too (`modules/frontend/volume-widget/tests/`), and
+  `shipped_volume_widget_tests_pass` runs them in the shell suite.
 - Component and shipped-module tests live under
   `crates/core/frontend/runtime/src/component/tests/`; their shared fixtures are
   in `component/testing.rs`. Fixtures use temporary storage roots.

@@ -446,6 +446,39 @@ impl FrontendSurfaceComponent {
         result
     }
 
+    /// Apply one element action to the node with `node_key`, as automation
+    /// and the component test harness address nodes. `None` when the last
+    /// tree has no such node.
+    pub(super) fn apply_keyed_element_action(
+        &mut self,
+        node_key: &str,
+        action: &str,
+        args: serde_json::Value,
+    ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
+        // Not a valid `ref` name, so it cannot collide with an authored one.
+        const TARGET: &str = "\u{0}keyed";
+        let tree = self.last_tree.take()?;
+        if find_node_by_key(&tree, node_key).is_none() {
+            self.last_tree = Some(tree);
+            return None;
+        }
+        let ref_keys = HashMap::from([(TARGET.to_string(), node_key.to_string())]);
+        let held = self.begin_held_tree_dispatch();
+        let result = self.apply_element_actions_with_tree(
+            &tree,
+            &ref_keys,
+            vec![mesh_core_scripting::ElementAction {
+                target: TARGET.to_string(),
+                action: action.to_string(),
+                args,
+                options: serde_json::Value::Null,
+            }],
+        );
+        self.last_tree = Some(tree);
+        self.end_held_tree_dispatch(held);
+        Some(result)
+    }
+
     fn apply_element_actions_with_tree(
         &mut self,
         tree: &WidgetNode,

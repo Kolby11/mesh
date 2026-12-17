@@ -192,6 +192,13 @@ surface semantically, assert tree state), `mesh` CLI subcommands
 (`mesh tree`, `mesh settings` against a running shell), and the MCP server.
 One surface to harden instead of three.
 
+**Shipped in-process:** component tests (`mesh-shell test`, see
+[component tests](../testing/component-tests.md)) already drive a surface this
+way inside a private headless shell. They resolve elements by the semantic
+fields of §3.1 and apply the §4.1 action set through
+`ShellComponent::apply_element_action(node_key, action, args)`, the entry the
+socket's `element.*` methods are to call.
+
 ## 6. Non-goals
 
 - No screen capture in v1 (`shell.screenshot` stays a separate high

@@ -1,0 +1,25 @@
+//! Component tests that module authors run with `mesh-shell test`.
+//!
+//! A [`ComponentHarness`] mounts one module in a real [`Shell`] over a private
+//! configuration directory, with the testing presentation backend, no backend
+//! providers, stand-in services and a held clock. Tests reach the component
+//! only as a user or a provider would: through its semantic tree, element
+//! actions, service state and the service calls it makes.
+
+mod stand_ins;
+
+pub use stand_ins::{RecordedServiceCall, ServiceStandIns};
+
+#[cfg(any(test, feature = "harness"))]
+mod component;
+#[cfg(any(test, feature = "harness"))]
+mod luau;
+#[cfg(any(test, feature = "harness"))]
+mod query;
+
+#[cfg(any(test, feature = "harness"))]
+pub use component::{ComponentHarness, HarnessError, MountOptions};
+#[cfg(any(test, feature = "harness"))]
+pub use luau::{TestOutcome, TestReport, run_module_tests};
+#[cfg(any(test, feature = "harness"))]
+pub use query::{ElementQuery, ElementSnapshot};

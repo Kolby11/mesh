@@ -677,6 +677,10 @@ impl PresentationEngine {
         let forced = std::env::var("MESH_BACKEND").ok();
         let want_dev = forced.as_deref() == Some("dev-window");
         let want_wayland = forced.as_deref() == Some("layer-shell");
+        // Component test harnesses present into memory only.
+        if forced.as_deref() == Some("testing") {
+            return Self::testing_with_popup_support(true);
+        }
         let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
 
         if !want_dev && (want_wayland || wayland) {

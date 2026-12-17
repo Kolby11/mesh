@@ -1,0 +1,106 @@
+# Component tests
+
+A module can carry tests for its components in `tests/**/*.test.luau`. Run
+them with:
+
+```bash
+mesh-shell test                          # the module in the current directory
+mesh-shell test modules/frontend/volume-widget
+mesh-shell test @mesh/volume-widget      # a module id from the root graph
+mesh-shell test . --filter mute          # tests whose name contains "mute"
+mesh-shell test . --json                 # machine-readable results
+```
+
+Each test prints `ok` or `FAIL` with its time; a failure shows the file and
+line of the failed expectation. The command exits 1 when any test fails.
+
+## What a test runs against
+
+Every `h.mount()` builds a private headless shell: the real module graph,
+compiler, theme, locale, icons and capability grants, with the module under
+test as the only root. Nothing touches the running desktop or your settings:
+
+- **No backends.** Provider modules never start. Every interface the shell
+  does not provide itself is served by a stand-in whose state you set with
+  `h.service` and whose calls you read with `ui:calls`. Interfaces the shell
+  provides (`mesh.settings`, `mesh.theme`, `mesh.packages`, …) are the real
+  ones over a private settings file.
+- **Held time.** The clock does not move unless the test calls
+  `h.advance(ms)`, which runs `task.delay`/`task.every` callbacks,
+  transitions and animations frame by frame.
+- **Semantic input.** Tests find elements by `ref`, role, accessible name,
+  text, class or tag, and act on them the way `refs.<name>` actions do: a
+  click goes through the same dispatch as a pointer release, focus moves
+  real keyboard focus.
+
+The module must be part of the root graph (`mesh-shell list`). A
+component-only module mounts as a root of its own; it has no placement, so
+geometry reflects its intrinsic size.
+
+## Writing a test
+
+```luau
+local test = require("mesh.test")
+
+test("clicking mutes through the audio service", function(h)
+    local ui = h.mount({ services = { ["mesh.audio"] = { percent = 42, muted = false } } })
+    ui:find({ ref = "volumeButton" }):click()
+    local calls = ui:calls("mesh.audio")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("set_muted")
+end)
+```
+
+A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
+
+### `h` — the harness
+
+| Call | Does |
+| --- | --- |
+| `h.mount(options?)` | Mounts the module and returns `ui`. Options: `services` (initial stand-in state per interface), `props` (the module's global props), `settings` (private profile settings, e.g. `{ shell = { i18n = { locale = "sk" } } }`), `theme` (theme module id), `icons` (icon pack chain; defaults to the module's `mesh.uses.resources.icons`), `entrypoint`. |
+| `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. |
+| `h.emit(interface, event, payload)` | Delivers an interface event. |
+| `h.reply(interface, method, result)` | Answers later calls of that method with `result` instead of `{ ok = true }`. |
+| `h.advance(ms)` | Moves held time forward, rendering each 16 ms frame. |
+| `h.expect(value)` | Starts an expectation (below). |
+
+### `ui` — the mounted surface
+
+| Call | Returns |
+| --- | --- |
+| `ui:text()` | Every displayed `<text>` content, in document order. |
+| `ui:find(query)` | The one matching element; fails when none or several match. |
+| `ui:query(query)` | The one matching element or `nil`; fails when several match. |
+| `ui:all(query)` | Every matching element. |
+| `ui:calls(interface?)` | Service calls in order: `{ interface, method, args, status }`. `status` is `completed`, or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
+| `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
+
+A query is a table of fields that must all match, or a string as shorthand
+for `{ name = "…" }`:
+
+| Field | Matches |
+| --- | --- |
+| `ref` | The element's `ref` attribute. |
+| `role` | Its semantic role: `button`, `slider`, `text-input`, `checkbox`, … |
+| `name` | Its exact accessible name: `aria-label`, else its text. |
+| `text` | A `<text>` element whose content contains the string. |
+| `class`, `tag`, `key` | A class, the tag, or the element's runtime key. |
+| `hidden = true` | Also elements that are hidden or not displayed. |
+
+### Elements
+
+An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
+`ref`, `rect` (`{ x, y, width, height }` in surface coordinates), `visible`,
+`focusable`, `focused`, `disabled`, `checked`, `expanded`, `selected`,
+`pressed`, `value` and `attrs`. Find it again after an action to read new
+state. Actions: `el:click()`, `el:focus()`, `el:blur()`, `el:set_value(v)`
+(like assigning `refs.x.value`, it fires no `oninput`), `el:scroll_to(top,
+left?)`, `el:scroll_into_view()`.
+
+### Expectations
+
+`h.expect(v)` returns an object whose checks raise an error naming both
+values: `equals(x)` (deep), `differs(x)`, `contains(x)` (substring, or a list
+item, or a list item containing the substring), `lacks(x)`, `count(n)`,
+`exists()`, `missing()`, `truthy()`, `falsy()`, `above(n)`, `below(n)`,
+`matches(pattern)`. Checks chain: `h.expect(name).contains("42").lacks("%%")`.

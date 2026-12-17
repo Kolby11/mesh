@@ -8,6 +8,8 @@ license.workspace = true
 [features]
 allocation-profiling = ["mesh-core-debug/allocation-profiling"]
 gpu = ["mesh-core-presentation/gpu"]
+# `mesh_core_shell::harness::ComponentHarness` and the `mesh-shell test` runner.
+harness = ["mesh-core-scripting/manual-clock", "dep:mlua", "dep:tempfile"]
 
 [dependencies]
 mesh-core-animation = { workspace = true }
@@ -41,6 +43,7 @@ rustix = { version = "0.38", features = ["event", "fs"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 bitflags = { workspace = true }
 slotmap = { workspace = true }
@@ -49,8 +52,11 @@ rayon = { workspace = true }
 
 # PAM is loaded with dlopen and the session user read with getpwuid.
 libc = { workspace = true }
+mlua = { version = "0.11", features = ["luau", "serialize", "send"], optional = true }
+tempfile = { version = "3", optional = true }
 
 [dev-dependencies]
 mesh-core-frontend-runtime = { workspace = true, features = ["test-support"] }
+mlua = { version = "0.11", features = ["luau", "serialize", "send"] }
 libc = { workspace = true }
 tempfile = "3"

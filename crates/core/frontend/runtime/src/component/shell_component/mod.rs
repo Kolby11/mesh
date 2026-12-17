@@ -1784,6 +1784,15 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.last_tree.as_ref()
     }
 
+    fn apply_element_action(
+        &mut self,
+        node_key: &str,
+        action: &str,
+        args: serde_json::Value,
+    ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
+        self.apply_keyed_element_action(node_key, action, args)
+    }
+
     fn child_surface_debug_tree(
         &self,
         node_key: &str,

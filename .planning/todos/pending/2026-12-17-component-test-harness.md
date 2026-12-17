@@ -61,9 +61,10 @@ test cannot reach component internals: it sees what a user or a provider sees.
 
 ## Stages
 
-1. Mount, text, find/click/focus/set_value, stand-in state and calls,
-   `advance`, diagnostics, CLI with `--filter`/`--json`. Pilot on
-   `volume-widget` and one more shipped module.
+1. **Landed 2026-12-17** (see the log): mount, text, find/click/focus/
+   set_value, stand-in state and calls, `advance`, diagnostics, CLI with
+   `--filter`/`--json`; piloted on `volume-widget`. Guide:
+   `docs/testing/component-tests.md`.
 2. `h.measure(label, fn)`: frame count, build/layout/paint time and node visits
    for the work `fn` causes, repeated with warm-up, reported as ranges; the
    "repeatable component profiling scenarios" backlog item runs on this.

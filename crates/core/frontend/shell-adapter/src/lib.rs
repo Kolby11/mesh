@@ -2198,6 +2198,19 @@ pub trait ShellComponent: Send {
     fn last_widget_tree(&self) -> Option<&WidgetNode> {
         None
     }
+    /// Apply an element action (`click`, `focus`, `blur`, `set_value`,
+    /// `scroll_into_view`, `scroll_to`) to the node whose `_mesh_key` is
+    /// `node_key`, through the same paths a script's `refs.<name>` action
+    /// takes. `args` is the action's positional arguments as a JSON array.
+    /// `None` when this component has no such node in its last tree.
+    fn apply_element_action(
+        &mut self,
+        _node_key: &str,
+        _action: &str,
+        _args: serde_json::Value,
+    ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
+        None
+    }
     /// Return a child-surface subtree normalized to child-local coordinates,
     /// for debug layout overlays on promoted popups. `content_offset` must be
     /// the same `(pad_left, pad_top)` passed to `paint_child_surface` for

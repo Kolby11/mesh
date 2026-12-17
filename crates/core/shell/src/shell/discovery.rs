@@ -1845,6 +1845,7 @@ impl Shell {
             diagnostics,
             interfaces,
             core_service_providers,
+            service_stand_ins: None,
             builtin_interface_catalog,
             capability_policy,
             effective_capabilities: Arc::new(HashMap::new()),

@@ -91,6 +91,7 @@ mod component_integration;
 mod core_provider;
 mod discovery;
 mod file_watch;
+pub mod harness;
 mod ipc;
 mod module_config;
 mod package;
@@ -726,6 +727,10 @@ pub struct Shell {
     /// as module-backed providers, even when their final action stays in the
     /// shell process.
     core_service_providers: CoreServiceRegistry,
+    /// Present only in a component test harness: service calls to every
+    /// interface the shell does not provide itself are answered here instead
+    /// of by a backend provider.
+    service_stand_ins: Option<harness::ServiceStandIns>,
     /// Immutable core-owned interface contracts and providers. Graph
     /// activation rebuilds its catalog from this baseline so a replacement
     /// cannot retain entries from an older graph generation.

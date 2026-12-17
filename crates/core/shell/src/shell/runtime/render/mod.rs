@@ -56,7 +56,7 @@ pub(super) fn revisioned_surface_config(
 }
 
 impl Shell {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(in crate::shell) fn render_components(&mut self) -> Result<(), ShellRunError> {
         self.render_components_inner()?;
         self.process_effects();

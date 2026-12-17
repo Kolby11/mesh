@@ -1022,10 +1022,17 @@ impl ShellProfile {
                 active: active.clone(),
                 mode: None,
             });
+        // The legacy layout entrypoint names a surface; component modules
+        // mount as roots too but carry no placement of their own.
         root.layout = self
             .roots
             .values()
-            .find(|instance| instance.is_active())
+            .filter(|instance| instance.is_active())
+            .find(|instance| {
+                manifests.iter().any(|manifest| {
+                    manifest.name == instance.module && manifest.mesh.has_default_placement()
+                })
+            })
             .map(|instance| RootLayoutSelection {
                 entrypoint: format!("{}:{}", instance.module, instance.entrypoint),
             });
@@ -1584,9 +1591,41 @@ mod tests {
     }
 
     #[test]
+    fn a_component_root_mounts_without_naming_a_layout_entrypoint() {
+        let component = manifest(
+            r#"{"name":"@me/widget","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh"}}"#,
+        );
+        let mut profile = ShellProfile::new();
+        profile.add_root(&component).unwrap();
+        let mut root = RootModuleGraphManifest {
+            schema_version: 1,
+            modules_dir: "modules".into(),
+            capability_approvals: Default::default(),
+            trust_policy: Default::default(),
+            modules: [(
+                "@me/widget".to_string(),
+                super::super::InstalledModuleEntry {
+                    kind: ModuleKind::Ui,
+                    path: "widget".into(),
+                    enabled: true,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            disabled: Vec::new(),
+            providers: HashMap::new(),
+            layout: None,
+            theme: None,
+        };
+        profile.apply_to_root(&mut root, &[component]).unwrap();
+        assert!(root.modules["@me/widget"].enabled);
+        assert!(root.layout.is_none());
+    }
+
+    #[test]
     fn activation_infers_declared_dependencies_and_sole_provider() {
         let frontend = manifest(
-            r#"{"name":"@me/panel","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh","uses":{"modules":{"@me/component":"1"},"interfaces":{"mesh.audio":">=1"}}}}"#,
+            r#"{"name":"@me/panel","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh","surface":{"anchor":"top"},"uses":{"modules":{"@me/component":"1"},"interfaces":{"mesh.audio":">=1"}}}}"#,
         );
         let component = manifest(
             r#"{"name":"@me/component","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh"}}"#,

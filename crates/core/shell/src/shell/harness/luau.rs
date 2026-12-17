@@ -1,0 +1,414 @@
+//! Runs a module's `tests/**/*.test.luau` files.
+//!
+//! Each file runs in its own Luau state, apart from the component's realm:
+//! a test reaches the component only through the harness table it receives.
+
+use super::component::{ComponentHarness, HarnessError, MountOptions};
+use super::query::{ElementQuery, ElementSnapshot};
+use mlua::{Lua, LuaSerdeExt, Table, Value};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const PRELUDE: &str = include_str!("prelude.luau");
+
+thread_local! {
+    /// The harness the running test mounted. Luau callbacks must be `Send`,
+    /// and a harness holds this thread's clock, so they reach it here.
+    static ACTIVE: RefCell<Option<ComponentHarness>> = const { RefCell::new(None) };
+    /// The root graph, module directory and module id the running file tests.
+    static TARGET: RefCell<Option<(PathBuf, PathBuf, String)>> = const { RefCell::new(None) };
+}
+
+/// The result of one test.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TestOutcome {
+    pub name: String,
+    pub passed: bool,
+    /// Why it failed: the failed expectation or error, with its source line.
+    pub message: Option<String>,
+    pub millis: f64,
+}
+
+/// The results of one test file.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TestReport {
+    pub file: PathBuf,
+    pub outcomes: Vec<TestOutcome>,
+    /// Set when the file itself failed to load; it then has no outcomes.
+    pub error: Option<String>,
+}
+
+/// Run every test file under `module_dir/tests` against `module_id` from the
+/// root graph at `graph_path`. `filter` keeps tests whose name contains it.
+pub fn run_module_tests(
+    graph_path: &Path,
+    module_dir: &Path,
+    module_id: &str,
+    filter: Option<&str>,
+) -> Vec<TestReport> {
+    let mut files = Vec::new();
+    collect_test_files(&module_dir.join("tests"), &mut files);
+    files.sort();
+    TARGET.set(Some((
+        graph_path.to_path_buf(),
+        module_dir.to_path_buf(),
+        module_id.to_string(),
+    )));
+    let reports = files
+        .into_iter()
+        .map(|file| {
+            let label = file.strip_prefix(module_dir).unwrap_or(&file).to_path_buf();
+            run_file(&file, &label, filter)
+        })
+        .collect();
+    TARGET.set(None);
+    reports
+}
+
+fn collect_test_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_test_files(&path, files);
+        } else if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(".test.luau"))
+        {
+            files.push(path);
+        }
+    }
+}
+
+fn run_file(file: &Path, label: &Path, filter: Option<&str>) -> TestReport {
+    let failed = |error: String| TestReport {
+        file: label.to_path_buf(),
+        outcomes: Vec::new(),
+        error: Some(error),
+    };
+    let source = match std::fs::read_to_string(file) {
+        Ok(source) => source,
+        Err(error) => return failed(format!("cannot read: {error}")),
+    };
+    let lua = Lua::new();
+    let library = match load_library(&lua) {
+        Ok(library) => library,
+        Err(error) => return failed(format!("mesh.test did not load: {}", message(&error))),
+    };
+    if let Err(error) = lua
+        .load(source)
+        .set_name(format!("@{}", label.display()))
+        .exec()
+    {
+        return failed(message(&error));
+    }
+    let tests: Table = match library.get("tests") {
+        Ok(tests) => tests,
+        Err(error) => return failed(message(&error)),
+    };
+    let mut outcomes = Vec::new();
+    for entry in tests.sequence_values::<Table>().flatten() {
+        let Ok(name) = entry.get::<String>("name") else {
+            continue;
+        };
+        if filter.is_some_and(|filter| !name.contains(filter)) {
+            continue;
+        }
+        let started = Instant::now();
+        let result = entry.get::<mlua::Function>("body").and_then(|body| {
+            let harness = harness_table(&lua, &library)?;
+            body.call::<()>(harness)
+        });
+        ACTIVE.set(None);
+        outcomes.push(TestOutcome {
+            name,
+            passed: result.is_ok(),
+            message: result.err().map(|error| message(&error)),
+            millis: started.elapsed().as_secs_f64() * 1000.0,
+        });
+    }
+    TestReport {
+        file: label.to_path_buf(),
+        outcomes,
+        error: None,
+    }
+}
+
+fn load_library(lua: &Lua) -> mlua::Result<Table> {
+    let library: Table = lua.load(PRELUDE).set_name("=mesh.test").eval()?;
+    let provided = library.clone();
+    lua.globals().set(
+        "require",
+        lua.create_function(move |_, name: String| {
+            if name == "mesh.test" {
+                Ok(provided.clone())
+            } else {
+                Err(mlua::Error::runtime(format!(
+                    "a test can require only \"mesh.test\", not {name:?}"
+                )))
+            }
+        })?,
+    )?;
+    Ok(library)
+}
+
+/// The table a test receives as `h`.
+fn harness_table(lua: &Lua, library: &Table) -> mlua::Result<Table> {
+    let harness = lua.create_table()?;
+    harness.set("expect", library.get::<mlua::Function>("expect")?)?;
+    harness.set(
+        "mount",
+        lua.create_function(|lua, options: Option<Value>| {
+            let options: MountOptions = match options {
+                Some(value) => lua
+                    .from_value(value)
+                    .map_err(|error| mlua::Error::runtime(format!("h.mount options: {error}")))?,
+                None => MountOptions::default(),
+            };
+            let (graph, module_dir, module) = TARGET
+                .with_borrow(Clone::clone)
+                .ok_or_else(|| mlua::Error::runtime("no module under test"))?;
+            ACTIVE.set(None);
+            let mounted =
+                ComponentHarness::mount(&graph, &module_dir, &module, &options).map_err(runtime)?;
+            ACTIVE.set(Some(mounted));
+            surface_table(lua)
+        })?,
+    )?;
+    harness.set(
+        "service",
+        lua.create_function(|lua, (interface, state): (String, Value)| {
+            let state: serde_json::Map<String, serde_json::Value> = lua
+                .from_value(state)
+                .map_err(|error| mlua::Error::runtime(format!("h.service state: {error}")))?;
+            with_harness(|harness| harness.set_service_state(&interface, state))
+        })?,
+    )?;
+    harness.set(
+        "emit",
+        lua.create_function(
+            |lua, (interface, event, payload): (String, String, Value)| {
+                let payload: serde_json::Value = lua.from_value(payload)?;
+                with_harness(|harness| harness.emit(&interface, &event, payload))
+            },
+        )?,
+    )?;
+    harness.set(
+        "reply",
+        lua.create_function(
+            |lua, (interface, method, result): (String, String, Value)| {
+                let result: serde_json::Value = lua.from_value(result)?;
+                with_harness(|harness| {
+                    harness.set_reply(&interface, &method, result);
+                    Ok(())
+                })
+            },
+        )?,
+    )?;
+    harness.set(
+        "advance",
+        lua.create_function(|_, milliseconds: f64| {
+            if !milliseconds.is_finite() || milliseconds < 0.0 {
+                return Err(mlua::Error::runtime(
+                    "h.advance(ms) needs a non-negative number",
+                ));
+            }
+            with_harness(|harness| harness.advance(Duration::from_secs_f64(milliseconds / 1000.0)))
+        })?,
+    )?;
+    Ok(harness)
+}
+
+/// The table `h.mount` returns; its functions are called with `:`.
+fn surface_table(lua: &Lua) -> mlua::Result<Table> {
+    let surface = lua.create_table()?;
+    surface.set(
+        "text",
+        lua.create_function(|lua, _: Value| {
+            let text = with_harness(|harness| Ok(harness.text()))?;
+            lua.to_value(&text)
+        })?,
+    )?;
+    surface.set(
+        "all",
+        lua.create_function(|lua, (_, query): (Value, Value)| {
+            let query = element_query(lua, query)?;
+            let found = with_harness(|harness| Ok(harness.query_all(&query)))?;
+            let list = lua.create_table()?;
+            for element in found {
+                list.push(element_table(lua, element)?)?;
+            }
+            Ok(list)
+        })?,
+    )?;
+    surface.set(
+        "query",
+        lua.create_function(|lua, (_, query): (Value, Value)| {
+            let query = element_query(lua, query)?;
+            match single(&query)? {
+                Some(element) => Ok(Value::Table(element_table(lua, element)?)),
+                None => Ok(Value::Nil),
+            }
+        })?,
+    )?;
+    surface.set(
+        "find",
+        lua.create_function(|lua, (_, query): (Value, Value)| {
+            let query = element_query(lua, query)?;
+            let element = single(&query)?.ok_or_else(|| {
+                mlua::Error::runtime(format!("no element matches {}", describe(&query)))
+            })?;
+            element_table(lua, element)
+        })?,
+    )?;
+    surface.set(
+        "calls",
+        lua.create_function(|lua, (_, interface): (Value, Option<String>)| {
+            let interface =
+                interface.map(|name| mesh_core_service::canonical_interface_name(&name));
+            let calls = with_harness(|harness| Ok(harness.calls()))?;
+            let list = lua.create_table()?;
+            for call in calls.into_iter().filter(|call| {
+                interface
+                    .as_ref()
+                    .is_none_or(|wanted| &call.interface == wanted)
+            }) {
+                let entry = lua.create_table()?;
+                entry.set("interface", call.interface)?;
+                entry.set("method", call.method)?;
+                entry.set("args", lua.to_value(&call.payload)?)?;
+                entry.set("status", call.status)?;
+                list.push(entry)?;
+            }
+            Ok(list)
+        })?,
+    )?;
+    surface.set(
+        "diagnostics",
+        lua.create_function(|lua, _: Value| {
+            let issues = with_harness(|harness| Ok(harness.diagnostics()))?;
+            let list = lua.create_table()?;
+            for issue in issues {
+                let entry = lua.create_table()?;
+                entry.set("code", issue.issue_code)?;
+                entry.set("severity", format!("{:?}", issue.severity).to_lowercase())?;
+                entry.set("message", issue.message)?;
+                list.push(entry)?;
+            }
+            Ok(list)
+        })?,
+    )?;
+    Ok(surface)
+}
+
+/// The one element `query` matches; an error when several do.
+fn single(query: &ElementQuery) -> mlua::Result<Option<ElementSnapshot>> {
+    let mut found = with_harness(|harness| Ok(harness.query_all(query)))?;
+    if found.len() > 1 {
+        return Err(mlua::Error::runtime(format!(
+            "{} elements match {}; narrow the query or use all()",
+            found.len(),
+            describe(query)
+        )));
+    }
+    Ok(found.pop())
+}
+
+fn element_query(lua: &Lua, query: Value) -> mlua::Result<ElementQuery> {
+    match query {
+        Value::String(name) => Ok(ElementQuery {
+            name: Some(name.to_str()?.to_string()),
+            ..ElementQuery::default()
+        }),
+        Value::Table(_) => lua
+            .from_value(query)
+            .map_err(|error| mlua::Error::runtime(format!("element query: {error}"))),
+        Value::Nil => Ok(ElementQuery::default()),
+        other => Err(mlua::Error::runtime(format!(
+            "an element query is a name or a table, not a {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn describe(query: &ElementQuery) -> String {
+    let fields = [
+        ("ref", &query.reference),
+        ("role", &query.role),
+        ("name", &query.name),
+        ("text", &query.text),
+        ("class", &query.class),
+        ("tag", &query.tag),
+        ("key", &query.key),
+    ];
+    let parts: Vec<String> = fields
+        .iter()
+        .filter_map(|(field, value)| value.as_ref().map(|value| format!("{field} = {value:?}")))
+        .collect();
+    format!("{{ {} }}", parts.join(", "))
+}
+
+fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
+    let key = element.key.clone();
+    let table = match lua.to_value(&element)? {
+        Value::Table(table) => table,
+        _ => return Err(mlua::Error::runtime("element snapshot is not a table")),
+    };
+    for action in ["click", "focus", "blur", "scroll_into_view"] {
+        let key = key.clone();
+        table.set(
+            action,
+            lua.create_function(move |_, _: Value| {
+                with_harness(|harness| harness.act(&key, action, serde_json::json!([])))
+            })?,
+        )?;
+    }
+    let value_key = key.clone();
+    table.set(
+        "set_value",
+        lua.create_function(move |lua, (_, value): (Value, Value)| {
+            let value: serde_json::Value = lua.from_value(value)?;
+            with_harness(|harness| harness.act(&value_key, "set_value", serde_json::json!([value])))
+        })?,
+    )?;
+    table.set(
+        "scroll_to",
+        lua.create_function(move |_, (_, top, left): (Value, f64, Option<f64>)| {
+            let mut args = vec![serde_json::json!(top)];
+            if let Some(left) = left {
+                args.push(serde_json::json!(left));
+            }
+            with_harness(|harness| harness.act(&key, "scroll_to", serde_json::Value::Array(args)))
+        })?,
+    )?;
+    Ok(table)
+}
+
+fn with_harness<R>(
+    operation: impl FnOnce(&mut ComponentHarness) -> Result<R, HarnessError>,
+) -> mlua::Result<R> {
+    ACTIVE.with_borrow_mut(|active| match active {
+        Some(harness) => operation(harness).map_err(runtime),
+        None => Err(mlua::Error::runtime("mount the component first: h.mount()")),
+    })
+}
+
+fn runtime(error: HarnessError) -> mlua::Error {
+    mlua::Error::runtime(error.to_string())
+}
+
+/// The message of a Luau error without mlua's wrapping.
+fn message(error: &mlua::Error) -> String {
+    match error {
+        mlua::Error::CallbackError { cause, .. } => message(cause),
+        mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => message
+            .split_once("\nstack traceback:")
+            .map_or(message.as_str(), |(message, _)| message)
+            .to_string(),
+        other => other.to_string(),
+    }
+}

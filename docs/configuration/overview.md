@@ -222,7 +222,7 @@ keeps the session locked and still accepts the password; Enter submits.
 | `MESH_HOME` | Overrides the module/configuration home; the module loader requires an absolute path |
 | `MESH_SETTINGS_PATH` | Overrides the settings file path |
 | `MESH_IPC_SOCKET` | Overrides the Unix IPC socket path |
-| `MESH_BACKEND` | Forces a presentation backend where supported |
+| `MESH_BACKEND` | Forces a presentation backend: `layer-shell`, `dev-window`, or `testing` (in memory, no display; used by `mesh-shell test`) |
 | `MESH_RENDER_GPU` | `0` paints every surface on the CPU and presents SHM buffers |
 | `MESH_GPU_INJECT_FAULT` | Test hook: `stall:<render>:<ms>` or `error:<render>` plants one fault in the scene worker ([GPU fault recovery](../renderer-ownership.md#gpu-fault-recovery)) |
 | `MESH_APP_LAUNCH_WRAPPER` | Command prefixed to every app launch, split on whitespace (for example `uwsm app --`) |
