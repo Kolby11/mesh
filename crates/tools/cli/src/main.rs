@@ -2453,7 +2453,7 @@ fn cmd_test(args: &[String]) {
         // SAFETY: set before any test runs and before the harness starts threads.
         unsafe { std::env::set_var(mesh_core_shell::harness::UPDATE_IMAGES_ENV, "1") };
     }
-    let graph_path = root_module_graph_path();
+    let graph_path = test_graph_path();
     let modules: Vec<(String, std::path::PathBuf)> =
         if targets.is_empty() && !std::path::Path::new("module.json").is_file() {
             tested_modules(&graph_path)
@@ -2610,6 +2610,23 @@ fn describe_measurement(measurement: &mesh_core_shell::harness::Measurement) -> 
 
 /// The module id and directory a `mesh-shell test` target names: a module
 /// directory, or a module id in the root graph.
+/// The graph tests run against: `MESH_MODULE_GRAPH_PATH`, else the
+/// `config/module.json` of the checkout holding the working directory (so a
+/// worktree tests its own modules), else the shell's default graph.
+fn test_graph_path() -> std::path::PathBuf {
+    if std::env::var_os("MESH_MODULE_GRAPH_PATH").is_some_and(|path| !path.is_empty()) {
+        return root_module_graph_path();
+    }
+    std::env::current_dir()
+        .ok()
+        .and_then(|cwd| {
+            cwd.ancestors()
+                .map(|dir| dir.join("config/module.json"))
+                .find(|graph| graph.is_file())
+        })
+        .unwrap_or_else(root_module_graph_path)
+}
+
 /// Every module in the graph that has a `tests/` directory, by id.
 fn tested_modules(graph_path: &std::path::Path) -> Vec<(String, std::path::PathBuf)> {
     let graph = mesh_core_module::package::load_installed_module_graph(graph_path)
