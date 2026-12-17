@@ -712,7 +712,11 @@ its arguments are evaluated when the event fires, then event arguments are
 appended. Method calls preserve `self`. Inline closures capture the rendered
 loop iteration; component state stays live. A handler expression must produce
 a function or `nil` to disable an optional handler. Other values, malformed
-expressions and runtime failures report local errors.
+expressions and runtime failures report local errors. Because the outer call
+already runs at event time, it must not return a closure: `onkeydown={onKey(row)}`
+calls `onKey(row, event)`, so write `function onKey(row, event)`, not
+`function onKey(row) return function(event) … end end`. A call that returns a
+function reports a local error naming this.
 
 An attribute is a callback when its name is `on` followed by one or more ASCII
 letters (`onpick`, `onChoose`); `pick={fn}`, `on_pick={fn}` and `onpick2={fn}`
