@@ -312,10 +312,15 @@ impl FrontendSurfaceComponent {
     /// are refreshed on reuse; styles and semantics carry their own validity.
     pub(super) fn finalize_component_memo(&self, tree: &WidgetNode) {
         fn visit(node: &WidgetNode, memo: &mut HashMap<Arc<str>, ComponentMemoEntry>) {
+            // A queued child-prop refresh splices a rebuilt child into its
+            // ancestors' live nodes, so an ancestor's entry can still hold the
+            // child's older shape. Its generation stamp already rules out
+            // reuse; the entry is dropped rather than copied into.
             if let Some(key) = node.memo_instance()
                 && let Some(entry) = memo.get_mut(key)
+                && !entry.node.retain_finalization_from(node)
             {
-                entry.node.retain_finalization_from(node);
+                memo.remove(key);
             }
             for child in &node.children {
                 visit(child, memo);

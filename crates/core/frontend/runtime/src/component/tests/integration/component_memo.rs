@@ -2057,3 +2057,84 @@ function onUpdate(): void { model.label = label(); }
         .unwrap();
     assert!(node_with_content(component.last_tree.as_ref().unwrap(), "doubled:4").is_some());
 }
+
+/// A list a child reads from a prop is refreshed by rebuilding only that
+/// child, so the enclosing component's memo entry still holds the empty list.
+/// Finalization must not copy projections between those different shapes.
+#[test]
+fn child_list_prop_filling_inside_a_popover_drops_the_stale_parent_memo() {
+    let mut component = memo_surface(
+        r#"
+<template>
+    <box><Console /></box>
+</template>
+<script lang="luau">
+local Console = require("./components/console.mesh")
+</script>
+"#,
+        &[
+            (
+                "Console",
+                r#"
+<template>
+    <column>
+        <button ref="prompt" aria-label="Prompt" />
+        <popover open={open} anchor-ref="prompt" aria-label="Output">
+            <Output output={output} />
+        </popover>
+    </column>
+</template>
+<script lang="luau">
+local Output = require("./output.mesh")
+open = false
+output = {}
+function help()
+    output = { { id = 1, text = "first" }, { id = 2, text = "second", app = "x" } }
+    open = true
+end
+</script>
+"#,
+            ),
+            (
+                "Output",
+                r#"
+<template>
+    <column>
+        {#for line in output key={line.id}}
+            {#if line.app}
+                <button aria-label={line.text}><text content={line.text} /></button>
+            {:else}
+                <text content={line.text} />
+            {/if}
+        {/for}
+    </column>
+</template>
+<script lang="luau">
+output = {}
+</script>
+"#,
+            ),
+        ],
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(320, 240);
+    let mut paint = |component: &mut FrontendSurfaceComponent| {
+        component
+            .paint_raster(
+                &theme,
+                SurfaceExtent::unpadded(320, 240),
+                &mut buffer,
+                1.0,
+            )
+            .unwrap();
+    };
+    paint(&mut component);
+    paint(&mut component);
+    let help = format!("__mesh_embed__::{PARENT_ID}/local:Console::help");
+    component.call_namespaced_handler(&help, &[]).unwrap();
+    paint(&mut component);
+    paint(&mut component);
+    let tree = component.last_tree.as_ref().unwrap();
+    assert!(node_with_content(tree, "first").is_some());
+    assert!(node_with_content(tree, "second").is_some());
+}

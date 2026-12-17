@@ -1434,7 +1434,7 @@ mod finalized_memo_tests {
         live.attributes.insert(Prop::Value, "runtime".into());
         live.state.set(NodeState::FOCUSED, true);
         normalize_accessibility_finalized_memo(&mut live);
-        authored.retain_finalization_from(&live);
+        assert!(authored.retain_finalization_from(&live));
         assert_eq!(authored.attributes.get(Prop::Value).unwrap(), "authored");
         assert!(!authored.state.contains(NodeState::FOCUSED));
         assert_eq!(

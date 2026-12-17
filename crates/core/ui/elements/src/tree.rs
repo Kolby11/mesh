@@ -793,9 +793,11 @@ impl WidgetNode {
 
     /// Copy finalized projections into the original, position-independent memo
     /// tree. Authored inputs stay separate from runtime annotation overrides.
-    /// Panics if corresponding nodes have different child counts.
+    /// Returns `false`, with `self` partly updated, when corresponding nodes
+    /// have different child counts: `live` was not built from this tree.
     #[doc(hidden)]
-    pub fn retain_finalization_from(&mut self, live: &Self) {
+    #[must_use]
+    pub fn retain_finalization_from(&mut self, live: &Self) -> bool {
         let same_style = self
             .finalized_style
             .as_ref()
@@ -811,7 +813,10 @@ impl WidgetNode {
             && live.finalized_style_valid
             && live.finalized_accessibility_valid
         {
-            return;
+            return true;
+        }
+        if self.children.len() != live.children.len() {
+            return false;
         }
         self.computed_style = live.computed_style.clone();
         self.accessibility = live.accessibility.clone();
@@ -825,10 +830,10 @@ impl WidgetNode {
         self.finalized_style_valid = live.finalized_style_valid;
         self.finalized_style_pristine = live.finalized_style_pristine;
         self.finalized_accessibility_valid = live.finalized_accessibility_valid;
-        assert_eq!(self.children.len(), live.children.len());
-        for (cached, live) in self.children.iter_mut().zip(live.children.iter()) {
-            cached.retain_finalization_from(live);
-        }
+        self.children
+            .iter_mut()
+            .zip(live.children.iter())
+            .all(|(cached, live)| cached.retain_finalization_from(live))
     }
 
     /// Prevent sampled animation values in a retained tree from being treated

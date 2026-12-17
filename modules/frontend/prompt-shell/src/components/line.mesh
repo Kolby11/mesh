@@ -97,9 +97,6 @@ query = ""
 cursor_on = true
 console_open = false
 output = {}
--- The output list is part of this template, not a child component: a child
--- whose list prop grows from empty panics the shell (docs/BACKLOG.md,
--- "retain_finalization_from").
 power_menu = nil
 switcher = nil
 

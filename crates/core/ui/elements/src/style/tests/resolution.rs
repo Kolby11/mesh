@@ -1410,7 +1410,7 @@ fn finalized_memo_and_selector_dependency_profile() {
     let mut finalized = raw.clone();
     resolver.restyle_subtree_cached(&mut finalized, &rules, StyleContext::default(), &mut index);
     crate::normalize_accessibility_finalized_memo(&mut finalized);
-    raw.retain_finalization_from(&finalized);
+    assert!(raw.retain_finalization_from(&finalized));
     let iterations = 200;
     let full_started = Instant::now();
     for _ in 0..iterations {
