@@ -255,6 +255,9 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
         let mut catalog = mesh_core_service::InterfaceCatalog::default();
         catalog.register_contract(contract.clone());
         ctx.set_interface_catalog(catalog);
+        let mut libraries = crate::LuauLibraries::default();
+        libraries.insert("@mesh/media", &root.join("modules/frontend/media/lib"));
+        ctx.set_luau_libraries(libraries);
         let mut media = json!({"available":true,"playback_state":"playing","player":"test",
             "title":"Track","artist":"Artist","album":"Album","position":42,
             "length":200,"updated_at":0});
