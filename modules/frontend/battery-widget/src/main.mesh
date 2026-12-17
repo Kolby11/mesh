@@ -68,7 +68,7 @@ end
 
 effect(function(self)
     local cell = power.battery()
-    if not cell.available then
+    if not cell.present then
         battery_icon_name = "battery-empty"
         battery_label = "N/A"
         remaining_key = "nav.time_to_empty"
