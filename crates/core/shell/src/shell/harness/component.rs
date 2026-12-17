@@ -294,15 +294,18 @@ impl ComponentHarness {
         Ok(())
     }
 
-    /// Render until the component stops asking for frames that need no time
-    /// to pass, so a test reads the state its last action produced.
+    /// Render until a frame paints nothing, so a test reads the state its
+    /// last action produced.
     pub(super) fn settle(&mut self) -> Result<(), HarnessError> {
         for _ in 0..MAX_SETTLE_RENDERS {
             self.shell.render_components()?;
             let mut paint = self.take_paint_requests();
             let idle = paint.is_empty();
             self.shell.drain_requests(&mut paint)?;
-            if idle && !self.wants_render() {
+            // With time held, a render that paints nothing leaves only work
+            // that waits for time (a running transition or animation);
+            // rendering again at the same instant cannot advance it.
+            if idle {
                 break;
             }
         }
@@ -316,13 +319,6 @@ impl ComponentHarness {
             requests.extend(origin.attribute(runtime.component.take_paint_requests()));
         }
         requests
-    }
-
-    fn wants_render(&self) -> bool {
-        self.shell
-            .components
-            .iter()
-            .any(|runtime| runtime.component.wants_render())
     }
 
     fn component(&self) -> &crate::shell::ComponentRuntime {
