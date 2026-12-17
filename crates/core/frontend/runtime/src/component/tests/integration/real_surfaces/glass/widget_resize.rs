@@ -371,6 +371,51 @@ fn moving_a_widget_leaves_the_others_in_place() {
     assert_eq!(painted(&component, 1), weather, "the other card does not move");
 }
 
+/// Reported in a headless drag: in edit mode a default-placed card moved
+/// about 9% further than the pointer (−110 px for a −100 px drag).
+#[test]
+fn an_editing_drag_moves_a_default_placed_card_exactly() {
+    let painted = |component: &FrontendSurfaceComponent, index: usize| {
+        fn cards<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
+            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "widget-card")) {
+                out.push(node);
+            }
+            node.children.iter().for_each(|child| cards(child, out));
+        }
+        let mut found = Vec::new();
+        cards(component.last_tree.as_ref().unwrap(), &mut found);
+        let bounds = mesh_core_render::display_list::widget_subtree_visual_bounds(found[index]).unwrap();
+        (bounds.x.round(), bounds.y.round())
+    };
+    for (width, height) in [(1920, 879), (1920, 1006), (1887, 1006), (1760, 990)] {
+    let mut component = widgets("edit-move");
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    press(&mut component, "editToggle", width, height);
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    let media = painted(&component, 0);
+    let (left, top, right, bottom) = bounds(&component, "moveHandle");
+    let (x, y) = ((left + right) / 2.0, (top + bottom) / 2.0);
+    component
+        .handle_input(&theme(), width, height, ComponentInput::PointerButton { x, y, button: 0x110, pressed: true })
+        .unwrap();
+    for step in 1..=10 {
+        let (px, py) = (x + step as f32 * 10.0, y + step as f32 * 5.0);
+        component
+            .handle_input(&theme(), width, height, ComponentInput::PointerMove { x: px, y: py })
+            .unwrap();
+        paint(&mut component, width, height);
+    }
+    component
+        .handle_input(&theme(), width, height, ComponentInput::PointerButton { x: x + 100.0, y: y + 50.0, button: 0x110, pressed: false })
+        .unwrap();
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    assert_eq!(painted(&component, 0), (media.0 + 100.0, media.1 + 50.0), "the card follows the drag exactly at {width}x{height}");
+    }
+}
+
 /// Reported live: in edit mode a widget dragged toward the bottom-right corner
 /// left the board. The board spans the output between the bar and the dock,
 /// so the card was cut off at the dock and the parts that escaped the surface

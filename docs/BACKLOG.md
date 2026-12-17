@@ -171,6 +171,9 @@ October log.
 - [ ] **Absolute component roots:** `position: absolute` on a component's root element is resolved
       against an in-flow wrapper, so it lands after its parent's in-flow siblings; hosts wrap it in a
       positioned box today. Either position the root itself or document the wrapper.
+- [ ] **Translated widget cards paint ~9% too far on a live surface:** in headless sway a Glass widget's
+      `translate(-100px)` draws at −109 px (−110 → −120, GPU and CPU alike) though pointer input and the
+      retained geometry are exact (`an_editing_drag_moves_a_default_placed_card_exactly`); compare pixels.
 - [ ] **Layout-animation ghosts on layer surfaces:** re-check after the 2026-12-16 overflow-copy placement fix; absolutely placed component roots whose position
       fields arrived after mount left stable stale copies of the cards on the live `glass-widgets`
       surface (headless sway, not with reduced motion). Reproduce with a field-positioned child.
