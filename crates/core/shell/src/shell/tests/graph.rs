@@ -2145,6 +2145,100 @@ fn outgoing_profile_surfaces_keep_their_bound_values_until_they_retire() {
 }
 
 #[test]
+fn outgoing_profile_surfaces_resolve_their_own_libraries_until_they_retire() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let library = dir.path().join("modules/lib");
+    fs::create_dir_all(library.join("lib")).unwrap();
+    fs::write(
+        library.join("module.json"),
+        serde_json::json!({
+            "name": "@test/lib", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "library",
+                "provides": {"libraries": [{"namespace": "@test/lib", "path": "lib"}]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(library.join("lib/init.luau"), "return { label = 'from-lib' }").unwrap();
+    let root = dir.path().join("module.json");
+    let mut graph: serde_json::Value = serde_json::from_str(&fs::read_to_string(&root).unwrap()).unwrap();
+    graph["mesh"]["modules"]["@test/lib"] = serde_json::json!({"kind": "library", "path": "lib"});
+    fs::write(&root, graph.to_string()).unwrap();
+    let first = dir.path().join("modules/first");
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(first.join("module.json")).unwrap()).unwrap();
+    manifest["mesh"]["uses"] = serde_json::json!({"modules": {"@test/lib": "^1"}});
+    fs::write(first.join("module.json"), manifest.to_string()).unwrap();
+    // The child mounts only after the switch has committed, so its runtime is
+    // created while the incoming profile's catalog is published.
+    fs::write(
+        first.join("lib-value.mesh"),
+        r#"<script lang="luau">local lib = require("@test/lib")
+label = lib.label</script>
+<template><text>{label}</text></template>"#,
+    )
+    .unwrap();
+    fs::write(
+        first.join("main.mesh"),
+        r#"<script lang="luau">local LibValue = require("./lib-value.mesh")
+show = false
+task.delay(1000, function() show = true end)</script>
+<template><box>{#if show}<LibValue />{/if}<text>Shell</text></box></template>"#,
+    )
+    .unwrap();
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let old = "@test/first#default";
+    let mut shown = shell
+        .set_surface_visibility_now(old.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    shell.render_components().unwrap();
+
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        shell.components.iter().any(|runtime| runtime.surface_id == old),
+        "the outgoing root is still mounted while it fades"
+    );
+
+    clock.advance(Duration::from_millis(1100));
+    let mut ticked = shell.tick_components().unwrap();
+    shell.drain_requests(&mut ticked).unwrap();
+    shell.render_components().unwrap();
+    let runtime = shell
+        .components
+        .iter()
+        .find(|runtime| runtime.surface_id == old)
+        .expect("the outgoing root is still mounted");
+    let mut texts = Vec::new();
+    mesh_core_frontend_runtime::component::testing::collect_text_content(
+        runtime.component.last_widget_tree().unwrap(),
+        &mut texts,
+    );
+    assert!(
+        texts.iter().any(|text| text == "from-lib"),
+        "the child created after the switch resolves the outgoing profile's library: {texts:?}"
+    );
+}
+
+#[test]
 fn a_profile_root_that_fails_to_parse_is_left_out_and_reported() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

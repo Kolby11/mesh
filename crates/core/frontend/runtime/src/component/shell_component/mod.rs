@@ -1315,7 +1315,7 @@ impl ShellComponent for FrontendSurfaceComponent {
 
     fn watched_source_paths(&self) -> Vec<PathBuf> {
         let mut paths = self.compiled.watched_paths.clone();
-        let validation_graph = self.frontend_catalog_handle.snapshot().validation_graph;
+        let validation_graph = self.frontend_validation_graph.clone();
         for path in self
             .frontend_catalog
             .watched_source_paths_for_host(self.id(), validation_graph.as_deref())
@@ -1519,6 +1519,10 @@ impl ShellComponent for FrontendSurfaceComponent {
         // catalog, but keep the published catalog generation private until the
         // fresh environment has initialized successfully.
         self.frontend_catalog = published_catalog_state.catalog.clone();
+        let previous_validation_graph = std::mem::replace(
+            &mut self.frontend_validation_graph,
+            published_catalog_state.validation_graph.clone(),
+        );
         let replacement =
             self.create_runtime(self.root_instance_key(), &self.compiled, &HashMap::new());
         let replacement = match replacement {
@@ -1527,6 +1531,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 self.compiled = previous_compiled;
                 self.keyframe_sources.clear();
                 self.frontend_catalog = previous_frontend_catalog;
+                self.frontend_validation_graph = previous_validation_graph;
                 self.selective_service_build_supported = previous_selective_service_build_supported;
                 self.element_metric_usage = previous_element_metric_usage;
                 self.frontend_catalog_handle
@@ -1602,6 +1607,10 @@ impl ShellComponent for FrontendSurfaceComponent {
             let previous_compiled = std::mem::replace(&mut self.compiled, compiled);
             let previous_catalog =
                 std::mem::replace(&mut self.frontend_catalog, state.catalog.clone());
+            let previous_validation_graph = std::mem::replace(
+                &mut self.frontend_validation_graph,
+                state.validation_graph.clone(),
+            );
             match self.create_runtime(self.root_instance_key(), &self.compiled, &HashMap::new()) {
                 Ok(runtime) => {
                     self.keyframe_sources.clear();
@@ -1613,6 +1622,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 Err(error) => {
                     self.compiled = previous_compiled;
                     self.frontend_catalog = previous_catalog;
+                    self.frontend_validation_graph = previous_validation_graph;
                     self.restore_runtimes_after_reload(previous_runtimes);
                     self.record_frontend_runtime_issue(
                         "catalog replacement initialization",
@@ -1627,6 +1637,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         };
 
         self.frontend_catalog = state.catalog;
+        self.frontend_validation_graph = state.validation_graph;
         self.frontend_catalog_version = state.version;
         if !root_changed && !state.affected_modules.contains(self.id()) {
             // The tree remains valid, but the catalog revision in the frame

@@ -955,10 +955,9 @@ impl FrontendSurfaceComponent {
         let component_imports = mesh_core_frontend::named_component_import_specifiers(component);
         #[allow(unused_mut)]
         let mut libraries = self
-            .frontend_catalog_handle
-            .snapshot()
-            .validation_graph
-            .map(|graph| std::sync::Arc::new(declared_luau_libraries(&graph, manifest)));
+            .frontend_validation_graph
+            .as_ref()
+            .map(|graph| std::sync::Arc::new(declared_luau_libraries(graph, manifest)));
         #[cfg(any(test, feature = "test-support"))]
         if libraries.is_none() && self.test_capability_fallback {
             libraries = Some(shipped_luau_libraries());

@@ -847,6 +847,11 @@ pub struct FrontendSurfaceComponent {
     /// noisy. Set/cleared alongside the wrapper's `popup_config`.
     pub(super) popup_promoted: bool,
     pub(super) frontend_catalog: Arc<FrontendCatalog>,
+    /// The graph that validated `frontend_catalog`. Runtimes created for this
+    /// surface resolve Luau libraries through it rather than the shared
+    /// handle, so a surface retiring with a profile keeps its own libraries
+    /// after the incoming profile's catalog is published.
+    frontend_validation_graph: Option<Arc<mesh_core_module::package::InstalledModuleGraph>>,
     frontend_catalog_handle: FrontendCatalogHandle,
     frontend_catalog_version: u64,
     /// Activation-resolved grants keyed by owning module id. Embedded
@@ -1566,6 +1571,7 @@ impl FrontendSurfaceComponent {
         let frontend_catalog_handle = frontend_catalog.into();
         let frontend_catalog_state = frontend_catalog_handle.snapshot();
         let frontend_catalog = frontend_catalog_state.catalog;
+        let frontend_validation_graph = frontend_catalog_state.validation_graph;
         let declared_service_names = declared_service_names(&compiled, &frontend_catalog);
         let surface_id = compiled.surface_id().to_string();
         Self {
@@ -1588,6 +1594,7 @@ impl FrontendSurfaceComponent {
             keyboard_mode_override: None,
             popup_promoted: false,
             frontend_catalog,
+            frontend_validation_graph,
             frontend_catalog_handle,
             frontend_catalog_version: frontend_catalog_state.version,
             effective_capabilities: Arc::new(HashMap::new()),
@@ -1927,6 +1934,7 @@ impl FrontendSurfaceComponent {
         self.child_settings_cache.get_mut().clear();
         self.resolved_surface_shortcuts_cache.get_mut().take();
         self.frontend_catalog = snapshot.catalog;
+        self.frontend_validation_graph = snapshot.validation_graph;
         self.frontend_catalog_version = snapshot.version;
         self.last_frontend_frame = None;
     }
