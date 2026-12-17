@@ -636,6 +636,11 @@
         "service.power.read"
       ],
       "@mesh/blur-test": ["shell.surface", "theme.read"],
+      "@mesh/media-pill": [
+        "locale.read",
+        "service.media.control",
+        "service.media.read"
+      ],
       "@mesh/brightness-widget": [
         "locale.read",
         "service.brightness.control",
