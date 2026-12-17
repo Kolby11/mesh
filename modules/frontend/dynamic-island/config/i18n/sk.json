@@ -160,5 +160,7 @@
   "system.poweroff_detail": "Stlačte dvakrát na vypnutie",
   "system.resources": "Správca úloh",
   "system.resources_detail": "Procesor, pamäť a disky",
-  "system.confirm": "Stlačte znova na potvrdenie"
+  "system.confirm": "Stlačte znova na potvrdenie",
+  "home.settings": "Nastavenia",
+  "home.layout": "Rozloženie shellu"
 }
