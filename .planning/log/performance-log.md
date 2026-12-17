@@ -13353,3 +13353,29 @@ that fell back keep their CPU canvas until their next paint.
 **Needs a live Hyprland check.** Restart the owner's shell on this build and
 run `mesh-shell debug render-path` at rest and after a loaded stretch
 (backlog).
+
+## 2026-12-17 — Source-digest memo keyed by canonical path (component test mounts)
+
+**Change.** `module_tree_digest_excluding` keys its process-wide memo by the
+canonical module root instead of the path as spelled. Each `mesh-shell test`
+mount writes a private config in a new temp dir whose `modulesDir` climbs
+out with `..`, so every module path was spelled differently per mount; all
+231 source digests (SHA-256 over every module file, ~45% of perf samples in
+a mount) were recomputed every time, and the 512-entry memo was cleared after
+two mounts. Test: `tree_digest_memo_is_shared_by_every_spelling_of_a_path`
+(fails with the old key).
+
+**Measurement.** Debug build (`cargo build -p mesh-tools-cli`),
+`mesh-shell test modules/frontend/volume-widget`, 5 tests = 5 mounts against
+the repo's 231-module graph, 3 runs each.
+
+| | first test | each later test | file wall time |
+| --- | --- | --- | --- |
+| before | 1.23–1.39 s | 1.19–1.36 s | ~6.3 s |
+| after | 1.36–1.37 s | 0.53–0.57 s | 3.55–3.59 s |
+
+Phase timing (temporary instrumentation, removed): `discover_modules`
+950–1060 ms → 258–275 ms on later mounts. What remains per mount is resource
+preparation (~90 ms) and theme composition (~110 ms); the first mount still
+pays the full digest. Release was not re-measured (stage 1 release: 160–190
+ms per test, before this change).
