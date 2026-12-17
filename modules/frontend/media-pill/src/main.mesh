@@ -101,6 +101,8 @@ function dispatch(action: "toggle"): void {
         height: auto;
         font-size: 13px;
         font-weight: 600;
+        text-wrap: none;
+        text-overflow: ellipsis;
         color: var(--color-on-surface);
     }
 
