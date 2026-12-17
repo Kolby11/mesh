@@ -99,6 +99,61 @@ local function mode_with_scheme(modes, scheme)
     return nil
 end
 
+-- A large theme snapshot leaves `modes` out; it is then read from the
+-- snapshot's details (04, "Bounded service snapshots and details"). Mode
+-- names belong to the theme, so one read serves until the theme changes.
+local details_theme = nil
+local details_modes = nil
+
+local function read_detail_modes(revision)
+    for _ = 1, 3 do
+        local parts, offset = {}, 0
+        while offset ~= nil and offset ~= mesh.json.null do
+            local completion = theme.read_details(revision, offset, 4096):await()
+            local page = completion and completion.result or {}
+            if page.ok ~= true then
+                break
+            end
+            parts[#parts + 1] = page.data
+            offset = page.next_offset
+        end
+        if offset == nil or offset == mesh.json.null then
+            local decoded, full = pcall(mesh.json.decode, table.concat(parts))
+            return decoded and type(full) == "table" and full.modes or nil
+        end
+        local current = theme.details
+        if current == nil or current.revision == revision then
+            return nil
+        end
+        revision = current.revision
+    end
+    return nil
+end
+
+local function theme_modes()
+    if theme.modes ~= nil or theme.theme_id == nil then
+        return theme.modes
+    end
+    if details_theme == theme.theme_id then
+        return details_modes
+    end
+    local theme_id = theme.theme_id
+    local revision = theme.details and theme.details.revision
+    details_theme, details_modes = theme_id, nil
+    if revision ~= nil then
+        task.spawn(function()
+            local modes = read_detail_modes(revision)
+            if details_theme ~= theme_id then
+                return
+            end
+            details_modes = modes
+            dark_mode = mode_with_scheme(modes, "dark")
+            light_mode = mode_with_scheme(modes, "light")
+        end)
+    end
+    return nil
+end
+
 local function sync_lang(is_sk)
     locale_is_sk = is_sk
 end
@@ -117,8 +172,9 @@ effect(function(self)
 
     if theme then
         sync_theme(theme.is_dark ~= false)
-        dark_mode = mode_with_scheme(theme.modes, "dark")
-        light_mode = mode_with_scheme(theme.modes, "light")
+        local modes = theme_modes()
+        dark_mode = mode_with_scheme(modes, "dark")
+        light_mode = mode_with_scheme(modes, "light")
     end
 
     local locale = mesh.locale.current()

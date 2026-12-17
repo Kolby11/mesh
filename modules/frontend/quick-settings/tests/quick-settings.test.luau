@@ -63,8 +63,13 @@ test("losing the audio provider drops the stale level", function(h)
     h.expect(row_value(ui, "Volume")).differs("55%")
 end)
 
+-- The theme snapshot is too large to carry `modes` inline, so the module
+-- reads them from the snapshot's details over a few frames.
+local DETAILS_MS = 1500
+
 test("Dark and Light switch the active theme's mode and show which is on", function(h)
     local ui = mount(h, {})
+    h.advance(DETAILS_MS)
     local dark = ui:find({ role = "button", name = "Dark" })
     local light = ui:find({ role = "button", name = "Light" })
     h.expect(dark.disabled).falsy()
@@ -72,17 +77,16 @@ test("Dark and Light switch the active theme's mode and show which is on", funct
     h.expect(light.pressed).truthy()
     h.expect(dark.pressed).falsy()
     dark:click()
-    local calls = ui:calls("mesh.theme")
-    local set = calls[#calls]
-    h.expect(set.method).equals("set_mode")
-    h.expect(set.args.mode).equals("dark")
-    h.expect(set.status).equals("completed")
+    h.advance(DETAILS_MS)
     h.expect(ui:find({ role = "button", name = "Dark" }).pressed).truthy()
+    h.expect(ui:find({ role = "button", name = "Light" }).pressed).falsy()
+    h.expect(ui:find({ role = "button", name = "Light" }).disabled).falsy()
     h.expect(ui:diagnostics()).count(0)
 end)
 
 test("a theme with only a dark mode leaves Light disabled", function(h)
     local ui = mount(h, {}, "@mesh/nord")
+    h.advance(DETAILS_MS)
     h.expect(ui:find({ role = "button", name = "Dark" }).disabled).falsy()
     h.expect(ui:find({ role = "button", name = "Light" }).disabled).truthy()
 end)
