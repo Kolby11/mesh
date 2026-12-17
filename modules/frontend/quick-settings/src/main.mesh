@@ -47,16 +47,16 @@
       <row class="qs-section-row">
         <text class="qs-section-label">{t('qs.theme')}</text>
         <row class="qs-chip-row">
-          <button class="qs-chip" class:qs-chip-active={theme_is_dark} onclick={onThemeDark} disabled={dark_mode == nil}><text class="qs-chip-text">{t('qs.theme.dark')}</text></button>
-          <button class="qs-chip" class:qs-chip-active={not theme_is_dark} onclick={onThemeLight} disabled={light_mode == nil}><text class="qs-chip-text">{t('qs.theme.light')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={theme_is_dark} aria-pressed={theme_is_dark} onclick={onThemeDark} disabled={dark_mode == nil}><text class="qs-chip-text">{t('qs.theme.dark')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={not theme_is_dark} aria-pressed={not theme_is_dark} onclick={onThemeLight} disabled={light_mode == nil}><text class="qs-chip-text">{t('qs.theme.light')}</text></button>
         </row>
       </row>
 
       <row class="qs-section-row">
         <text class="qs-section-label">{t('qs.language')}</text>
         <row class="qs-chip-row">
-          <button class="qs-chip" class:qs-chip-active={not locale_is_sk} onclick={onLangEn}><text class="qs-chip-text">{t('qs.language.english')}</text></button>
-          <button class="qs-chip" class:qs-chip-active={locale_is_sk} onclick={onLangSk}><text class="qs-chip-text">{t('qs.language.slovak')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={not locale_is_sk} aria-pressed={not locale_is_sk} onclick={onLangEn}><text class="qs-chip-text">{t('qs.language.english')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={locale_is_sk} aria-pressed={locale_is_sk} onclick={onLangSk}><text class="qs-chip-text">{t('qs.language.slovak')}</text></button>
         </row>
       </row>
 
