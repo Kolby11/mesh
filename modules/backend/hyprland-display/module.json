@@ -15,7 +15,8 @@
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\",\"*\"]",
-        "exec.argv:hyprctl:[\"hyprsunset\",\"identity\"]"
+        "exec.argv:hyprctl:[\"hyprsunset\",\"identity\"]",
+        "exec.argv:hyprsunset:[\"-t\",\"*\"]"
       ],
       "binaries": [
         {

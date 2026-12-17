@@ -1,7 +1,12 @@
--- Idle timers through a hypridle instance that MESH owns.
+-- Idle timers through a hypridle instance that MESH owns, and caffeine.
 --
--- It only runs while "managed" is on. A user who already runs their own
--- hypridle must turn one of the two off, or both react to idleness.
+-- The timers only run while "managed" is on. A user who already runs their
+-- own hypridle must turn one of the two off, or both react to idleness.
+--
+-- Caffeine holds a systemd idle inhibitor, which hypridle (MESH's or the
+-- user's own) honours by pausing every listener. It lasts for the session:
+-- a forgotten caffeine must not keep the machine unlocked after a restart.
+-- systemd-inhibit dies with the shell, releasing the lock.
 
 state = {
     available = true,
@@ -12,13 +17,16 @@ state = {
     lock_after_min = 0,
     suspend_after_min = 0,
     lock_on_suspend = true,
+    inhibited = false,
 }
 
 local APPLY_MS = 50
 local RESTART_MS = 5000
 local WRITE_CONF = 'printf \'%s\' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
 local RUN = 'exec hypridle -c "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
+local INHIBIT_ARGS = { "--what=idle", "--who=MESH", "--why=Caffeine", "--mode=block", "sleep", "infinity" }
 local source = nil
+local inhibitor = nil
 local desired_config = nil
 
 local function log_warn(message)
@@ -95,7 +103,30 @@ function on_poll(self)
     state.running = source ~= nil
 end
 
+local function set_inhibited(enabled)
+    if enabled and not inhibitor then
+        inhibitor = mesh.exec_stream("systemd-inhibit", INHIBIT_ARGS) or nil
+        if not inhibitor then
+            log_warn("could not start systemd-inhibit")
+        end
+    elseif not enabled and inhibitor then
+        mesh.close_stream(inhibitor)
+        inhibitor = nil
+    end
+    state.inhibited = inhibitor ~= nil
+    return state.inhibited == enabled
+end
+
 function on_stream_event(self, event)
+    if inhibitor and event.stream.id == inhibitor.id then
+        if event.type == "failed" then
+            log_warn("caffeine could not hold idle off: " .. tostring(event.error))
+        elseif event.type == "exited" then
+            inhibitor = nil
+            state.inhibited = false
+        end
+        return
+    end
     if event.type == "exited" and source and event.stream.id == source.id then
         source = nil
         state.running = false
@@ -125,4 +156,11 @@ end
 function on_command_set_lock_on_suspend(self)
     state.lock_on_suspend = mesh.service.payload().enabled == true
     return changed(self)
+end
+
+function on_command_set_inhibited(self)
+    if set_inhibited(mesh.service.payload().enabled == true) then
+        return { ok = true }
+    end
+    return { ok = false, error = "systemd-inhibit is unavailable" }
 end

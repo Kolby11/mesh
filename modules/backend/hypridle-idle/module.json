@@ -1,7 +1,7 @@
 {
   "name": "@mesh/hypridle-idle",
   "version": "0.1.0",
-  "description": "Idle dimming, screen off, lock and suspend through a MESH-owned hypridle instance.",
+  "description": "Idle dimming, screen off, lock and suspend through a MESH-owned hypridle instance, and a caffeine toggle that holds any idle daemon off.",
   "private": true,
   "mesh": {
     "apiVersion": "0.1",
@@ -9,7 +9,8 @@
     "uses": {
       "capabilities": [
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
-        "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]"
+        "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]",
+        "exec.argv:systemd-inhibit:[\"--what=idle\",\"--who=MESH\",\"--why=Caffeine\",\"--mode=block\",\"sleep\",\"infinity\"]"
       ],
       "binaries": [
         {
@@ -18,6 +19,14 @@
           "packages": {
             "arch": "hypridle",
             "nixos": "hypridle"
+          }
+        },
+        {
+          "name": "systemd-inhibit",
+          "reason": "Holds idle off while caffeine is on.",
+          "packages": {
+            "arch": "systemd",
+            "nixos": "systemd"
           }
         },
         {
@@ -30,7 +39,7 @@
         }
       ],
       "modules": {
-        "@mesh/idle-interface": "^1.0.0"
+        "@mesh/idle-interface": "^1.1.0"
       }
     },
     "i18n": {
@@ -43,7 +52,7 @@
     "implements": [
       {
         "interface": "mesh.idle",
-        "version": "1.0",
+        "version": "1.1",
         "provider": "hypridle-idle",
         "label": "hypridle",
         "priority": 100

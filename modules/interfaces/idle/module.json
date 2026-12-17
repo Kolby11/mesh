@@ -1,13 +1,13 @@
 {
   "name": "@mesh/idle-interface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Standard idle and screen-lock policy contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.idle",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "idle",
       "relationship": "base",
       "contract": {
@@ -50,6 +50,11 @@
             "type": "boolean",
             "default": true,
             "description": "Lock before suspending"
+          },
+          "inhibited": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether idle actions (dim, screen off, lock, suspend) are held off, as with a caffeine toggle"
           }
         },
         "methods": {
@@ -61,6 +66,10 @@
           "set_lock_on_suspend": {
             "signature": "(enabled: boolean) -> Result",
             "stateBinding": { "field": "lock_on_suspend", "fromArg": "enabled" }
+          },
+          "set_inhibited": {
+            "signature": "(enabled: boolean) -> Result",
+            "stateBinding": { "field": "inhibited", "fromArg": "enabled" }
           }
         },
         "events": {},
@@ -79,6 +88,9 @@
               "service.idle.control"
             ],
             "set_lock_on_suspend": [
+              "service.idle.control"
+            ],
+            "set_inhibited": [
               "service.idle.control"
             ]
           },

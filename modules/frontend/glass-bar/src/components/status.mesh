@@ -11,6 +11,9 @@
             <icon class="status-glyph" name="preferences-desktop-locale" size="13" />
             <text class="status-label">{language}</text>
         </button>
+        <button hidden={not caffeine_available} class="status-pill status-round status-chip-btn caffeine" class:caffeine-on={caffeine} class:compact-pill={props.compact} class:rail-pill={props.rail} onclick={onCaffeine} title={caffeine_label} aria-label={t("status.caffeine")} aria-pressed={caffeine}>
+            <icon class="status-glyph" class:caffeine-glyph-on={caffeine} name="keep-awake" size="14" />
+        </button>
         <button class="status-pill status-round status-chip-btn" class:compact-pill={props.compact} class:rail-pill={props.rail} onclick={onOpenControls} title={network_label} aria-label={network_label}>
             <icon class="status-glyph" name={network_glyph} size="14" />
         </button>
@@ -54,6 +57,20 @@ local Notices = require("./notices.mesh")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
+local idle = require("mesh.idle")
+
+caffeine_available = false
+caffeine = false
+caffeine_label = ""
+effect(function()
+    caffeine_available = idle.available == true
+    caffeine = caffeine_available and idle.inhibited == true
+    caffeine_label = caffeine and t("status.caffeine_on") or t("status.caffeine_off")
+end)
+
+function onCaffeine()
+    if caffeine_available then idle.set_inhibited(not caffeine) end
+end
 
 language = string.upper(string.sub(mesh.locale.current() or "en", 1, 2))
 
@@ -196,6 +213,12 @@ end
 
     /* The battery is the one solid accent pill on the right, as in the
     reference; its colours follow the material accent roles. */
+    .status-pill.caffeine-on {
+        border: 1px solid var(--glass-rim-accent);
+        background-image: var(--glass-surface-active);
+        --icon-fill: 1;
+    }
+
     .status-pill.status-battery {
         border: 1px solid var(--glass-rim-accent);
         background-image: var(--glass-surface-battery);
@@ -293,4 +316,5 @@ end
     }
     .compact-pill.rail-battery { flex-direction: column; height: fit; gap: 0; width: 58px; }
     button.rail-pill:hover { background: var(--glass-hover); }
+    .caffeine-glyph-on { color: var(--glass-text-on-accent); }
 </style>

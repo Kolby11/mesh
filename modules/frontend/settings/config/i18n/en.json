@@ -569,6 +569,8 @@
   "pref.history_days.month": "30 days",
   "pref.history": "Notification history",
   "pref.history.copy": "How many notifications are kept in the centre",
+  "pref.caffeine": "Caffeine: keep awake",
+  "pref.caffeine.copy": "Holds off dimming, the screen turning off, locking and suspend until you turn it off or the shell restarts.",
   "pref.idle_managed": "Let MESH manage idle",
   "pref.idle_managed.copy": "Runs its own hypridle. Turn off any other hypridle first, or both will react.",
   "pref.output_scale": "Scale",

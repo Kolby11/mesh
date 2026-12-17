@@ -583,7 +583,8 @@
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\",\"*\"]",
-        "exec.argv:hyprctl:[\"hyprsunset\",\"identity\"]"
+        "exec.argv:hyprctl:[\"hyprsunset\",\"identity\"]",
+        "exec.argv:hyprsunset:[\"-t\",\"*\"]"
       ],
       "@mesh/hyprland-input": [
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
@@ -606,7 +607,8 @@
       ],
       "@mesh/hypridle-idle": [
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
-        "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]"
+        "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]",
+        "exec.argv:systemd-inhibit:[\"--what=idle\",\"--who=MESH\",\"--why=Caffeine\",\"--mode=block\",\"sleep\",\"infinity\"]"
       ],
       "@mesh/hyprland-config": [
         "theme.read",
@@ -684,6 +686,8 @@
         "service.audio.read",
         "service.brightness.control",
         "service.brightness.read",
+        "service.idle.control",
+        "service.idle.read",
         "service.media.control",
         "service.media.read",
         "service.network.read",

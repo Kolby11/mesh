@@ -20,7 +20,8 @@
         "mesh.network": ">=1.0",
         "mesh.recorder": ">=1.0",
         "mesh.brightness": ">=1.0",
-        "mesh.notifications": ">=1.0"
+        "mesh.notifications": ">=1.0",
+        "mesh.idle": ">=1.1"
       },
       "resources": {
         "icons": [
@@ -51,7 +52,9 @@
         "service.brightness.read",
         "service.brightness.control",
         "service.notifications.read",
-        "service.notifications.control"
+        "service.notifications.control",
+        "service.idle.read",
+        "service.idle.control"
       ],
       "modules": {
         "@mesh/media": ">=0.1.0",

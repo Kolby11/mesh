@@ -568,6 +568,8 @@
   "pref.history_days.month": "30 dní",
   "pref.history": "História oznámení",
   "pref.history.copy": "Koľko oznámení sa uchová v centre",
+  "pref.caffeine": "Kofeín: nechať zapnuté",
+  "pref.caffeine.copy": "Zabráni stmaveniu, vypnutiu obrazovky, uzamknutiu aj uspaniu, kým ho nevypnete alebo sa shell nereštartuje.",
   "pref.idle_managed": "Nechať MESH spravovať nečinnosť",
   "pref.idle_managed.copy": "Spustí vlastný hypridle. Najprv vypnite iný hypridle, inak budú reagovať obidva.",
   "pref.output_scale": "Mierka",

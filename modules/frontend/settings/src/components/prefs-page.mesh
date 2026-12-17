@@ -183,7 +183,7 @@ local display = optional("mesh.display@>=1.0")
 local input = optional("mesh.input@>=1.0")
 local profile = optional("mesh.power-profile@>=1.0")
 local clock = optional("mesh.time@>=1.0")
-local idle = optional("mesh.idle@>=1.0")
+local idle = optional("mesh.idle@>=1.1")
 local packages = optional("mesh.packages")
 
 local function published_graph()
@@ -295,6 +295,7 @@ local function stored(id)
 end
 
 local HAS_COPY = {
+    ["caffeine"] = true,
     ["dock_side"] = true,
     ["dock_side_shell"] = true,
     ["adaptive_sync"] = true,
@@ -558,6 +559,11 @@ PAGES.power = {
         stepper("low_battery_percent", 5, 5, 50, { fmt = suffix("%") }),
     } },
     { id = "idle", title = "pref.section.idle", copy = "pref.section.idle.copy", rows = {
+        sw("caffeine", {
+            get = function() return usable(idle) and idle.inhibited == true end,
+            set = function(value) if usable(idle) then idle.set_inhibited(value) end end,
+            disabled = needs(idle),
+        }),
         sw("idle_managed", {
             get = function() return usable(idle) and idle.managed end,
             set = function(value) if usable(idle) then idle.set_managed(value) end end,
@@ -1876,7 +1882,7 @@ effect(function()
         input and input.pointer_speed, input and input.natural_scroll, input and input.tap_to_click, input and input.disable_while_typing,
         input and input.left_handed, input and input.cursor_size, profile and profile.profile,
         clock and clock.timezone, clock and clock.ntp, clock and clock.timezones,
-        idle and idle.managed, idle and idle.dim_after_min, idle and idle.blank_after_min, idle and idle.lock_after_min,
+        idle and idle.managed, idle and idle.inhibited, idle and idle.dim_after_min, idle and idle.blank_after_min, idle and idle.lock_after_min,
         idle and idle.suspend_after_min, idle and idle.lock_on_suspend, field_text, secret_text, detail,
         PAGE_SOURCES[page] and PAGE_SOURCES[page](),
     }

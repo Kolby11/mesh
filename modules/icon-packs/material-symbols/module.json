@@ -51,6 +51,7 @@
             "bluetooth": "ms/bluetooth",
             "computer": "ms/computer",
             "configure": "ms/tune",
+            "keep-awake": "ms/coffee",
             "close": "ms/close",
             "window-close": "ms/close",
             "window-new": "ms/open_in_new",

@@ -32,6 +32,11 @@ local dirty = false
 -- The Hyprland instance signature. hyprctl cannot reach a compositor without
 -- it, so outside Hyprland the provider neither polls nor spawns helpers.
 local session = nil
+-- A hyprsunset this provider started because none was running, and the
+-- temperature it was started with (its IPC answers only once it is up). It
+-- exits with the shell; night light is restored on the next start.
+local sunset = nil
+local sunset_kelvin = nil
 
 local function shell_value(script)
     local result = mesh.exec("sh", { "-c", script })
@@ -73,6 +78,11 @@ function on_stream_batch(self, program, lines, id)
 end
 
 function on_stream_closed(self, program, _success, id)
+    if sunset ~= nil and id == sunset.id then
+        sunset = nil
+        sunset_kelvin = nil
+        return
+    end
     if event_stream ~= nil and id == event_stream.id then
         event_stream = nil
         dirty = false
@@ -140,7 +150,7 @@ end
 
 local function read_kelvin()
     local result = mesh.exec("hyprctl", { "hyprsunset", "temperature" })
-    if not result.success then return nil end
+    if not result.success then return sunset and sunset_kelvin end
     return tonumber((result.stdout or ""):match("%d+"))
 end
 
@@ -181,10 +191,29 @@ local function apply_night(enabled, kelvin)
     else
         result = mesh.exec("hyprctl", { "hyprsunset", "identity" })
     end
-    if not result.success then
-        log_warn("hyprsunset is not reachable: " .. (result.stderr or "unknown error"))
+    if result.success then
+        if sunset then sunset_kelvin = kelvin end
+        return true
     end
-    return result.success
+    if not enabled then
+        -- Nothing tints the screen without a running hyprsunset.
+        if sunset then
+            mesh.close_stream(sunset)
+            sunset = nil
+            sunset_kelvin = nil
+        end
+        return true
+    end
+    if sunset then
+        -- Started moments ago and not answering yet: restart it at the new temperature.
+        mesh.close_stream(sunset)
+    end
+    sunset = mesh.exec_stream("hyprsunset", { "-t", tostring(kelvin) }) or nil
+    sunset_kelvin = sunset and kelvin or nil
+    if not sunset then
+        log_warn("could not start hyprsunset for night light")
+    end
+    return sunset ~= nil
 end
 
 local function subscribe()
