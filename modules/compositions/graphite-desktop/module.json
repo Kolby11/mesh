@@ -21,6 +21,7 @@
           "active": true
         },
         "@mesh/graphite-sketchbook#margin": {
+          "role": "dock",
           "module": "@mesh/graphite-sketchbook",
           "entrypoint": "main",
           "active": true,

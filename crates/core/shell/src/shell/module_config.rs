@@ -260,6 +260,7 @@ pub(super) fn write_composed_module_enabled(
                         entrypoint: "main".into(),
                         active: Some(true),
                         surface: None,
+                        role: None,
                     },
                 );
             }
@@ -490,6 +491,7 @@ mod tests {
                 entrypoint: "main".into(),
                 active: Some(true),
                 surface: None,
+                role: None,
             },
         );
         paths.save("desktop", &profile).unwrap();

@@ -49,6 +49,7 @@
           }
         },
         "@mesh/meridian-console#default": {
+          "role": "dock",
           "module": "@mesh/meridian-console",
           "entrypoint": "main",
           "surface": {

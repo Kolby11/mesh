@@ -48,13 +48,6 @@
           "surface": {
             "anchor": "right"
           }
-        },
-        "@mesh/glass-notifications": {
-          "props": {
-            "global": {
-              "right_aligned": true
-            }
-          }
         }
       },
       "roots": {

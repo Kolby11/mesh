@@ -455,6 +455,7 @@ mod tests {
                 })
                 .collect(),
             container_query: None,
+            context: None,
         }
     }
 

@@ -65,6 +65,9 @@ and release leases. That worker initializes EGL as soon as the compositor's
 dmabuf feedback arrives, overlapping module loading instead of the first paint. Presentation submits the scene and commits it when the worker
 publishes, so scripts and layout overlap GPU raster; the surface is gated until then, while
 partial damage, compositor backpressure and SHM fallback remain authoritative.
+A GPU fault at runtime suspends the path and retries it with backoff, restarting
+the worker after a device error; only repeated device or allocation failures
+disable it for the session.
 Presentation drops submitted scenes when the role, resolved logical extent, or
 scale changes before import or a buffer retry.
 Preferred-scale changes schedule a full paint and present for the affected
@@ -157,7 +160,10 @@ nodes through snapshot paths on retained repaint frames, without another
 Taffy pass. CSS box-geometry transitions only supply its timing. Painted rects
 feed paint alone: those nodes skip semantic projection and keep their retained
 style and attribute fingerprints, and a box that only moved replays its
-scene recording under a translation instead of recording again. A promoted
+scene recording under a translation instead of recording again. Samples snap
+to device pixels, so a frame that moves no pixel changes no node and presents
+nothing, and element metrics, which report the final layout, are republished
+only when it or a scroll offset changes. A promoted
 popup keeps its final content size and grows its transparent padding to the
 animation's envelope, so it is reconfigured once when the animation starts
 and once when it ends. The padding reaches the compositor as window geometry
@@ -385,6 +391,20 @@ theme and icon registry they were mounted with; an icon lookup they queue
 binds that registry when queued, so a worker that runs it after they retire
 does not resolve against the new profile's. Durable service-owned data remains shared while
 configuration is profile-scoped.
+
+Every node's computed style carries an interned context set id, inherited
+like text properties, so `@context` rules, memo reuse and inherited
+invalidation compare one integer. The theme carries what the design language,
+the user and the composition write; each surface root adds its placed edge and
+reduced motion at tree build. A change to the theme's part is a new theme
+revision; a changed edge or motion policy rebuilds that surface's tree.
+
+User layout preferences (`shell.layout`, such as `dock_side`) are applied while
+a profile's effective settings are resolved: the composition's designed roots
+are mirrored as the preference asks and the moved anchors land in the settings
+store, so startup, a profile switch and a live settings change all place
+surfaces through the one path, and the surface root publishes its placed edge
+as inherited context.
 
 The root `config/module.json` remains the installed-module inventory and
 legacy fallback for the absence of `config/active-profile`. Profiles are the

@@ -208,6 +208,32 @@ fn removed_surfaces_never_publish_and_hold_capacity_until_retired() {
 }
 
 #[test]
+fn progress_and_idleness_distinguish_a_busy_worker_from_a_finished_one() {
+    let harness = harness(2);
+    assert!(harness.worker.is_idle());
+    assert_eq!(harness.worker.renders_finished(), 0);
+    for id in [1, 2] {
+        harness
+            .worker
+            .submit(snapshot(id, Arc::new(Resources(0))))
+            .unwrap();
+    }
+    receive(&harness.started);
+    assert!(!harness.worker.is_idle());
+    assert_eq!(harness.worker.renders_finished(), 0);
+    harness.release.send(()).unwrap();
+    receive(&harness.completed);
+    receive(&harness.completed);
+    assert_eq!(harness.worker.renders_finished(), 2);
+    assert!(harness.worker.is_idle());
+    assert!(!harness.worker.is_closed());
+    harness.worker.close();
+    assert!(harness.worker.is_closed());
+    assert!(!harness.worker.is_idle());
+    harness.worker.shutdown().unwrap();
+}
+
+#[test]
 fn close_discards_active_results_and_drops_backend_on_its_owner() {
     let harness = harness(1);
     let commit = harness

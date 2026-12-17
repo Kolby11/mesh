@@ -876,6 +876,15 @@ fn apply_declaration_with_context(
         "letter-spacing" => {
             style.letter_spacing = resolver.resolve_number_with_variables(value, variables)
         }
+        "text-transform" => {
+            style.text_transform =
+                resolver.with_resolved_str(value, variables, TextTransform::parse);
+        }
+        "font-feature-settings" => {
+            style.font_feature_settings = resolver.with_resolved_str(value, variables, |resolved| {
+                Arc::from(parse_font_feature_settings(resolved))
+            });
+        }
         "text-overflow" => {
             style.text_overflow = resolver.with_resolved_str(value, variables, |resolved| match resolved {
                 "ellipsis" => TextOverflow::Ellipsis,

@@ -32,7 +32,7 @@ impl TextMeasureData {
             content: node
                 .attributes
                 .get(Prop::Content)
-                .map(|content| Arc::<str>::from(content.as_str()))
+                .map(|content| Arc::<str>::from(node.shaped_text(content).as_ref()))
                 .unwrap_or_default(),
             font_family: node.computed_style.font_family.clone(),
             font_size: node.computed_style.font_size,
@@ -48,11 +48,7 @@ impl TextMeasureData {
                 .get(Prop::Lang)
                 .map(|value| Arc::<str>::from(value.as_str()))
                 .unwrap_or_default(),
-            shaping_features: node
-                .attributes
-                .get(Prop::FontFeatures)
-                .map(|value| Arc::<str>::from(value.as_str()))
-                .unwrap_or_default(),
+            shaping_features: Arc::from(node.shaping_features()),
         }
     }
 

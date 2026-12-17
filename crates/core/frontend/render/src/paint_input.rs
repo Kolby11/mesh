@@ -192,11 +192,13 @@ fn hash_primitive(node: &WidgetNode) -> u64 {
 
 fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaintInput {
     let content = if node.tag == "text" {
+        let content = node
+            .attributes
+            .get(Prop::Text)
+            .or_else(|| node.attributes.get(Prop::Content))
+            .map(|content| node.shaped_text(content));
         retained_arc_str(
-            node.attributes
-                .get(Prop::Text)
-                .or_else(|| node.attributes.get(Prop::Content))
-                .map(String::as_str),
+            content.as_deref(),
             previous.and_then(|input| input.content.as_ref()),
         )
     } else {
@@ -208,6 +210,8 @@ fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaint
         node.text_selection.hash(&mut hasher);
     }
     hash_attributes(node, &[Prop::Lang, Prop::FontFeatures], &mut hasher);
+    node.computed_style.text_transform.hash(&mut hasher);
+    node.computed_style.font_feature_settings.hash(&mut hasher);
     hash_color(node.computed_style.color, &mut hasher);
     node.computed_style.font_family.hash(&mut hasher);
     node.computed_style.font_size.to_bits().hash(&mut hasher);

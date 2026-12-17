@@ -1,12 +1,11 @@
 <props>
 {
-    right_aligned = { type = "bool", default = false },
-    right_inset = { type = "size", default = "34px" },
+    side_inset = { type = "size", default = "34px" },
 }
 </props>
 
 <template>
-    <column class="toasts" class:toasts-right={props.right_aligned} aria-label={t("toasts.label")}>
+    <column class="toasts" aria-label={t("toasts.label")}>
         {#for toast in toasts key={toast.id}}
             <column class="toast-slot" class:toast-held={toast.offset ~= nil} style:transform={toast.offset}>
                 <column class="toast" class:toast-critical={toast.critical} class:toast-leaving={toast.leaving}>
@@ -264,7 +263,8 @@ end
         background: transparent;
     }
 
-    .toasts-right { margin: 12px prop(right_inset) 0 0; }
+    @context (edge: right) { .toasts { margin: 12px prop(side_inset) 0 0; } }
+    @context (edge: left) { .toasts { margin: 12px 0 0 prop(side_inset); } }
 
     .toast {
         width: 440px;

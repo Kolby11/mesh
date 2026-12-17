@@ -208,10 +208,18 @@ October log.
 
 One failing template expression (Switchyard's clock digits, 2026-12-16) unmounted the whole `line` surface, removing its Settings and shell-switch buttons; contain the failure to the expression's own node and add a doctor/headless check that every shipped profile mounts with no template expression failures.
 
+## Performance gate repair
+
+`tools/check-performance` had stopped running (frontend-runtime tests need `test-support` since `task.every`; fixed 2026-12-16) and so missed a regression already on main: `finalized_memo_and_selector_dependency_profile` measures the selector dependency index slower than a scan (0.68–0.70×, index ≈462 ms vs scan ≈320 ms for 100k unmatched class changes) and fails its assertion. Find the change that regressed the index, then run the whole gate past it and record every metric.
+
 ## Adaptive component ecosystem
 
 One widget in any shell and any design language: context keys, layered layout preferences (dock side), patterns, skins and content templates, language/palette axes, fit report and composition lint, anchored overlays, morph forms.
 [Design](../.planning/todos/pending/2026-12-16-adaptive-component-ecosystem.md) (§7 execution plan and module inventory, §12 code findings). Approved in full 2026-12-16; in progress by lanes 1–13.
+
+- [ ] **Dock side for the remaining side-dock shells:** Phosphor, Paper, Ledger and Zenith carry no `dock` role, so `shell.layout.dock_side` leaves them alone. Their other surfaces reserve the dock's side in their own layout (phosphor-scope padding, ledger tabs, the Zenith frame canvas, Paper's "left margin" copy); they need the dock's edge on those surfaces or per-shell rules. Bubblegum's widget board loses its 16px inset when the rail moves right.
+- [ ] **Lane 1 leftovers:** run `tools/check-performance` for the context changes and record the numbers (a tree with no context writes should add one integer compare per node); LSP hover on an `@context` prelude; `@context` token layers inside a theme's `@module` block; a shell test that a `shell.theme.context` change is one theme revision and a restyle with no remount; a migration diagnostic for a leftover `right_aligned` setting.
+- [ ] **Side props that need the script read (lane 2b):** `side=` on launchers, profile switchers and popovers (`glass-bar`, `phosphor-rail`, others) and Zenith's `edge` frame-part prop still restate the edge; mirrored popovers rely on the compositor's flip and overlap the rail by its margin. No diagnostic names `side_inset` for a leftover `right_aligned`/`right_inset` in user settings.
 
 ## Module system rethink
 
@@ -399,6 +407,10 @@ The items below are local fixes. The large wins are the
 [change-proportional frame pipeline](#change-proportional-frame-pipeline--next-implementation-priority)
 at the top of this file; prefer it over further single-pass scoping.
 
+- [ ] Confirm on the owner's Hyprland session that the shell stays on the GPU: after restarting it on a build with GPU fault recovery, run `mesh-shell debug render-path` at rest and after a compile-heavy stretch. The 2026-12-16 fault-recovery entry (performance log) explains the old permanent fallback but the live cause was never read from its log. A worker stuck forever in a driver call still leaves the path suspended and blocks shell exit on the join.
+- [ ] CPU/SHM mode repaints a whole in-surface glass panel for a small change inside it: one Amber console cursor blink costs about 37 ms of raster-worker time at 2880x1800 with Liquid Glass (SkSL lens on the CPU, 2026-12-16 idle entry). Bound blur-expanded damage to the changed node's sampling radius, or cache the lens output per panel.
+- [ ] Meters fed by `mesh.system` glide for 240–420 ms after every 2 s poll (Material, Prism, Observatory, Cyanotype): 1–3% of a core at rest, mostly because moving boxes repaint the whole surface (the layout-animation stage 4 item above). Decide whether poll-driven values should animate at all below a few pixels.
+- [ ] Decorative stepped loops cost 1.5–4% of a core at rest (Phosphor sweep and ping, Nocturne twinkle: 4 frames a second each). Pause `animation: … infinite` on a surface the session has left idle, or give authors a per-animation frame budget.
 - [ ] Diagnose the intermittent launcher scroll pixel change outside the viewport. Capture header resources and animation state when the comparison fails.
 - [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.

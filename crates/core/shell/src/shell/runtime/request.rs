@@ -2111,6 +2111,9 @@ impl Shell {
                 instance_id,
                 prop,
             } => self.apply_set_module_prop(&module_id, instance_id.as_deref(), &prop, None),
+            CoreRequest::SetLayoutPreference { key, value, scope } => {
+                self.apply_layout_preference(&key, value.as_deref(), &scope)
+            }
             CoreRequest::ApplyNodeSlot {
                 profile_id,
                 root_instance,
@@ -3894,6 +3897,11 @@ fn core_service_request(
             instance_id: optional_text("instance_id"),
             prop: text("prop")?,
         }),
+        ("mesh.settings", "set_layout_preference") => Some(CoreRequest::SetLayoutPreference {
+            key: text("key")?,
+            value: optional_text("value"),
+            scope: text("scope")?,
+        }),
         ("mesh.packages", "set_module_enabled") => Some(CoreRequest::SetModuleEnabled {
             module_id: text("module_id")?,
             enabled: payload.get("enabled")?.as_bool()?,
@@ -3995,6 +4003,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::UninstallModule { .. } => "uninstall_module",
         CoreRequest::SetProviderSetting { .. } => "set_provider_setting",
         CoreRequest::SetModuleProp { .. } => "set_module_prop",
+        CoreRequest::SetLayoutPreference { .. } => "set_layout_preference",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
         CoreRequest::ApplyNodeSlots { .. } => "apply_node_slots",
         CoreRequest::ResetNodeSlot { .. } => "reset_node_slot",
@@ -4091,6 +4100,7 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
             module_id, field, ..
         } => format!("provider_setting:{module_id}:{field}"),
         CoreRequest::SetModuleEnabled { module_id, .. } => format!("enabled:{module_id}"),
+        CoreRequest::SetLayoutPreference { key, scope, .. } => format!("layout:{scope}:{key}"),
         CoreRequest::SetModuleProp {
             module_id,
             instance_id,

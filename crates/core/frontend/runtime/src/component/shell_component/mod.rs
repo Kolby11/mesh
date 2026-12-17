@@ -1345,7 +1345,13 @@ impl ShellComponent for FrontendSurfaceComponent {
         } else {
             self.refresh_tooltip_settings();
         }
+        // `motion` is part of the root's context set, seeded at tree build.
+        let motion_before = self.motion_policy;
         self.refresh_motion_policy(mesh_core_scripting::clock::now());
+        if motion_before != self.motion_policy {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+        }
         let settings_state = resolve_frontend_module_settings_with_props(
             &self.settings_namespace,
             self.settings.namespace(&self.settings_namespace),
@@ -1402,8 +1408,16 @@ impl ShellComponent for FrontendSurfaceComponent {
         let next_settings_json = settings_state.effective;
         let settings_changed = self.settings_json != next_settings_json;
 
+        // The edge is part of the root's context set, which `@context` rules
+        // across the whole tree match against.
+        let edge_changed = self.surface_layout.edge != next_layout.edge;
         self.surface_layout = next_layout;
         self.settings_json = next_settings_json.clone();
+        if edge_changed {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+            self.invalidate_script_state();
+        }
 
         if settings_changed {
             if let Some(runtime) = self
@@ -2431,10 +2445,12 @@ fn published_element_attributes_unchanged(
     !dirty.is_empty() && unchanged(tree, dirty, published, &mut remaining) && remaining == 0
 }
 
+/// Element metrics report the final layout, so a node whose painted box alone
+/// moved (a layout animation frame) publishes the same snapshot.
 fn retained_dirty_affects_element_metrics(dirty: RetainedTreeDirtySummary) -> bool {
     dirty.inserted > 0
         || dirty.removed > 0
-        || dirty.layout > 0
+        || dirty.layout > dirty.painted_box_only
         || dirty.attributes > 0
         || dirty.children > 0
 }
@@ -3043,7 +3059,7 @@ impl FrontendSurfaceComponent {
         // ancestor; those keep their snapshots.
         let attributes_only = retained_dirty.inserted == 0
             && retained_dirty.removed == 0
-            && retained_dirty.layout == 0
+            && retained_dirty.layout == retained_dirty.painted_box_only
             && retained_dirty.children == 0;
         let element_metrics_changed = retained_dirty_affects_element_metrics(retained_dirty)
             && !(attributes_only

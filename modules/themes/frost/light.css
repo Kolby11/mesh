@@ -1,5 +1,5 @@
 :root {
-  --color-selection-background: #3a8ee0;
+  --color-selection-background: #1f6fc0;
   --color-selection-foreground: #ffffff;
   --effect-backdrop-blur-surface-radius: 0px;
   --effect-backdrop-blur-popup-radius: 0px;
@@ -93,7 +93,7 @@ button {
   border-radius: 3;
   border-width: 1;
   border-color: #6f8aa6;
-  background: linear-gradient(to bottom, #ffffff, #e6edf4);
+  background: #f2f6fa;
 }
 
 button:hover {
@@ -102,7 +102,7 @@ button:hover {
 
 input {
   border-radius: 2;
-  border-color: #8fa9c4;
+  border-color: #5f7f9f;
   background: #ffffff;
 }
 

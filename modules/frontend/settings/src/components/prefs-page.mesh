@@ -295,6 +295,8 @@ local function stored(id)
 end
 
 local HAS_COPY = {
+    ["dock_side"] = true,
+    ["dock_side_shell"] = true,
     ["adaptive_sync"] = true,
     ["apps_empty"] = true,
     ["auto_time"] = true,
@@ -1617,7 +1619,34 @@ local function dynamic_sections(page)
             end, { label_text = profile_name(id), copy = "", disabled = is_active, profile_id = id })
         end
         if #list == 0 then list[1] = info("profiles_empty", function() return t("pref.unavailable") end) end
-        return { { id = "profiles", title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list } }
+        local function dock_side() return settings and type(settings.layout) == "table" and settings.layout.dock_side or {} end
+        -- A layer that leaves the key alone publishes a null, which is not nil.
+        local function layer_value(value, unset) return type(value) == "string" and value or unset end
+        local function write_dock_side(value, scope)
+            if settings and type(settings.set_layout_preference) == "function" then
+                write_notice = ""
+                report(settings.set_layout_preference("dock_side", value, scope))
+            end
+        end
+        local placement = {
+            choice("dock_side", { "left", "right", "layout" }, {
+                get = function() return layer_value(dock_side().global, "layout") end,
+                set = function(value) write_dock_side(value, "global") end,
+            }),
+            choice("dock_side_shell", { "default", "left", "right", "layout" }, {
+                get = function() return layer_value(dock_side().profile, "default") end,
+                set = function(value) write_dock_side(value ~= "default" and value or nil, "profile") end,
+                disabled = function() return dock_side().has_profile ~= true end,
+            }),
+            info("dock_side_source", function()
+                local state = dock_side()
+                return t("pref.dock_side_source." .. tostring(state.source or "layout"), { side = t("pref.dock_side." .. tostring(state.value or "layout")) })
+            end),
+        }
+        return {
+            { id = "profiles", title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list },
+            { id = "placement", title = "pref.section.placement", copy = "pref.section.placement.copy", rows = placement },
+        }
     end
     return {}
 end
@@ -1842,7 +1871,7 @@ effect(function()
     -- Subscribe to every source a row of this page can read.
     local _ = {
         notifications and notifications.dnd, power and power.level, power and power.charging, power and power.time_to_full_minutes, power and power.time_remaining_minutes, brightness and brightness.level,
-        apps and apps.installed, packages and packages.active_profile, settings and settings.namespaces,
+        apps and apps.installed, packages and packages.active_profile, settings and settings.namespaces, settings and settings.layout,
         display and display.outputs, display and display.night_light, display and display.night_light_kelvin, display and display.adaptive_sync,
         input and input.pointer_speed, input and input.natural_scroll, input and input.tap_to_click, input and input.disable_while_typing,
         input and input.left_handed, input and input.cursor_size, profile and profile.profile,

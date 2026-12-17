@@ -144,3 +144,25 @@ fn geometry_only_snapshot_reuses_non_layout_fingerprints() {
     assert!(full_flags.contains(RetainedNodeDirtyFlags::STATE));
     assert_ne!(changed_state_bits, 0);
 }
+
+#[test]
+fn painted_box_moves_are_told_apart_from_final_layout_and_scroll_changes() {
+    let mut node = WidgetNode::new("box");
+    node.layout.width = 100.0;
+    node.layout.height = 4.0;
+    let settled = layout_fingerprint(&node);
+
+    node.paint_geometry = Some(mesh_core_elements::LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 60.0,
+        height: 4.0,
+    });
+    let animating = layout_fingerprint(&node);
+    assert!(only_painted_box_differs(&settled, &animating));
+    assert!(!only_painted_box_differs(&animating, &animating));
+
+    node.layout.x = 8.0;
+    let retargeted = layout_fingerprint(&node);
+    assert!(!only_painted_box_differs(&animating, &retargeted));
+}

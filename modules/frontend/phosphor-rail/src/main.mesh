@@ -299,6 +299,14 @@ end
         font-family: var(--typography-family);
     }
 
+    @context (edge: right) {
+        .pr-rail {
+            border-right-width: 0;
+            border-left: 1px solid var(--crt-phosphor-dim);
+            background: linear-gradient(to left, var(--crt-bezel) 0%, var(--crt-bezel) 86%, var(--crt-screen) 100%);
+        }
+    }
+
     .pr-launch {
         position: relative;
         width: 64px;

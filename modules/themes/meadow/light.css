@@ -93,7 +93,7 @@ button {
   border-radius: 3;
   border-width: 1;
   border-color: #2f4f8f;
-  background: linear-gradient(to bottom, #ffffff, #ebe8d8);
+  background: #ffffff;
 }
 
 button:hover {
@@ -102,7 +102,7 @@ button:hover {
 
 input {
   border-radius: 2;
-  border-color: #7f9ccb;
+  border-color: #5a7cb5;
   background: #ffffff;
 }
 

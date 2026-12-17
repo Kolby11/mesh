@@ -42,6 +42,11 @@ pub enum StyleContext {
     /// After `host::` in a selector: a control part name. `host` is the
     /// selector's element tag, when it names one.
     Part { host: Option<String> },
+    /// After `@` where a rule may start: an at-rule name.
+    AtRule { prefix: String },
+    /// Inside the parentheses of `@context (…)` or `@container (…)`: a key
+    /// when `key` is `None`, otherwise a value for that key.
+    AtRulePrelude { rule: String, key: Option<String> },
 }
 
 #[derive(Debug, Clone)]
@@ -421,6 +426,16 @@ pub fn style_context_at(block_content: &str, offset: usize) -> StyleContext {
     // Inside a declaration block
     let inside = &before[open + 1..];
 
+    // `@container` and `@context` blocks hold rules, so what follows their
+    // brace is a selector or another at-rule, not a declaration.
+    let header_start = before[..open]
+        .rfind(|ch| matches!(ch, '{' | '}' | ';'))
+        .map_or(0, |index| index + 1);
+    let header = before[header_start..open].trim_start();
+    if header.starts_with("@container") || header.starts_with("@context") {
+        return style_context_at(inside, inside.len());
+    }
+
     // Find the last complete declaration (ends with ';')
     let last_semi = inside.rfind(';');
     let after_last_semi = last_semi.map(|s| &inside[s + 1..]).unwrap_or(inside);
@@ -454,6 +469,30 @@ pub fn style_context_at(block_content: &str, offset: usize) -> StyleContext {
 /// A selector being typed: after `::` it completes a control part.
 fn selector_context(selector: &str) -> StyleContext {
     let selector = selector.trim_start();
+    if let Some(at_rule) = selector.strip_prefix('@') {
+        let name_end = at_rule
+            .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-'))
+            .unwrap_or(at_rule.len());
+        let (name, prelude) = at_rule.split_at(name_end);
+        if prelude.is_empty() {
+            return StyleContext::AtRule {
+                prefix: name.to_string(),
+            };
+        }
+        // The innermost unclosed parenthesis is the term being typed.
+        if let Some(open) = prelude.rfind('(')
+            && !prelude[open..].contains(')')
+        {
+            let term = &prelude[open + 1..];
+            return StyleContext::AtRulePrelude {
+                rule: name.to_ascii_lowercase(),
+                key: term
+                    .split_once(':')
+                    .map(|(key, _)| key.trim().to_string()),
+            };
+        }
+        return StyleContext::Selector;
+    }
     let typed_name = selector
         .trim_end_matches(|ch: char| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
     let Some(host) = typed_name.strip_suffix("::") else {

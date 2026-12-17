@@ -105,6 +105,16 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &[],
     },
     CssProp {
+        name: "text-transform",
+        description: "Case mapping applied before the text is shaped and measured; inherited.",
+        values: &["none", "uppercase", "lowercase", "capitalize"],
+    },
+    CssProp {
+        name: "font-feature-settings",
+        description: "OpenType features such as \"tnum\" or \"tnum\", \"zero\"; inherited. The font-features attribute wins when both are set.",
+        values: &["normal", "\"tnum\"", "\"zero\"", "\"liga\" 0"],
+    },
+    CssProp {
         name: "text-shadow",
         description: "Comma-separated text shadows: offset-x offset-y [blur] [color]; inherited.",
         values: &["none"],

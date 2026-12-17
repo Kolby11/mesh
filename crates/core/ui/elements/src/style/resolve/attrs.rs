@@ -22,6 +22,10 @@ pub struct StyleNodeAttrs<'a> {
     pub(super) pseudo_element: Option<&'a str>,
     /// Where a part's style starts instead of the tag's theme defaults.
     pub(super) part_initial: Option<&'a crate::style::ComputedStyle>,
+    /// The node's own context set: its parent's with its own writes applied.
+    pub(super) context: mesh_core_theme::ContextSetId,
+    /// The node's `priority` attribute: the content tier it belongs to.
+    pub(super) priority: Option<&'a str>,
 }
 
 /// A control host's matching inputs, owned so its part children can be
@@ -33,12 +37,15 @@ pub(super) struct ControlHostAttrs {
     id: Option<String>,
     module_scope: Option<ModuleScope>,
     state: NodeState,
+    context: mesh_core_theme::ContextSetId,
 }
 
 impl ControlHostAttrs {
     pub(super) fn of(host: &mut crate::tree::WidgetNode) -> Self {
+        let context = host.computed_style.context;
         let attrs = StyleNodeAttrs::from_node(host);
         Self {
+            context,
             tag: attrs.tag.to_string(),
             classes: attrs.classes.iter().map(str::to_owned).collect(),
             id: attrs.id.map(str::to_owned),
@@ -57,6 +64,7 @@ impl ControlHostAttrs {
             module_scope: self.module_scope.as_ref(),
             pseudo_element: Some(part),
             part_initial: Some(initial),
+            context: self.context,
             ..StyleNodeAttrs::new(&self.tag, &self.classes, self.id.as_deref(), self.state)
         }
     }
@@ -139,6 +147,8 @@ impl<'a> StyleNodeAttrs<'a> {
             state_mask: active_state_mask(state),
             pseudo_element: None,
             part_initial: None,
+            context: mesh_core_theme::ContextSetId::DEFAULT,
+            priority: None,
         }
     }
 
@@ -162,7 +172,16 @@ impl<'a> StyleNodeAttrs<'a> {
             state_mask: active_state_mask(node.state),
             pseudo_element: None,
             part_initial: None,
+            context: mesh_core_theme::ContextSetId::DEFAULT,
+            priority: authored.attributes.get(Prop::Priority).map(String::as_str),
         }
+    }
+
+    /// Match `@context` rules against `context` instead of the contract
+    /// defaults.
+    pub fn with_context(mut self, context: mesh_core_theme::ContextSetId) -> Self {
+        self.context = context;
+        self
     }
 
     pub(super) fn has_class(&self, class: &str) -> bool {

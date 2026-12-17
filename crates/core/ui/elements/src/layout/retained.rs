@@ -370,11 +370,13 @@ pub(super) fn update_text_context(
     text_nodes: &mut HashMap<NodeId, TextMeasureData>,
 ) -> Result<(), taffy::TaffyError> {
     if node.tag == "text" {
-        let content = node
-            .attributes
-            .get(Prop::Content)
-            .map(String::as_str)
-            .unwrap_or_default();
+        let content = node.shaped_text(
+            node.attributes
+                .get(Prop::Content)
+                .map(String::as_str)
+                .unwrap_or_default(),
+        );
+        let content = content.as_ref();
         let unchanged = text_nodes.get(&node.id).is_some_and(|existing| {
             existing.content.as_ref() == content
                 && existing.font_family == node.computed_style.font_family
@@ -392,12 +394,7 @@ pub(super) fn update_text_context(
                         .get(Prop::Lang)
                         .map(String::as_str)
                         .unwrap_or_default()
-                && existing.shaping_features.as_ref()
-                    == node
-                        .attributes
-                        .get(Prop::FontFeatures)
-                        .map(String::as_str)
-                        .unwrap_or_default()
+                && existing.shaping_features.as_ref() == node.shaping_features()
         });
         if !unchanged {
             text_nodes.insert(
@@ -419,11 +416,7 @@ pub(super) fn update_text_context(
                         .get(Prop::Lang)
                         .map(|value| Arc::from(value.as_str()))
                         .unwrap_or_default(),
-                    shaping_features: node
-                        .attributes
-                        .get(Prop::FontFeatures)
-                        .map(|value| Arc::from(value.as_str()))
-                        .unwrap_or_default(),
+                    shaping_features: Arc::from(node.shaping_features()),
                 },
             );
             // Taffy caches the old measurement until the node is dirtied;

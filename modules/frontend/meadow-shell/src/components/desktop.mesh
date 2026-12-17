@@ -130,8 +130,6 @@ end
 
     .mw-shortcut:hover,
     .mw-shortcut:focus-visible {
-        outline: none;
-        border-color: var(--meadow-desktop-ink);
         background: var(--meadow-desktop-select);
     }
 

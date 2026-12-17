@@ -170,6 +170,33 @@ impl WaitResult {
     }
 }
 
+/// `poll(2)` timeout for a wait of `timeout`, rounded up to a whole
+/// millisecond. Truncating would return up to a millisecond before the
+/// deadline, and the caller would then spin through zero-timeout polls until
+/// the deadline actually passed.
+pub fn poll_timeout_ms(timeout: std::time::Duration) -> i32 {
+    timeout
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .min(i32::MAX as u128) as i32
+}
+
+#[cfg(test)]
+mod poll_timeout_tests {
+    use super::poll_timeout_ms;
+    use std::time::Duration;
+
+    #[test]
+    fn sub_millisecond_waits_round_up_instead_of_spinning() {
+        assert_eq!(poll_timeout_ms(Duration::ZERO), 0);
+        assert_eq!(poll_timeout_ms(Duration::from_nanos(1)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(999)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_millis(16)), 16);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(16_001)), 17);
+        assert_eq!(poll_timeout_ms(Duration::MAX), i32::MAX);
+    }
+}
+
 /// Outcome of attempting to commit a surface buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresentStatus {
@@ -194,6 +221,73 @@ pub enum PresentStatus {
 pub struct SceneCompletion {
     pub surface_id: String,
     pub presented: bool,
+}
+
+/// Whether surfaces paint on the GPU, and what keeps them off it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderPathState {
+    /// Surfaces render on the GPU and present dmabuf buffers.
+    Gpu,
+    /// A runtime fault paused the GPU path; it is retried after a backoff.
+    Suspended,
+    /// The GPU path is off for the session: a startup gate failed, or
+    /// runtime failures repeated past the limit.
+    Unavailable,
+}
+
+/// The active render path with the reason for any fallback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderPathReport {
+    pub state: RenderPathState,
+    /// The device and format on the GPU path, otherwise the fallback reason.
+    pub detail: String,
+    /// Time until a suspended path is tried again; zero when the retry is due
+    /// and waits for the next paint or for the scene worker to answer.
+    pub retry_in: Option<std::time::Duration>,
+    /// GPU faults seen this session, including ones the path recovered from.
+    pub faults: u32,
+    pub last_fault: Option<String>,
+}
+
+impl RenderPathReport {
+    pub fn is_gpu(&self) -> bool {
+        self.state == RenderPathState::Gpu
+    }
+
+    /// `gpu` or `cpu`.
+    pub fn path(&self) -> &'static str {
+        if self.is_gpu() { "gpu" } else { "cpu" }
+    }
+
+    /// `active`, `suspended` or `unavailable`.
+    pub fn state_name(&self) -> &'static str {
+        match self.state {
+            RenderPathState::Gpu => "active",
+            RenderPathState::Suspended => "suspended",
+            RenderPathState::Unavailable => "unavailable",
+        }
+    }
+}
+
+impl std::fmt::Display for RenderPathReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.state {
+            RenderPathState::Gpu => write!(f, "GPU ({}", self.detail)?,
+            RenderPathState::Suspended => {
+                write!(f, "CPU/SHM (GPU suspended: {}", self.detail)?;
+                if let Some(retry_in) = self.retry_in {
+                    write!(f, "; retry in {}s", retry_in.as_secs())?;
+                }
+            }
+            RenderPathState::Unavailable => write!(f, "CPU/SHM ({}", self.detail)?,
+        }
+        if self.is_gpu()
+            && let Some(last_fault) = &self.last_fault
+        {
+            write!(f, "; recovered from {} fault(s), last: {last_fault}", self.faults)?;
+        }
+        f.write_str(")")
+    }
 }
 
 /// Outcome of committing compositor state that does not require a new pixel
@@ -1599,6 +1693,22 @@ impl PresentationEngine {
             return bridge.render_path();
         }
         "CPU/SHM (GPU presentation not available in this backend or build)".into()
+    }
+
+    /// The render path with its fallback reason and fault history, for
+    /// diagnostics.
+    pub fn render_path_report(&mut self) -> RenderPathReport {
+        #[cfg(feature = "gpu")]
+        if let Backend::WaylandSurface(bridge) = &mut self.backend {
+            return bridge.render_path_report();
+        }
+        RenderPathReport {
+            state: RenderPathState::Unavailable,
+            detail: "GPU presentation not available in this backend or build".into(),
+            retry_in: None,
+            faults: 0,
+            last_fault: None,
+        }
     }
 
     /// Whether [`Self::allocate_canvas`] returns GPU targets when allowed.

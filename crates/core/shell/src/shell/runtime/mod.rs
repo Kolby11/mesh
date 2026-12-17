@@ -997,6 +997,7 @@ impl Shell {
             ShellMessage::Ipc(_) => "ipc",
             ShellMessage::IpcProfileSwitch { .. } => "ipc_profile_switch",
             ShellMessage::IpcLock { .. } => "ipc_lock",
+            ShellMessage::IpcRenderPath { .. } => "ipc_render_path",
             ShellMessage::ThemePreparationFinished { .. } => "theme_preparation_finished",
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
                 "control_plane_settings_commit_finished"
@@ -1305,6 +1306,9 @@ impl Shell {
             },
             ShellMessage::IpcLock { response } => {
                 pending.extend(self.apply_ipc_lock(response)?);
+            }
+            ShellMessage::IpcRenderPath { response } => {
+                let _ = response.send(self.presentation_engine.render_path_report());
             }
             ShellMessage::ThemePreparationFinished { result } => {
                 let Some(preparing) = self.pending_control_plane_commit.take() else {
@@ -1705,7 +1709,7 @@ fn wait_for_eventfd(timeout: Duration, eventfd_fd: std::os::unix::io::BorrowedFd
     use rustix::event::{PollFd, PollFlags, poll};
     use rustix::io::read as eventfd_read;
 
-    let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    let timeout_ms = mesh_core_presentation::poll_timeout_ms(timeout);
     let mut fds = [PollFd::new(
         &eventfd_fd,
         PollFlags::IN | PollFlags::ERR | PollFlags::HUP,

@@ -377,6 +377,7 @@ macro_rules! attribute_profile {
             attr("focus-scope", ElementAttributeType::Boolean, "Own focus entry and return"),
             attr("modal", ElementAttributeType::Boolean, "Trap focus inside a focus scope"),
             attr("tabindex", ElementAttributeType::Number, "Tab order; -1 removes the element from Tab"),
+            attr("priority", ElementAttributeType::Token, "Content tier (essential, useful, detail); hidden where the context's content budget is lower"),
             attr("autofocus", ElementAttributeType::Boolean, "Initial focus when the enclosing surface, dialog or popover opens; false on a scope keeps focus where it was"),
             $($extra),*
         ]

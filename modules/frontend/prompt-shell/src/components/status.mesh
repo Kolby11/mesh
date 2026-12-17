@@ -217,7 +217,6 @@ end
     .dos-status-brand:focus-visible,
     .dos-status-ws:focus-visible,
     .dos-status-cell:focus-visible {
-        outline: none;
         background: var(--dos-select);
         color: var(--dos-select-ink);
     }

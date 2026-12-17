@@ -406,7 +406,8 @@ fn named_and_source_icons_preserve_colour_while_symbolic_files_inherit_tint() {
         .join("AsyncIconTest/scalable/colour-policy-test-symbolic.svg");
     std::fs::copy(&regular, &symbolic).unwrap();
     for (source, name, expected) in [
-        (false, "colour-policy-test", [0, 0, 255, 255]),
+        // A named lookup prefers the theme's `-symbolic` variant (05 §6).
+        (false, "colour-policy-test", [0, 255, 0, 255]),
         (false, "colour-policy-test-symbolic", [0, 255, 0, 255]),
         (true, regular.to_str().unwrap(), [0, 0, 255, 255]),
         (true, symbolic.to_str().unwrap(), [0, 255, 0, 255]),

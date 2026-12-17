@@ -1088,6 +1088,7 @@ impl InstalledModuleGraph {
                 })
                 .and_then(|descriptor| descriptor.with_recommendations(theme.recommends.clone()))
                 .and_then(|descriptor| descriptor.with_extends(theme.extends.clone()))
+                .map(|descriptor| descriptor.with_context(theme.context.as_ref()))
                 .map_err(ModuleManifestError::Validation)
             })
             .collect::<Result<Vec<_>, _>>()?;

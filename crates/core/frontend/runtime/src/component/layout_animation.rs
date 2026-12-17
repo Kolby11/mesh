@@ -34,6 +34,20 @@ fn snap_reason(component: &FrontendSurfaceComponent, style_geometry_sampled: boo
         || component.motion_policy.reduced_motion
 }
 
+/// A sampled rect with its edges on device pixels. A frame whose samples
+/// land on the pixels already painted then changes no node, so a short glide
+/// (a meter moving two pixels) paints two frames instead of one per refresh.
+fn snap_to_device_pixels(rect: LayoutRect, scale: f32) -> LayoutRect {
+    let snap = |value: f32| (value * scale).round() / scale;
+    let (left, top) = (snap(rect.x), snap(rect.y));
+    LayoutRect {
+        x: left,
+        y: top,
+        width: (snap(rect.x + rect.width) - left).max(0.0),
+        height: (snap(rect.y + rect.height) - top).max(0.0),
+    }
+}
+
 fn center(rect: LayoutRect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
 }
@@ -112,13 +126,17 @@ impl FrontendSurfaceComponent {
         }
         let samples = self.layout_animator.sample(now);
         painted.reserve(samples.len());
+        let scale = self.paint_scale.max(f32::EPSILON);
         for sample in samples {
             let Some(node) =
                 lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), sample.id)
             else {
                 continue;
             };
-            let rect = sample.rect.filter(|rect| *rect != node.layout);
+            let rect = sample
+                .rect
+                .map(|rect| snap_to_device_pixels(rect, scale))
+                .filter(|rect| *rect != node.layout);
             if node.paint_geometry != rect {
                 node.paint_geometry = rect;
                 painted.push(sample.id);
@@ -385,5 +403,33 @@ mod tests {
         assert_eq!(parse_duration("280ms"), Some(Duration::from_millis(280)));
         assert_eq!(parse_duration("0.3s"), Some(Duration::from_millis(300)));
         assert_eq!(parse_duration("fast"), None);
+    }
+
+    #[test]
+    fn samples_snap_edges_to_device_pixels() {
+        let rect = LayoutRect {
+            x: 10.3,
+            y: 4.0,
+            width: 100.4,
+            height: 4.0,
+        };
+        assert_eq!(
+            snap_to_device_pixels(rect, 1.0),
+            LayoutRect {
+                x: 10.0,
+                y: 4.0,
+                width: 101.0,
+                height: 4.0,
+            }
+        );
+        assert_eq!(
+            snap_to_device_pixels(rect, 2.0),
+            LayoutRect {
+                x: 10.5,
+                y: 4.0,
+                width: 100.0,
+                height: 4.0,
+            }
+        );
     }
 }

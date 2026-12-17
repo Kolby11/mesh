@@ -81,6 +81,31 @@ are not emitted into user settings.
 Settings are watched: editing the file re-applies theme, locale, surface
 placement, and module props to the running shell without a restart.
 
+### Layout preferences
+
+`shell.layout` holds where-things-sit choices that are yours rather than a
+layout's. Set a default for every shell here, and override it for one shell in
+that profile's `settings`:
+
+```json
+{ "shell": { "layout": { "dock_side": "left" } } }
+```
+
+```json
+{ "from": { "module": "@mesh/phosphor-desktop" },
+  "settings": { "shell": { "layout": { "dock_side": "layout" } } } }
+```
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `dock_side` | `left`, `right`, `layout` (default) | Side for a dock the layout designed on a side edge. When it differs from the design the whole layout is mirrored left to right; `layout` keeps the design. In a profile, omit the key to follow your default |
+
+A shell whose dock sits on the top or bottom edge, or that tags no root as its
+dock, is unaffected. A root you placed yourself (a `surface` block in the
+profile) keeps its anchor. Settings › Shell Layout edits both layers and shows
+which one is in effect. See
+[08 §1.2](../spec/08-settings.md#12-user-layout-preferences).
+
 ### Editor support
 
 `mesh-tools-lsp` serves `config/settings.json` (and `$MESH_HOME/settings.json`)
@@ -199,6 +224,7 @@ keeps the session locked and still accepts the password; Enter submits.
 | `MESH_IPC_SOCKET` | Overrides the Unix IPC socket path |
 | `MESH_BACKEND` | Forces a presentation backend where supported |
 | `MESH_RENDER_GPU` | `0` paints every surface on the CPU and presents SHM buffers |
+| `MESH_GPU_INJECT_FAULT` | Test hook: `stall:<render>:<ms>` or `error:<render>` plants one fault in the scene worker ([GPU fault recovery](../renderer-ownership.md#gpu-fault-recovery)) |
 | `MESH_APP_LAUNCH_WRAPPER` | Command prefixed to every app launch, split on whitespace (for example `uwsm app --`) |
 | `RUST_LOG` | Controls tracing filters through `tracing-subscriber` |
 

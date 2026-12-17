@@ -35,6 +35,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "shell_role": "notifications",
       "aliases": ["notifications"],
       "anchor": "top",
       "layer": "overlay",

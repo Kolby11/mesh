@@ -96,11 +96,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
                 .get(Prop::Lang)
                 .map(|value| Arc::from(value.as_str()))
                 .unwrap_or_default(),
-            shaping_features: node
-                .attributes
-                .get(Prop::FontFeatures)
-                .map(|value| Arc::from(value.as_str()))
-                .unwrap_or_default(),
+            shaping_features: Arc::from(node.shaping_features()),
             opacity: node.computed_style.opacity,
             box_shadow: node.computed_style.box_shadow,
             additional_box_shadows: node.computed_style.additional_box_shadows.clone(),
@@ -234,10 +230,12 @@ pub(super) fn build_paint_content_with_previous(
     match node.tag.as_str() {
         "text" => DisplayPaintContent::Text(DisplayTextPaint {
             text: retained_display_str(
-                node.attributes
-                    .get(Prop::Text)
-                    .or_else(|| node.attributes.get(Prop::Content))
-                    .map_or("", String::as_str),
+                &node.shaped_text(
+                    node.attributes
+                        .get(Prop::Text)
+                        .or_else(|| node.attributes.get(Prop::Content))
+                        .map_or("", String::as_str),
+                ),
                 match previous {
                     Some(DisplayPaintContent::Text(text)) => Some(&text.text),
                     _ => None,
