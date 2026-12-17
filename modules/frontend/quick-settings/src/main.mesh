@@ -20,6 +20,7 @@
           class="qs-slider"
           value="{volume_percent}"
           onchange={onVolumeChange}
+          disabled={not volume_available}
           min="0"
           max="100"
           aria-label={t('qs.volume')}
@@ -33,6 +34,7 @@
           class="qs-slider"
           value="{brightness_level}"
           onchange={onBrightnessChange}
+          disabled={not brightness_available}
           min="0"
           max="100"
           aria-label={t('qs.brightness')}
@@ -65,12 +67,14 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 open = false
+volume_available = false
 volume_percent   = 0
-volume_label     = "0%"
+volume_label     = ""
 volume_icon      = "audio-volume-muted"
 
-brightness_level = 100
-brightness_label = "100%"
+brightness_available = false
+brightness_level = 0
+brightness_label = ""
 
 theme_is_dark = true
 -- The active theme's mode for each color scheme; nil when it has none.
@@ -101,15 +105,15 @@ end
 
 effect(function(self)
     local volume = audio.volume()
-    if volume.available then
-        volume_percent = volume.percent
-        volume_label   = volume.text
-        volume_icon    = volume.icon
-    end
+    volume_available = volume.available
+    volume_percent = volume.percent
+    volume_label   = volume.text
+    volume_icon    = volume.icon
 
     local backlight = brightness.level()
+    brightness_available = backlight.available
     brightness_level = backlight.percent
-    brightness_label = mesh.locale.format_percent(brightness_level)
+    brightness_label = backlight.text
 
     if theme then
         sync_theme(theme.is_dark ~= false)
