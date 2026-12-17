@@ -14,6 +14,13 @@ mesh-shell test . --json                 # machine-readable results
 Each test prints `ok` or `FAIL` with its time; a failure shows the file and
 line of the failed expectation. The command exits 1 when any test fails.
 
+The module is mounted from the root graph (`MESH_MODULE_GRAPH_PATH`, else
+`config/module.json`), so a module directory must be the one that graph
+installs; a copy elsewhere, such as in a git worktree, is refused rather than
+tested against the original's sources. Run from the worktree, or point
+`MESH_MODULE_GRAPH_PATH` at the worktree's `config/module.json`. A directory
+holding only `tests/` runs those tests against the installed module.
+
 ## What a test runs against
 
 Every `h.mount()` builds a private headless shell: the real module graph,

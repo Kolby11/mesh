@@ -122,6 +122,22 @@ impl ComponentHarness {
             )));
         }
         if let Some(graph) = shell.installed_module_graph.as_ref() {
+            let installed = graph
+                .module(module_id)
+                .and_then(|node| node.manifest_path.parent()?.canonicalize().ok());
+            let tested = module_dir.canonicalize().ok();
+            // A directory with only tests runs against the installed module.
+            let has_sources = module_dir.join("module.json").is_file();
+            if has_sources && installed.is_some() && installed != tested {
+                return Err(HarnessError::Setup(format!(
+                    "{} is a copy of {module_id}, but the graph at {} installs it from {}; \
+                     its sources would not be the ones tested. Point MESH_MODULE_GRAPH_PATH at \
+                     the graph that installs this directory",
+                    module_dir.display(),
+                    graph_path.display(),
+                    installed.as_deref().unwrap_or(module_dir).display(),
+                )));
+            }
             let prepared =
                 crate::shell::surface_layout::prepare_theme_state_for_graph(&shell.settings, graph)
                     .map_err(|error| HarnessError::Setup(format!("theme: {error}")))?;

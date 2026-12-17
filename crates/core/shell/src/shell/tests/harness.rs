@@ -104,3 +104,26 @@ fn stand_in_calls_still_pass_the_capability_check() {
         serde_json::json!({"device_id": "default", "muted": true})
     );
 }
+
+#[test]
+fn a_copy_of_an_installed_module_is_not_tested_against_the_original() {
+    let _lock = settings_env_lock();
+    let root = repository();
+    let copy = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        root.join("modules/frontend/volume-widget/module.json"),
+        copy.path().join("module.json"),
+    )
+    .unwrap();
+    let error = ComponentHarness::mount(
+        &root.join("config/module.json"),
+        copy.path(),
+        "@mesh/volume-widget",
+        &MountOptions::default(),
+    )
+    .err()
+    .expect("a copy the graph does not install is refused");
+    let message = error.to_string();
+    assert!(message.contains("would not be the ones tested"), "{message}");
+    assert!(message.contains("MESH_MODULE_GRAPH_PATH"), "{message}");
+}
