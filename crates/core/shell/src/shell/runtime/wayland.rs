@@ -76,7 +76,7 @@ impl Shell {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(in crate::shell) fn dispatch_wayland(&mut self) -> Result<(), ShellRunError> {
         self.dispatch_wayland_inner()?;
         self.process_effects();

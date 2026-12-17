@@ -298,6 +298,19 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     surface.set(
+        "press",
+        lua.create_function(|_, (_, key, mods): (Value, String, Option<Table>)| {
+            let mods = key_mods(mods)?;
+            with_harness(|harness| harness.press(&key, mods))
+        })?,
+    )?;
+    surface.set(
+        "type",
+        lua.create_function(|_, (_, text): (Value, String)| {
+            with_harness(|harness| harness.type_text(&text))
+        })?,
+    )?;
+    surface.set(
         "measure",
         lua.create_function(
             |lua, (_, label, action, options): (Value, String, mlua::Function, Option<Table>)| {
@@ -405,6 +418,27 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
             })?,
         )?;
     }
+    let press_key = key.clone();
+    table.set(
+        "press",
+        lua.create_function(move |_, (_, name, mods): (Value, String, Option<Table>)| {
+            let mods = key_mods(mods)?;
+            with_harness(|harness| {
+                harness.act(&press_key, "focus", serde_json::json!([]))?;
+                harness.press(&name, mods)
+            })
+        })?,
+    )?;
+    let type_key = key.clone();
+    table.set(
+        "type",
+        lua.create_function(move |_, (_, text): (Value, String)| {
+            with_harness(|harness| {
+                harness.act(&type_key, "focus", serde_json::json!([]))?;
+                harness.type_text(&text)
+            })
+        })?,
+    )?;
     let value_key = key.clone();
     table.set(
         "set_value",
@@ -424,6 +458,20 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
         })?,
     )?;
     Ok(table)
+}
+
+fn key_mods(mods: Option<Table>) -> mlua::Result<mesh_core_presentation::KeyMods> {
+    let flag = |name: &str| -> mlua::Result<bool> {
+        Ok(match &mods {
+            Some(mods) => mods.get::<Option<bool>>(name)?.unwrap_or(false),
+            None => false,
+        })
+    };
+    Ok(mesh_core_presentation::KeyMods {
+        ctrl: flag("ctrl")?,
+        shift: flag("shift")?,
+        alt: flag("alt")?,
+    })
 }
 
 fn with_harness<R>(

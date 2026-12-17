@@ -326,6 +326,48 @@ impl ComponentHarness {
     }
 
     /// Diagnostics the module under test raised, active ones only.
+    /// Press and release `key` (a DOM key name: `Enter`, `Tab`, `ArrowDown`,
+    /// `a`, …) on the surface, which takes keyboard focus first, then settle.
+    pub fn press(
+        &mut self,
+        key: &str,
+        mods: mesh_core_presentation::KeyMods,
+    ) -> Result<(), HarnessError> {
+        use mesh_core_presentation::{WindowEvent, WindowKeyEvent};
+        self.shell
+            .claim_keyboard_focus_for_surface(&self.surface_id);
+        let surface_id: std::sync::Arc<str> = std::sync::Arc::from(self.surface_id.as_str());
+        self.shell
+            .pending_wayland_events
+            .push_back(WindowEvent::Key {
+                surface_id: surface_id.clone(),
+                event: WindowKeyEvent::Pressed(key.to_string(), mods),
+            });
+        self.shell
+            .pending_wayland_events
+            .push_back(WindowEvent::Key {
+                surface_id,
+                event: WindowKeyEvent::Released(key.to_string()),
+            });
+        self.shell.dispatch_wayland()?;
+        self.settle()
+    }
+
+    /// Deliver `text` as committed text input to the focused element, as an
+    /// input method would, then settle.
+    pub fn type_text(&mut self, text: &str) -> Result<(), HarnessError> {
+        self.shell
+            .claim_keyboard_focus_for_surface(&self.surface_id);
+        self.shell.pending_wayland_events.push_back(
+            mesh_core_presentation::WindowEvent::TextInput {
+                surface_id: std::sync::Arc::from(self.surface_id.as_str()),
+                text: std::sync::Arc::from(text),
+            },
+        );
+        self.shell.dispatch_wayland()?;
+        self.settle()
+    }
+
     pub fn diagnostics(&self) -> Vec<mesh_core_diagnostics::DiagnosticIssue> {
         self.shell
             .diagnostics

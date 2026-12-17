@@ -74,6 +74,8 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 | `ui:all(query)` | Every matching element. |
 | `ui:calls(interface?)` | Service calls in order: `{ interface, method, args, status }`. `status` is `completed`, or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
+| `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
+| `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
 
 A query is a table of fields that must all match, or a string as shorthand
 for `{ name = "…" }`:
@@ -93,7 +95,8 @@ An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
 `ref`, `rect` (`{ x, y, width, height }` in surface coordinates), `visible`,
 `focusable`, `focused`, `disabled`, `checked`, `expanded`, `selected`,
 `pressed`, `value` and `attrs`. Find it again after an action to read new
-state. Actions: `el:click()`, `el:focus()`, `el:blur()`, `el:set_value(v)`
+state. Actions: `el:click()`, `el:focus()`, `el:blur()`, `el:press(key,
+mods?)` and `el:type(text)` (focus it, then as `ui:press`/`ui:type`), `el:set_value(v)`
 (like assigning `refs.x.value`, it fires no `oninput`), `el:scroll_to(top,
 left?)`, `el:scroll_into_view()`.
 
