@@ -134,9 +134,20 @@ local function scroll_step(event)
     return dy >= 0 and 1 or -1
 end
 
+local function short_id(id)
+    return string.match(id, ":([^:]+)$") or id
+end
+
+-- The service reports qualified ids (`@mesh/nord:nord`) while the shipped
+-- list that stands in for a missing catalog names themes by their short id.
+local function same_theme(a, b)
+    return a == b or short_id(a) == short_id(b)
+end
+
 local function build_option(option, current)
     local core_class = "bubble-option-core " .. option.core
-    if option.id == current then
+    local active = same_theme(option.id, current)
+    if active then
         core_class = core_class .. " bubble-option-core-active " .. option.core .. "-active"
     end
 
@@ -149,7 +160,7 @@ local function build_option(option, current)
         text_class = lettered and "bubble-option-text" or "bubble-option-text bubble-option-hidden",
         text = option.text or "",
         title = option.label or THEME_LABELS[option.id] or option.id,
-        active = option.id == current,
+        active = active,
     }
 end
 
@@ -171,10 +182,6 @@ local function coverage_text(coverage)
         text = text .. " " .. t('coverage.warnings', { count = tostring(warnings) })
     end
     return text
-end
-
-local function short_id(id)
-    return string.match(id, ":([^:]+)$") or id
 end
 
 -- Generic bubbles all look alike, so they carry the theme's initials.
@@ -252,7 +259,7 @@ end
 -- starts centred rather than wherever the last scroll left it.
 local function centre_window_on(theme_id)
     for index, option in theme_options() do
-        if option.id == theme_id then
+        if same_theme(option.id, theme_id) then
             window_start = normalize_index(index - 1)
             rotation = ""
             return
@@ -308,7 +315,8 @@ effect(function(self)
     end
     local current = active_theme()
     set_current_theme(current)
-    if not window_centred then
+    -- Until the service reports a theme, `current` is only the default.
+    if not window_centred and (theme.current or theme.theme_id) then
         window_centred = true
         centre_window_on(current)
     end
@@ -321,12 +329,15 @@ effect(function(self)
     coverage_label = ""
     current_label = ""
     for _, option in ipairs(theme.themes or {}) do
-        if option.id == current then
+        if same_theme(option.id, current) then
             current_label = t('theme.current', { name = tostring(option.label or short_id(option.id)) })
             if type(option.coverage) == "table" then
                 coverage_label = coverage_text(option.coverage)
             end
         end
+    end
+    if current_label == "" then
+        current_label = t('theme.current', { name = THEME_LABELS[short_id(current)] or short_id(current) })
     end
     local pinned = theme.scope == "profile"
     scope_label = pinned and t('theme.pinned') or t('theme.shared')
