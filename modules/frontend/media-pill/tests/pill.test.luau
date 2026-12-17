@@ -1,7 +1,6 @@
 local test = require("mesh.test")
 
--- A paused track: its position is not extrapolated, so the elapsed time does
--- not depend on the wall clock that `Date.now()` reads.
+-- A paused track: its position is not extrapolated.
 local function track(fields)
     local state = {
         playback_state = "paused",
@@ -81,4 +80,15 @@ test("a long title stays on one line inside the pill", function(h)
     h.expect(ui:find({ class = "media-title" }).rect.height).equals(title.height)
     h.expect(ui:find({ class = "media-title" }).rect.width).below(261)
     h.expect(ui:find({ class = "media-pill" }).rect.height).equals(pill.height)
+end)
+
+test("a playing track's elapsed time runs with the clock", function(h)
+    local ui = h.mount(track({ playback_state = "playing", updated_at = h.now() }))
+    h.expect(ui:text()).contains("1:15 / 3:20")
+    -- The ticker counts from when the widget started it; stop between ticks.
+    h.advance(3500)
+    h.expect(ui:text()).contains("1:18 / 3:20")
+    h.service("mesh.media", { playback_state = "paused", position = 78, updated_at = h.now() })
+    h.advance(5000)
+    h.expect(ui:text()).contains("1:18 / 3:20")
 end)

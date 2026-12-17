@@ -17,6 +17,41 @@ use swc_common::{Globals, SourceMap, errors::Handler, sync::Lrc};
 /// subscriptions only queue work in `__mesh_outbox`; the Luau bridge drains it
 /// after each synchronous entry and performs it through the ordinary proxies
 /// and task scheduler, so capabilities, contracts and budgets apply unchanged.
+/// `Date.now()` and `new Date()` read [`crate::clock::wall_now`], the clock
+/// Luau's `os.time` and task deadlines use, so a held test clock moves them.
+const SHELL_CLOCK: &str = r#"
+globalThis.Date = (function (NativeDate, now) {
+    function Date(...args) {
+        if (new.target === undefined) return new NativeDate(now()).toString();
+        return Reflect.construct(NativeDate, args.length ? args : [now()], new.target);
+    }
+    Object.setPrototypeOf(Date, NativeDate);
+    Date.prototype = NativeDate.prototype;
+    Object.defineProperty(NativeDate.prototype, "constructor", {
+        value: Date, writable: true, configurable: true,
+    });
+    Date.now = now;
+    return Date;
+})(Date, __mesh_wall_ms);
+delete globalThis.__mesh_wall_ms;
+"#;
+
+fn install_shell_clock(ctx: &Ctx<'_>) -> Result<(), String> {
+    let now = Function::new(ctx.clone(), || -> f64 {
+        crate::clock::wall_now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis() as f64)
+            .unwrap_or_default()
+    })
+    .map_err(|error| error.to_string())?;
+    ctx.globals()
+        .set("__mesh_wall_ms", now)
+        .map_err(|error| error.to_string())?;
+    ctx.eval::<(), _>(SHELL_CLOCK)
+        .catch(ctx)
+        .map_err(|error| error.to_string())
+}
+
 const PRELUDE: &str = r#"
 const __mesh_outbox = [];
 const __mesh_views = Object.create(null);
@@ -636,6 +671,7 @@ impl ScriptContext {
             Context::full(&runtime).map_err(|error| ScriptError::InitFailed(error.to_string()))?;
         context
             .with(|ctx| {
+                install_shell_clock(&ctx)?;
                 ctx.eval::<(), _>(PRELUDE)
                     .catch(&ctx)
                     .map_err(|error| error.to_string())

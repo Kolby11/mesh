@@ -500,6 +500,7 @@ impl RuntimePolicy {
         globals.raw_remove("getfenv")?;
         globals.raw_remove("setfenv")?;
         install_os_date(lua)?;
+        install_os_time(lua)?;
         lua.sandbox(true)?;
         lua.set_memory_limit(self.budget.config().memory_limit as usize)?;
         let budget = self.budget.clone();
@@ -533,6 +534,7 @@ fn install_os_date(lua: &Lua) -> mlua::Result<()> {
     let native: mlua::Function = os.get("date")?;
     let date = lua.create_function(
         move |_, (format, time): (Option<mlua::String>, mlua::Value)| -> mlua::Result<mlua::Value> {
+            let time = if time.is_nil() { mlua::Value::Number(wall_seconds()) } else { time };
             let Some(format) = format else {
                 return native.call((mlua::Value::Nil, time));
             };
@@ -557,6 +559,27 @@ fn install_os_date(lua: &Lua) -> mlua::Result<()> {
         },
     )?;
     os.set("date", date)
+}
+
+/// `os.time()` with no table reads [`crate::clock::wall_now`], so a held
+/// test clock moves it; a table argument still goes to the native function.
+fn install_os_time(lua: &Lua) -> mlua::Result<()> {
+    let os: mlua::Table = lua.globals().get("os")?;
+    let native: mlua::Function = os.get("time")?;
+    let time = lua.create_function(move |_, table: mlua::Value| -> mlua::Result<mlua::Value> {
+        if table.is_nil() {
+            return Ok(mlua::Value::Number(wall_seconds()));
+        }
+        native.call(table)
+    })?;
+    os.set("time", time)
+}
+
+fn wall_seconds() -> f64 {
+    crate::clock::wall_now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as f64)
+        .unwrap_or_default()
 }
 
 const EXTENDED_DATE_CONVERSIONS: &str = "CDFGRTVeghklntu";
@@ -665,6 +688,28 @@ fn expand_extended_conversions(format: &str, fields: &DateFields) -> String {
 mod tests {
     use super::*;
     use mlua::Lua;
+
+    #[cfg(feature = "manual-clock")]
+    #[test]
+    fn os_time_and_date_follow_a_held_clock() {
+        let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
+        let clock = crate::clock::ManualClock::hold_at(start);
+        let lua = Lua::new();
+        RuntimePolicy::default().install(&lua).unwrap();
+        let read = |lua: &Lua| -> (i64, String, i64) {
+            lua.load("return os.time(), os.date('!%H:%M:%S'), os.time({ year = 2021, month = 1, day = 3, hour = 12 })")
+                .eval()
+                .unwrap()
+        };
+        let (now, formatted, fixed) = read(&lua);
+        assert_eq!(now, 1_800_000_000);
+        assert_eq!(formatted, "08:00:00");
+        clock.advance(std::time::Duration::from_secs(90));
+        let (later, formatted, again) = read(&lua);
+        assert_eq!(later, 1_800_000_090);
+        assert_eq!(formatted, "08:01:30");
+        assert_eq!(again, fixed);
+    }
 
     #[test]
     fn os_date_formats_iso_weeks_and_other_posix_conversions() {

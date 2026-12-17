@@ -1,5 +1,6 @@
 use mesh_core_elements::style::Display;
-use mesh_core_elements::{Prop, WidgetNode};
+use mesh_core_elements::{AccessibilityTree, NodeId, Prop, WidgetNode};
+use std::collections::HashMap;
 
 /// Which elements a test addresses. Every given field must match; an empty
 /// query matches every element.
@@ -38,6 +39,8 @@ pub struct Rect {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ElementSnapshot {
+    #[serde(skip)]
+    pub(super) node: NodeId,
     pub key: String,
     pub tag: String,
     pub role: String,
@@ -90,7 +93,26 @@ impl ElementQuery {
 pub(super) fn query_all(root: &WidgetNode, query: &ElementQuery) -> Vec<ElementSnapshot> {
     let mut found = Vec::new();
     collect(root, query, true, &mut found);
+    if !found.is_empty() {
+        apply_published_expansion(root, &mut found);
+    }
     found
+}
+
+/// A popover's trigger is expanded or collapsed only in the published
+/// semantic tree, which relates the two; the widget node does not carry it.
+fn apply_published_expansion(root: &WidgetNode, found: &mut [ElementSnapshot]) {
+    let published = AccessibilityTree::publish(root);
+    let expanded: HashMap<NodeId, bool> = published
+        .nodes
+        .iter()
+        .filter_map(|node| Some((node.id, node.info.state.expanded?)))
+        .collect();
+    for element in found {
+        if let Some(&open) = expanded.get(&element.node) {
+            element.expanded = Some(open);
+        }
+    }
 }
 
 fn collect(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec<ElementSnapshot>) {
@@ -110,6 +132,7 @@ fn collect(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec
 fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
     let accessibility = &node.accessibility;
     ElementSnapshot {
+        node: node.id,
         key: node.mesh_key().unwrap_or_default().to_string(),
         tag: node.tag.clone(),
         role: role_name(node),

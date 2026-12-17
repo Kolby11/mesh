@@ -28,7 +28,7 @@ test("Enter and Space open the menu from the keyboard, Escape closes it", functi
     ui:find({ ref = "profileButton" }):press("Enter")
     h.expect(ui:find({ ref = "profileButton" }).expanded).equals(true)
     ui:find({ ref = "profileButton" }):press("Escape")
-    h.expect(ui:find({ ref = "profileButton" }).expanded).differs(true)
+    h.expect(ui:find({ ref = "profileButton" }).expanded).equals(false)
     ui:find({ ref = "profileButton" }):press(" ")
     h.expect(ui:find({ ref = "profileButton" }).expanded).equals(true)
     h.expect(ui:diagnostics()).count(0)

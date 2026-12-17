@@ -158,7 +158,7 @@ impl ComponentHarness {
     }
 
     /// Merge `state` into the stand-in state of `interface` and deliver it
-    /// as the provider's next snapshot.
+    /// as the provider's next snapshot. A `null` field is removed.
     pub fn set_service_state(
         &mut self,
         interface: &str,
@@ -173,7 +173,13 @@ impl ComponentHarness {
         let merged = self.states.entry(interface.clone()).or_insert_with(|| {
             serde_json::Map::from_iter([("available".to_string(), serde_json::Value::Bool(true))])
         });
-        merged.extend(state);
+        for (field, value) in state {
+            if value.is_null() {
+                merged.remove(&field);
+            } else {
+                merged.insert(field, value);
+            }
+        }
         let event = ServiceEvent::Updated {
             service: interface,
             source_module: "@mesh/test-stand-in".into(),
@@ -225,9 +231,14 @@ impl ComponentHarness {
     pub fn advance(&mut self, by: Duration) -> Result<(), HarnessError> {
         let frames = (by.as_millis() / FRAME.as_millis()).max(1) as u32;
         let frames = frames.min(MAX_FRAMES_PER_ADVANCE);
-        let step = by / frames;
-        for _ in 0..frames {
-            self.clock.advance(step);
+        // Each frame ends at an exact fraction of `by`, so truncating
+        // nanoseconds per step never leaves the last deadline unreached.
+        let total = by.as_nanos();
+        let mut reached = 0u128;
+        for frame in 1..=u128::from(frames) {
+            let end = total * frame / u128::from(frames);
+            self.clock.advance(Duration::from_nanos((end - reached) as u64));
+            reached = end;
             self.frame()?;
         }
         Ok(())

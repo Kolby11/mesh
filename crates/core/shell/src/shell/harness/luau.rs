@@ -195,6 +195,16 @@ fn harness_table(lua: &Lua, library: &Table) -> mlua::Result<Table> {
             surface_table(lua)
         })?,
     )?;
+    harness.set("none", Value::NULL)?;
+    harness.set(
+        "now",
+        lua.create_function(|_, ()| {
+            Ok(mesh_core_scripting::clock::wall_now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_secs_f64())
+                .unwrap_or_default())
+        })?,
+    )?;
     harness.set(
         "service",
         lua.create_function(|lua, (interface, state): (String, Value)| {
@@ -463,7 +473,8 @@ fn describe(query: &ElementQuery) -> String {
 
 fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
     let key = element.key.clone();
-    let table = match lua.to_value(&element)? {
+    let options = mlua::SerializeOptions::new().serialize_none_to_null(false);
+    let table = match lua.to_value_with(&element, options)? {
         Value::Table(table) => table,
         _ => return Err(mlua::Error::runtime("element snapshot is not a table")),
     };

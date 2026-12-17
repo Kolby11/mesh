@@ -27,7 +27,9 @@ test as the only root. Nothing touches the running desktop or your settings:
   ones over a private settings file.
 - **Held time.** The clock does not move unless the test calls
   `h.advance(ms)`, which runs `task.delay`/`task.every` callbacks,
-  transitions and animations frame by frame.
+  transitions and animations frame by frame. `os.time()`, `os.date()`,
+  JavaScript's `Date.now()` and `new Date()` read the same held clock;
+  `h.now()` returns it in seconds, for timestamps a service publishes.
 - **Semantic input.** Tests find elements by `ref`, role, accessible name,
   text, class or tag, and act on them the way `refs.<name>` actions do: a
   click goes through the same dispatch as a pointer release, focus moves
@@ -58,7 +60,7 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 | Call | Does |
 | --- | --- |
 | `h.mount(options?)` | Mounts the module and returns `ui`. Options: `services` (initial stand-in state per interface), `props` (the module's global props), `settings` (private profile settings, e.g. `{ shell = { i18n = { locale = "sk" } } }`), `theme` (theme module id), `icons` (icon pack chain; defaults to the module's `mesh.uses.resources.icons`), `entrypoint`. |
-| `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. |
+| `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. To remove a field, set it to `h.none` (a Luau table cannot hold `nil`). |
 | `h.emit(interface, event, payload)` | Delivers an interface event. |
 | `h.reply(interface, method, result)` | Answers later calls of that method with `result` instead of `{ ok = true }`. |
 | `h.advance(ms)` | Moves held time forward, rendering each 16 ms frame. |
