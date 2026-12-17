@@ -213,6 +213,7 @@ impl FrontendSurfaceComponent {
             return Ok(Vec::new());
         };
 
+        self.script_unit_scale = theme.ui_scale();
         self.child_hover_interactive = None;
         let tree = self
             .last_tree

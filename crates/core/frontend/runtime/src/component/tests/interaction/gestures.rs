@@ -524,3 +524,97 @@ end
         Some(serde_json::json!("bound:tap"))
     );
 }
+
+/// Scripts style in CSS pixels, which `shell.fonts.shell_scale` enlarges; the
+/// pointer and element geometry they read are in the same unit, so a box
+/// moved by the pointer's travel stays under the pointer.
+#[test]
+fn script_geometry_is_in_css_pixels_under_shell_scale() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+    <box class="board">
+        <box ref="card" class="card" style:left={tostring(left) .. "px"} onpointerdown={down} onpointermove={drag} />
+    </box>
+</template>
+<script lang="luau">
+left = 0
+card_width = 0
+local start
+function down(event)
+    start = { x = event.pointer.x, left = left }
+end
+function drag(event)
+    left = start.left + event.pointer.x - start.x
+    card_width = refs.card.width
+end
+</script>
+<style>
+    .board { width: 100%; height: 100%; }
+    .card { position: absolute; top: 0px; width: 40px; height: 20px; background: #ff0000; }
+</style>
+"#,
+    );
+    let mut theme = default_theme();
+    theme.set_ui_scale(2.0);
+    let (width, height) = (400, 200);
+    let mut buffer = PixelBuffer::new(width, height);
+    let mut frame = |component: &mut FrontendSurfaceComponent| {
+        component
+            .paint_raster(
+                &theme,
+                SurfaceExtent::unpadded(width, height),
+                &mut buffer,
+                1.0,
+            )
+            .unwrap();
+        first_node_with_ref(component.last_tree.as_ref().unwrap(), "card")
+            .unwrap()
+            .layout
+    };
+    let before = frame(&mut component);
+    assert_eq!(before.width, 80.0, "40 CSS px span 80 surface px at 2x");
+    let input = |component: &mut FrontendSurfaceComponent, input| {
+        component
+            .handle_input(&theme, width, height, input)
+            .unwrap();
+    };
+    input(
+        &mut component,
+        ComponentInput::PointerButton {
+            x: 10.0,
+            y: 10.0,
+            button: 0x110,
+            pressed: true,
+        },
+    );
+    input(
+        &mut component,
+        ComponentInput::PointerMove { x: 110.0, y: 10.0 },
+    );
+    input(
+        &mut component,
+        ComponentInput::PointerButton {
+            x: 110.0,
+            y: 10.0,
+            button: 0x110,
+            pressed: false,
+        },
+    );
+    let after = frame(&mut component);
+    assert_eq!(
+        after.x - before.x,
+        100.0,
+        "the box follows the pointer's 100 surface px"
+    );
+    assert_eq!(
+        runtime_number(&component, "left"),
+        50.0,
+        "which is 50 CSS px"
+    );
+    assert_eq!(
+        runtime_number(&component, "card_width"),
+        40.0,
+        "refs report CSS px"
+    );
+}

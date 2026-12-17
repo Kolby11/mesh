@@ -465,6 +465,7 @@ impl FrontendSurfaceComponent {
     ) -> Result<Vec<CoreRequest>, ComponentError> {
         let mut args = handler.args.clone();
         args.push(event_arg);
+        let args = self.events_in_script_units(&args).into_owned();
         self.call_handler_target(&handler.handler, &args)
     }
 

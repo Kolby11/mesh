@@ -335,6 +335,11 @@ impl FrontendSurfaceComponent {
             &mut published,
         );
         *self.element_metric_nodes.borrow_mut() = published;
+        for snapshot in elements.values_mut().chain(refs.values_mut()) {
+            if let Some(snapshot) = snapshot.as_object_mut() {
+                mesh_core_elements::scale_snapshot_lengths(snapshot, self.script_unit_scale);
+            }
+        }
         let elements_fingerprint = usage.elements.then(|| json_map_fingerprint(&elements));
         let refs_fingerprint = usage.refs.then(|| json_map_fingerprint(&refs));
         let refs = usage
@@ -524,7 +529,7 @@ impl FrontendSurfaceComponent {
                         let arg_f32 = |index: usize| {
                             nums.and_then(|values| values.get(index))
                                 .and_then(serde_json::Value::as_f64)
-                                .map(|value| value as f32)
+                                .map(|value| value as f32 * self.script_unit_scale)
                         };
                         let current = self
                             .scroll_offsets

@@ -406,8 +406,10 @@ the cache. Profile changes invalidate it even when the durable revision is uncha
 and scales typography relative to the authored default. `shell.fonts.shell_scale`
 is an integer percentage from 70 to 200 (default 100) that scales absolute shell
 lengths, including typography. The factors compose; relative dimensions and
-animation timing retain their meanings. Both follow shared/profile settings
-precedence and are changed through `mesh.theme.set_font_size(size)` and
+animation timing retain their meanings. Geometry reported to component scripts
+(pointer positions and deltas, element bounds, scroll metrics) is in the same
+scaled CSS pixels, and lengths scripts pass back are interpreted in them. Both
+follow shared/profile settings precedence and are changed through `mesh.theme.set_font_size(size)` and
 `mesh.theme.set_shell_scale(scale)`, respectively, with `service.theme.control`.
 Appearance provides separate controls and resets. Output scale remains a
 separate compositor setting.

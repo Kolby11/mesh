@@ -18,7 +18,8 @@ mod validate;
 
 pub use contracts::{BASE_ELEMENT_FIELDS, ELEMENT_CONTRACT_DEFS, ELEMENT_TYPE_DEFS};
 pub use snapshot::{
-    ElementRect, ElementSnapshot, ElementStateSnapshot, element_snapshot, element_snapshot_json,
+    ElementRect, ElementSnapshot, ElementStateSnapshot, divide_lengths, element_snapshot,
+    element_snapshot_json, scale_snapshot_lengths,
 };
 pub use validate::{validate_element_attribute, validate_element_event};
 

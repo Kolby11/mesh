@@ -49,9 +49,10 @@ pub use element::{
     ElementAttributeType, ElementContractDef, ElementDiagnostic, ElementDiagnosticKind,
     ElementEventDef, ElementFamily, ElementFieldDef, ElementFieldType, ElementKind, ElementRect,
     ElementSnapshot, ElementStateFlag, ElementStateSnapshot, ElementTypeDef, common_state_flags,
+    divide_lengths,
     element_contract_for_tag, element_contract_tags, element_default_attributes_for_tag,
     element_input_type_for_tag, element_runtime_tag_for_tag, element_snapshot,
-    element_snapshot_json, element_type_for_tag, validate_element_attribute,
+    element_snapshot_json, element_type_for_tag, scale_snapshot_lengths, validate_element_attribute,
     validate_element_event,
 };
 pub use frame::{

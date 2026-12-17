@@ -2507,6 +2507,7 @@ impl FrontendSurfaceComponent {
         let _span = tracing::debug_span!("paint", surface = %self.id()).entered();
         let frame_work = mesh_core_elements::frame_work::Scope::new(self.profiling_enabled);
         self.paint_scale = scale;
+        self.script_unit_scale = theme.ui_scale();
         self.prepare_interaction_frame();
         // Capture and clear dirty flags up front. paint is the work-doer; if
         // anything during paint (measured_size change, active animation) needs

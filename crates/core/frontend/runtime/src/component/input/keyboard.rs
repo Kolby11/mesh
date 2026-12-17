@@ -821,7 +821,10 @@ impl FrontendSurfaceComponent {
                     }),
                 );
             }
-            requests.extend(self.call_handler_target(&subscriber.handler, &[event])?);
+            let args = self
+                .events_in_script_units(std::slice::from_ref(&event))
+                .into_owned();
+            requests.extend(self.call_handler_target(&subscriber.handler, &args)?);
         }
         Ok(Some(requests))
     }

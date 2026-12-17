@@ -467,6 +467,30 @@ impl FrontendSurfaceComponent {
         script_events_to_requests_at(shell_events, self.current_frontend_effect_revision())
     }
 
+    /// Core event payloads (objects with a `type`) with their geometry in
+    /// CSS pixels; other arguments pass through. Borrowed unchanged at the
+    /// default shell scale.
+    pub(super) fn events_in_script_units<'a>(
+        &self,
+        args: &'a [serde_json::Value],
+    ) -> std::borrow::Cow<'a, [serde_json::Value]> {
+        let scale = self.script_unit_scale;
+        if (scale - 1.0).abs() <= f32::EPSILON || scale <= 0.0 {
+            return std::borrow::Cow::Borrowed(args);
+        }
+        std::borrow::Cow::Owned(
+            args.iter()
+                .map(|arg| {
+                    let mut arg = arg.clone();
+                    if arg.get("type").is_some_and(serde_json::Value::is_string) {
+                        event_in_script_units(&mut arg, scale);
+                    }
+                    arg
+                })
+                .collect(),
+        )
+    }
+
     pub(super) fn call_node_handler(
         &mut self,
         tree: &WidgetNode,
@@ -477,7 +501,8 @@ impl FrontendSurfaceComponent {
         let Some(node) = find_node_by_key(tree, node_key) else {
             return Ok(Vec::new());
         };
-        let Some((handler, merged_args)) = node_handler_and_args(node, event_name, args) else {
+        let args = self.events_in_script_units(args);
+        let Some((handler, merged_args)) = node_handler_and_args(node, event_name, &args) else {
             return Ok(Vec::new());
         };
         self.call_handler_target(handler, &merged_args)
@@ -493,7 +518,8 @@ impl FrontendSurfaceComponent {
         event_name: &str,
         args: &[serde_json::Value],
     ) -> Result<Vec<CoreRequest>, ComponentError> {
-        let Some((handler, merged_args)) = node_handler_and_args(node, event_name, args) else {
+        let args = self.events_in_script_units(args);
+        let Some((handler, merged_args)) = node_handler_and_args(node, event_name, &args) else {
             return Ok(Vec::new());
         };
         self.call_handler_target(handler, &merged_args)
@@ -1797,7 +1823,21 @@ impl FrontendSurfaceComponent {
         let Some((scope, effects)) = effects else {
             return Vec::new();
         };
-        typed_effects_to_requests_at(scope, effects, self.current_frontend_effect_revision())
+        let mut requests =
+            typed_effects_to_requests_at(scope, effects, self.current_frontend_effect_revision());
+        let scale = self.script_unit_scale;
+        for request in &mut requests {
+            if let CoreRequest::PositionSurface {
+                margin_top,
+                margin_left,
+                ..
+            } = request
+            {
+                *margin_top = (*margin_top as f32 * scale).round() as i32;
+                *margin_left = (*margin_left as f32 * scale).round() as i32;
+            }
+        }
+        requests
     }
 
     fn record_script_call_error(
@@ -2572,5 +2612,55 @@ mod runtime_key_tests {
         ];
         assert!(render_stack_contains_cycle(&stack, "@mesh/panel"));
         assert!(!render_stack_contains_cycle(&stack, "@mesh/audio"));
+    }
+}
+
+/// Divides an event's surface-pixel geometry by `scale`: the pointer, touch
+/// points, drag deltas and velocity, the surface size, and the current
+/// target's bounds, whole-pixel position and element snapshot.
+fn event_in_script_units(event: &mut serde_json::Value, scale: f32) {
+    use mesh_core_elements::{divide_lengths, scale_snapshot_lengths};
+    use serde_json::Value;
+    const POINT: &[&str] = &["x", "y"];
+    const SIZE: &[&str] = &["width", "height"];
+    const BOUNDS: &[&str] = &["left", "top", "right", "bottom", "width", "height"];
+    const POSITION: &[&str] = &["margin_left", "margin_bottom", "width", "height"];
+    let Some(object) = event.as_object_mut() else {
+        return;
+    };
+    for key in ["pointer", "delta", "total_delta", "velocity", "touch"] {
+        if let Some(Value::Object(point)) = object.get_mut(key) {
+            divide_lengths(point, POINT, scale);
+        }
+    }
+    for key in ["touches", "changed_touches"] {
+        if let Some(Value::Array(points)) = object.get_mut(key) {
+            for point in points.iter_mut().filter_map(Value::as_object_mut) {
+                divide_lengths(point, POINT, scale);
+            }
+        }
+    }
+    if let Some(Value::Object(surface)) = object.get_mut("surface") {
+        divide_lengths(surface, SIZE, scale);
+    }
+    for key in ["current", "current_target"] {
+        let Some(Value::Object(target)) = object.get_mut(key) else {
+            continue;
+        };
+        if let Some(Value::Object(bounds)) = target.get_mut("bounds") {
+            divide_lengths(bounds, BOUNDS, scale);
+        }
+        if let Some(Value::Object(position)) = target.get_mut("position") {
+            for key in POSITION {
+                if let Some(value) = position.get_mut(*key)
+                    && let Some(number) = value.as_f64()
+                {
+                    *value = Value::from((number as f32 / scale).round() as i32);
+                }
+            }
+        }
+        if key == "current_target" {
+            scale_snapshot_lengths(target, scale);
+        }
     }
 }

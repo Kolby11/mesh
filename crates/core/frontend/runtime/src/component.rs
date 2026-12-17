@@ -1461,6 +1461,10 @@ pub struct FrontendSurfaceComponent {
     pending_animation_pass: Option<animation::PendingAnimationPass>,
     /// Device scale of the last paint, for snapping momentum offsets.
     paint_scale: f32,
+    /// Surface pixels per CSS pixel (`shell.fonts.shell_scale`). Geometry
+    /// handed to scripts is divided by it and script-supplied lengths
+    /// multiplied, so scripts measure in the unit they style in.
+    script_unit_scale: f32,
     /// Nodes the pre-layout animation pass sampled this paint.
     animation_pass_dirty_roots: Option<HashSet<NodeId>>,
     previous_lifecycle_nodes: HashSet<NodeId>,
@@ -1865,6 +1869,7 @@ impl FrontendSurfaceComponent {
             frame_restyled_nodes: None,
             pending_animation_pass: None,
             paint_scale: 1.0,
+            script_unit_scale: 1.0,
             animation_pass_dirty_roots: None,
             previous_lifecycle_nodes: HashSet::new(),
             lifecycle_base_classes: HashMap::new(),

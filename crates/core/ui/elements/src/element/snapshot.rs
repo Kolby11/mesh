@@ -317,6 +317,62 @@ pub(super) fn element_rect_json(
     Value::Object(rect)
 }
 
+const SNAPSHOT_LENGTH_KEYS: &[&str] = &[
+    "x",
+    "y",
+    "left",
+    "top",
+    "right",
+    "bottom",
+    "width",
+    "height",
+    "client_left",
+    "client_top",
+    "client_width",
+    "client_height",
+    "scroll_x",
+    "scroll_y",
+    "scroll_left",
+    "scroll_top",
+    "scroll_width",
+    "scroll_height",
+    "max_scroll_left",
+    "max_scroll_top",
+];
+const SNAPSHOT_RECT_KEYS: &[&str] = &[
+    "clientBoundRect",
+    "client_bound_rect",
+    "bounding_client_rect",
+];
+
+/// Converts a snapshot's layout lengths from surface pixels into the CSS
+/// pixels scripts author styles in: under a `shell.fonts.shell_scale` of
+/// `ui_scale`, one CSS pixel spans `ui_scale` surface pixels (spec 08,
+/// "Shell base text size").
+/// Authored attributes are left as written.
+pub fn scale_snapshot_lengths(object: &mut Map<String, Value>, ui_scale: f32) {
+    if (ui_scale - 1.0).abs() <= f32::EPSILON || ui_scale <= 0.0 {
+        return;
+    }
+    divide_lengths(object, SNAPSHOT_LENGTH_KEYS, ui_scale);
+    for key in SNAPSHOT_RECT_KEYS {
+        if let Some(Value::Object(rect)) = object.get_mut(*key) {
+            divide_lengths(rect, SNAPSHOT_LENGTH_KEYS, ui_scale);
+        }
+    }
+}
+
+/// Divides the numeric values of `keys` in `object` by `divisor`.
+pub fn divide_lengths(object: &mut Map<String, Value>, keys: &[&str], divisor: f32) {
+    for key in keys {
+        if let Some(value) = object.get_mut(*key)
+            && let Some(number) = value.as_f64()
+        {
+            *value = Value::from(number as f32 / divisor);
+        }
+    }
+}
+
 pub(super) fn insert_f32(object: &mut Map<String, Value>, key: &'static str, value: f32) {
     object.insert(key.into(), Value::from(value));
 }

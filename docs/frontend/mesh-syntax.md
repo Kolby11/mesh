@@ -1231,7 +1231,12 @@ event.current_target.position.margin_left
 event.current_target.position.margin_top
 ```
 
-Pointer coordinates are logical surface pixels. `event.pointer.button` is the
+Pointer coordinates, deltas, bounds and element geometry (in events, `refs`
+and `elements`) are CSS pixels: the unit styles are written in. Under a shell
+scale other than 100 % (`shell.fonts.shell_scale`) a CSS pixel spans more than
+one surface pixel, so `left = start + event.pointer.x - drag_x` keeps a dragged
+box under the pointer; `refs.x:scroll_to` and `mesh.shell.position_surface`
+take CSS pixels too. `event.pointer.button` is the
 Linux input-event code (`0x110` is the primary/left button); MESH activation
 remains primary-button-only.
 
