@@ -49,7 +49,22 @@ pub struct MountOptions {
     /// Icon pack chain; the module's own `mesh.uses.resources.icons` when
     /// absent.
     pub icons: Option<Vec<String>>,
+    /// Logical size of the output the surface is on, which `@container`
+    /// queries without a sized container ancestor resolve against;
+    /// [`DEFAULT_OUTPUT`] when absent.
+    pub output: Option<OutputSize>,
 }
+
+/// An output's logical size in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub struct OutputSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The output a mounted surface is on unless a test names another.
+pub const DEFAULT_OUTPUT: OutputSize = OutputSize { width: 1920, height: 1080 };
+const TEST_OUTPUT_ID: u32 = 1;
 
 /// One module mounted in a private headless shell; see the module docs.
 pub struct ComponentHarness {
@@ -142,6 +157,11 @@ impl ComponentHarness {
             _env: env,
             _dir: dir,
         };
+        let output = options.output.unwrap_or(DEFAULT_OUTPUT);
+        harness
+            .shell
+            .presentation_engine
+            .testing_set_output_logical_size(TEST_OUTPUT_ID, (output.width, output.height));
         for (interface, state) in &options.services {
             harness.set_service_state(interface, state.clone())?;
         }
@@ -149,6 +169,11 @@ impl ComponentHarness {
             .shell
             .set_surface_visibility_now(harness.surface_id.clone(), true)?;
         harness.shell.drain_requests(&mut shown)?;
+        harness.settle()?;
+        harness
+            .shell
+            .presentation_engine
+            .testing_set_surface_output(&harness.surface_id, TEST_OUTPUT_ID, true);
         harness.settle()?;
         Ok(harness)
     }

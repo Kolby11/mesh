@@ -59,7 +59,7 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 
 | Call | Does |
 | --- | --- |
-| `h.mount(options?)` | Mounts the module and returns `ui`. Options: `services` (initial stand-in state per interface), `props` (the module's global props), `settings` (private profile settings, e.g. `{ shell = { i18n = { locale = "sk" } } }`), `theme` (theme module id), `icons` (icon pack chain; defaults to the module's `mesh.uses.resources.icons`), `entrypoint`. |
+| `h.mount(options?)` | Mounts the module and returns `ui`. Options: `services` (initial stand-in state per interface), `props` (the module's global props), `settings` (private profile settings, e.g. `{ shell = { i18n = { locale = "sk" } } }`), `theme` (theme module id), `icons` (icon pack chain; defaults to the module's `mesh.uses.resources.icons`), `output` (`{ width, height }` of the output the surface is on, 1920×1080 by default; `@container` queries see it until the surface is measured, after which they see the surface's own size, as in a running shell), `entrypoint`. |
 | `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. To remove a field, set it to `h.none` (a Luau table cannot hold `nil`). |
 | `h.emit(interface, event, payload)` | Delivers an interface event. |
 | `h.reply(interface, method, result)` | Answers later calls of that method with `result` instead of `{ ok = true }`. |

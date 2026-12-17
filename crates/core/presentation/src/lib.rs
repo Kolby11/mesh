@@ -1973,7 +1973,18 @@ impl PresentationEngine {
     pub fn initial_style_container_size(&self, surface_id: &str) -> Option<(u32, u32)> {
         match &self.backend {
             Backend::WaylandSurface(bridge) => bridge.initial_style_container_size(surface_id),
-            Backend::DevWindow(_) | Backend::Testing(_) => None,
+            Backend::Testing(backend) => backend
+                .surface_outputs
+                .get(surface_id)
+                .and_then(|membership| membership.active())
+                .and_then(|output| backend.output_sizes.get(output).copied())
+                .or_else(|| {
+                    let mut sizes = backend.output_sizes.values();
+                    let first = *sizes.next()?;
+                    (first.0 > 0 && first.1 > 0 && sizes.all(|size| *size == first))
+                        .then_some(first)
+                }),
+            Backend::DevWindow(_) => None,
         }
     }
 
