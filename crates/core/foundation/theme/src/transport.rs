@@ -70,7 +70,9 @@ fn project_snapshot(mut full: Value, details: Value) -> Value {
     let detail_len = encoded(&details).len();
     for keys in [
         &["tokens", "provenance"][..],
-        &["themes", "available", "modes", "system_resources"][..],
+        &["system_resources"][..],
+        &["themes"][..],
+        &["available", "modes"][..],
     ] {
         if full_len + detail_len + 16 <= INLINE_BYTES {
             break;
@@ -162,7 +164,9 @@ mod tests {
         let details = detail_descriptor(&full);
         for keys in [
             &["tokens", "provenance"][..],
-            &["themes", "available", "modes", "system_resources"][..],
+            &["system_resources"][..],
+            &["themes"][..],
+            &["available", "modes"][..],
         ] {
             if encoded(&full).len() + encoded(&details).len() + 16 <= INLINE_BYTES {
                 break;
@@ -198,7 +202,9 @@ mod tests {
         let detail_len = encoded(&details).len();
         for keys in [
             &["tokens", "provenance"][..],
-            &["themes", "available", "modes", "system_resources"][..],
+            &["system_resources"][..],
+            &["themes"][..],
+            &["available", "modes"][..],
         ] {
             if full_len + detail_len + 16 <= INLINE_BYTES {
                 break;
@@ -213,6 +219,23 @@ mod tests {
             return json!({"details": details});
         }
         full
+    }
+
+    #[test]
+    fn large_host_catalogs_leave_the_theme_catalog_and_modes_inline() {
+        let full = json!({
+            "theme_id": "@mesh/nord:nord",
+            "tokens": {"color": "blue"},
+            "system_resources": {"fonts": vec!["family".repeat(8); 4096]},
+            "themes": [{"id": "@mesh/nord:nord", "label": "Nord"}],
+            "available": ["@mesh/nord:nord"],
+            "modes": ["dark"],
+        });
+        let inline = bounded_snapshot(full);
+        assert!(inline.get("system_resources").is_none());
+        assert_eq!(inline["themes"][0]["label"], "Nord");
+        assert_eq!(inline["modes"], json!(["dark"]));
+        assert_eq!(inline["available"], json!(["@mesh/nord:nord"]));
     }
 
     #[test]

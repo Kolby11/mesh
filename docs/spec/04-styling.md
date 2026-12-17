@@ -578,9 +578,11 @@ Other property-specific token lowering remains a target.
 
 **Shipped:** `mesh.theme` publishes an inline snapshot capped at 24 KiB of
 serialized JSON, leaving room inside the 64 KiB command envelope. Small states
-keep their existing fields. Large states omit `tokens` and `provenance` first;
-if necessary, catalogs and other fields also move out of line. An omitted field
-means “read details”, not an empty collection. Ordinary host token reads and
+keep their existing fields. Large states omit fields in this order, stopping
+once the snapshot fits: `tokens` and `provenance`; the host
+`system_resources` catalogue; the `themes` catalogue; `available` and `modes`.
+If the state still does not fit, only `details` remains inline. An omitted
+field means “read details”, not an empty collection. Ordinary host token reads and
 rendering continue to use the complete committed theme.
 
 Every snapshot includes `details: { revision, bytes, chunk_bytes, encoding }`.
