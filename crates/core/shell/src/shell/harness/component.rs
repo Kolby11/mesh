@@ -215,6 +215,22 @@ impl ComponentHarness {
         &self.module_id
     }
 
+    /// The contract's default state with `available` set: a stand-in starts
+    /// from a complete snapshot, as a real provider's first one is, so tests
+    /// write only the fields they exercise.
+    fn contract_default_state(&self, interface: &str) -> serde_json::Map<String, serde_json::Value> {
+        let mut state = serde_json::Map::new();
+        if let Some(contract) = self.shell.interfaces.resolve(interface, None).contract {
+            for field in &contract.state_fields {
+                if let Some(default) = &field.default {
+                    state.insert(field.name.clone(), default.clone());
+                }
+            }
+        }
+        state.insert("available".to_string(), serde_json::Value::Bool(true));
+        state
+    }
+
     /// Merge `state` into the stand-in state of `interface` and deliver it
     /// as the provider's next snapshot. A `null` field is removed.
     pub fn set_service_state(
@@ -228,9 +244,8 @@ impl ComponentHarness {
                 "{interface} is provided by the shell itself and cannot be stood in"
             )));
         }
-        let merged = self.states.entry(interface.clone()).or_insert_with(|| {
-            serde_json::Map::from_iter([("available".to_string(), serde_json::Value::Bool(true))])
-        });
+        let defaults = self.contract_default_state(&interface);
+        let merged = self.states.entry(interface.clone()).or_insert(defaults);
         for (field, value) in state {
             if value.is_null() {
                 merged.remove(&field);
