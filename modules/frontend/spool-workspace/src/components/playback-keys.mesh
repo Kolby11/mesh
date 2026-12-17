@@ -8,23 +8,22 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, media = pcall(require, "mesh.media")
+local media = require("@mesh/media/model")
 ready = false
 playing = false
 
-if ok then
-    effect(function()
-        ready = media.available
-        playing = ready and media.playback_state == "playing"
-    end)
-end
+effect(function()
+    local track = media.now_playing()
+    ready = track.available
+    playing = track.state == "playing"
+end)
 
 function previous()
     if ready then media.previous() end
 end
 
 function toggle()
-    if ready then media.play_pause() end
+    if ready then media.toggle() end
 end
 
 function nextTrack()

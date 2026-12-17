@@ -90,7 +90,7 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
@@ -263,20 +263,10 @@ local function clip(text, limit)
     return cut and (string.sub(text, 1, cut - 1) .. "…") or text
 end
 
-local function clock_text(seconds)
-    seconds = math.max(0, math.floor(tonumber(seconds) or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
-end
-
 local function sky_word(condition)
     local key = "sky." .. tostring(condition or "cloudy")
     local text = t(key)
     return text ~= key and text or t("sky.cloudy")
-end
-
-local function media_state()
-    if not media then return nil end
-    return media.playback_state
 end
 
 -- UPower reports an empty level, not unavailability, on machines without a
@@ -329,12 +319,13 @@ local function sentence_desk()
     end
     local state = "quiet"
     local track = nil
-    if media and media.available and media.title ~= "" then
-        local artist = media.artist
-        local playing = media_state() == "playing"
+    local now = media.now_playing()
+    if now.has_track then
+        local artist = now.artist
+        local playing = now.playing
         state = playing and "play" or "pause"
         track = {
-            text = clip(media.title, 40),
+            text = clip(now.title, 40),
             after = artist ~= "" and t("media.by", { artist = clip(artist, 32) }) or nil,
             hint = t("hint.track"),
             click = true,
@@ -537,7 +528,7 @@ end)
 
 function onPhrase(key, event)
     if key == "track" then
-        if media and media.available then media.play_pause() end
+        media.toggle()
     elseif key == "hushed" then
         if notifications then notifications.set_dnd(notifications.dnd ~= true) end
     elseif key == "settings" then
@@ -950,22 +941,18 @@ end)
 
 media_lines = computed(function()
     local _ = media_tick
-    if not media or media.available ~= true or media.title == "" then
+    local now = media.now_playing()
+    if not now.has_track then
         return {}
     end
     local lines = {}
-    local title = { text = clip(media.title, 48), key = "toggle", active = media_state() == "playing" }
+    local title = { text = clip(now.title, 48), key = "toggle", active = now.playing }
     local head = "[title]"
-    if media.artist ~= "" then head ..= " " .. t("media.by", { artist = media.artist }) end
-    if media.album ~= "" then head ..= ", " .. t("media.from", { album = media.album }) end
+    if now.artist ~= "" then head ..= " " .. t("media.by", { artist = now.artist }) end
+    if now.album ~= "" then head ..= ", " .. t("media.from", { album = now.album }) end
     lines[#lines + 1] = sentence("m1", head .. ".", { title = title })
-    local length = media.length
-    if length > 0 then
-        local position = media.position
-        if media_state() == "playing" and media.updated_at > 0 then
-            position += os.time() - media.updated_at
-        end
-        lines[#lines + 1] = sentence("m2", t("media.progress", { pos = clock_text(math.min(position, length)), len = clock_text(length) }))
+    if now.length > 0 then
+        lines[#lines + 1] = sentence("m2", t("media.progress", { pos = media.duration(now.position), len = media.duration(now.length) }))
     end
     lines[#lines + 1] = sentence("m3", t("media.controls"), {
         prev = { text = t("media.prev"), key = "prev" },
@@ -975,10 +962,9 @@ media_lines = computed(function()
 end)
 
 function onMediaPick(key)
-    if not media or media.available ~= true then return end
     if key == "prev" then media.previous()
     elseif key == "next" then media.next()
-    elseif key == "toggle" then media.play_pause() end
+    elseif key == "toggle" then media.toggle() end
 end
 
 sound_lines = computed(function()

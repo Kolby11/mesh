@@ -108,7 +108,7 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local clock_model = require("@mesh/clock/model")
 local network = require("@mesh/network/model")
@@ -150,12 +150,13 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and media.artist or t("media.idle_hint")
-    art = media_ready and media.art_path or ""
-    music_label = media_ready and t("media.now", { title = media.title }) or t("media.idle")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("media.idle")
+    track_artist = media_ready and track.artist or t("media.idle_hint")
+    art = media_ready and track.art or ""
+    music_label = media_ready and t("media.now", { title = track.title }) or t("media.idle")
 end)
 
 effect(function()
@@ -188,7 +189,7 @@ end)
 
 function focusSpace(id) if wm.available then wm.focus_workspace(id) end end
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 function openSettings() mesh.shell.toggle_surface("@mesh/settings") end
 function toggleMute() audio.toggle_mute() end

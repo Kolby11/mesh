@@ -41,8 +41,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, media = pcall(require, "mesh.media")
-if not ok then media = nil end
+local media = require("@mesh/media/model")
 
 -- Speaker grille: a staggered grid of round perforations in the cloth.
 GRILLE = [[
@@ -67,18 +66,18 @@ artist = ""
 needle_left = "26px"
 
 effect(function()
-    present = media ~= nil and media.available and media.title ~= ""
-    playing = present and media.playback_state == "playing"
-    title = present and media.title or t("radio.static")
-    artist = present and (media.artist ~= "" and media.artist or media.player) or t("radio.no_station")
-    local length = present and media.length or 0
-    local progress = length > 0 and math.clamp(media.position / length, 0, 1) or 0.5
+    local track = media.now_playing()
+    present = track.has_track
+    playing = track.playing
+    title = present and track.title or t("radio.static")
+    artist = present and (track.artist ~= "" and track.artist or track.player) or t("radio.no_station")
+    local progress = present and track.length > 0 and track.progress or 0.5
     needle_left = string.format("%dpx", math.floor(26 + progress * 196))
 end)
 
-function onPlayPause() if media then media.play_pause() end end
-function onPrevious() if media then media.previous() end end
-function onNext() if media then media.next() end end
+function onPlayPause() media.toggle() end
+function onPrevious() media.previous() end
+function onNext() media.next() end
 </script>
 
 <style>

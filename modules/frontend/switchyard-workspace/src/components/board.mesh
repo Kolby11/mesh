@@ -67,7 +67,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
@@ -110,14 +110,14 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    media_ready = media.available and media.title ~= ""
-    playing = media_ready and media.playback_state == "playing"
-    title_cells = cells(media_ready and media.title or t("board.no_service"), TITLE_CELLS)
-    via_label = media_ready and t("board.via", { artist = media.artist ~= "" and media.artist or t("board.unknown") }) or t("board.idle_hint")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    title_cells = cells(media_ready and track.title or t("board.no_service"), TITLE_CELLS)
+    via_label = media_ready and t("board.via", { artist = track.artist ~= "" and track.artist or t("board.unknown") }) or t("board.idle_hint")
     media_status = not media_ready and t("board.cancelled") or playing and t("board.departing") or t("board.held")
-    local position = math.floor(media.position)
-    media_time = media_ready and string.format("%d:%02d", position // 60, position % 60) or "--:--"
-    media_label = media_ready and t("media.now", { title = media.title }) or t("board.no_service")
+    media_time = media_ready and media.duration(track.position) or "--:--"
+    media_label = media_ready and t("media.now", { title = track.title }) or t("board.no_service")
 end)
 
 effect(function()
@@ -158,7 +158,7 @@ effect(function()
 end)
 
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 </script>
 
