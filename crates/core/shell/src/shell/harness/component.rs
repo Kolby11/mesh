@@ -55,6 +55,20 @@ pub struct MountOptions {
     pub output: Option<OutputSize>,
 }
 
+/// What a pointer does where [`ComponentHarness::pointer`] moves it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerAction {
+    /// Only move there (hover).
+    Move,
+    /// Press and release the primary button.
+    Click,
+    /// Turn the wheel: positive `dy` scrolls down, positive `dx` right.
+    Scroll { dx: f32, dy: f32 },
+}
+
+/// Linux `BTN_LEFT`, the primary button code Wayland reports.
+const BTN_LEFT: u32 = 0x110;
+
 /// An output's logical size in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub struct OutputSize {
@@ -373,7 +387,71 @@ impl ComponentHarness {
         self.settle()
     }
 
-    /// Diagnostics the module under test raised, active ones only.
+    /// Deliver a pointer event at surface coordinates (logical pixels, the
+    /// space element `rect`s use), as the compositor would, then settle.
+    pub fn pointer(&mut self, x: f32, y: f32, action: PointerAction) -> Result<(), HarnessError> {
+        use mesh_core_presentation::WindowEvent;
+        let surface_id: std::sync::Arc<str> = std::sync::Arc::from(self.surface_id.as_str());
+        let events = &mut self.shell.pending_wayland_events;
+        events.push_back(WindowEvent::PointerMove {
+            surface_id: surface_id.clone(),
+            x,
+            y,
+        });
+        match action {
+            PointerAction::Move => {}
+            PointerAction::Click => {
+                for pressed in [true, false] {
+                    events.push_back(WindowEvent::PointerButton {
+                        surface_id: surface_id.clone(),
+                        x,
+                        y,
+                        button: BTN_LEFT,
+                        pressed,
+                    });
+                }
+            }
+            PointerAction::Scroll { dx, dy } => events.push_back(WindowEvent::Scroll {
+                surface_id,
+                x,
+                y,
+                dx,
+                dy,
+            }),
+        }
+        self.shell.dispatch_wayland()?;
+        self.shell.process_effects();
+        self.settle()
+    }
+
+    /// The pointer leaves the surface, then settle.
+    pub fn pointer_leave(&mut self) -> Result<(), HarnessError> {
+        self.shell
+            .pending_wayland_events
+            .push_back(mesh_core_presentation::WindowEvent::PointerLeave {
+                surface_id: std::sync::Arc::from(self.surface_id.as_str()),
+            });
+        self.shell.dispatch_wayland()?;
+        self.shell.process_effects();
+        self.settle()
+    }
+
+    /// The centre of the element `key`, where pointer actions on it land.
+    pub fn element_centre(&self, key: &str) -> Result<(f32, f32), HarnessError> {
+        let element = self
+            .query_all(&ElementQuery {
+                key: Some(key.to_string()),
+                hidden: true,
+                ..ElementQuery::default()
+            })
+            .pop()
+            .ok_or_else(|| HarnessError::NoElement(format!("key {key}")))?;
+        Ok((
+            element.rect.x + element.rect.width / 2.0,
+            element.rect.y + element.rect.height / 2.0,
+        ))
+    }
+
     /// Press and release `key` (a DOM key name: `Enter`, `Tab`, `ArrowDown`,
     /// `a`, …) on the surface, which takes keyboard focus first, then settle.
     pub fn press(
@@ -416,6 +494,7 @@ impl ComponentHarness {
         self.settle()
     }
 
+    /// Diagnostics the module under test raised, active ones only.
     pub fn diagnostics(&self) -> Vec<mesh_core_diagnostics::DiagnosticIssue> {
         self.shell
             .diagnostics

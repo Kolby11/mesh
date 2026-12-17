@@ -3,7 +3,7 @@
 //! Each file runs in its own Luau state, apart from the component's realm:
 //! a test reaches the component only through the harness table it receives.
 
-use super::component::{ComponentHarness, HarnessError, MountOptions};
+use super::component::{ComponentHarness, HarnessError, MountOptions, PointerAction};
 use super::measure::Measurement;
 use super::pixels::Image;
 use super::query::{ElementQuery, ElementSnapshot};
@@ -379,6 +379,29 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     surface.set(
+        "hover",
+        lua.create_function(|_, (_, x, y): (Value, f32, f32)| {
+            with_harness(|harness| harness.pointer(x, y, PointerAction::Move))
+        })?,
+    )?;
+    surface.set(
+        "tap",
+        lua.create_function(|_, (_, x, y): (Value, f32, f32)| {
+            with_harness(|harness| harness.pointer(x, y, PointerAction::Click))
+        })?,
+    )?;
+    surface.set(
+        "wheel",
+        lua.create_function(|_, (_, x, y, dy, dx): (Value, f32, f32, f32, Option<f32>)| {
+            let dx = dx.unwrap_or(0.0);
+            with_harness(|harness| harness.pointer(x, y, PointerAction::Scroll { dx, dy }))
+        })?,
+    )?;
+    surface.set(
+        "leave",
+        lua.create_function(|_, _: Value| with_harness(|harness| harness.pointer_leave()))?,
+    )?;
+    surface.set(
         "measure",
         lua.create_function(
             |lua, (_, label, action, options): (Value, String, mlua::Function, Option<Table>)| {
@@ -505,6 +528,29 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
             with_harness(|harness| {
                 harness.act(&type_key, "focus", serde_json::json!([]))?;
                 harness.type_text(&text)
+            })
+        })?,
+    )?;
+    for (name, action) in [("hover", PointerAction::Move), ("tap", PointerAction::Click)] {
+        let key = key.clone();
+        table.set(
+            name,
+            lua.create_function(move |_, _: Value| {
+                with_harness(|harness| {
+                    let (x, y) = harness.element_centre(&key)?;
+                    harness.pointer(x, y, action)
+                })
+            })?,
+        )?;
+    }
+    let wheel_key = key.clone();
+    table.set(
+        "wheel",
+        lua.create_function(move |_, (_, dy, dx): (Value, f32, Option<f32>)| {
+            let dx = dx.unwrap_or(0.0);
+            with_harness(|harness| {
+                let (x, y) = harness.element_centre(&wheel_key)?;
+                harness.pointer(x, y, PointerAction::Scroll { dx, dy })
             })
         })?,
     )?;

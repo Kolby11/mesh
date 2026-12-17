@@ -86,6 +86,7 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
 | `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
 | `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
+| `ui:hover(x, y)`, `ui:tap(x, y)`, `ui:wheel(x, y, dy, dx?)`, `ui:leave()` | Real pointer input at surface coordinates (the space of `rect`): a move, a primary-button press and release, a wheel turn (positive `dy` scrolls down) or the pointer leaving the surface. They go through hit testing, hover state, `open-on="hover"` and click-opened popovers, unlike `el:click()`, which activates the element directly. |
 
 A query is a table of fields that must all match, or a string as shorthand
 for `{ name = "…" }`:
@@ -108,7 +109,8 @@ An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
 state. Actions: `el:click()`, `el:focus()`, `el:blur()`, `el:press(key,
 mods?)` and `el:type(text)` (focus it, then as `ui:press`/`ui:type`), `el:set_value(v)`
 (like assigning `refs.x.value`, it fires no `oninput`), `el:scroll_to(top,
-left?)`, `el:scroll_into_view()`.
+left?)`, `el:scroll_into_view()`, and the pointer at the element's centre:
+`el:hover()`, `el:tap()`, `el:wheel(dy, dx?)`.
 
 ### Measuring the work an action causes
 
